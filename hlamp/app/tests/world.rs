@@ -87,7 +87,7 @@ impl FakeGame {
                     "ent_create" if cmd.contains("hlamp_main") => {
                         let map = s.map.clone()?;
                         s.running = true;
-                        Some(vec![line(&format!("HELLO version=0.5.0 map={map}"))])
+                        Some(vec![line(&format!("HELLO version=0.6.0 map={map}"))])
                     }
                     "hlamp_ping" if s.running => {
                         let map = s.map.clone().unwrap_or_default();
@@ -409,7 +409,7 @@ fn host_changes_reach_the_client_and_nothing_comes_back() {
         let e3 = b.ent(3).unwrap();
         let e5 = b.ent(5).unwrap();
         let e7 = b.ent(7).unwrap();
-        !e3.alive && e5.hp == 40 && e7.moved_to.as_deref() == Some("100 20 30 0 90 0")
+        !e3.alive && e5.hp == 40 && e7.moved_to.as_deref() == Some("100.00 20.00 30.00 0.00 90.00 0.00 0 0 0")
     });
 
     // A player breaks something in the client's game: it becomes a request,
@@ -595,4 +595,68 @@ fn doors_buttons_and_triggers() {
     assert!(c.echoes >= 1, "{c:?}");
     let h = host.stats();
     assert_eq!((h.applied, h.refused), (2, 1), "{h:?}");
+}
+
+/// HM-31, over a bad network: a prop the client's player takes is the
+/// client's game's to move (the host's game follows it), and when it
+/// settles both games set exactly its rest; two games taking the same prop
+/// at once end with one owner.
+#[test]
+fn a_prop_the_client_takes_moves_from_its_game_and_rests_the_same_in_both() {
+    let (a, b, host, client) = start_pair(Conditions::bad(31));
+    b.stand_at(280.0);
+    let print = |g: &FakeGame, l: &str| g.fake.print(&line(l)).unwrap();
+
+    print(&b, "WCLAIM id=7");
+    wait_until("the claim is granted", || {
+        a.count(|c| c == "hlamp_wown 7 player") == 1 && b.count(|c| c == "hlamp_wown 7 mine") == 1
+    });
+    // The client's game moves it; the host's game plays it back.
+    for k in 0..5 {
+        print(
+            &b,
+            &format!(
+                "WMOVE list=7:{}.00,10.00,5.00,0.00,0.00,0.00,300,0,0,1",
+                290 + 10 * k
+            ),
+        );
+        thread::sleep(Duration::from_millis(33));
+    }
+    wait_until("the host's game follows the client's", || {
+        a.count(|c| c.starts_with("hlamp_wmove 7 ")) > 0
+    });
+    print(&b, "WREST id=7 at=330.00,10.00,0.00,0.00,45.00,0.00");
+    wait_until("both games set the rest", || {
+        a.count(|c| c == "hlamp_wown 7 mine 330 10 0 0 45 0") == 1
+            && b.count(|c| c == "hlamp_wown 7 host 330 10 0 0 45 0") == 1
+    });
+    let moves = a.count(|c| c.starts_with("hlamp_wmove 7 "));
+    thread::sleep(Duration::from_millis(500));
+    assert_eq!(
+        a.count(|c| c.starts_with("hlamp_wmove 7 ")),
+        moves,
+        "nothing plays back after the rest"
+    );
+    assert_eq!(b.count(|c| c.starts_with("hlamp_wmove 7 ")), 0, "the owner never follows");
+
+    // Both games take prop 9 at once: one owner, the other drops it.
+    b.stand_at(360.0);
+    print(&b, "WCLAIM id=9");
+    print(&a, "WCLAIM id=9");
+    wait_until("one owner", || {
+        let host_lost = a.count(|c| c == "hlamp_wown 9 player") > 0;
+        let client_lost = b.count(|c| c == "hlamp_wown 9 player") > 0;
+        host_lost != client_lost
+    });
+    thread::sleep(Duration::from_millis(500));
+    let host_lost = a.count(|c| c == "hlamp_wown 9 player") > 0;
+    let client_lost = b.count(|c| c == "hlamp_wown 9 player") > 0;
+    assert!(host_lost != client_lost, "exactly one game lost it");
+    assert_eq!(
+        host.stats().lost_claims + client.stats().lost_claims,
+        1,
+        "host {:?}, client {:?}",
+        host.stats(),
+        client.stats()
+    );
 }

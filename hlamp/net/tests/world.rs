@@ -6,10 +6,10 @@ use std::time::{Duration, Instant};
 use hlamp_net::local::{LocalClient, LocalHost};
 use hlamp_net::world::flags;
 use hlamp_net::{
-    Action, Client, ClientEvent, Conditions, EntState, Host, HostEvent, Listed, QTransform,
+    Action, Client, ClientEvent, Conditions, EntState, Host, HostEvent, Listed, Moving, QTransform,
 };
 
-const ADDON: &str = "0.5.0";
+const ADDON: &str = "0.6.0";
 
 struct Rng(u64);
 
@@ -146,6 +146,9 @@ fn random_state(rng: &mut Rng) -> EntState {
             ang: [0, (rng.below(36000) as i32 - 17999) as i16, 0],
         });
     }
+    if rng.below(3) == 0 {
+        s.epoch = rng.below(3) as u16;
+    }
     s
 }
 
@@ -166,15 +169,15 @@ fn converges_under(net: Conditions, seed: u64) {
         let id = 1 + rng.below(300) as u32;
         sim.host.set_state(id, random_state(&mut rng));
         if round % 10 == 0 {
-            let moving: Vec<(u32, QTransform)> = (0..60)
-                .map(|k| {
-                    (
-                        1 + k,
-                        QTransform {
-                            pos: [round, k as i32, 0],
-                            ang: [0; 3],
-                        },
-                    )
+            let moving: Vec<Moving> = (0..60)
+                .map(|k| Moving {
+                    id: 1 + k,
+                    epoch: sim.host.world().state_of(1 + k).epoch,
+                    at: QTransform {
+                        pos: [round, k as i32, 0],
+                        ang: [0; 3],
+                    },
+                    vel: [0; 3],
                 })
                 .collect();
             sim.host.send_motion(&moving);
@@ -391,4 +394,109 @@ fn a_restate_goes_to_the_asking_client_only() {
             break;
         }
     }
+}
+
+/// HM-31: a client's game simulates a prop it owns; the host takes its
+/// samples only from the owner under the current epoch, and passes them on
+/// to everyone but the owner. A claim against an old epoch loses.
+#[test]
+fn owner_motion_goes_through_the_host_only_from_the_owner() {
+    use hlamp_net::props;
+    let mut sim = Sim::new(Conditions::none());
+    sim.host.set_list(list(10, "a"));
+    sim.join();
+    sim.join();
+    sim.until("two clients on the list", |s| {
+        s.clients.iter().all(|c| c.slot().is_some() && c.world().is_listed())
+    });
+    let (a, b) = (sim.clients[0].slot().unwrap(), sim.clients[1].slot().unwrap());
+    // Both clients claim prop 1 under epoch 0; the host grants the first.
+    sim.clients[0].request(1, Action::Claim(0));
+    sim.clients[1].request(1, Action::Claim(0));
+    sim.until("both claims", |s| {
+        s.host_events
+            .iter()
+            .filter(|e| matches!(e, HostEvent::Request { .. }))
+            .count()
+            == 2
+    });
+    let mut granted = Vec::new();
+    for e in std::mem::take(&mut sim.host_events) {
+        if let HostEvent::Request {
+            slot,
+            id,
+            action: Action::Claim(epoch),
+            ..
+        } = e
+        {
+            if let Ok(s) = props::claim(sim.host.world(), id, slot, epoch) {
+                sim.host.set_state(id, s);
+                granted.push(slot);
+            }
+        }
+    }
+    assert_eq!(granted.len(), 1, "one claim wins");
+    let (a, b) = (granted[0], if granted[0] == a { b } else { a });
+    // Index of the owner's and the other's client.
+    let own = sim.clients.iter().position(|c| c.slot() == Some(a)).unwrap();
+    let other = 1 - own;
+    sim.until("the grant reaches both", |s| {
+        s.clients.iter().all(|c| c.world().state_of(1).owner == a)
+    });
+    let epoch = sim.host.world().state_of(1).epoch;
+    assert_eq!(epoch, 1);
+    let at = |x: i32| QTransform {
+        pos: [x, 0, 0],
+        ang: [0; 3],
+    };
+    // The loser's samples, and the owner's under the old epoch, are dropped.
+    sim.clients[other].send_owner_motion(&[Moving {
+        id: 1,
+        epoch,
+        at: at(5),
+        vel: [0; 3],
+    }]);
+    sim.clients[own].send_owner_motion(&[Moving {
+        id: 1,
+        epoch: 0,
+        at: at(6),
+        vel: [0; 3],
+    }]);
+    sim.clients[own].send_owner_motion(&[Moving {
+        id: 1,
+        epoch,
+        at: at(7),
+        vel: [100, 0, 0],
+    }]);
+    let mut seen: Vec<(usize, Moving)> = Vec::new();
+    let end = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < end && !seen.iter().any(|(k, _)| *k == other) {
+        let ev = sim.host.pump(Duration::from_millis(1));
+        sim.host_events.extend(ev);
+        for (k, c) in sim.clients.iter_mut().enumerate() {
+            for e in c.pump(Duration::ZERO) {
+                if let ClientEvent::Motion { list, .. } = e {
+                    seen.extend(list.into_iter().map(|m| (k, m)));
+                }
+            }
+        }
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    for (k, c) in sim.clients.iter_mut().enumerate() {
+        for e in c.pump(Duration::ZERO) {
+            if let ClientEvent::Motion { list, .. } = e {
+                seen.extend(list.into_iter().map(|m| (k, m)));
+            }
+        }
+    }
+    let ats: Vec<(usize, i32)> = seen.iter().map(|(k, m)| (*k, m.at.pos[0])).collect();
+    assert_eq!(ats, vec![(other, 7)], "only the owner's sample, only to the other client");
+    assert_eq!(sim.host.stale_motion(), 2);
+    let relayed: Vec<&HostEvent> = sim
+        .host_events
+        .iter()
+        .filter(|e| matches!(e, HostEvent::OwnerMotion { .. }))
+        .collect();
+    assert!(matches!(relayed[..], [HostEvent::OwnerMotion { slot, .. }] if *slot == a));
+    assert_ne!(a, b);
 }

@@ -37,6 +37,16 @@
 //! the client's player put into a trigger (`setpos`) fires the host's; and
 //! every door and button ends the same in both games.
 //!
+//! With [`Options::props`] (HM-31), after that: the client's player picks a
+//! prop up and throws it (`hlamp_wgrab`, `hlamp_wthrow`: no hands without
+//! VR): the host's world must give it to the client and take it back at its
+//! rest, and both games must end with it exactly there; a prop knocked in
+//! the host's game (`hlamp_wpush`) the same; both games pick up one prop at
+//! the same moment: one owns it, the other's game drops it and follows,
+//! and it ends the same in both; 20 props knocked at once in the host's game
+//! all end at exactly the same rests in both; a breakable the client's
+//! player breaks breaks in the host's game.
+//!
 //! The game takes one console client at a time and the app is it, so the
 //! check reads each game through its app ([`App::tap_console`]).
 
@@ -101,6 +111,9 @@ pub struct Options {
     /// Also check doors, buttons and triggers (`--doors`, HM-30; a map with
     /// all three, such as `a2_hideout`).
     pub doors: bool,
+    /// Also check physics props (`--props`, HM-31; a map with many, such as
+    /// `a2_quarantine_entrance`).
+    pub props: bool,
 }
 
 impl Default for Options {
@@ -117,6 +130,7 @@ impl Default for Options {
             net: Conditions::none(),
             world: false,
             doors: false,
+            props: false,
         }
     }
 }
@@ -209,6 +223,64 @@ impl<T: Transport> Side for App<T> {
     fn world(&self) -> &World {
         App::world(self)
     }
+}
+
+/// A prop the props step may use (HM-31): id, place, health if any.
+type Candidate = (u32, [f32; 3], Option<i32>);
+
+/// How far apart (units or degrees) two games may have a prop at rest:
+/// both set the same numbers; `hlamp_winfo` prints two decimals (HM-31).
+const SAME_REST: f32 = 0.1;
+
+/// How a prop ended after a rest (HM-31): how far apart the two games have
+/// it, how far the further one is from the rest, and the rest.
+struct Rested {
+    same: f32,
+    off: f32,
+    rest: hlamp_net::Transform,
+    /// Each game's distance from the rest and how many times it put it back.
+    how: String,
+}
+
+impl Rested {
+    /// How far (across the floor) it rests from where it stood.
+    fn flew(&self, from: &[f32; 3]) -> f32 {
+        ((self.rest.pos[0] - from[0]).powi(2) + (self.rest.pos[1] - from[1]).powi(2)).sqrt()
+    }
+}
+
+/// A prop as `hlamp_winfo` describes it (HM-31).
+#[derive(Clone, Debug)]
+struct PropInfo {
+    valid: bool,
+    at: Option<hlamp_net::Transform>,
+    mode: String,
+    frozen: bool,
+    hp: Option<i32>,
+    fixes: String,
+}
+
+/// The larger of the distance (units) and how far the two orientations
+/// are turned apart (degrees, from their axes: near pitch 90 a game may give
+/// the same turn as another yaw and roll).
+fn apart(a: &hlamp_net::Transform, b: &hlamp_net::Transform) -> f32 {
+    let d = ((a.pos[0] - b.pos[0]).powi(2)
+        + (a.pos[1] - b.pos[1]).powi(2)
+        + (a.pos[2] - b.pos[2]).powi(2))
+    .sqrt();
+    let axes = |t: &hlamp_net::Transform| {
+        let [p, y, r] = t.ang.map(f32::to_radians);
+        let (sp, cp, sy, cy, sr, cr) = (p.sin(), p.cos(), y.sin(), y.cos(), r.sin(), r.cos());
+        [
+            [cp * cy, cp * sy, -sp],
+            [cr * sp * cy + sr * sy, cr * sp * sy - sr * cy, cr * cp],
+        ]
+    };
+    let (xa, xb) = (axes(a), axes(b));
+    (0..2).fold(d, |m, k| {
+        let dot: f32 = (0..3).map(|i| xa[k][i] * xb[k][i]).sum();
+        m.max(dot.clamp(-1.0, 1.0).acos().to_degrees())
+    })
 }
 
 fn fail(step: &'static str, reason: impl Into<String>) -> Failure {
@@ -545,7 +617,12 @@ impl Rig<'_> {
 
     /// Puts the client's player at `at` (its feet) and waits until its eyes
     /// are near there and the host has heard the new place.
-    fn put_client(&mut self, step: &'static str, at: [f32; 3], opts: &Options) -> Result<(), Failure> {
+    fn put_client(
+        &mut self,
+        step: &'static str,
+        at: [f32; 3],
+        opts: &Options,
+    ) -> Result<(), Failure> {
         self.players[1].app.command(&format!(
             "{} {:.2} {:.2} {:.2}",
             opts.setpos, at[0], at[1], at[2]
@@ -554,7 +631,16 @@ impl Rig<'_> {
         self.until(
             step,
             opts.reply,
-            &|_| format!("`{}` never moved the client player", opts.setpos),
+            &|r| {
+                format!(
+                    "`{}` never moved the client player to {:.0} {:.0} {:.0} (its head is at {:?})",
+                    opts.setpos,
+                    at[0],
+                    at[1],
+                    at[2],
+                    r.players[1].pose.map(|p| p.pose.head.pos)
+                )
+            },
             &|r| {
                 r.players[1].pose.is_some_and(|p| {
                     let h = p.pose.head.pos;
@@ -563,6 +649,472 @@ impl Rig<'_> {
             },
         )?;
         self.run(step, Duration::from_millis(500))
+    }
+
+    /// Puts the client player next to a prop: 40 units to one side, trying
+    /// each side in turn (one may be in a wall).
+    fn put_client_near(
+        &mut self,
+        step: &'static str,
+        p: &[f32; 3],
+        opts: &Options,
+    ) -> Result<(), Failure> {
+        let mut last = None;
+        for (dx, dy) in [(40.0, 0.0), (-40.0, 0.0), (0.0, 40.0), (0.0, -40.0)] {
+            match self.put_client(step, [p[0] + dx, p[1] + dy, p[2] + LIFT], opts) {
+                Ok(()) => return Ok(()),
+                Err(f) => last = Some(f),
+            }
+        }
+        Err(last.expect("tried four sides"))
+    }
+
+    /// Steps the client player away from a prop it handled, to stand next
+    /// to another prop 120 to 500 units from it (in the same room, likely:
+    /// some spots setpos can't take, or the player falls). A body is solid
+    /// only in its own game, so a prop resting against it would rest
+    /// differently in the other. Returns where its head is.
+    fn step_away(
+        &mut self,
+        step: &'static str,
+        from: &[f32; 3],
+        places: &[[f32; 3]],
+        opts: &Options,
+    ) -> Result<[f32; 3], Failure> {
+        let flat = |a: &[f32; 3]| ((a[0] - from[0]).powi(2) + (a[1] - from[1]).powi(2)).sqrt();
+        let mut near: Vec<[f32; 3]> = places
+            .iter()
+            .copied()
+            .filter(|p| (120.0..500.0).contains(&flat(p)) && (p[2] - from[2]).abs() < 64.0)
+            .collect();
+        near.sort_by(|a, b| flat(a).total_cmp(&flat(b)));
+        for at in near.into_iter().take(4) {
+            if self.put_client_near(step, &at, opts).is_ok() {
+                let head = self.players[1].pose.map(|p| p.pose.head.pos);
+                // Fell (out of the world, or off a ledge)? Try another.
+                if head.is_some_and(|h| (h[2] - EYE_HEIGHT - at[2]).abs() < 64.0) {
+                    return Ok(head.expect("checked"));
+                }
+            }
+        }
+        Err(fail(step, format!("nowhere to step away to from {from:?}")))
+    }
+
+    /// A prop's place and mode in game `i` (`hlamp_winfo`).
+    fn prop_info(
+        &mut self,
+        i: usize,
+        id: u32,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<PropInfo, Failure> {
+        let t = self.winfo_all(i, id, step, opts.reply)?;
+        let at = t
+            .get("at")
+            .and_then(|a| protocol::parse_transform(a).ok().flatten());
+        Ok(PropInfo {
+            valid: t.get("valid") == Some("1"),
+            at,
+            mode: t.get("mode").unwrap_or("-").to_string(),
+            frozen: t.get("frozen") == Some("1"),
+            hp: t.get("hp").and_then(|h| h.parse().ok()),
+            fixes: t.get("fixes").unwrap_or("-").to_string(),
+        })
+    }
+
+    /// Waits until the host's world has a new rest for each prop (its epoch
+    /// went past the one given and nobody owns it), then for both games to
+    /// settle, and says how each ended (in the order given).
+    fn rested(
+        &mut self,
+        props: &[(u32, u16)],
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<Vec<Rested>, Failure> {
+        let done = |r: &Rig, id: u32, epoch: u16| {
+            let s = r.players[0].app.world().state_of(id);
+            s.owner == hlamp_net::world::NO_OWNER
+                && s.rest.is_some()
+                && s.epoch.wrapping_sub(epoch) as i16 > 0
+        };
+        let waited = self.until(
+            step,
+            Duration::from_secs(30),
+            &|r| {
+                let open: Vec<String> = props
+                    .iter()
+                    .filter(|(id, e)| !done(r, *id, *e))
+                    .map(|(id, _)| format!("{id} {:?}", r.players[0].app.world().state_of(*id)))
+                    .collect();
+                format!(
+                    "props never came to rest in the host's world: {}",
+                    open.join(", ")
+                )
+            },
+            &|r| props.iter().all(|(id, e)| done(r, *id, *e)),
+        );
+        if let Err(mut f) = waited {
+            // Say how each game has them, for the report.
+            let open: Vec<u32> = props
+                .iter()
+                .filter(|(id, e)| !done(self, *id, *e))
+                .map(|(id, _)| *id)
+                .collect();
+            for id in open.into_iter().take(3) {
+                for i in 0..2 {
+                    if let Ok(t) = self.winfo_all(i, id, step, opts.reply) {
+                        let all: Vec<String> =
+                            t.fields.iter().map(|(k, v)| format!("{k}={v}")).collect();
+                        f.reason.push_str(&format!(
+                            "; the {}: {}",
+                            self.players[i].label,
+                            all.join(" ")
+                        ));
+                    }
+                }
+            }
+            return Err(f);
+        }
+        // The rest reaches the client; both set it, and a game whose copy
+        // settles off it puts it back (a few tries, each after it is still):
+        // up to 8 seconds for every prop to end the same in both games.
+        self.run(step, Duration::from_millis(1500))?;
+        let until = Instant::now() + Duration::from_secs(8);
+        let mut out = Vec::new();
+        loop {
+            out.clear();
+            for (id, _) in props {
+                let rest = self.players[0]
+                    .app
+                    .world()
+                    .state_of(*id)
+                    .rest
+                    .expect("checked above")
+                    .to_transform();
+                let h = self.prop_info(0, *id, step, opts)?;
+                let c = self.prop_info(1, *id, step, opts)?;
+                let off = |p: &PropInfo| p.at.map_or(f32::INFINITY, |a| apart(&a, &rest));
+                out.push(Rested {
+                    same: match (h.at, c.at) {
+                        (Some(a), Some(b)) => apart(&a, &b),
+                        _ => f32::INFINITY,
+                    },
+                    off: off(&h).max(off(&c)),
+                    rest,
+                    how: format!(
+                        "host {:.2} off (fixed {}), client {:.2} off (fixed {})",
+                        off(&h),
+                        h.fixes,
+                        off(&c),
+                        c.fixes
+                    ),
+                });
+            }
+            if out.iter().all(|r| r.same <= SAME_REST) || Instant::now() >= until {
+                break;
+            }
+            self.run(step, Duration::from_millis(500))?;
+        }
+        Ok(out)
+    }
+
+    /// The props step (HM-31): see [`Options::props`].
+    fn check_props(&mut self, opts: &Options) -> Result<String, Failure> {
+        let step = "props";
+        // Both games set the rest's exact numbers and must end the same
+        // (`hlamp_winfo` prints two decimals). A rest taken while a prop
+        // still crept may relax a little in both games alike: within a unit
+        // (or degree) of it is fine.
+        const SAME: f32 = SAME_REST;
+        const NEAR: f32 = 1.0;
+        self.until(
+            step,
+            opts.reply,
+            &|_| "the world is not ready in both games".to_string(),
+            &|r| {
+                r.players.iter().all(|p| p.app.world_stats().ready)
+                    && r.players[1].app.world().is_listed()
+            },
+        )?;
+        let me = self.players[1]
+            .app
+            .slot()
+            .ok_or_else(|| fail(step, "the client has no slot"))?;
+        // Where the client player stands now (the step before may have just
+        // moved it: its newest pose first).
+        self.run(step, Duration::from_millis(1000))?;
+        let start = self.players[1]
+            .pose
+            .ok_or_else(|| fail(step, "no pose from the client game"))?
+            .pose
+            .head
+            .pos;
+        let epoch = |r: &Rig, id: u32| r.players[0].app.world().state_of(id).epoch;
+        let mut said = Vec::new();
+
+        // Props both games have at the same place, nobody holding them.
+        let list = self.players[0].app.world().list().to_vec();
+        let mut props: Vec<Candidate> = Vec::new();
+        for l in list.iter().filter(|l| l.class == "prop_physics").take(90) {
+            let h = self.prop_info(0, l.id, step, opts)?;
+            let c = self.prop_info(1, l.id, step, opts)?;
+            if let (true, true, Some(a), Some(b)) = (h.valid, c.valid, h.at, c.at) {
+                if apart(&a, &b) < 1.0 && h.mode == "mine" && c.mode == "host" {
+                    props.push((l.id, a.pos, h.hp));
+                }
+            }
+        }
+        // Nearest first: some maps keep props in rooms a player can't reach,
+        // where setpos doesn't take.
+        let from_start = |p: &[f32; 3]| (p[0] - start[0]).powi(2) + (p[1] - start[1]).powi(2);
+        props.sort_by(|a, b| from_start(&a.1).total_cmp(&from_start(&b.1)));
+        if props.len() < 24 {
+            return Err(fail(
+                step,
+                format!(
+                    "only {} props both games have at the same place (24 needed)",
+                    props.len()
+                ),
+            ));
+        }
+        let places: Vec<[f32; 3]> = props.iter().map(|p| p.1).collect();
+        let flat =
+            |a: &[f32; 3], b: &[f32; 3]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
+        let mut used = std::collections::BTreeSet::new();
+        let mut pick = |props: &[Candidate], ok: &dyn Fn(&Candidate) -> bool| {
+            let p = props
+                .iter()
+                .find(|p| !used.contains(&p.0) && ok(p))
+                .copied();
+            if let Some(p) = p {
+                used.insert(p.0);
+            }
+            p
+        };
+
+        // 1. The client's player picks a prop up and throws it.
+        // Breakables are kept for step 5: thrown, one may break on landing.
+        let whole = |p: &Candidate| !p.2.is_some_and(|h| h > 0);
+        let (a, a_at, _) = pick(&props, &whole).ok_or_else(|| fail(step, "no unbreakable prop"))?;
+        self.put_client_near(step, &a_at, opts)?;
+        let e0 = epoch(self, a);
+        self.players[1].app.command(&format!("hlamp_wgrab {a}"));
+        self.until(
+            step,
+            opts.reply,
+            &|r| {
+                format!(
+                    "the host never gave prop {a} to the client: {:?}",
+                    r.players[0].app.world().state_of(a)
+                )
+            },
+            &|r| r.players[0].app.world().state_of(a).owner == me,
+        )?;
+        let host_written = self.players[0].app.world_stats().prop_written;
+        // The player steps away first: a player's body is solid only in its
+        // own game, so a prop resting against it would rest differently in
+        // the other (see docs/research/puzzles-and-physics.md).
+        let away = self.step_away(step, &a_at, &places, opts)?;
+        self.players[1]
+            .app
+            .command(&format!("hlamp_wthrow {a} 0 250 220"));
+        let r = self.rested(&[(a, e0)], step, opts)?.remove(0);
+        let flew = r.flew(&a_at);
+        let followed = self.players[0].app.world_stats().prop_written - host_written;
+        if r.same > SAME || r.off > NEAR || flew < 8.0 || followed == 0 {
+            return Err(fail(
+                step,
+                format!(
+                    "prop {a} thrown by the client: {flew:.1} units, the host's game played back {followed} samples; the games {:.2} apart, {:.2} from the rest",
+                    r.same, r.off
+                ),
+            ));
+        }
+        said.push(format!(
+            "prop {a} thrown in the client's game flew {flew:.0} units (the host's game followed with {followed} samples) and rests the same in both ({:.2} apart, {:.2} from the rest)",
+            r.same, r.off
+        ));
+
+        // 2. A prop knocked in the host's game.
+        let (b, b_at, _) = pick(&props, &|p| flat(&p.1, &away) > 300.0 && whole(p))
+            .ok_or_else(|| fail(step, "no prop far from the client"))?;
+        let e0 = epoch(self, b);
+        let client_written = self.players[1].app.world_stats().prop_written;
+        self.players[0]
+            .app
+            .command(&format!("hlamp_wpush {b} 0 180 260"));
+        let r = self.rested(&[(b, e0)], step, opts)?.remove(0);
+        let flew = r.flew(&b_at);
+        let followed = self.players[1].app.world_stats().prop_written - client_written;
+        if r.same > SAME || r.off > NEAR || followed == 0 {
+            return Err(fail(
+                step,
+                format!(
+                    "prop {b} knocked in the host's game: {flew:.1} units, the client's game played back {followed} samples; the games {:.2} apart, {:.2} from the rest",
+                    r.same, r.off
+                ),
+            ));
+        }
+        said.push(format!(
+            "prop {b} knocked in the host's game flew {flew:.0} units (the client's game followed with {followed} samples) and rests the same in both ({:.2} apart, {:.2} from the rest)",
+            r.same, r.off
+        ));
+
+        // 3. Both games pick up one prop at the same moment.
+        let (g, g_at, _) = pick(&props, &whole).ok_or_else(|| fail(step, "no unbreakable prop"))?;
+        self.put_client_near(step, &g_at, opts)?;
+        let lost0 = self.players[0].app.world_stats().lost_claims
+            + self.players[1].app.world_stats().lost_claims;
+        let e0 = epoch(self, g);
+        let grab = format!("hlamp_wgrab {g}");
+        self.players[0].app.command(&grab);
+        self.players[1].app.command(&grab);
+        self.until(
+            step,
+            opts.reply,
+            &|r| {
+                format!(
+                    "prop {g} picked up in both games: host's world {:?}, lost claims {} (host) and {} (client)",
+                    r.players[0].app.world().state_of(g),
+                    r.players[0].app.world_stats().lost_claims,
+                    r.players[1].app.world_stats().lost_claims
+                )
+            },
+            &|r| {
+                r.players[0].app.world_stats().lost_claims + r.players[1].app.world_stats().lost_claims
+                    == lost0 + 1
+                    && r.players[0].app.world().state_of(g).owner != hlamp_net::world::NO_OWNER
+            },
+        )?;
+        self.run(step, Duration::from_millis(500))?;
+        let owner = self.players[0].app.world().state_of(g).owner;
+        let (win, lose) = if owner == 0 { (0, 1) } else { (1, 0) };
+        let wi = self.prop_info(win, g, step, opts)?;
+        let li = self.prop_info(lose, g, step, opts)?;
+        if wi.mode != "mine" || li.mode != "player" || !li.frozen {
+            return Err(fail(
+                step,
+                format!(
+                    "prop {g} after both picked it up: the {} has it {} and the {} {} (frozen {})",
+                    self.players[win].label, wi.mode, self.players[lose].label, li.mode, li.frozen
+                ),
+            ));
+        }
+        let away = self.step_away(step, &g_at, &places, opts)?;
+        self.players[win]
+            .app
+            .command(&format!("hlamp_wthrow {g} 0 0 0"));
+        let r = self.rested(&[(g, e0)], step, opts)?.remove(0);
+        if r.same > SAME || r.off > NEAR {
+            return Err(fail(
+                step,
+                format!(
+                    "prop {g} picked up by both: the games {:.2} apart, {:.2} from the rest",
+                    r.same, r.off
+                ),
+            ));
+        }
+        said.push(format!(
+            "prop {g} picked up in both games at once: the {} kept it, the other dropped it and followed; it rests the same in both ({:.2} apart)",
+            self.players[win].label, r.same
+        ));
+
+        // 4. 20 props knocked at once in the host's game.
+        let mut many = Vec::new();
+        while many.len() < 20 {
+            match pick(&props, &|p| flat(&p.1, &away) > 300.0 && whole(p)) {
+                Some(p) => many.push(p.0),
+                None => break,
+            }
+        }
+        if many.len() < 20 {
+            return Err(fail(
+                step,
+                format!("only {} props far from the client", many.len()),
+            ));
+        }
+        let before: Vec<u16> = many.iter().map(|id| epoch(self, *id)).collect();
+        let cmds: Vec<String> = many
+            .iter()
+            .enumerate()
+            .map(|(k, id)| {
+                format!(
+                    "hlamp_wpush {id} {} {} 220",
+                    (k as i32 % 5 - 2) * 40,
+                    (k as i32 / 5 - 2) * 40
+                )
+            })
+            .collect();
+        self.players[0].app.command(&cmds.join(";"));
+        let pairs: Vec<(u32, u16)> = many.iter().copied().zip(before.iter().copied()).collect();
+        let all = self.rested(&pairs, step, opts)?;
+        let (mut worst, mut far_off) = (0.0f32, Vec::new());
+        for (id, r) in many.iter().zip(&all) {
+            worst = worst.max(r.same);
+            if r.same > SAME || r.off > NEAR {
+                far_off.push(format!("{id}: {:.2} apart ({})", r.same, r.how));
+            }
+        }
+        if !far_off.is_empty() {
+            return Err(fail(
+                step,
+                format!("20 props knocked at once: {}", far_off.join("; ")),
+            ));
+        }
+        said.push(format!(
+            "20 props knocked at once in the host's game all rest the same in both games (at most {worst:.2} apart)"
+        ));
+
+        // 5. A breakable the client's player breaks.
+        let breakables: Vec<(u32, [f32; 3])> = props
+            .iter()
+            .filter(|p| !used.contains(&p.0) && p.2.is_some_and(|h| h > 0))
+            .map(|p| (p.0, p.1))
+            .collect();
+        let mut broke = None;
+        for (id, at) in breakables.into_iter().take(3) {
+            if self.put_client_near(step, &at, opts).is_ok() {
+                broke = Some(id);
+                break;
+            }
+        }
+        match broke {
+            Some(id) => {
+                self.players[1]
+                    .app
+                    .command(&format!("hlamp_wbreak {id} player"));
+                self.until(
+                    step,
+                    opts.reply,
+                    &|r| {
+                        format!(
+                            "prop {id} broken in the client's game: the host's world has {:?}",
+                            r.players[0].app.world().state_of(id)
+                        )
+                    },
+                    &|r| {
+                        let s = r.players[0].app.world().state_of(id);
+                        s.has(flags::BROKEN) || s.has(flags::REMOVED)
+                    },
+                )?;
+                self.run(step, Duration::from_millis(800))?;
+                let h = self.prop_info(0, id, step, opts)?;
+                if h.valid {
+                    return Err(fail(
+                        step,
+                        format!("prop {id} broken in the client's game still stands in the host's"),
+                    ));
+                }
+                said.push(format!(
+                    "prop {id} broken by the client's player broke in the host's game"
+                ));
+            }
+            None => said.push("no breakable prop among those checked".to_string()),
+        }
+        // Back where it stood (the steps after want it standing still on
+        // the floor, not by a prop).
+        self.put_client(step, [away[0], away[1], away[2] - EYE_HEIGHT + LIFT], opts)?;
+        Ok(format!("props: {}", said.join("; ")))
     }
 
     /// The doors step (HM-30): see [`Options::doors`].
@@ -577,7 +1129,12 @@ impl Rig<'_> {
                     && r.players[1].app.world().is_listed()
             },
         )?;
-        let stats = |r: &Rig| (r.players[1].app.world_stats(), r.players[0].app.world_stats());
+        let stats = |r: &Rig| {
+            (
+                r.players[1].app.world_stats(),
+                r.players[0].app.world_stats(),
+            )
+        };
         let state = |r: &Rig, id: u32| {
             r.players[0]
                 .app
@@ -616,13 +1173,23 @@ impl Rig<'_> {
             2,
         )?;
         if buttons.len() < 2 {
-            return Err(fail(step, format!("{} map has fewer than two buttons both games have", opts.map)));
+            return Err(fail(
+                step,
+                format!(
+                    "{} map has fewer than two buttons both games have",
+                    opts.map
+                ),
+            ));
         }
 
         // 1. The client's player presses a button: one press, everywhere.
         let (b1, b2) = (buttons[0].clone(), buttons[1].clone());
         let press = hlamp_check::world::press_output(&b1.class).unwrap();
-        let at = self.players[0].app.world().place_of(b1.id).unwrap_or([0.0; 3]);
+        let at = self.players[0]
+            .app
+            .world()
+            .place_of(b1.id)
+            .unwrap_or([0.0; 3]);
         self.put_client(step, [at[0] + 40.0, at[1], at[2] - 40.0], opts)?;
         let before = stats(self);
         self.players[1]
@@ -631,7 +1198,13 @@ impl Rig<'_> {
         self.until(
             step,
             opts.reply,
-            &|r| format!("the host never counted the client's press: client {:?}, host {:?}", stats(r).0, stats(r).1),
+            &|r| {
+                format!(
+                    "the host never counted the client's press: client {:?}, host {:?}",
+                    stats(r).0,
+                    stats(r).1
+                )
+            },
             &|r| state(r, b1.id).1.count >= 1,
         )?;
         self.run(step, Duration::from_secs(2))?;
@@ -702,7 +1275,8 @@ impl Rig<'_> {
         for d in doors.iter().take(4) {
             let h = self.winfo_all(0, d.id, step, opts.reply)?;
             let c = self.winfo_all(1, d.id, step, opts.reply)?;
-            if h.get("valid") == Some("1") && c.get("valid") == Some("1")
+            if h.get("valid") == Some("1")
+                && c.get("valid") == Some("1")
                 && h.get("door").is_some_and(|s| s.starts_with("closed"))
                 && c.get("door").is_some_and(|s| s.starts_with("closed"))
             {
@@ -710,15 +1284,30 @@ impl Rig<'_> {
                 break;
             }
         }
-        let (door, opens0) = opened.ok_or_else(|| fail(step, "no closed, named door both games have"))?;
-        let at = self.players[0].app.world().place_of(door.id).unwrap_or([0.0; 3]);
+        let (door, opens0) =
+            opened.ok_or_else(|| fail(step, "no closed, named door both games have"))?;
+        let at = self.players[0]
+            .app
+            .world()
+            .place_of(door.id)
+            .unwrap_or([0.0; 3]);
         self.put_client(step, [at[0] + 32.0, at[1] + 32.0, at[2]], opts)?;
         let before = stats(self);
-        self.players[1].app.command(&format!("ent_fire {} Open", door.name));
+        self.players[1]
+            .app
+            .command(&format!("ent_fire {} Open", door.name));
         self.until(
             step,
             Duration::from_secs(20),
-            &|r| format!("the host's door {} never opened: {:?}; client {:?}, host {:?}", door.name, state(r, door.id), stats(r).0, stats(r).1),
+            &|r| {
+                format!(
+                    "the host's door {} never opened: {:?}; client {:?}, host {:?}",
+                    door.name,
+                    state(r, door.id),
+                    stats(r).0,
+                    stats(r).1
+                )
+            },
             &|r| {
                 let s = state(r, door.id).1;
                 s.has(flags::OPEN) && !s.has(flags::MOVING) && s.rest.is_some()
@@ -733,7 +1322,10 @@ impl Rig<'_> {
         let requests = after.0.requests - before.0.requests;
         let applied = after.1.applied - before.1.applied;
         if requests != 1 || applied != 1 {
-            return Err(fail(step, format!("the door push was {requests} request(s), {applied} applied, not one")));
+            return Err(fail(
+                step,
+                format!("the door push was {requests} request(s), {applied} applied, not one"),
+            ));
         }
         if opens1 != opens0 + 1 {
             return Err(fail(
@@ -765,7 +1357,11 @@ impl Rig<'_> {
             if c.get("valid") != Some("1") {
                 continue;
             }
-            let p = self.players[0].app.world().place_of(t.id).unwrap_or([0.0; 3]);
+            let p = self.players[0]
+                .app
+                .world()
+                .place_of(t.id)
+                .unwrap_or([0.0; 3]);
             let before = stats(self);
             self.put_client(step, [p[0], p[1], p[2] - 40.0], opts)?;
             let end = Instant::now() + Duration::from_secs(4);
@@ -777,7 +1373,8 @@ impl Rig<'_> {
                 }
             }
         }
-        let (trig, before) = touched.ok_or_else(|| fail(step, "no trigger_once fired for the client's player"))?;
+        let (trig, before) =
+            touched.ok_or_else(|| fail(step, "no trigger_once fired for the client's player"))?;
         self.run(step, Duration::from_secs(2))?;
         let after = stats(self);
         let c = self.winfo_all(1, trig.id, step, opts.reply)?;
@@ -803,17 +1400,23 @@ impl Rig<'_> {
         // 5. Every door and button ends the same in both games.
         let mut compared = 0;
         for l in list.iter().filter(|l| {
-            hlamp_check::world::is_door(&l.class) || hlamp_check::world::press_output(&l.class).is_some()
+            hlamp_check::world::is_door(&l.class)
+                || hlamp_check::world::press_output(&l.class).is_some()
         }) {
             let h = self.winfo_all(0, l.id, step, opts.reply)?;
             let c = self.winfo_all(1, l.id, step, opts.reply)?;
             if h.get("valid") != c.get("valid") {
-                return Err(fail(step, format!("{} {} is in one game only", l.class, l.name)));
+                return Err(fail(
+                    step,
+                    format!("{} {} is in one game only", l.class, l.name),
+                ));
             }
             if hlamp_check::world::is_door(&l.class) {
                 let (hd, cd) = (h.get("door").unwrap_or("-"), c.get("door").unwrap_or("-"));
                 let ang = |t: &protocol::Tagged| {
-                    protocol::parse_transform(t.get("at").unwrap_or("none")).ok().flatten()
+                    protocol::parse_transform(t.get("at").unwrap_or("none"))
+                        .ok()
+                        .flatten()
                 };
                 let off = match (ang(&h), ang(&c)) {
                     (Some(a), Some(b)) => (0..3)
@@ -828,7 +1431,13 @@ impl Rig<'_> {
                 if !same || off > 3.0 {
                     return Err(fail(
                         step,
-                        format!("door {} {} differs: host {hd} at {:?}, client {cd} at {:?}", l.class, l.name, h.get("at"), c.get("at")),
+                        format!(
+                            "door {} {} differs: host {hd} at {:?}, client {cd} at {:?}",
+                            l.class,
+                            l.name,
+                            h.get("at"),
+                            c.get("at")
+                        ),
                     ));
                 }
             } else {
@@ -836,13 +1445,19 @@ impl Rig<'_> {
                 if c.get("count") != Some(&host_count.to_string()) {
                     return Err(fail(
                         step,
-                        format!("button {} counts {host_count} presses on the host, {:?} on the client", l.name, c.get("count")),
+                        format!(
+                            "button {} counts {host_count} presses on the host, {:?} on the client",
+                            l.name,
+                            c.get("count")
+                        ),
                     ));
                 }
             }
             compared += 1;
         }
-        said.push(format!("{compared} doors and buttons end the same in both games"));
+        said.push(format!(
+            "{compared} doors and buttons end the same in both games"
+        ));
 
         // Back where the client player started.
         self.players[1].app.command(&format!(
@@ -1013,9 +1628,8 @@ impl Rig<'_> {
             .pose
             .head
             .pos;
-        let dist = |a: [f32; 3], b: [f32; 3]| {
-            (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f32>().sqrt()
-        };
+        let dist =
+            |a: [f32; 3], b: [f32; 3]| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f32>().sqrt();
         // A prop both games have, well out of a press's reach of the client
         // player, that nothing has changed yet.
         let world = self.players[0].app.world().clone();
@@ -1051,7 +1665,12 @@ impl Rig<'_> {
                 .command(&format!("hlamp_whook {id} {out}"));
         }
         self.run(step, Duration::from_millis(500))?;
-        let stats = |r: &Rig| (r.players[1].app.world_stats(), r.players[0].app.world_stats());
+        let stats = |r: &Rig| {
+            (
+                r.players[1].app.world_stats(),
+                r.players[0].app.world_stats(),
+            )
+        };
         let ver = |r: &Rig| r.players[0].app.world().get(id).map_or(0, |e| e.ver);
 
         // 1. The client's own logic fires it: drift, nothing sent.
@@ -1470,6 +2089,14 @@ pub fn run<'a>(
     } else {
         None
     };
+    if opts.props {
+        let p = rig.check_props(opts)?;
+        rig.say(&p);
+        world = Some(match world {
+            Some(w) => format!("{w}; {p}"),
+            None => p,
+        });
+    }
     if opts.doors {
         let d = rig.check_doors(opts)?;
         rig.say(&d);

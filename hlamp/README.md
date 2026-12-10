@@ -584,6 +584,39 @@ a2_hideout`) adds, after that (or after step 3 without `--world`):
 5. Every door and button must end the same in both games: the same door
    state, angles within 3 degrees, the same press count.
 
+**`--props`** (HM-31; a map with many props: `--map
+a2_quarantine_entrance`) adds, after `--world`'s steps (or after step 3),
+checks of physics props, standing in for the hands with the addon's check
+commands (`hlamp_wgrab`, `hlamp_wthrow`, `hlamp_wpush`, `hlamp_wbreak`).
+Props are taken from those both games have at the same place, nearest
+the client player first (maps keep some in rooms nobody can reach);
+breakables only for step 5. "The same in both" means the two games have it
+within 0.1 units (and degrees) of each other and within 1 unit of the rest
+(a rest taken while a prop still crept may relax a little, alike in both).
+Each step waits up to 8 seconds after the rest for that.
+
+1. The client player is put next to a prop (trying each side) and picks it
+   up: the host's world must make the client its owner. The player steps
+   back (a body is solid only in its own game, so a prop resting against it
+   would rest differently in the other) and the prop is thrown
+   (`hlamp_wthrow <id> 0 250 220`): it must fly at least 8 units, the host's
+   game must play it back, the host's world must take it back with the
+   client's rest, and it must rest the same in both.
+2. A prop more than 300 units from the client is knocked in the host's game
+   (`hlamp_wpush`): the client's game must play it back and it must rest the
+   same in both.
+3. Both games pick up one prop at the same moment: exactly one claim is
+   lost, the winner's game has it (`mode=mine`), the loser's has dropped it
+   and follows (`mode=player`, frozen); dropped, it rests the same in both.
+4. 20 props far from the client are knocked at once in the host's game (one
+   packet): all must rest the same in both games.
+5. A breakable next to the client player is broken by it (`hlamp_wbreak
+   <id> player`): the host's world must mark it broken or removed and the
+   host's game must lose it.
+
+Measured results are in `docs/research/puzzles-and-physics.md` ("As built
+(HM-31)").
+
 If a player turns during a dump, the dump is taken again once it stands
 still, up to 5 times. (Watch mode games ignore the tester's mouse and keyboard
 since HM-24, so this should now be rare.)
@@ -591,7 +624,8 @@ Both games are then closed, the addon taken out, and the tool checks that no
 copy of the game is left and the addon folder is gone. It prints PASS or
 FAIL; exit code 0, 1, or 2 for a setup problem. Other options: `--moves N`
 (default 3), `--world`, `--doors`, `--map`, `--game-dir`, `--addon`, `--port N` (the host's; the
-client's is N+1), `--show`, `--quiet`, `--keep-addon`, `--net NET`.
+client's is N+1), `--show`, `--quiet`, `--keep-addon`, `--net NET`,
+`--props`.
 
 **A bad network (`--net`).** Both checks run over a perfect loopback by
 default. `--net bad` runs the session over a simulated poor connection

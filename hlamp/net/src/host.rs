@@ -31,7 +31,8 @@ use crate::msg::{
     clip_name, hello_protocol, Message, Pose, LIST_PART, MAX_MOTION, MAX_PLAYERS, PROTOCOL,
 };
 use crate::transport::{PeerId, Reliability, Transport, TransportEvent};
-use crate::world::{Action, EntState, Listed, MatchReport, QTransform, Spawn, World};
+use crate::props;
+use crate::world::{Action, EntState, Listed, MatchReport, Moving, QTransform, Spawn, World};
 
 /// How often the host times each client's round trip.
 pub const PING_EVERY: Duration = Duration::from_secs(1);
@@ -70,6 +71,15 @@ pub enum HostEvent {
         slot: u8,
         report: MatchReport,
     },
+    /// Where the props a client's game simulates are (HM-31): only samples
+    /// from each prop's owner under its current epoch, already passed on to
+    /// everyone else as motion. `tick` is the host's clock (ms) when they
+    /// came.
+    OwnerMotion {
+        slot: u8,
+        tick: u32,
+        list: Vec<Moving>,
+    },
 }
 
 struct Slot {
@@ -98,7 +108,14 @@ pub struct Host<T: Transport> {
     ping_id: u32,
     next_ping: Instant,
     world: World,
+    /// The newest motion tick: the host's clock in milliseconds since
+    /// `started`, always going up.
     tick: u32,
+    started: Instant,
+    /// Per slot, the newest owner-motion sequence number taken.
+    owner_seq: [Option<u32>; MAX_PLAYERS],
+    /// Owner samples dropped: not the owner, or an old epoch (HM-31).
+    stale_motion: u64,
     /// Requests dropped because they were for another map generation.
     stale_requests: u64,
 }
@@ -135,6 +152,9 @@ impl<T: Transport> Host<T> {
                 w
             },
             tick: 0,
+            started: Instant::now(),
+            owner_seq: [None; MAX_PLAYERS],
+            stale_motion: 0,
             stale_requests: 0,
         }
     }
@@ -155,6 +175,24 @@ impl<T: Transport> Host<T> {
     /// Requests dropped so far because they named another map generation.
     pub fn stale_requests(&self) -> u64 {
         self.stale_requests
+    }
+
+    /// Owner samples dropped so far: from a game that doesn't own the prop,
+    /// or under an older epoch (HM-31).
+    pub fn stale_motion(&self) -> u64 {
+        self.stale_motion
+    }
+
+    /// The host's clock for motion: milliseconds since the host started,
+    /// always newer than the last tick.
+    fn next_tick(&mut self) -> u32 {
+        let ms = self.started.elapsed().as_millis().min(u32::MAX as u128) as u32;
+        self.tick = if newer(ms, self.tick) {
+            ms
+        } else {
+            self.tick.wrapping_add(1)
+        };
+        self.tick
     }
 
     /// The host's game loaded a map (a new one, a level change or a reload
@@ -244,24 +282,37 @@ impl<T: Transport> Host<T> {
         id
     }
 
-    /// Where moving entities are now in the host's game: one host tick,
-    /// sent unreliable in batches (newest wins on every client).
-    pub fn send_motion(&mut self, list: &[(u32, QTransform)]) {
+    /// Where moving entities are now in the host's game: one host tick (the
+    /// host's clock), sent unreliable in batches (newest wins on every
+    /// client).
+    pub fn send_motion(&mut self, list: &[Moving]) {
+        self.motion_to(None, list);
+    }
+
+    /// Sends motion to everyone but `except` (the owner a sample came from).
+    fn motion_to(&mut self, except: Option<PeerId>, list: &[Moving]) -> u32 {
+        let tick = self.next_tick();
         if list.is_empty() {
-            return;
+            return tick;
         }
-        self.tick = self.tick.wrapping_add(1);
-        for (id, at) in list {
-            self.world.set_motion(*id, self.tick, *at);
+        for m in list {
+            self.world.set_motion(tick, *m);
         }
         for chunk in list.chunks(MAX_MOTION) {
             let m = Message::Motion {
                 gen: self.world.gen(),
-                tick: self.tick,
+                tick,
                 list: chunk.to_vec(),
             };
-            self.broadcast(None, &m, Reliability::Unreliable);
+            self.broadcast(except, &m, Reliability::Unreliable);
         }
+        tick
+    }
+
+    /// A prop came to rest (HM-31): its motion is forgotten, so a newcomer
+    /// gets the rest, not an old sample.
+    pub fn clear_motion(&mut self, id: u32) {
+        self.world.clear_motion(id);
     }
 
     /// The host reached a checkpoint: everyone is told (reliable).
@@ -324,17 +375,12 @@ impl<T: Transport> Host<T> {
                 cp: cp.clone(),
             });
         }
-        let motion: Vec<(u32, (u32, QTransform))> = self
-            .world
-            .motion()
-            .iter()
-            .map(|(id, m)| (*id, *m))
-            .collect();
+        let motion: Vec<(u32, Moving)> = self.world.motion().values().copied().collect();
         for chunk in motion.chunks(MAX_MOTION) {
             // Each entity's own tick is kept: send them one tick at a time.
-            let mut by_tick: BTreeMap<u32, Vec<(u32, QTransform)>> = BTreeMap::new();
-            for (id, (tick, at)) in chunk {
-                by_tick.entry(*tick).or_default().push((*id, *at));
+            let mut by_tick: BTreeMap<u32, Vec<Moving>> = BTreeMap::new();
+            for (tick, m) in chunk {
+                by_tick.entry(*tick).or_default().push(*m);
             }
             for (tick, list) in by_tick {
                 out.push(Message::Motion { gen, tick, list });
@@ -518,6 +564,32 @@ impl<T: Transport> Host<T> {
                     out.push(HostEvent::Match { slot, report });
                 }
             }
+            Ok(Message::OwnerMotion { gen, seq, list }) => {
+                if gen != self.world.gen() {
+                    return;
+                }
+                let i = slot as usize;
+                if self.owner_seq[i].is_some_and(|old| !newer(seq, old)) {
+                    return; // late or repeated
+                }
+                self.owner_seq[i] = Some(seq);
+                let mut ok = Vec::with_capacity(list.len());
+                for m in list {
+                    if props::takes_motion(&self.world.state_of(m.id), slot, m.epoch) {
+                        ok.push(m);
+                    } else {
+                        self.stale_motion += 1;
+                    }
+                }
+                if !ok.is_empty() {
+                    let tick = self.motion_to(Some(peer), &ok);
+                    out.push(HostEvent::OwnerMotion {
+                        slot,
+                        tick,
+                        list: ok,
+                    });
+                }
+            }
             Ok(Message::Pong { id }) => {
                 if let Some((want, sent)) = self.ping_sent.get(&peer).copied() {
                     if want == id {
@@ -626,6 +698,7 @@ impl<T: Transport> Host<T> {
         self.broadcast(None, &Message::Left { slot }, Reliability::Reliable);
         self.slots[slot as usize] = None;
         self.pings[slot as usize] = None;
+        self.owner_seq[slot as usize] = None;
         self.ping_sent.remove(&peer);
         self.transport.disconnect(peer);
         out.push(HostEvent::Left { slot });

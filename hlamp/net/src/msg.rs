@@ -11,11 +11,13 @@
 
 use std::fmt;
 
-use crate::world::{Action, Checkpoint, EntState, Listed, MatchReport, QTransform, Spawn};
+use crate::world::{
+    Action, Checkpoint, EntState, Hold, Listed, MatchReport, Moving, QTransform, Spawn,
+};
 
 /// Session protocol version. A host refuses a hello carrying any other one.
 /// Bump it whenever the encoding of any message changes.
-pub const PROTOCOL: u16 = 5;
+pub const PROTOCOL: u16 = 6;
 
 /// Slots 0..MAX_PLAYERS. Slot 0 is always the host's own player.
 pub const MAX_PLAYERS: usize = 16;
@@ -41,10 +43,12 @@ const T_WREQUEST: u8 = 15;
 const T_WMATCH: u8 = 16;
 const T_WCHECKPOINT: u8 = 17;
 const T_WRESTATE: u8 = 18;
+const T_WOWNMOTION: u8 = 19;
 
 /// Most entities in one motion message, so it stays one unreliable packet
-/// under Steam's 1,200-byte limit (22 bytes each).
-pub const MAX_MOTION: usize = 48;
+/// under Steam's 1,200-byte limit (30 bytes each: id, epoch, transform,
+/// velocity).
+pub const MAX_MOTION: usize = 32;
 
 /// Most entities in one part of the load-time list (each at most about 150
 /// bytes, so a part stays well under the transports' limits).
@@ -146,10 +150,21 @@ pub enum Message {
     },
     /// Host to everyone (unreliable, newest wins): where moving entities
     /// are at host tick `tick`.
+    /// `tick` is the host's clock in milliseconds (HM-31), so a client
+    /// can play the samples back at the pace they were taken.
     Motion {
         gen: u32,
         tick: u32,
-        list: Vec<(u32, QTransform)>,
+        list: Vec<Moving>,
+    },
+    /// Client to host (unreliable, newest `seq` wins): where the props this
+    /// client's game simulates are (HM-31). The host takes a sample only
+    /// from the prop's owner and under its current epoch, and passes it on
+    /// to everyone else as motion.
+    OwnerMotion {
+        gen: u32,
+        seq: u32,
+        list: Vec<Moving>,
     },
     /// Client to host (reliable): please do this to an entity. `ver` is the
     /// version of the host's state the client had for it when its player
@@ -282,7 +297,9 @@ impl W {
         let has = (s.health.is_some() as u8)
             | ((s.rest.is_some() as u8) << 1)
             | ((s.spawn.is_some() as u8) << 2)
-            | (((s.count != 0) as u8) << 3);
+            | (((s.count != 0) as u8) << 3)
+            | (((s.epoch != 0) as u8) << 4)
+            | ((s.hold.is_some() as u8) << 5);
         self.u8(has);
         if let Some(h) = s.health {
             self.i32(h);
@@ -299,6 +316,28 @@ impl W {
         }
         if s.count != 0 {
             self.u32(s.count);
+        }
+        if s.epoch != 0 {
+            self.u16(s.epoch);
+        }
+        if let Some(h) = &s.hold {
+            self.hold(h);
+        }
+    }
+    fn hold(&mut self, h: &Hold) {
+        self.u8(h.hand);
+        self.qt(&h.off);
+    }
+    fn moving(&mut self, list: &[Moving]) {
+        let list = &list[..list.len().min(255)];
+        self.u8(list.len() as u8);
+        for m in list {
+            self.u32(m.id);
+            self.u16(m.epoch);
+            self.qt(&m.at);
+            for v in m.vel {
+                self.u16(v as u16);
+            }
         }
     }
 }
@@ -376,6 +415,8 @@ impl<'a> R<'a> {
             None
         };
         let count = if has & 8 != 0 { self.u32()? } else { 0 };
+        let epoch = if has & 16 != 0 { self.u16()? } else { 0 };
+        let hold = if has & 32 != 0 { Some(self.hold()?) } else { None };
         Ok(EntState {
             flags,
             owner,
@@ -383,7 +424,28 @@ impl<'a> R<'a> {
             rest,
             spawn,
             count,
+            epoch,
+            hold,
         })
+    }
+    fn hold(&mut self) -> Result<Hold, DecodeError> {
+        Ok(Hold {
+            hand: self.u8()?,
+            off: self.qt()?,
+        })
+    }
+    fn moving(&mut self) -> Result<Vec<Moving>, DecodeError> {
+        let n = self.u8()? as usize;
+        let mut list = Vec::with_capacity(n);
+        for _ in 0..n {
+            list.push(Moving {
+                id: self.u32()?,
+                epoch: self.u16()?,
+                at: self.qt()?,
+                vel: [self.u16()? as i16, self.u16()? as i16, self.u16()? as i16],
+            });
+        }
+        Ok(list)
     }
 }
 
@@ -504,12 +566,13 @@ impl Message {
                 w.u8(T_WMOTION);
                 w.u32(*gen);
                 w.u32(*tick);
-                let list = &list[..list.len().min(255)];
-                w.u8(list.len() as u8);
-                for (id, t) in list {
-                    w.u32(*id);
-                    w.qt(t);
-                }
+                w.moving(list);
+            }
+            Message::OwnerMotion { gen, seq, list } => {
+                w.u8(T_WOWNMOTION);
+                w.u32(*gen);
+                w.u32(*seq);
+                w.moving(list);
             }
             Message::Request {
                 gen,
@@ -530,6 +593,26 @@ impl Message {
                     Action::Damage(n) => {
                         w.u8(2);
                         w.i32(*n);
+                    }
+                    Action::Claim(e) => {
+                        w.u8(3);
+                        w.u16(*e);
+                    }
+                    Action::Rest(e, at) => {
+                        w.u8(4);
+                        w.u16(*e);
+                        w.qt(at);
+                    }
+                    Action::Hold(e, h) => {
+                        w.u8(5);
+                        w.u16(*e);
+                        match h {
+                            Some(h) => {
+                                w.u8(1);
+                                w.hold(h);
+                            }
+                            None => w.u8(0),
+                        }
                     }
                 }
             }
@@ -667,16 +750,16 @@ impl Message {
                 ver: r.u32()?,
                 state: r.state()?,
             },
-            T_WMOTION => {
-                let gen = r.u32()?;
-                let tick = r.u32()?;
-                let n = r.u8()? as usize;
-                let mut list = Vec::with_capacity(n);
-                for _ in 0..n {
-                    list.push((r.u32()?, r.qt()?));
-                }
-                Message::Motion { gen, tick, list }
-            }
+            T_WMOTION => Message::Motion {
+                gen: r.u32()?,
+                tick: r.u32()?,
+                list: r.moving()?,
+            },
+            T_WOWNMOTION => Message::OwnerMotion {
+                gen: r.u32()?,
+                seq: r.u32()?,
+                list: r.moving()?,
+            },
             T_WREQUEST => {
                 let gen = r.u32()?;
                 let id = r.u32()?;
@@ -685,6 +768,16 @@ impl Message {
                     0 => Action::Remove,
                     1 => Action::Event(r.str()?),
                     2 => Action::Damage(r.i32()?),
+                    3 => Action::Claim(r.u16()?),
+                    4 => Action::Rest(r.u16()?, r.qt()?),
+                    5 => {
+                        let e = r.u16()?;
+                        let h = match r.u8()? {
+                            0 => None,
+                            _ => Some(r.hold()?),
+                        };
+                        Action::Hold(e, h)
+                    }
                     t => return Err(DecodeError::UnknownTag(t)),
                 };
                 Message::Request {
@@ -816,6 +909,17 @@ mod tests {
                 template: "template_room_headcrab".into(),
             }),
             count: 7,
+            epoch: 65535,
+            hold: Some(Hold {
+                hand: 1,
+                off: qt(-3),
+            }),
+        };
+        let mv = |i: u32| Moving {
+            id: i,
+            epoch: i as u16,
+            at: qt(i as i32),
+            vel: [i as i16, -(i as i16), i16::MIN],
         };
         vec![
             Message::WorldList {
@@ -852,7 +956,36 @@ mod tests {
             Message::Motion {
                 gen: 2,
                 tick: 44,
-                list: (0..MAX_MOTION as u32).map(|i| (i, qt(i as i32))).collect(),
+                list: (0..MAX_MOTION as u32).map(mv).collect(),
+            },
+            Message::OwnerMotion {
+                gen: 2,
+                seq: u32::MAX,
+                list: vec![mv(3), mv(70000)],
+            },
+            Message::Request {
+                gen: 2,
+                id: 5,
+                ver: 1,
+                action: Action::Claim(65535),
+            },
+            Message::Request {
+                gen: 2,
+                id: 5,
+                ver: 1,
+                action: Action::Rest(4, qt(9)),
+            },
+            Message::Request {
+                gen: 2,
+                id: 5,
+                ver: 1,
+                action: Action::Hold(4, Some(Hold { hand: 0, off: qt(2) })),
+            },
+            Message::Request {
+                gen: 2,
+                id: 5,
+                ver: 1,
+                action: Action::Hold(0, None),
             },
             Message::Request {
                 gen: 2,
@@ -908,7 +1041,14 @@ mod tests {
         let m = Message::Motion {
             gen: 1,
             tick: 1,
-            list: (0..MAX_MOTION as u32).map(|i| (i, qt(1))).collect(),
+            list: (0..MAX_MOTION as u32)
+                .map(|i| Moving {
+                    id: i,
+                    epoch: 9,
+                    at: qt(1),
+                    vel: [-300, 2, 1999],
+                })
+                .collect(),
         };
         assert!(m.encode().len() <= 1100, "{} bytes", m.encode().len());
     }

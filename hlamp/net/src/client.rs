@@ -11,9 +11,9 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use crate::msg::{Message, Pose, PROTOCOL};
+use crate::msg::{Message, Pose, MAX_MOTION, PROTOCOL};
 use crate::transport::{Reliability, Transport, TransportEvent, HOST_PEER};
-use crate::world::{Action, Applied, Checkpoint, EntState, MatchReport, QTransform, World};
+use crate::world::{Action, Applied, Checkpoint, EntState, MatchReport, Moving, World};
 
 /// Another player as this client knows them.
 #[derive(Clone, Debug, PartialEq)]
@@ -60,8 +60,9 @@ pub enum ClientEvent {
         id: u32,
         state: EntState,
     },
-    /// Newer positions for these entities.
-    Motion(Vec<(u32, QTransform)>),
+    /// Newer positions for these entities, taken at `tick` on the host's
+    /// clock (ms).
+    Motion { tick: u32, list: Vec<Moving> },
     /// A newer checkpoint.
     Checkpoint(Checkpoint),
     /// The host turned us away; it closes the connection next.
@@ -87,6 +88,8 @@ pub struct Client<T: Transport> {
     world: World,
     /// World messages dropped as stale or from another generation.
     dropped_world: u64,
+    /// The sequence number of our last owner-motion message.
+    owner_seq: u32,
 }
 
 impl<T: Transport> Client<T> {
@@ -105,6 +108,7 @@ impl<T: Transport> Client<T> {
             pings: BTreeMap::new(),
             world: World::new(),
             dropped_world: 0,
+            owner_seq: 0,
         }
     }
 
@@ -134,6 +138,22 @@ impl<T: Transport> Client<T> {
         let _ = self
             .transport
             .send(HOST_PEER, &msg.encode(), Reliability::Reliable);
+    }
+
+    /// Where the props our game simulates are (HM-31), unreliable: the
+    /// host takes each only while we own it under that epoch.
+    pub fn send_owner_motion(&mut self, list: &[Moving]) {
+        for chunk in list.chunks(MAX_MOTION) {
+            self.owner_seq = self.owner_seq.wrapping_add(1);
+            let msg = Message::OwnerMotion {
+                gen: self.world.gen(),
+                seq: self.owner_seq,
+                list: chunk.to_vec(),
+            };
+            let _ = self
+                .transport
+                .send(HOST_PEER, &msg.encode(), Reliability::Unreliable);
+        }
     }
 
     /// Tells the host how matching its list went.
@@ -315,14 +335,14 @@ impl<T: Transport> Client<T> {
             }
             Message::Motion { gen, tick, list } => {
                 let mut new = Vec::new();
-                for (id, at) in list {
-                    let a = self.world.apply_motion(gen, tick, id, at);
+                for m in list {
+                    let a = self.world.apply_motion(gen, tick, m);
                     if self.counted(a) {
-                        new.push((id, at));
+                        new.push(m);
                     }
                 }
                 if !new.is_empty() {
-                    out.push(ClientEvent::Motion(new));
+                    out.push(ClientEvent::Motion { tick, list: new });
                 }
             }
             Message::Restate {
@@ -360,6 +380,7 @@ impl<T: Transport> Client<T> {
             | Message::Bye
             | Message::Pong { .. }
             | Message::Request { .. }
+            | Message::OwnerMotion { .. }
             | Message::Match { .. } => {}
         }
     }

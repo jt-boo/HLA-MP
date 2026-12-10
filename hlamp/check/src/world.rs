@@ -123,6 +123,41 @@ impl Cause {
     }
 }
 
+/// One prop's sample in a `WMOVE` line (HM-31).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sample {
+    pub id: u32,
+    pub at: Transform,
+    /// Units a second.
+    pub vel: [f32; 3],
+    /// Held or thrown: sent 30 a second rather than 10.
+    pub fast: bool,
+}
+
+fn sample(part: &str) -> Result<Sample, String> {
+    let (id, rest) = part
+        .split_once(':')
+        .ok_or_else(|| format!("WMOVE part {part:?} has no ':'"))?;
+    let id: u32 = id.parse().map_err(|_| format!("WMOVE id {id:?}"))?;
+    let nums: Vec<&str> = rest.split(',').collect();
+    if !matches!(nums.len(), 6 | 9 | 10) {
+        return Err(format!("WMOVE part {part:?}: 6, 9 or 10 numbers"));
+    }
+    let at = parse_transform(&nums[..6].join(","))?.ok_or("WMOVE transform is none")?;
+    let mut vel = [0.0f32; 3];
+    if nums.len() >= 9 {
+        for (k, v) in vel.iter_mut().enumerate() {
+            *v = nums[6 + k]
+                .parse()
+                .ok()
+                .filter(|x: &f32| x.is_finite())
+                .ok_or_else(|| format!("WMOVE velocity {part:?}"))?;
+        }
+    }
+    let fast = nums.len() == 10 && nums[9] == "1";
+    Ok(Sample { id, at, vel, fast })
+}
+
 /// What the addon reports about a listed entity.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Report {
@@ -143,9 +178,20 @@ pub enum Report {
         at: Option<Transform>,
         by: Cause,
     },
-    /// `WMOVE list=<id>:<x,y,z,p,y,r>|...`: where moving entities are (the
-    /// host only).
-    Move(Vec<(u32, Transform)>),
+    /// `WMOVE list=<id>:<x,y,z,p,y,r>[,<vx,vy,vz>,<fast>]|...`: where the
+    /// props this game simulates are, with the velocity the addon measured
+    /// between its own consecutive looks, and whether the prop is held or
+    /// thrown (sent 30 a second) (HM-31).
+    Move(Vec<Sample>),
+    /// `WCLAIM id=<id>` (HM-31): this game's player picked up, pulled or
+    /// pushed a prop, and this game simulates it from now on (the app asks
+    /// the host).
+    Claim(u32),
+    /// `WREST id=<id> at=<t>` (HM-31): a prop this game simulates settled.
+    Rest(u32, Transform),
+    /// `WHOLD id=<id> hand=<0|1|-> at=<t|none>` (HM-31): this game's player
+    /// holds the prop in that hand (VR), or let go of it (`-`).
+    Hold(u32, Option<(u8, Transform)>),
     /// `WSPAWN n=<n> i=<index> class=<c> name=<name|-> model=<m|-> at=<t>`:
     /// the host's game made a shared entity after the map loaded.
     Spawn {
@@ -174,17 +220,28 @@ impl Report {
                 at: parse_transform(field(t, "at")?)?,
                 by: Cause::from_tagged(t),
             },
-            "WMOVE" => {
-                let mut list = Vec::new();
-                for part in field(t, "list")?.split('|').filter(|p| !p.is_empty()) {
-                    let (id, tr) = part
-                        .split_once(':')
-                        .ok_or_else(|| format!("WMOVE part {part:?} has no ':'"))?;
-                    let id: u32 = id.parse().map_err(|_| format!("WMOVE id {id:?}"))?;
-                    let tr = parse_transform(tr)?.ok_or("WMOVE transform is none")?;
-                    list.push((id, tr));
+            "WMOVE" => Report::Move(
+                field(t, "list")?
+                    .split('|')
+                    .filter(|p| !p.is_empty())
+                    .map(sample)
+                    .collect::<Result<_, _>>()?,
+            ),
+            "WCLAIM" => Report::Claim(num(t, "id")?),
+            "WREST" => Report::Rest(
+                num(t, "id")?,
+                parse_transform(field(t, "at")?)?.ok_or("WREST at is none")?,
+            ),
+            "WHOLD" => {
+                let id = num(t, "id")?;
+                match field(t, "hand")? {
+                    "-" => Report::Hold(id, None),
+                    h => {
+                        let hand: u8 = h.parse().map_err(|_| format!("WHOLD hand {h:?}"))?;
+                        let at = parse_transform(field(t, "at")?)?.ok_or("WHOLD at is none")?;
+                        Report::Hold(id, Some((hand.min(1), at)))
+                    }
                 }
-                Report::Move(list)
             }
             "WSPAWN" => {
                 let model = field(t, "model")?;
@@ -321,12 +378,62 @@ fn transform_args(t: &QTransform) -> String {
     )
 }
 
-/// `hlamp_wmove <id> <x y z pitch yaw roll>`: one command per entity (all
-/// joined with `;` into one packet by the caller).
-pub fn move_commands(list: &[(u32, QTransform)]) -> Vec<String> {
+/// `hlamp_wmove <id> <x y z pitch yaw roll> <vx vy vz>`: where another
+/// game has a prop now, and how fast it goes (kept for a hand-over). One
+/// command per prop (all joined with `;` into one packet by the caller).
+pub fn move_commands(list: &[(u32, Transform, [f32; 3])]) -> Vec<String> {
     list.iter()
-        .map(|(id, t)| format!("hlamp_wmove {id} {}", transform_args(t)))
+        .map(|(id, t, v)| {
+            format!(
+                "hlamp_wmove {id} {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} {:.0} {:.0} {:.0}",
+                t.pos[0], t.pos[1], t.pos[2], t.ang[0], t.ang[1], t.ang[2], v[0], v[1], v[2]
+            )
+        })
         .collect()
+}
+
+/// Who simulates a prop, as one game sees it (HM-31).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// This game: it reports the prop's moves and its rest.
+    Mine,
+    /// The host's game (a client's view of a prop nobody holds): resting
+    /// here with motion on, frozen and following while the host moves it.
+    Host,
+    /// Another player's game: frozen here and following that game.
+    Player,
+}
+
+impl Mode {
+    pub fn word(self) -> &'static str {
+        match self {
+            Mode::Mine => "mine",
+            Mode::Host => "host",
+            Mode::Player => "player",
+        }
+    }
+}
+
+/// `hlamp_wown <id> <mine|host|player> [x y z pitch yaw roll]` (HM-31): who
+/// simulates the prop now, and where it rests once it settled (set exactly,
+/// in every game).
+pub fn own_command(id: u32, mode: Mode, rest: Option<&QTransform>) -> String {
+    match rest {
+        Some(r) => format!("hlamp_wown {id} {} {}", mode.word(), transform_args(r)),
+        None => format!("hlamp_wown {id} {}", mode.word()),
+    }
+}
+
+/// `hlamp_wride <id> <slot> <hand> <x y z pitch yaw roll>` or `hlamp_wride
+/// <id> -` (HM-31): a prop held by another player rides that player's
+/// avatar hand at this place in it, or stops riding.
+pub fn ride_command(id: u32, ride: Option<(u8, u8, &QTransform)>) -> String {
+    match ride {
+        Some((slot, hand, off)) => {
+            format!("hlamp_wride {id} {slot} {hand} {}", transform_args(off))
+        }
+        None => format!("hlamp_wride {id} -"),
+    }
 }
 
 fn word(s: &str) -> String {
@@ -366,7 +473,7 @@ pub fn spawned_id_command(n: u32, id: u32) -> String {
 /// app applies a client's request to its own game. Not a replay: the result
 /// is reported like any change, and goes to everyone. `slot` is the asking
 /// player's: for a touch the addon checks that player's avatar is inside
-/// the trigger (HM-30).
+/// the trigger (HM-30). Empty for prop ownership actions (HM-31).
 pub fn do_command(id: u32, action: &Action, slot: Option<u8>) -> String {
     match action {
         Action::Remove => format!("hlamp_wdo {id} remove"),
@@ -375,6 +482,9 @@ pub fn do_command(id: u32, action: &Action, slot: Option<u8>) -> String {
             None => format!("hlamp_wdo {id} fire {}", word(out)),
         },
         Action::Damage(n) => format!("hlamp_wdo {id} damage {n}"),
+        // Prop ownership (HM-31) is the host app's business: its game is
+        // told with `hlamp_wown` and `hlamp_wride`, never `hlamp_wdo`.
+        Action::Claim(_) | Action::Rest(..) | Action::Hold(..) => String::new(),
     }
 }
 
@@ -458,12 +568,27 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        match r("HLAMP 3 WMOVE list=1:1.00,2.00,3.00,0.00,90.00,0.00|2:0,0,0,0,0,0").unwrap() {
+        match r("HLAMP 3 WMOVE list=1:1.00,2.00,3.00,0.00,90.00,0.00|2:0,0,0,0,0,0,5,-6,7.5,1")
+            .unwrap()
+        {
             Report::Move(l) => {
                 assert_eq!(l.len(), 2);
-                assert_eq!(l[0].0, 1);
-                assert_eq!(l[0].1.ang[1], 90.0);
+                assert_eq!(l[0].id, 1);
+                assert_eq!(l[0].at.ang[1], 90.0);
+                assert_eq!((l[0].vel, l[0].fast), ([0.0; 3], false));
+                assert_eq!((l[1].vel, l[1].fast), ([5.0, -6.0, 7.5], true));
             }
+            other => panic!("{other:?}"),
+        }
+        assert!(Report::from_tagged(&parse("HLAMP 3 WMOVE list=1:1,2,3,4,5,6,7").unwrap()).is_err());
+        assert_eq!(r("HLAMP 3 WCLAIM id=7"), Some(Report::Claim(7)));
+        match r("HLAMP 3 WREST id=7 at=1,2,3,4,5,6").unwrap() {
+            Report::Rest(7, t) => assert_eq!(t.pos, [1.0, 2.0, 3.0]),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(r("HLAMP 3 WHOLD id=7 hand=- at=none"), Some(Report::Hold(7, None)));
+        match r("HLAMP 3 WHOLD id=7 hand=1 at=1,2,3,4,5,6").unwrap() {
+            Report::Hold(7, Some((1, t))) => assert_eq!(t.ang, [4.0, 5.0, 6.0]),
             other => panic!("{other:?}"),
         }
         match r("HLAMP 3 WSPAWN n=990 i=991 class=npc_headcrab name=- model=- at=1,2,3,0,0,0")
@@ -502,15 +627,15 @@ mod tests {
             pos: [1, -33, 0],
             ang: [-1, 18000, 4550],
         };
-        let c = move_commands(&[(7, q)]);
+        let c = vec![own_command(7, Mode::Host, Some(&q))];
         assert_eq!(
             c,
-            vec!["hlamp_wmove 7 0.03125 -1.03125 0 -0.01 180 45.5".to_string()]
+            vec!["hlamp_wown 7 host 0.03125 -1.03125 0 -0.01 180 45.5".to_string()]
         );
         // What the game is told quantises back to the same numbers.
         let words: Vec<f32> = c[0]
             .split_whitespace()
-            .skip(2)
+            .skip(3)
             .map(|w| w.parse().unwrap())
             .collect();
         let t = Transform {
@@ -518,6 +643,21 @@ mod tests {
             ang: [words[3], words[4], words[5]],
         };
         assert_eq!(QTransform::from_transform(&t), q);
+        assert_eq!(own_command(7, Mode::Player, None), "hlamp_wown 7 player");
+        assert_eq!(ride_command(7, None), "hlamp_wride 7 -");
+        assert_eq!(
+            ride_command(7, Some((2, 1, &q))),
+            "hlamp_wride 7 2 1 0.03125 -1.03125 0 -0.01 180 45.5"
+        );
+        let m = move_commands(&[(
+            4,
+            Transform {
+                pos: [1.004, -2.5, 3.0],
+                ang: [0.0, 90.0, -45.126],
+            },
+            [120.4, -3.6, 0.0],
+        )]);
+        assert_eq!(m, vec!["hlamp_wmove 4 1.00 -2.50 3.00 0.00 90.00 -45.13 120 -4 0"]);
     }
 
     #[test]

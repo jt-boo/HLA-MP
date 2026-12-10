@@ -71,6 +71,12 @@ problem. Both games are closed and the addon taken out afterwards.
                    both games at once, a door opened and a trigger touched by
                    the client's player, and every door and button the same
                    in both games at the end
+  --props          also check physics props (HM-31; use a map with many:
+                   --map a2_quarantine_entrance): a prop the client's player
+                   picks up and throws, one knocked in the host's game, one
+                   both games pick up at once, 20 knocked at once, and a
+                   breakable the client's player breaks; each must end at
+                   the same rest in both games
   --bots N         bots that join afterwards (0 to 13, default 2)
   --map NAME       the map to load (default: a1_intro_world)
   --setpos CMD     the command that moves a player, before X Y Z
@@ -436,6 +442,7 @@ fn pair(argv: &[String]) -> ExitCode {
                 "--map" => opts.map = value("--map")?,
                 "--world" => opts.world = true,
                 "--doors" => opts.doors = true,
+                "--props" => opts.props = true,
                 "--setpos" => opts.setpos = value("--setpos")?,
                 "--game-dir" => game_dir = value("--game-dir")?.into(),
                 "--addon" => addon_dir = value("--addon")?.into(),

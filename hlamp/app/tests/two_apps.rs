@@ -62,7 +62,7 @@ impl FakeGame {
                     "ent_create" if cmd.contains("hlamp_main") => {
                         let map = s.map.clone()?;
                         s.running = true;
-                        Some(vec![format!("HLAMP 3 HELLO version=0.5.0 map={map}")])
+                        Some(vec![format!("HLAMP 3 HELLO version=0.6.0 map={map}")])
                     }
                     "hlamp_ping" if s.running => {
                         let map = s.map.clone().unwrap_or_default();
@@ -337,7 +337,7 @@ fn the_client_loads_the_hosts_map_and_follows_it() {
     }
     a.fake.print("Player has joined the game").unwrap();
     a.fake
-        .print("HLAMP 3 HELLO version=0.5.0 map=a2_hideout")
+        .print("HLAMP 3 HELLO version=0.6.0 map=a2_hideout")
         .unwrap();
     wait_until("client follows", || {
         b.map().as_deref() == Some("a2_hideout")

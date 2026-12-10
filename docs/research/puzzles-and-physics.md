@@ -295,6 +295,61 @@ which are moving; it reads 0 for all of them, p1, p3.)
 - **Only moving props are sent.** At rest nothing moves; 125 props a frame
   would still cost only about 0.25 ms to read and move.
 
+## As built (HM-31)
+
+HM-31 built the physics design the tester asked for: whoever holds a prop
+moves it, and its rest is the truth. The rules are in
+`docs/projects/P-1.md` ("Physics props"); the code is `hlamp_net::props`
+(ownership, epochs, playback, the send budget), `app/src/world.rs` (the
+app's part) and the addon's "Physics props" section (`addon/README.md`).
+
+**What two-game runs showed** (`hlamp-bot pair --world --props --map
+a2_quarantine_entrance`, both games quiet, no VR; the client player's
+pickups and throws stand in for hands with check commands):
+
+| Check | Result |
+| --- | --- |
+| A prop the client's player picks up and throws | The host grants the claim, its game plays the client's samples back (23 to 33 samples per throw), and once the client's game reports the rest both games have it within 0.02 units of it |
+| A prop knocked in the host's game | The client's game plays it back (121 to 255 samples) and both end within 0.05 units of the host's rest |
+| Both games pick up one prop at the same moment | Exactly one claim wins (the host's, granted first); the other game drops it, freezes it and follows; dropped, it rests within 0.01 units in both |
+| 20 props knocked at once in the host's game | All 20 rest within 0.09 units (or degrees) of each other in both games |
+| A breakable the client's player breaks | The host's game breaks it too (its pieces are each game's own) |
+| The same over a bad network (80 ms one way, 5% loss and reordering, 2% duplicates) with 2 bots | The same results; 0 console commands dropped |
+
+**What the runs taught**, each now handled in the addon or the app:
+
+- **Turning motion back on wakes a prop, and woken it creeps.** A copy set
+  at the owner's rest and let go (`EnableMotion`) slid up to 5 units on a
+  slope or relaxed half a degree, where the owner's copy had fallen asleep
+  still creeping. So a copy is set frozen and let go two looks later (a
+  place set in the frame motion comes back on is lost: the physics keeps
+  the frozen place), then sent to sleep (`Sleep`); a copy already within
+  0.1 units of the rest is only set, never re-woken.
+- **A small slide just after a rest is settling, not a move.** For 3
+  seconds after a rest is set, a slide of under 16 units that nobody caused
+  is put back once still (at most 3 times) instead of becoming a new rest
+  or a claim. A client copy that still won't stay is kept frozen at the
+  rest ("parked") until the host moves it or the player comes within reach;
+  the host's own copy that won't stay makes where it stays the new rest.
+- **A player's body is solid only in its own game.** A prop that came to
+  rest leaning on the player who threw it rests differently in another
+  game, where that body isn't solid (it fell 1.2 units there and came back
+  there each time it was put back). The checks step the player away before
+  throwing; in play, the rest the owner reports is still the truth and
+  other games park their copy at it.
+- **Map props may sleep with motion off.** `ApplyAbsVelocityImpulse` did
+  nothing to one; the check commands turn motion on first, as a hand would.
+- **The owner is never out of reach of its own prop.** A thrown breakable
+  that broke where it landed, far from its player, was refused as out of
+  reach and stayed whole in the host's game; the host now takes removal
+  and damage requests for a prop from its owner wherever its player is.
+- **Near pitch 90 the same turn has other angles.** Rests are compared by
+  the prop's axes, not angle by angle.
+
+**Not shown without VR** (gate checks): a prop held in a real hand riding
+the holder's avatar glove in other games (`WHOLD`, `hlamp_wride`), the
+gloves' pull and catch, and pushes by a player's hands or body.
+
 ## Recommendation for HM-33 (puzzles)
 
 - **Shared as solved, by outputs.** The host hooks the outputs listed above

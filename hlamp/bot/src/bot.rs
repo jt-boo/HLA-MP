@@ -209,7 +209,7 @@ impl<T: Transport> Bot<T> {
                 | ClientEvent::WorldListed
                 | ClientEvent::State { .. }
                 | ClientEvent::Restate { .. }
-                | ClientEvent::Motion(_)
+                | ClientEvent::Motion { .. }
                 | ClientEvent::Checkpoint(_) => {}
                 ClientEvent::Refused(reason) => {
                     log.push(format!("{} was turned away: {reason}", self.name));

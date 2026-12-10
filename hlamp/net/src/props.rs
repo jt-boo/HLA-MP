@@ -1,0 +1,894 @@
+//! Physics props (HM-31): who simulates each one, what is sent, and how
+//! other games play it back. The rules are in `docs/projects/P-1.md`
+//! ("Physics props") and the measurements behind them in
+//! `docs/research/puzzles-and-physics.md`.
+//!
+//! - **Ownership with an epoch.** Every prop's state has an owner (the
+//!   host's game by default, [`NO_OWNER`]) and an epoch. A player's game
+//!   takes a prop at once when its player picks it up, pulls or pushes it,
+//!   and asks the host with the epoch it had ([`claim`]); the host grants
+//!   the first claim for that epoch and bumps the epoch, so a second claim
+//!   made against the same epoch is refused and its game drops the prop.
+//!   A rest ([`rest`], [`host_rest`]) bumps the epoch too. Motion from a
+//!   game that isn't the owner, or under an older epoch, is ignored
+//!   everywhere ([`takes_motion`]).
+//! - **Rest is the truth.** The owner keeps a thrown prop until it
+//!   settles, then sends where it came to rest; ownership goes back to the
+//!   host and every game sets exactly that transform.
+//! - **Budget.** Only props that moved are sent; held and thrown ones 30
+//!   times a second, others 10, chosen each beat by a priority that grows
+//!   with the time since a prop was last sent and how far it moved
+//!   ([`Budget`]).
+//! - **Playback.** Games that don't simulate a prop play its samples back
+//!   [`DELAY_MS`] behind, interpolated; past the newest sample they carry it
+//!   on with its velocity for at most [`EXTRAPOLATE_MS`], then hold it.
+//!   Small corrections blend in, jumps over [`SNAP_UNITS`] are taken at once
+//!   ([`Playback`]).
+
+use std::collections::{BTreeMap, VecDeque};
+
+use crate::msg::Transform;
+use crate::world::{EntState, Hold, Moving, QTransform, World, NO_OWNER, POS_SCALE};
+
+/// How far behind the newest sample other games play a prop back: about
+/// three samples at 30 a second, room for a late packet.
+pub const DELAY_MS: f64 = 100.0;
+/// How long a prop is carried on with its velocity past the newest sample.
+pub const EXTRAPOLATE_MS: f64 = 200.0;
+/// A correction larger than this (game units) is taken at once.
+pub const SNAP_UNITS: f32 = 32.0;
+/// The share of a small correction taken each beat.
+pub const BLEND: f32 = 0.5;
+/// The fastest a prop is ever handed over or carried on (units a second):
+/// a late or duplicated sample can't fling one.
+pub const MAX_SPEED: f32 = 2000.0;
+/// How often a held or thrown prop is sent, and any other moving prop.
+pub const FAST_EVERY_MS: f64 = 1000.0 / 30.0;
+pub const SLOW_EVERY_MS: f64 = 100.0;
+/// Most props sent in one beat (one motion message).
+pub const PER_BEAT: usize = crate::msg::MAX_MOTION;
+/// A playback with no new sample for this long past its newest is done.
+pub const PLAYBACK_DONE_MS: f64 = 1500.0;
+
+/// Classes shared as physics props (the addon's `MOVING`).
+pub fn is_prop(class: &str) -> bool {
+    ["prop_physics", "func_physbox", "item_"]
+        .iter()
+        .any(|p| class.starts_with(p))
+}
+
+fn prop_state(world: &World, id: u32) -> Result<(String, EntState), String> {
+    let class = world
+        .class_of(id)
+        .ok_or_else(|| format!("no entity {id} in this map generation"))?
+        .to_string();
+    if !is_prop(&class) {
+        return Err(format!("a {class} is not a physics prop"));
+    }
+    let s = world.state_of(id);
+    if s.has(crate::world::flags::REMOVED) {
+        return Err(format!("the {class} is already gone"));
+    }
+    Ok((class, s))
+}
+
+/// The host's answer to a claim from `slot` (the host's own player is slot
+/// 0) made against `epoch`: the prop's new state, or why not. Granted only
+/// for the prop's current epoch and when nobody else owns it; the epoch
+/// goes up, so any other claim made against the same epoch loses.
+pub fn claim(world: &World, id: u32, slot: u8, epoch: u16) -> Result<EntState, String> {
+    let (class, s) = prop_state(world, id)?;
+    if s.owner == slot {
+        return Err(format!("slot {slot} already owns the {class}"));
+    }
+    if s.owner != NO_OWNER {
+        return Err(format!(
+            "slot {} holds the {class} (until it settles)",
+            s.owner
+        ));
+    }
+    if epoch != s.epoch {
+        return Err(format!(
+            "claimed under epoch {epoch}, the {class} is at epoch {}: another claim or a rest came first",
+            s.epoch
+        ));
+    }
+    let mut new = s;
+    new.owner = slot;
+    new.epoch = new.epoch.wrapping_add(1);
+    new.hold = None;
+    Ok(new)
+}
+
+/// The owner's prop came to rest at `at`: ownership goes back to the host
+/// and the rest is the truth. Only from the owner, under its epoch.
+pub fn rest(
+    world: &World,
+    id: u32,
+    slot: u8,
+    epoch: u16,
+    at: QTransform,
+) -> Result<EntState, String> {
+    let (class, s) = prop_state(world, id)?;
+    if s.owner != slot {
+        return Err(format!("slot {slot} doesn't own the {class}"));
+    }
+    if epoch != s.epoch {
+        return Err(format!(
+            "a rest under epoch {epoch}, the {class} is at epoch {}",
+            s.epoch
+        ));
+    }
+    Ok(rested(s, at))
+}
+
+fn rested(mut s: EntState, at: QTransform) -> EntState {
+    s.owner = NO_OWNER;
+    s.epoch = s.epoch.wrapping_add(1);
+    s.rest = Some(at);
+    s.hold = None;
+    s
+}
+
+/// The host's own game settled a prop it simulates (nobody's, or the host
+/// player's): the new rest. `None` when a client owns it (its game says
+/// where it rests).
+pub fn host_rest(world: &World, id: u32, at: QTransform) -> Option<EntState> {
+    let (_, s) = prop_state(world, id).ok()?;
+    if s.owner != NO_OWNER && s.owner != 0 {
+        return None;
+    }
+    if s.owner == NO_OWNER && s.rest == Some(at) {
+        return None; // already there
+    }
+    Some(rested(s, at))
+}
+
+/// The owner's player holds the prop in a hand, or let go of it.
+pub fn hold(
+    world: &World,
+    id: u32,
+    slot: u8,
+    epoch: u16,
+    h: Option<Hold>,
+) -> Result<EntState, String> {
+    let (class, mut s) = prop_state(world, id)?;
+    if s.owner != slot || epoch != s.epoch {
+        return Err(format!(
+            "slot {slot} doesn't own the {class} under epoch {epoch}"
+        ));
+    }
+    s.hold = h;
+    Ok(s)
+}
+
+/// The props `slot` owned when it left (HM-31): each goes back to the host
+/// where it was last seen (its newest motion, else its rest), under a new
+/// epoch, so the host's game simulates it again.
+pub fn orphaned(world: &World, slot: u8) -> Vec<(u32, EntState)> {
+    world
+        .entries()
+        .iter()
+        .filter(|(_, e)| e.state.owner == slot && slot != 0)
+        .map(|(id, e)| {
+            let at = world
+                .motion()
+                .get(id)
+                .map(|(_, m)| m.at)
+                .or(e.state.rest)
+                .unwrap_or_default();
+            (*id, rested(e.state.clone(), at))
+        })
+        .collect()
+}
+
+/// Whether a sample of a prop from `from` (a slot; the host's game is 0)
+/// under `epoch` may move it. A prop nobody owns is the host's game's.
+pub fn takes_motion(state: &EntState, from: u8, epoch: u16) -> bool {
+    let owner = if state.owner == NO_OWNER {
+        0
+    } else {
+        state.owner
+    };
+    owner == from && epoch == state.epoch
+}
+
+/// A velocity no faster than [`MAX_SPEED`], in whole units a second.
+pub fn quantise_vel(v: [f32; 3]) -> [i16; 3] {
+    let v = clamp_speed(v);
+    v.map(|x| x.round().clamp(i16::MIN as f32, i16::MAX as f32) as i16)
+}
+
+/// `v` scaled down to [`MAX_SPEED`] when faster (and 0 when not a number).
+pub fn clamp_speed(v: [f32; 3]) -> [f32; 3] {
+    if v.iter().any(|x| !x.is_finite()) {
+        return [0.0; 3];
+    }
+    let s = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    if s > MAX_SPEED {
+        v.map(|x| x * MAX_SPEED / s)
+    } else {
+        v
+    }
+}
+
+fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
+fn unq(p: [i32; 3]) -> [f32; 3] {
+    p.map(|v| v as f32 / POS_SCALE)
+}
+
+fn wrap(a: f32) -> f32 {
+    let mut a = a % 360.0;
+    if a > 180.0 {
+        a -= 360.0;
+    } else if a <= -180.0 {
+        a += 360.0;
+    }
+    a
+}
+
+// ---- what to send ----
+
+#[derive(Clone, Debug)]
+struct Pending {
+    m: Moving,
+    fast: bool,
+    fresh: bool,
+    sent_ms: Option<f64>,
+    sent_at: Option<[f32; 3]>,
+}
+
+/// Which moving props to send each beat (rule 6): the newest sample of each
+/// prop that moved waits here; each beat the ones whose priority reached 1
+/// go, highest first, at most `max`. Priority is the time since the prop
+/// was last sent over its interval (fast or slow) plus the distance it
+/// moved since in units of [`SNAP_UNITS`], so a prop that moves a lot, or
+/// waited long, goes first and none waits for ever.
+#[derive(Clone, Debug, Default)]
+pub struct Budget {
+    props: BTreeMap<u32, Pending>,
+}
+
+impl Budget {
+    pub fn new() -> Budget {
+        Budget::default()
+    }
+
+    /// The newest sample of a prop; `fast` for held and thrown ones.
+    pub fn push(&mut self, m: Moving, fast: bool) {
+        let p = self.props.entry(m.id).or_insert(Pending {
+            m,
+            fast,
+            fresh: true,
+            sent_ms: None,
+            sent_at: None,
+        });
+        p.m = m;
+        p.fast = fast;
+        p.fresh = true;
+    }
+
+    /// Stops sending a prop (it came to rest, or is no longer ours).
+    pub fn forget(&mut self, id: u32) {
+        self.props.remove(&id);
+    }
+
+    pub fn clear(&mut self) {
+        self.props.clear();
+    }
+
+    /// Whether any sample waits to be sent.
+    pub fn has_waiting(&self) -> bool {
+        self.props.values().any(|p| p.fresh)
+    }
+
+    fn priority(p: &Pending, now_ms: f64) -> f32 {
+        let every = if p.fast { FAST_EVERY_MS } else { SLOW_EVERY_MS };
+        let Some(sent) = p.sent_ms else {
+            return f32::INFINITY;
+        };
+        // A little early is fine: beats are not exactly on time.
+        let waited = ((now_ms - sent) / (every * 0.9)) as f32;
+        let moved = p
+            .sent_at
+            .map_or(0.0, |a| dist(a, unq(p.m.at.pos)) / SNAP_UNITS);
+        waited + moved
+    }
+
+    /// The samples to send now.
+    pub fn take(&mut self, now_ms: f64, max: usize) -> Vec<Moving> {
+        let mut due: Vec<(f32, u32)> = self
+            .props
+            .iter()
+            .filter(|(_, p)| p.fresh)
+            .map(|(id, p)| (Budget::priority(p, now_ms), *id))
+            .filter(|(pr, _)| *pr >= 1.0)
+            .collect();
+        due.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        due.truncate(max);
+        due.into_iter()
+            .map(|(_, id)| {
+                let p = self.props.get_mut(&id).expect("listed above");
+                p.fresh = false;
+                p.sent_ms = Some(now_ms);
+                p.sent_at = Some(unq(p.m.at.pos));
+                p.m
+            })
+            .collect()
+    }
+}
+
+// ---- playing other games' props back ----
+
+/// The host's clock as seen from here: samples carry the host's time in
+/// milliseconds, and the smallest gap seen between our clock and theirs is
+/// the fastest a packet came. Playback runs [`DELAY_MS`] behind that, which
+/// leaves room for packets slower than the fastest.
+#[derive(Clone, Debug, Default)]
+pub struct Clock {
+    offset: Option<f64>,
+    last_local: f64,
+}
+
+impl Clock {
+    pub fn new() -> Clock {
+        Clock::default()
+    }
+
+    /// A sample stamped `tick` (host ms) arrived at `local_ms`.
+    pub fn observe(&mut self, local_ms: f64, tick: u32) {
+        let o = local_ms - tick as f64;
+        // The gap may grow slowly (clock drift): let it creep up by 1 ms a
+        // second, and drop at once to any smaller gap.
+        let crept = self
+            .offset
+            .map(|old| old + (local_ms - self.last_local).max(0.0) * 0.001);
+        self.offset = Some(crept.map_or(o, |c| c.min(o)));
+        self.last_local = local_ms;
+    }
+
+    /// The host's time now, once a sample came.
+    pub fn host_now(&self, local_ms: f64) -> Option<f64> {
+        self.offset.map(|o| local_ms - o)
+    }
+
+    pub fn reset(&mut self) {
+        *self = Clock::default();
+    }
+}
+
+/// What a playback shows at a moment.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shown {
+    pub at: Transform,
+    /// Its velocity (units a second), for a hand-over: a game that takes the
+    /// prop over lets it go on with this.
+    pub vel: [f32; 3],
+}
+
+/// One prop played back from another game's samples (rule 3).
+#[derive(Clone, Debug, Default)]
+pub struct Playback {
+    samples: VecDeque<(f64, Moving)>,
+    shown: Option<(f64, Shown)>,
+}
+
+impl Playback {
+    pub fn new() -> Playback {
+        Playback::default()
+    }
+
+    /// A sample taken at `tick_ms` (the host's clock). Older samples than
+    /// the newest are put in order; repeats are dropped.
+    pub fn push(&mut self, tick_ms: f64, m: Moving) {
+        if self.samples.iter().any(|(t, _)| *t == tick_ms) {
+            return;
+        }
+        let i = self.samples.partition_point(|(t, _)| *t < tick_ms);
+        self.samples.insert(i, (tick_ms, m));
+        while self.samples.len() > 16 {
+            self.samples.pop_front();
+        }
+    }
+
+    /// The newest sample's time.
+    pub fn newest(&self) -> Option<f64> {
+        self.samples.back().map(|(t, _)| *t)
+    }
+
+    /// Whether the playback has nothing more to show at `t` (host ms).
+    pub fn done(&self, t: f64) -> bool {
+        self.newest()
+            .map_or(true, |n| t - DELAY_MS > n + PLAYBACK_DONE_MS)
+    }
+
+    /// Where the samples put the prop at `t` (host ms), before smoothing.
+    fn target(&self, t: f64) -> Option<Shown> {
+        let (t0, first) = self.samples.front()?;
+        if t <= *t0 {
+            return Some(Shown {
+                at: first.at.to_transform(),
+                vel: [0.0; 3],
+            });
+        }
+        for w in self.samples.iter().collect::<Vec<_>>().windows(2) {
+            let (ta, a) = w[0];
+            let (tb, b) = w[1];
+            if t <= *tb {
+                let k = ((t - ta) / (tb - ta)) as f32;
+                let (pa, pb) = (a.at.to_transform(), b.at.to_transform());
+                let mut at = pa;
+                for i in 0..3 {
+                    at.pos[i] = pa.pos[i] + (pb.pos[i] - pa.pos[i]) * k;
+                    at.ang[i] = wrap(pa.ang[i] + wrap(pb.ang[i] - pa.ang[i]) * k);
+                }
+                let span = ((tb - ta) / 1000.0) as f32;
+                let vel = clamp_speed([0, 1, 2].map(|i| (pb.pos[i] - pa.pos[i]) / span));
+                return Some(Shown { at, vel });
+            }
+        }
+        let (tn, last) = self.samples.back()?;
+        let ahead = ((t - tn).min(EXTRAPOLATE_MS) / 1000.0) as f32;
+        let vel = clamp_speed(last.vel.map(|v| v as f32));
+        let mut at = last.at.to_transform();
+        for i in 0..3 {
+            at.pos[i] += vel[i] * ahead;
+        }
+        // Held still after the extrapolation runs out: no velocity to hand
+        // over from a guess.
+        let vel = if t - tn > EXTRAPOLATE_MS {
+            [0.0; 3]
+        } else {
+            vel
+        };
+        Some(Shown { at, vel })
+    }
+
+    /// What to show at `t` (host ms, already [`DELAY_MS`] behind): the
+    /// samples' place, with a small correction blended in over a few beats
+    /// and a large one taken at once.
+    pub fn sample(&mut self, t: f64) -> Option<Shown> {
+        let target = self.target(t)?;
+        let out = match self.shown {
+            Some((tp, prev)) if t > tp => {
+                let dt = ((t - tp) / 1000.0) as f32;
+                let predicted: [f32; 3] = [0, 1, 2].map(|i| prev.at.pos[i] + target.vel[i] * dt);
+                if dist(predicted, target.at.pos) > SNAP_UNITS {
+                    target
+                } else {
+                    let mut at = target.at;
+                    for i in 0..3 {
+                        at.pos[i] = predicted[i] + (target.at.pos[i] - predicted[i]) * BLEND;
+                        // Within one quantum: take the target exactly.
+                        if (at.pos[i] - target.at.pos[i]).abs() < 0.5 / POS_SCALE {
+                            at.pos[i] = target.at.pos[i];
+                        }
+                    }
+                    Shown {
+                        at,
+                        vel: target.vel,
+                    }
+                }
+            }
+            _ => target,
+        };
+        self.shown = Some((t, out));
+        Some(out)
+    }
+}
+
+/// A transform composed with another (`parent` then `local`), and the
+/// inverse: where `child` sits in `parent`'s frame. Angles are the game's
+/// (pitch, yaw, roll) in degrees. Used to put a held prop in its holder's
+/// hand (rule 5).
+pub mod frame {
+    use crate::msg::Transform;
+
+    type M = [[f64; 3]; 3];
+
+    fn rot(ang: [f32; 3]) -> M {
+        let (p, y, r) = (
+            (ang[0] as f64).to_radians(),
+            (ang[1] as f64).to_radians(),
+            (ang[2] as f64).to_radians(),
+        );
+        let (sp, cp) = p.sin_cos();
+        let (sy, cy) = y.sin_cos();
+        let (sr, cr) = r.sin_cos();
+        // Columns: forward, left, up (the game's AngleMatrix).
+        [
+            [cp * cy, sr * sp * cy - cr * sy, cr * sp * cy + sr * sy],
+            [cp * sy, sr * sp * sy + cr * cy, cr * sp * sy - sr * cy],
+            [-sp, sr * cp, cr * cp],
+        ]
+    }
+
+    fn angles(m: &M) -> [f32; 3] {
+        let fwd = [m[0][0], m[1][0], m[2][0]];
+        let left = [m[0][1], m[1][1], m[2][1]];
+        let up_z = m[2][2];
+        let xy = (fwd[0] * fwd[0] + fwd[1] * fwd[1]).sqrt();
+        let (p, y, r) = if xy > 0.001 {
+            (
+                (-fwd[2]).atan2(xy),
+                fwd[1].atan2(fwd[0]),
+                left[2].atan2(up_z),
+            )
+        } else {
+            ((-fwd[2]).atan2(xy), (-left[0]).atan2(left[1]), 0.0)
+        };
+        [
+            p.to_degrees() as f32,
+            y.to_degrees() as f32,
+            r.to_degrees() as f32,
+        ]
+    }
+
+    fn mul(a: &M, b: &M) -> M {
+        let mut o = [[0.0; 3]; 3];
+        for (i, row) in o.iter_mut().enumerate() {
+            for (j, v) in row.iter_mut().enumerate() {
+                *v = (0..3).map(|k| a[i][k] * b[k][j]).sum();
+            }
+        }
+        o
+    }
+
+    fn tr(a: &M) -> M {
+        let mut o = [[0.0; 3]; 3];
+        for (i, row) in o.iter_mut().enumerate() {
+            for (j, v) in row.iter_mut().enumerate() {
+                *v = a[j][i];
+            }
+        }
+        o
+    }
+
+    fn apply(m: &M, v: [f64; 3]) -> [f64; 3] {
+        [0, 1, 2].map(|i| (0..3).map(|k| m[i][k] * v[k]).sum())
+    }
+
+    /// `local` in `parent`'s frame, in the world.
+    pub fn compose(parent: &Transform, local: &Transform) -> Transform {
+        let rp = rot(parent.ang);
+        let p = apply(&rp, local.pos.map(|v| v as f64));
+        Transform {
+            pos: [0, 1, 2].map(|i| parent.pos[i] + p[i] as f32),
+            ang: angles(&mul(&rp, &rot(local.ang))),
+        }
+    }
+
+    /// Where `child` (in the world) sits in `parent`'s frame.
+    pub fn relative(parent: &Transform, child: &Transform) -> Transform {
+        let rt = tr(&rot(parent.ang));
+        let d = [0, 1, 2].map(|i| (child.pos[i] - parent.pos[i]) as f64);
+        let p = apply(&rt, d);
+        Transform {
+            pos: p.map(|v| v as f32),
+            ang: angles(&mul(&rt, &rot(child.ang))),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::{flags, Listed};
+
+    fn world() -> World {
+        let mut w = World::new();
+        w.new_gen("m");
+        w.set_list(vec![
+            Listed {
+                id: 1,
+                class: "prop_physics".into(),
+                name: String::new(),
+                pos: [0, 0, 0],
+            },
+            Listed {
+                id: 2,
+                class: "prop_door_rotating".into(),
+                name: String::new(),
+                pos: [0, 0, 0],
+            },
+        ]);
+        w
+    }
+
+    fn q(x: f32) -> QTransform {
+        QTransform::from_transform(&Transform {
+            pos: [x, 0.0, 0.0],
+            ang: [0.0; 3],
+        })
+    }
+
+    #[test]
+    fn the_first_claim_for_an_epoch_wins() {
+        let mut w = world();
+        // Two players claim the same prop under epoch 0 at once.
+        let first = claim(&w, 1, 2, 0).unwrap();
+        assert_eq!((first.owner, first.epoch), (2, 1));
+        w.set(1, first);
+        let second = claim(&w, 1, 3, 0).unwrap_err();
+        assert!(second.contains("holds"), "{second}");
+        // Even once it is free again, a claim from an old epoch loses.
+        let r = rest(&w, 1, 2, 1, q(10.0)).unwrap();
+        assert_eq!((r.owner, r.epoch, r.rest), (NO_OWNER, 2, Some(q(10.0))));
+        w.set(1, r);
+        assert!(claim(&w, 1, 3, 0).unwrap_err().contains("epoch"));
+        assert_eq!(claim(&w, 1, 3, 2).unwrap().owner, 3);
+    }
+
+    #[test]
+    fn only_the_owner_rests_or_holds_and_only_under_its_epoch() {
+        let mut w = world();
+        w.set(1, claim(&w, 1, 2, 0).unwrap());
+        assert!(rest(&w, 1, 3, 1, q(1.0)).is_err());
+        assert!(rest(&w, 1, 2, 0, q(1.0)).is_err());
+        let h = Some(Hold {
+            hand: 1,
+            off: q(2.0),
+        });
+        assert!(hold(&w, 1, 3, 1, h).is_err());
+        let held = hold(&w, 1, 2, 1, h).unwrap();
+        assert_eq!((held.hold, held.epoch), (h, 1));
+        w.set(1, held);
+        // A rest lets go of it too.
+        assert_eq!(rest(&w, 1, 2, 1, q(1.0)).unwrap().hold, None);
+    }
+
+    #[test]
+    fn only_props_that_are_there_are_claimed() {
+        let mut w = world();
+        assert!(claim(&w, 2, 1, 0)
+            .unwrap_err()
+            .contains("not a physics prop"));
+        assert!(claim(&w, 9, 1, 0).is_err());
+        w.set(
+            1,
+            EntState {
+                flags: flags::REMOVED,
+                ..EntState::default()
+            },
+        );
+        assert!(claim(&w, 1, 1, 0).unwrap_err().contains("gone"));
+        assert!(claim(&w, 1, 1, 0).is_err());
+    }
+
+    #[test]
+    fn the_host_rests_its_own_props_but_not_a_client_s() {
+        let mut w = world();
+        let r = host_rest(&w, 1, q(5.0)).unwrap();
+        assert_eq!((r.owner, r.epoch, r.rest), (NO_OWNER, 1, Some(q(5.0))));
+        w.set(1, r);
+        assert_eq!(host_rest(&w, 1, q(5.0)), None, "the same rest twice");
+        // The host's player holds it (slot 0): its rest is the host's.
+        w.set(1, claim(&w, 1, 0, 1).unwrap());
+        assert_eq!(host_rest(&w, 1, q(6.0)).unwrap().owner, NO_OWNER);
+        // A client holds it: the host's game follows, its settle isn't news.
+        let mut w = world();
+        w.set(1, claim(&w, 1, 4, 0).unwrap());
+        assert_eq!(host_rest(&w, 1, q(6.0)), None);
+    }
+
+    #[test]
+    fn a_leaving_player_s_props_go_back_to_the_host() {
+        let mut w = world();
+        w.set(1, claim(&w, 1, 3, 0).unwrap());
+        w.set_motion(
+            5,
+            Moving {
+                id: 1,
+                epoch: 1,
+                at: q(42.0),
+                vel: [0; 3],
+            },
+        );
+        let back = orphaned(&w, 3);
+        assert_eq!(back.len(), 1);
+        let (id, s) = &back[0];
+        assert_eq!(
+            (*id, s.owner, s.epoch, s.rest),
+            (1, NO_OWNER, 2, Some(q(42.0)))
+        );
+        assert!(orphaned(&w, 2).is_empty());
+    }
+
+    #[test]
+    fn motion_counts_only_from_the_owner_under_its_epoch() {
+        let mut s = EntState::default();
+        assert!(takes_motion(&s, 0, 0), "nobody's: the host's game");
+        assert!(!takes_motion(&s, 2, 0));
+        s.owner = 2;
+        s.epoch = 7;
+        assert!(takes_motion(&s, 2, 7));
+        assert!(!takes_motion(&s, 2, 6), "an old epoch");
+        assert!(!takes_motion(&s, 0, 7), "the host while a client owns it");
+    }
+
+    #[test]
+    fn speeds_are_clamped() {
+        assert_eq!(quantise_vel([3000.0, 4000.0, 0.0]), [1200, 1600, 0]);
+        assert_eq!(quantise_vel([f32::NAN, 1.0, 1.0]), [0, 0, 0]);
+        assert_eq!(quantise_vel([10.4, -20.6, 0.0]), [10, -21, 0]);
+    }
+
+    fn mv(id: u32, x: f32) -> Moving {
+        Moving {
+            id,
+            at: q(x),
+            ..Moving::default()
+        }
+    }
+
+    #[test]
+    fn the_budget_sends_fast_props_more_often_and_never_starves_one() {
+        let mut b = Budget::new();
+        b.push(mv(1, 0.0), true);
+        b.push(mv(2, 0.0), false);
+        assert_eq!(b.take(0.0, 10).len(), 2, "never sent: both go");
+        let mut sent = [0; 3];
+        for beat in 1..=30 {
+            let now = beat as f64 * FAST_EVERY_MS;
+            // Both move a little every beat.
+            b.push(mv(1, beat as f32 * 0.1), true);
+            b.push(mv(2, beat as f32 * 0.1), false);
+            for m in b.take(now, 10) {
+                sent[m.id as usize] += 1;
+            }
+        }
+        assert_eq!(sent[1], 30, "held: every beat");
+        assert!(
+            (9..=11).contains(&sent[2]),
+            "slow: 10 a second, got {}",
+            sent[2]
+        );
+        // With room for one a beat, the one waiting longest (or moved most)
+        // goes; nobody waits for ever.
+        let mut b = Budget::new();
+        for id in 1..=5 {
+            b.push(mv(id, 0.0), true);
+        }
+        let mut got = std::collections::BTreeSet::new();
+        for beat in 0..5 {
+            for id in 1..=5 {
+                b.push(mv(id, beat as f32), true);
+            }
+            got.extend(b.take(beat as f64 * FAST_EVERY_MS, 1).iter().map(|m| m.id));
+        }
+        assert_eq!(got.len(), 5);
+        // A prop that moved far jumps the queue.
+        let mut b = Budget::new();
+        b.push(mv(1, 0.0), false);
+        b.push(mv(2, 0.0), false);
+        b.take(0.0, 2);
+        b.push(mv(1, 1.0), false);
+        b.push(mv(2, 100.0), false);
+        assert_eq!(b.take(10.0, 1)[0].id, 2);
+        assert!(b.take(20.0, 1).is_empty(), "1 waits for its interval");
+    }
+
+    #[test]
+    fn the_clock_follows_the_fastest_packet() {
+        let mut c = Clock::new();
+        assert_eq!(c.host_now(5.0), None);
+        c.observe(1000.0, 100); // 900 ms apart
+        c.observe(1050.0, 130); // a slower packet (920): the gap only creeps
+        let now = c.host_now(2000.0).unwrap();
+        assert!((now - 1099.95).abs() < 1e-6, "{now}");
+        c.observe(1100.0, 300); // 800: a faster one, taken at once
+        assert_eq!(c.host_now(2000.0), Some(1200.0));
+    }
+
+    fn x_of(s: &Shown) -> f32 {
+        s.at.pos[0]
+    }
+
+    #[test]
+    fn playback_interpolates_then_carries_on_then_holds() {
+        let mut p = Playback::new();
+        for i in 0..4 {
+            let mut m = mv(1, i as f32 * 10.0);
+            m.vel = [300, 0, 0];
+            p.push(i as f64 * 33.0, m);
+        }
+        let s = p.target(49.5).unwrap();
+        assert!((x_of(&s) - 15.0).abs() < 0.01, "{s:?}");
+        assert!((s.vel[0] - 303.0).abs() < 1.0);
+        // Past the newest (99 ms) it carries on at the sent velocity...
+        let s = p.target(199.0).unwrap();
+        assert!((x_of(&s) - 60.0).abs() < 0.01, "{s:?}");
+        // ...for at most 200 ms, then holds with no velocity to hand over.
+        let s = p.target(999.0).unwrap();
+        assert!((x_of(&s) - 90.0).abs() < 0.01, "{s:?}");
+        assert_eq!(s.vel, [0.0; 3]);
+        assert!(!p.done(999.0));
+        assert!(p.done(99.0 + DELAY_MS + PLAYBACK_DONE_MS + 1.0));
+    }
+
+    #[test]
+    fn late_and_repeated_samples_go_in_order() {
+        let mut p = Playback::new();
+        p.push(66.0, mv(1, 20.0));
+        p.push(0.0, mv(1, 0.0));
+        p.push(33.0, mv(1, 10.0));
+        p.push(33.0, mv(1, 999.0));
+        assert!((x_of(&p.target(49.5).unwrap()) - 15.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn small_corrections_blend_and_big_ones_snap() {
+        let mut p = Playback::new();
+        p.push(0.0, mv(1, 0.0));
+        assert_eq!(x_of(&p.sample(10.0).unwrap()), 0.0);
+        // A small jump (an extrapolation that was off): blended in.
+        let mut p2 = p.clone();
+        p2.push(20.0, mv(1, 8.0));
+        p2.push(40.0, mv(1, 8.0));
+        let a = x_of(&p2.sample(40.0).unwrap());
+        assert!(a > 0.0 && a < 8.0, "{a}");
+        let mut last = a;
+        for k in 1..10 {
+            last = x_of(&p2.sample(40.0 + k as f64 * 33.0).unwrap());
+        }
+        assert!((last - 8.0).abs() < 0.05, "{last}");
+        // A big one: taken at once.
+        p.push(20.0, mv(1, 100.0));
+        p.push(40.0, mv(1, 100.0));
+        assert_eq!(x_of(&p.sample(40.0).unwrap()), 100.0);
+    }
+
+    #[test]
+    fn steady_motion_is_shown_where_the_samples_are() {
+        let mut p = Playback::new();
+        for i in 0..20 {
+            p.push(i as f64 * 33.0, mv(1, i as f32 * 5.0));
+        }
+        // (The newest 16 samples are kept: from 4 on.)
+        for k in 5..18 {
+            let t = k as f64 * 33.0 + 7.0;
+            let want = (t / 33.0 * 5.0) as f32;
+            let got = x_of(&p.sample(t).unwrap());
+            assert!((got - want).abs() < 0.3, "at {t}: {got} vs {want}");
+        }
+    }
+
+    fn close(a: &Transform, b: &Transform) -> bool {
+        (0..3).all(|i| (a.pos[i] - b.pos[i]).abs() < 0.01)
+            && (0..3).all(|i| wrap(a.ang[i] - b.ang[i]).abs() < 0.01)
+    }
+
+    #[test]
+    fn a_held_prop_in_the_hand_frame_comes_back_where_it_was() {
+        let hand = Transform {
+            pos: [100.0, -20.0, 40.0],
+            ang: [30.0, 120.0, -15.0],
+        };
+        let prop = Transform {
+            pos: [104.0, -12.0, 37.0],
+            ang: [-10.0, 45.0, 80.0],
+        };
+        let local = frame::relative(&hand, &prop);
+        assert!(close(&frame::compose(&hand, &local), &prop));
+        // Straight ahead of a hand turned 90 degrees left is +y.
+        let h = Transform {
+            pos: [0.0; 3],
+            ang: [0.0, 90.0, 0.0],
+        };
+        let ahead = Transform {
+            pos: [10.0, 0.0, 0.0],
+            ang: [0.0; 3],
+        };
+        let w = frame::compose(&h, &ahead);
+        assert!(close(
+            &w,
+            &Transform {
+                pos: [0.0, 10.0, 0.0],
+                ang: [0.0, 90.0, 0.0]
+            }
+        ));
+    }
+}

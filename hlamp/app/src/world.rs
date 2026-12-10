@@ -31,12 +31,16 @@
 //!   asking client is sent the host's state for that entity again.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Instant;
 
 use hlamp_check::protocol::Tagged;
-use hlamp_check::world::{self as wl, Cause, Report, Went};
+use hlamp_check::world::{self as wl, Cause, Mode, Report, Sample, Went};
 use hlamp_net::matching::{match_entities, Local};
-use hlamp_net::world::{flags, quantise_pos, EntState, Listed, MatchReport, QTransform, Spawn};
-use hlamp_net::{Action, Client, Transport, World};
+use hlamp_net::props::{self, frame, Budget, Clock, Playback, DELAY_MS, PER_BEAT};
+use hlamp_net::world::{
+    flags, quantise_pos, EntState, Hold, Listed, MatchReport, Moving, QTransform, Spawn, NO_OWNER,
+};
+use hlamp_net::{Action, Client, Host, Pose, Transform, Transport, World};
 
 /// Most console commands written in one packet (well under the game's
 /// 1,024-command queue; `docs/research/hla-modding.md`).
@@ -72,6 +76,16 @@ pub struct WorldStats {
     pub restored: u64,
     /// Host: clients' requests refused by the checks.
     pub refused: u64,
+    /// Props our player took (picked up, pulled, pushed) and asked for
+    /// (HM-31), and claims the host refused (another player was first).
+    pub claims: u64,
+    pub lost_claims: u64,
+    /// Rests of props our game simulated, sent (HM-31).
+    pub rests: u64,
+    /// Prop samples sent from our game, and other games' props written
+    /// into ours (HM-31).
+    pub prop_sent: u64,
+    pub prop_written: u64,
 }
 
 /// Local drift lines logged in full per map; after that one line in
@@ -139,6 +153,10 @@ pub fn reach(action: &Action) -> f32 {
         Action::Event(_) => REACH_USE,
         Action::Remove => REACH_THROW,
         Action::Damage(_) => REACH_SHOT,
+        // A claim can be a glove pull from across a room; rests and holds
+        // come from the owner, wherever it is (HM-31).
+        Action::Claim(_) => REACH_THROW,
+        Action::Rest(..) | Action::Hold(..) => f32::INFINITY,
     }
 }
 
@@ -216,6 +234,34 @@ pub fn check_stale(world: &World, id: u32, ver: u32, action: &Action) -> Result<
     Ok(())
 }
 
+/// How far apart two transforms are: the larger of the distance and the
+/// biggest angle difference.
+fn apart(a: &Transform, b: &Transform) -> f32 {
+    let d = ((a.pos[0] - b.pos[0]).powi(2)
+        + (a.pos[1] - b.pos[1]).powi(2)
+        + (a.pos[2] - b.pos[2]).powi(2))
+    .sqrt();
+    (0..3).fold(d, |m, i| {
+        let mut x = (a.ang[i] - b.ang[i]) % 360.0;
+        if x > 180.0 {
+            x -= 360.0;
+        } else if x < -180.0 {
+            x += 360.0;
+        }
+        m.max(x.abs())
+    })
+}
+
+/// Who simulates a prop with this state, seen from the game of `me`.
+pub fn mode_for(state: &EntState, me: u8) -> Mode {
+    match state.owner {
+        o if o == me => Mode::Mine,
+        NO_OWNER if me == 0 => Mode::Mine,
+        NO_OWNER => Mode::Host,
+        _ => Mode::Player,
+    }
+}
+
 /// What a client report leads to: commands for our game (an entity put
 /// back) and a line for the log.
 #[derive(Debug, Default, PartialEq)]
@@ -247,15 +293,39 @@ pub struct WorldLink {
     ids: BTreeSet<u32>,
     /// Client: the version of each entity's state written to our game.
     written: BTreeMap<u32, u32>,
-    /// Client: motion not written to our game yet (newest per entity).
-    motion: BTreeMap<u32, QTransform>,
     stats: WorldStats,
+    // ---- physics props (HM-31) ----
+    /// Our slot (the host's is 0), once known.
+    me: Option<u8>,
+    /// The props our game simulates: their newest samples, waiting to be
+    /// sent by priority.
+    budget: Budget,
+    /// Other games' props, played back into ours.
+    follow: BTreeMap<u32, Playback>,
+    clock: Clock,
+    /// What was last written to our game per followed prop.
+    shown: BTreeMap<u32, Transform>,
+    /// Client: claims sent and not answered yet, with the epoch the host
+    /// will give if it grants them.
+    claims: BTreeMap<u32, u16>,
+    /// Who simulates each prop and where it rests, as last told to our game.
+    modes: BTreeMap<u32, (Mode, Option<QTransform>)>,
+    /// The hold last told to our game per prop riding another's hand.
+    rides: BTreeMap<u32, (u8, Hold)>,
+    /// Props our player holds in a hand (their moves aren't sent: others
+    /// draw them in that hand).
+    holding: BTreeSet<u32>,
+    /// Our player's newest hands (left, right), for a hold.
+    hands: [Option<Transform>; 2],
+    /// Where the clock of this link started.
+    t0: Option<Instant>,
 }
 
 impl WorldLink {
     pub fn new(host: bool) -> WorldLink {
         WorldLink {
             host,
+            me: host.then_some(0),
             ..WorldLink::default()
         }
     }
@@ -278,7 +348,10 @@ impl WorldLink {
     /// return the command that lists the new one.
     pub fn start(&mut self, map: &str) -> String {
         let keep = std::mem::take(&mut self.stats);
+        let (me, t0) = (self.me, self.t0);
         *self = WorldLink::new(self.host);
+        self.me = me;
+        self.t0 = t0;
         self.stats.reports = keep.reports;
         self.stats.changes = keep.changes;
         self.stats.requests = keep.requests;
@@ -288,6 +361,11 @@ impl WorldLink {
         self.stats.drift = keep.drift;
         self.stats.restored = keep.restored;
         self.stats.refused = keep.refused;
+        self.stats.claims = keep.claims;
+        self.stats.lost_claims = keep.lost_claims;
+        self.stats.rests = keep.rests;
+        self.stats.prop_sent = keep.prop_sent;
+        self.stats.prop_written = keep.prop_written;
         self.map = Some(map.to_string());
         wl::list_command(self.host)
     }
@@ -299,7 +377,18 @@ impl WorldLink {
         self.ids_given = false;
         self.ids.clear();
         self.written.clear();
-        self.motion.clear();
+        self.forget_props();
+    }
+
+    fn forget_props(&mut self) {
+        self.budget.clear();
+        self.follow.clear();
+        self.clock.reset();
+        self.shown.clear();
+        self.claims.clear();
+        self.modes.clear();
+        self.rides.clear();
+        self.holding.clear();
     }
 
     /// A `WENT` line.
@@ -375,20 +464,29 @@ impl WorldLink {
             .collect();
         for (id, ver, state) in entries {
             cmds.extend(self.write_state(id, ver, &state));
+            if self.is_prop(c.world(), id) && self.ids.contains(&id) {
+                cmds.extend(self.prop_state(id, &state));
+            }
         }
-        for (id, (_, at)) in c.world().motion() {
-            self.motion.insert(*id, *at);
+        let now = self.now_ms();
+        let motion: Vec<(u32, Moving)> = c.world().motion().values().copied().collect();
+        for (tick, m) in motion {
+            self.follow_sample(now, tick, m);
         }
         cmds
     }
 
     /// Client: the host's newer state for an entity. Returns the commands
     /// for our game (none until our addon is ready; it is written then).
-    pub fn state(&mut self, id: u32, ver: u32, state: &EntState) -> Vec<String> {
+    pub fn state(&mut self, world: &World, id: u32, ver: u32, state: &EntState) -> Vec<String> {
         if !self.stats.ready {
             return Vec::new();
         }
-        self.write_state(id, ver, state)
+        let mut cmds = self.write_state(id, ver, state);
+        if self.is_prop(world, id) && self.ids.contains(&id) {
+            cmds.extend(self.prop_state(id, state));
+        }
+        cmds
     }
 
     fn write_state(&mut self, id: u32, ver: u32, state: &EntState) -> Vec<String> {
@@ -416,40 +514,372 @@ impl WorldLink {
         cmds
     }
 
-    /// Client: newer motion from the host, written at the next beat.
-    pub fn motion(&mut self, list: &[(u32, QTransform)]) {
-        for (id, at) in list {
-            self.motion.insert(*id, *at);
-        }
+    // ---- physics props (HM-31) ----
+
+    /// Our slot in the session (the host's is 0).
+    pub fn set_slot(&mut self, slot: u8) {
+        self.me = Some(slot);
     }
 
-    /// Client: whether motion waits to be written.
-    pub fn has_motion(&self) -> bool {
-        self.stats.ready && !self.motion.is_empty()
+    /// Our player's newest pose: its hands, for a hold.
+    pub fn set_hands(&mut self, pose: &Pose) {
+        self.hands = [pose.left, pose.right];
     }
 
-    /// Client: the motion commands due (only once ready, and only for
-    /// entities our game has).
-    pub fn take_motion(&mut self) -> Vec<String> {
-        if !self.stats.ready || self.motion.is_empty() {
+    fn now_ms(&mut self) -> f64 {
+        let t0 = *self.t0.get_or_insert_with(Instant::now);
+        t0.elapsed().as_secs_f64() * 1000.0
+    }
+
+    fn is_prop(&self, world: &World, id: u32) -> bool {
+        world.class_of(id).is_some_and(props::is_prop)
+    }
+
+    /// A prop's state as the host has it: who simulates it and where it
+    /// rests, told to our game when that changed, and whether it rides
+    /// another player's hand. Returns the commands for our game.
+    pub fn prop_state(&mut self, id: u32, state: &EntState) -> Vec<String> {
+        let Some(me) = self.me else {
             return Vec::new();
+        };
+        let mut cmds = Vec::new();
+        let mut mode = mode_for(state, me);
+        if let Some(want) = self.claims.get(&id).copied() {
+            if state.owner == me {
+                self.claims.remove(&id); // granted
+            } else if state.owner == NO_OWNER && state.epoch == want.wrapping_sub(1) {
+                // Not answered yet: our game keeps simulating it.
+                mode = Mode::Mine;
+            } else {
+                self.claims.remove(&id); // someone else was first
+                self.stats.lost_claims += 1;
+            }
         }
-        let list: Vec<(u32, QTransform)> = std::mem::take(&mut self.motion)
-            .into_iter()
-            .filter(|(id, _)| self.ids.contains(id))
-            .collect();
-        wl::move_commands(&list)
+        if mode == Mode::Mine {
+            self.follow.remove(&id);
+            self.shown.remove(&id);
+        } else {
+            self.budget.forget(id);
+            self.holding.remove(&id);
+        }
+        let rest = state.rest;
+        if self.modes.get(&id) != Some(&(mode, rest)) {
+            let had = self.modes.insert(id, (mode, rest));
+            // A rest is set exactly; a new one ends any playback (the rest
+            // is the truth, and late samples are of an older epoch).
+            let new_rest = rest.is_some() && had.map(|h| h.1) != Some(rest);
+            if new_rest {
+                self.follow.remove(&id);
+                self.shown.remove(&id);
+            }
+            cmds.push(wl::own_command(
+                id,
+                mode,
+                // Back to the host (a claim refused): at its rest. Taking a
+                // prop over (granted) keeps it where our game has it, and
+                // another player's follows their samples: setting the old
+                // rest would undo a throw.
+                if new_rest || (had.map(|h| h.0) != Some(mode) && mode == Mode::Host) {
+                    rest.as_ref()
+                } else {
+                    None
+                },
+            ));
+        }
+        let ride = match (&state.hold, mode) {
+            (Some(h), Mode::Player) => Some((state.owner, *h)),
+            _ => None,
+        };
+        if self.rides.get(&id) != ride.as_ref() {
+            match ride {
+                Some((slot, h)) => {
+                    cmds.push(wl::ride_command(id, Some((slot, h.hand, &h.off))));
+                    self.rides.insert(id, (slot, h));
+                }
+                None => {
+                    cmds.push(wl::ride_command(id, None));
+                    self.rides.remove(&id);
+                }
+            }
+        }
+        cmds
+    }
+
+    fn follow_sample(&mut self, now: f64, tick: u32, m: Moving) {
+        let mine = self.modes.get(&m.id).is_some_and(|(md, _)| *md == Mode::Mine)
+            || self.claims.contains_key(&m.id);
+        if mine || self.rides.contains_key(&m.id) {
+            return;
+        }
+        self.clock.observe(now, tick);
+        self.follow
+            .entry(m.id)
+            .or_default()
+            .push(tick as f64, m);
+    }
+
+    /// Other games' samples of props (the host's motion on a client; a
+    /// client owner's samples on the host), played back at the next beats.
+    pub fn motion(&mut self, tick: u32, list: &[Moving]) {
+        let now = self.now_ms();
+        for m in list {
+            self.follow_sample(now, tick, *m);
+        }
+    }
+
+    /// Whether a beat has prop work: samples to send or props to play back.
+    pub fn has_props(&self) -> bool {
+        self.stats.ready && (self.budget.has_waiting() || !self.follow.is_empty())
+    }
+
+    /// One beat of props: the commands that place other games' props in
+    /// ours, and the samples of ours to send.
+    pub fn prop_beat(&mut self) -> (Vec<String>, Vec<Moving>) {
+        if !self.stats.ready {
+            return (Vec::new(), Vec::new());
+        }
+        let now = self.now_ms();
+        let send = self.budget.take(now, PER_BEAT);
+        self.stats.prop_sent += send.len() as u64;
+        let mut moves = Vec::new();
+        if let Some(host_now) = self.clock.host_now(now) {
+            let t = host_now - DELAY_MS;
+            let ids: Vec<u32> = self.follow.keys().copied().collect();
+            for id in ids {
+                let p = self.follow.get_mut(&id).expect("listed");
+                if p.done(t) {
+                    self.follow.remove(&id);
+                    continue;
+                }
+                let Some(sh) = p.sample(t) else { continue };
+                if !self.host && !self.ids.contains(&id) {
+                    continue;
+                }
+                let same = self
+                    .shown
+                    .get(&id)
+                    .is_some_and(|old| apart(old, &sh.at) < 0.01);
+                if !same {
+                    self.shown.insert(id, sh.at);
+                    moves.push((id, sh.at, sh.vel));
+                }
+            }
+        }
+        self.stats.prop_written += moves.len() as u64;
+        (wl::move_commands(&moves), send)
+    }
+
+    /// Our game's samples of props it simulates: kept for the next beat,
+    /// under the epoch we simulate them under (owned, or claimed and not
+    /// answered yet). Held props ride the hand elsewhere and aren't sent.
+    fn our_samples(&mut self, world: &World, list: Vec<Sample>) {
+        let Some(me) = self.me else { return };
+        for smp in list {
+            let s = world.state_of(smp.id);
+            let epoch = if props::takes_motion(&s, me, s.epoch) {
+                s.epoch
+            } else if let Some(e) = self.claims.get(&smp.id) {
+                *e
+            } else {
+                continue; // not ours (a late line after we lost it)
+            };
+            if self.holding.contains(&smp.id) {
+                continue;
+            }
+            self.budget.push(
+                Moving {
+                    id: smp.id,
+                    epoch,
+                    at: QTransform::from_transform(&smp.at),
+                    vel: props::quantise_vel(smp.vel),
+                },
+                smp.fast,
+            );
+        }
+    }
+
+    /// The epoch we simulate a prop under: owned, or claimed.
+    fn our_epoch(&self, world: &World, id: u32) -> Option<u16> {
+        let me = self.me?;
+        let s = world.state_of(id);
+        if s.owner == me || (me == 0 && s.owner == NO_OWNER) {
+            Some(s.epoch)
+        } else {
+            self.claims.get(&id).copied()
+        }
+    }
+
+    /// Where a prop sits in our player's hand, from its place and the hand's.
+    fn hold_of(&self, hand: u8, at: &Transform) -> Option<Hold> {
+        let h = self.hands[hand.min(1) as usize]?;
+        Some(Hold {
+            hand: hand.min(1),
+            off: QTransform::from_transform(&frame::relative(&h, at)),
+        })
+    }
+
+    /// Client: a prop report from our game (moves, a claim, a rest, a
+    /// hold). Requests go to the host; returns commands for our game.
+    pub fn client_prop<T: Transport>(&mut self, report: Report, c: &mut Client<T>) -> Vec<String> {
+        match report {
+            Report::Move(list) => self.our_samples(c.world(), list),
+            Report::Claim(id) => {
+                let s = c.world().state_of(id);
+                if self.our_epoch(c.world(), id).is_some() || !self.is_prop(c.world(), id) {
+                    return Vec::new();
+                }
+                self.claims.insert(id, s.epoch.wrapping_add(1));
+                self.follow.remove(&id);
+                self.shown.remove(&id);
+                c.request(id, Action::Claim(s.epoch));
+                self.stats.claims += 1;
+            }
+            Report::Rest(id, at) => {
+                if let Some(e) = self.our_epoch(c.world(), id) {
+                    self.budget.forget(id);
+                    self.holding.remove(&id);
+                    c.request(id, Action::Rest(e, QTransform::from_transform(&at)));
+                    self.stats.rests += 1;
+                }
+            }
+            Report::Hold(id, h) => {
+                if let Some(e) = self.our_epoch(c.world(), id) {
+                    let hold = h.and_then(|(hand, at)| self.hold_of(hand, &at));
+                    if hold.is_some() {
+                        self.holding.insert(id);
+                        self.budget.forget(id);
+                    } else {
+                        self.holding.remove(&id);
+                    }
+                    c.request(id, Action::Hold(e, hold));
+                }
+            }
+            _ => {}
+        }
+        Vec::new()
+    }
+
+    /// Host: a prop report from our own game. Its own player's claims,
+    /// holds and rests go through the same rules as a client's.
+    pub fn host_prop<T: Transport>(&mut self, report: Report, h: &mut Host<T>) -> Vec<String> {
+        let mut cmds = Vec::new();
+        match report {
+            Report::Move(list) => self.our_samples(h.world(), list),
+            Report::Claim(id) => {
+                let epoch = h.world().state_of(id).epoch;
+                if h.world().state_of(id).owner == 0 {
+                    return cmds; // our player has it already
+                }
+                match props::claim(h.world(), id, 0, epoch) {
+                    Ok(s) => {
+                        self.stats.claims += 1;
+                        h.set_state(id, s.clone());
+                        cmds.extend(self.prop_state(id, &s));
+                    }
+                    Err(_) => {
+                        // Another player holds it: our game drops it.
+                        self.stats.lost_claims += 1;
+                        let s = h.world().state_of(id);
+                        self.modes.remove(&id);
+                        cmds.extend(self.prop_state(id, &s));
+                    }
+                }
+            }
+            Report::Rest(id, at) => {
+                if let Some(s) = props::host_rest(h.world(), id, QTransform::from_transform(&at)) {
+                    self.stats.rests += 1;
+                    self.budget.forget(id);
+                    self.holding.remove(&id);
+                    h.set_state(id, s.clone());
+                    h.clear_motion(id);
+                    cmds.extend(self.prop_state(id, &s));
+                }
+            }
+            Report::Hold(id, hd) => {
+                let s = h.world().state_of(id);
+                let hold = hd.and_then(|(hand, at)| self.hold_of(hand, &at));
+                if let Ok(new) = props::hold(h.world(), id, 0, s.epoch, hold) {
+                    if hold.is_some() {
+                        self.holding.insert(id);
+                        self.budget.forget(id);
+                    } else {
+                        self.holding.remove(&id);
+                    }
+                    h.set_state(id, new);
+                }
+            }
+            _ => {}
+        }
+        cmds
+    }
+
+    /// Host: a client's prop request (claim, rest, hold), checked by the
+    /// ownership rules (and a claim by reach). Returns the commands for our
+    /// game, or why it was refused.
+    pub fn host_prop_request<T: Transport>(
+        &mut self,
+        h: &mut Host<T>,
+        slot: u8,
+        id: u32,
+        action: &Action,
+        player: Option<[f32; 3]>,
+    ) -> Result<Vec<String>, String> {
+        let w = h.world();
+        let new = match action {
+            Action::Claim(e) => {
+                let at = player.ok_or("the asking player's place is not known yet")?;
+                if let Some(p) = w.place_of(id) {
+                    let d = ((p[0] - at[0]).powi(2) + (p[1] - at[1]).powi(2) + (p[2] - at[2]).powi(2))
+                        .sqrt();
+                    if d > REACH_THROW {
+                        self.stats.refused += 1;
+                        return Err(format!(
+                            "the player is {d:.0} units from the prop (reach {REACH_THROW:.0})"
+                        ));
+                    }
+                }
+                props::claim(w, id, slot, *e)
+            }
+            Action::Rest(e, at) => props::rest(w, id, slot, *e, *at),
+            Action::Hold(e, hd) => props::hold(w, id, slot, *e, *hd),
+            _ => return Err("not a prop request".into()),
+        };
+        match new {
+            Ok(s) => {
+                self.stats.applied += 1;
+                let rest = matches!(action, Action::Rest(..));
+                h.set_state(id, s.clone());
+                if rest {
+                    h.clear_motion(id);
+                }
+                Ok(self.prop_state(id, &s))
+            }
+            Err(why) => {
+                self.stats.refused += 1;
+                Err(why)
+            }
+        }
+    }
+
+    /// Host: a client left; the props it owned go back to our game.
+    pub fn host_orphans<T: Transport>(&mut self, h: &mut Host<T>, slot: u8) -> Vec<String> {
+        let mut cmds = Vec::new();
+        for (id, s) in props::orphaned(h.world(), slot) {
+            h.set_state(id, s.clone());
+            h.clear_motion(id);
+            cmds.extend(self.prop_state(id, &s));
+        }
+        cmds
     }
 
     /// Host: a report from our own game. Changes the world through `apply`
-    /// (the session host's `set_state`, `send_motion`, `spawn`); returns
+    /// (the session host's `set_state`, `spawn`); returns
     /// commands for our game (ids for spawned entities).
     pub fn host_report(
         &mut self,
         report: Report,
         world_state: impl Fn(u32) -> EntState,
         mut set_state: impl FnMut(u32, EntState) -> Option<u32>,
-        mut send_motion: impl FnMut(&[(u32, QTransform)]),
         mut spawn: impl FnMut(EntState, Spawn) -> u32,
     ) -> Vec<String> {
         self.stats.reports += 1;
@@ -494,13 +924,8 @@ impl WorldLink {
                 };
                 changed(self, id, s);
             }
-            Report::Move(list) => {
-                let q: Vec<(u32, QTransform)> = list
-                    .iter()
-                    .map(|(id, t)| (*id, QTransform::from_transform(t)))
-                    .collect();
-                send_motion(&q);
-            }
+            // Props go through `host_prop` (HM-31).
+            Report::Move(_) | Report::Claim(_) | Report::Rest(..) | Report::Hold(..) => {}
             Report::Spawn {
                 n,
                 class,
@@ -534,6 +959,21 @@ impl WorldLink {
         }
         self.stats.restored += 1;
         vec![wl::restore_command(id, state)]
+    }
+
+    /// Client: the host refused our request for this entity and sent its
+    /// state again: put it back. For a prop we claimed, the claim is lost
+    /// and our game drops it (HM-31).
+    pub fn restated(&mut self, world: &World, id: u32, state: &EntState) -> Vec<String> {
+        let mut cmds = self.restore(id, state);
+        if self.is_prop(world, id) && self.stats.ready && self.ids.contains(&id) {
+            if self.claims.remove(&id).is_some() {
+                self.stats.lost_claims += 1;
+            }
+            self.modes.remove(&id);
+            cmds.extend(self.prop_state(id, state));
+        }
+        cmds
     }
 
     /// Client: a report from our own game. An echo of the host's state is
@@ -595,8 +1035,12 @@ impl WorldLink {
                     Some((id, Some(Action::Event(out.clone())), out, by))
                 }
             }
-            // Clients don't report motion or spawns.
-            Report::Move(_) | Report::Spawn { .. } => None,
+            // Clients don't report spawns; props go through `client_prop`.
+            Report::Move(_)
+            | Report::Spawn { .. }
+            | Report::Claim(_)
+            | Report::Rest(..)
+            | Report::Hold(..) => None,
         };
         let Some((id, action, what, by)) = differs else {
             self.stats.echoes += 1;
@@ -652,6 +1096,14 @@ impl WorldLink {
         player: Option<[f32; 3]>,
         slot: u8,
     ) -> Result<String, String> {
+        // A prop this client owns (HM-31) is simulated in its game, wherever
+        // its player is now: a prop it threw that broke on landing far away
+        // is still its own doing.
+        let player = if world.state_of(id).owner == slot {
+            world.place_of(id).or(player)
+        } else {
+            player
+        };
         match check_request(world, id, action, player)
             .and_then(|()| check_stale(world, id, ver, action))
         {
@@ -720,7 +1172,7 @@ mod tests {
                 }
                 v
             };
-            w.host_report(r, |id| snapshot.state_of(id), &mut set, |_| {}, |_, _| 0);
+            w.host_report(r, |id| snapshot.state_of(id), &mut set, |_, _| 0);
         }
         assert_eq!(sent, vec![3, 4, 5, 5]);
         assert_eq!(w.stats().changes, 4);
@@ -742,7 +1194,6 @@ mod tests {
             },
             |_| EntState::default(),
             |_, _| None,
-            |_| {},
             |_, sp| {
                 assert_eq!(sp.class, "npc_headcrab");
                 77
@@ -807,10 +1258,17 @@ mod tests {
         // Nowhere known yet.
         assert!(check_request(&w, 1, &ev("OnOpen"), None).is_err());
         // Reach is measured from where the prop is now (its newest motion).
-        w.set_motion(2, 1, QTransform::from_transform(&hlamp_net::Transform {
-            pos: [2000.0, 0.0, 0.0],
-            ang: [0.0; 3],
-        }));
+        w.set_motion(
+            1,
+            Moving {
+                id: 2,
+                at: QTransform::from_transform(&hlamp_net::Transform {
+                    pos: [2000.0, 0.0, 0.0],
+                    ang: [0.0; 3],
+                }),
+                ..Moving::default()
+            },
+        );
         assert_eq!(check_request(&w, 2, &Action::Remove, near(2100.0)), Ok(()));
         assert!(check_request(&w, 2, &Action::Remove, near(100.0)).is_err());
         // Already in that state: an open door opened again, a dead NPC, a
@@ -837,6 +1295,19 @@ mod tests {
         assert_eq!(ok, Ok("hlamp_wdo 1 fire OnOpen 2".to_string()));
         assert!(link.host_request(&w, 1, 9, &Action::Remove, Some([0.0; 3]), 2).is_err());
         assert_eq!((link.stats().applied, link.stats().refused), (1, 1));
+    }
+
+    /// HM-31: a prop a client owns broke in its game far from its player
+    /// (thrown across a room): the owner's request stands, anyone else's
+    /// from there is out of reach.
+    #[test]
+    fn the_owner_of_a_prop_is_never_out_of_its_reach() {
+        let mut w = host_world();
+        w.set(2, EntState { owner: 1, epoch: 1, ..EntState::default() });
+        let far = Some([9000.0, 0.0, 64.0]);
+        let mut link = WorldLink::new(true);
+        assert!(link.host_request(&w, 2, 1, &Action::Remove, far, 1).is_ok());
+        assert!(link.host_request(&w, 2, 1, &Action::Remove, far, 2).is_err());
     }
 
     /// HM-30: a press or a door push made against an older state than the
@@ -912,7 +1383,6 @@ mod tests {
                         Some(1)
                     }
                 },
-                |_| {},
                 |_, _| 0,
             );
         };

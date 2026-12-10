@@ -21,7 +21,7 @@
 --   reports what happens to them and takes world commands by id (the
 --   "shared world" section below).
 
-HLAMP_VERSION = "0.5.0"
+HLAMP_VERSION = "0.6.0"
 HLAMP_PROTOCOL = 3
 
 -- Models of an avatar. KCOM used the same ones (docs/research/kcom.md);
@@ -720,6 +720,21 @@ local MOVES_PER_LINE = 8
 local SPAWN_N = 1000000 -- `n` of spawned entities starts here
 local CAUSE_WINDOW = 5.0 -- seconds a player's hit, hold or throw still counts
 local GRAB_RANGE = 80   -- units from a hand to the object it picked up
+-- Physics props (HM-31; docs/projects/P-1.md, "Physics props").
+local PROP_FAST = 1 / 30 -- seconds between looks at the props (held and thrown ones are sent each look)
+local PROP_SLOW = 0.1   -- a prop moving by itself is sent 10 a second
+local SETTLE = 0.5      -- seconds without moving before a prop has settled
+local SETTLE_MAX = 5.0  -- a thrown prop counts as settled at the latest this long after release
+local STILL_STEP = 0.1  -- units a look may move (5x that in degrees) and still count as still
+local REST_TOL = 0.1    -- units off its rest (REST_ANG degrees) before a prop is put back
+local REST_ANG = 0.1
+local REST_FIXES = 3    -- times a still prop is put back at one rest before we leave it
+local DRIFT_TIME = 3    -- seconds after a rest is set when a small slide is only settling
+local DRIFT_UNITS = 16  -- how far such a slide may go before it counts as a real move
+local GRACE = 1.0       -- seconds a prop set at its rest may settle by itself
+local FOLLOW_WAIT = 1.0 -- seconds a frozen copy waits for samples before it goes back to its rest
+local BODY_REACH = 72   -- units: a prop that starts moving this close to our player is its push
+local THROW_MAX = 2000  -- units a second: the fastest a prop is ever let go
 -- Outputs that say who hurt or broke an entity (the activator is the
 -- attacker); hooked on a client's entities that have health.
 local DAMAGE_OUTPUTS = { "OnTakeDamage", "OnDamaged", "OnHealthChanged", "OnBreak" }
@@ -797,6 +812,13 @@ local function freshWorld(role)
         touch = {},     -- id -> {inside = bool}: a client's own triggers
         touchWait = {}, -- id -> {out, untilT}: the host waits for TouchTest
         outs = 0,       -- hooks made by hookOut
+        -- HM-31
+        prop = nil,     -- id -> prop tracking (see propsLook), once ready
+        breakWait = {}, -- id -> Time() after which a prop told to Break is removed
+        nextProps = 0,
+        pushed = 0,     -- props that moved here by themselves and were frozen
+        corrected = 0,  -- props put back at their rest while asleep
+        lost = 0,       -- props our player took that another player had first
     }
 end
 
@@ -843,6 +865,9 @@ local function assign(w, e, id)
     w.classOf[id] = e:GetClassname()
     w.hp[id] = health(e)
     w.pos[id] = transformOf(e)
+    if w.prop ~= nil and S.newProp ~= nil and prefixed(w.classOf[id] or "", MOVING) then
+        S.newProp(w, id, e, w.role == "host" and "mine" or "host")
+    end
 end
 
 local function ready(w)
@@ -851,6 +876,12 @@ local function ready(w)
         local ok, err = pcall(S.setupKinds, w)
         if not ok then
             emit("ERROR", { { "where", "kinds" }, { "what", err } })
+        end
+    end
+    if S.setupProps ~= nil then
+        local ok, err = pcall(S.setupProps, w)
+        if not ok then
+            emit("ERROR", { { "where", "props" }, { "what", err } })
         end
     end
     if w.role == "client" and S.watchCauses ~= nil then
@@ -1360,6 +1391,14 @@ Convars:RegisterCommand("hlamp_wset", function(_, idText, flagsText, hpText, cou
         end
         if has(flags, WF_BROKEN) and not has(old.flags, WF_BROKEN) then
             fire(e, "Break")
+            if w.prop ~= nil and w.prop[id] ~= nil then
+                -- A prop breaks here too (its pieces are this game's own);
+                -- what is left of it is gone.
+                w.gone[id] = true
+                w.byId[id] = nil
+                w.prop[id] = nil
+                return
+            end
         end
         if w.door[id] ~= nil then
             S.applyDoor(w, id, e, flags, old.flags, rest, force)
@@ -1387,20 +1426,34 @@ end, "HLA-MP: replay the host's state of an entity", 0)
 
 -- hlamp_wmove <id> <x y z pitch yaw roll>: places an entity where the host
 -- has it.
-Convars:RegisterCommand("hlamp_wmove", function(_, idText, x, y, z, p, yw, r)
+-- A prop (HM-31) another game simulates is frozen here and placed; its
+-- velocity <vx vy vz> is kept for a hand-over (our player takes it).
+Convars:RegisterCommand("hlamp_wmove", function(_, idText, x, y, z, p, yw, r, vx, vy, vz)
     local w = W()
-    local e = w.byId[tonumber(idText)]
+    local id = tonumber(idText)
+    local e = w.byId[id]
     local t = { tonumber(x), tonumber(y), tonumber(z), tonumber(p), tonumber(yw), tonumber(r) }
     if not valid(e) or t[6] == nil then
         return
     end
+    local pr = w.prop and w.prop[id]
+    if pr ~= nil and (pr.mode == "mine" or pr.riding) then
+        return -- ours to move, or riding a hand
+    end
     w.replaying = true
-    pcall(function()
-        e:SetAbsOrigin(Vector(t[1], t[2], t[3]))
-        e:SetAngles(t[4], t[5], t[6])
+    local ok, err = pcall(function()
+        if pr ~= nil then
+            S.followProp(e, pr, t, { tonumber(vx) or 0, tonumber(vy) or 0, tonumber(vz) or 0 })
+        else
+            e:SetAbsOrigin(Vector(t[1], t[2], t[3]))
+            e:SetAngles(t[4], t[5], t[6])
+        end
     end)
     w.replaying = false
-    w.pos[tonumber(idText)] = t
+    if not ok then
+        emit("ERROR", { { "where", "wmove" }, { "what", err } })
+    end
+    w.pos[id] = t
 end, "HLA-MP: place an entity where the host has it", 0)
 
 -- hlamp_wspawn <id> <class> <model|-> <x y z pitch yaw roll> <name|->: makes
@@ -1445,7 +1498,12 @@ Convars:RegisterCommand("hlamp_wdo", function(_, idText, what, arg, slotText)
         return
     end
     local ok, err = pcall(function()
-        if what == "remove" then
+        if what == "remove" and w.prop ~= nil and w.prop[id] ~= nil then
+            -- A prop a player broke or took (HM-31): broken here too, and
+            -- removed if it doesn't break.
+            fire(e, "Break")
+            w.breakWait[id] = Time() + 0.5
+        elseif what == "remove" then
             UTIL_Remove(e)
         elseif what == "fire" and arg ~= nil and w.door[id] ~= nil then
             if arg == "OnOpen" then
@@ -1469,6 +1527,9 @@ Convars:RegisterCommand("hlamp_wdo", function(_, idText, what, arg, slotText)
             local hp = health(e)
             if hp ~= nil then
                 e:SetHealth(hp - n)
+                if hp - n <= 0 and w.prop ~= nil and w.prop[id] ~= nil then
+                    fire(e, "Break") -- SetHealth alone breaks nothing
+                end
             end
         end
     end)
@@ -1520,6 +1581,12 @@ Convars:RegisterCommand("hlamp_winfo", function(_, idText)
         { "at", valid(e) and fmt(transformOf(e)) or "none" },
         { "count", w.count[id] or "-" },
         { "opens", d and (d.opens or 0) or "-" },
+        { "mode", (w.prop and w.prop[id]) and w.prop[id].mode or "-" },
+        { "frozen", (w.prop and w.prop[id] and w.prop[id].frozen) and 1 or 0 },
+        { "rest", (w.prop and w.prop[id]) and fmt(w.prop[id].rest) or "none" },
+        { "fixes", (w.prop and w.prop[id]) and w.prop[id].fixes or "-" },
+        { "moving", (w.prop and w.prop[id] and w.prop[id].moving) and 1 or 0 },
+        { "held", (w.prop and w.prop[id] and w.prop[id].held) and 1 or 0 },
     })
 end, "HLA-MP: print what the addon knows of an entity", 0)
 
@@ -1600,18 +1667,19 @@ local function grabbed(class, name)
     if player == nil or class == nil then
         return nil
     end
-    local spots = { player:EyePosition() }
+    local spots = { { at = player:EyePosition() } }
     local okA, avatar = pcall(function() return player:GetHMDAvatar() end)
     if okA and valid(avatar) then
         for i = 0, 1 do
             local okH, hand = pcall(function() return avatar:GetVRHand(i) end)
             if okH and valid(hand) then
-                table.insert(spots, hand:GetAbsOrigin())
+                table.insert(spots, { at = hand:GetAbsOrigin(), hand = i })
             end
         end
     end
-    local best, bestD = nil, GRAB_RANGE
-    for _, at in ipairs(spots) do
+    local best, bestD, bestHand = nil, GRAB_RANGE, nil
+    for _, spot in ipairs(spots) do
+        local at = spot.at
         local ok, list = pcall(Entities.FindAllByClassnameWithin, Entities, class, at, GRAB_RANGE)
         if ok and list then
             for _, e in ipairs(list) do
@@ -1619,14 +1687,15 @@ local function grabbed(class, name)
                 if name == nil or name == "" or (okN and n == name) then
                     local d = (e:GetAbsOrigin() - at):Length()
                     if d <= bestD and S.world.idOf[e] then
-                        best, bestD = e, d
+                        best, bestD, bestHand = e, d, spot.hand
                     end
                 end
             end
         end
     end
-    return best
+    return best, bestHand
 end
+S.grabbed = grabbed
 
 local function onPickup(data)
     local e = grabbed(data and data.item, data and data.item_name)
@@ -1710,9 +1779,663 @@ Convars:RegisterCommand("hlamp_wtest", function(_, idText, out, who)
     end
 end, "HLA-MP: fire an entity's output as the player or the world (checks)", 0)
 
--- One look at the listed entities: gone, health, and on the host motion.
-local function pollWorld(w)
+---------------------------------------------------------------------------
+-- Physics props (HM-31). Each shared prop has a mode in this game:
+--   mine   - this game simulates it: its moves are reported (WMOVE, each
+--            look while held or thrown, else 10 a second) and once it has
+--            settled where it rests (WREST);
+--   host   - (a client) the host's game simulates it: here it rests with
+--            motion on, asleep; while the host moves it, it is frozen and
+--            follows hlamp_wmove;
+--   player - another player's game simulates it: frozen here, following
+--            hlamp_wmove, or riding that player's avatar hand (hlamp_wride).
+-- The app sets the mode with hlamp_wown, with the exact rest once settled.
+-- Our player taking a prop (pickup, glove pull or catch, a push by hand or
+-- body) makes it mine at once (VR can't wait) and says WCLAIM; the app asks
+-- the host, and if another player was first, hlamp_wown takes it back.
+-- A prop that starts moving here by itself (pushed by a frozen copy, or
+-- settling) is frozen at once and waits for the host's samples; none within
+-- FOLLOW_WAIT and it goes back to its rest. A prop at rest that drifted is
+-- put back while asleep (an asleep prop moved stays where it is put).
+
+local function setMotion(e, on)
+    local ok = pcall(function()
+        if on then
+            e:EnableMotion()
+        else
+            e:DisableMotion()
+        end
+    end)
+    if not ok then
+        fire(e, on and "EnableMotion" or "DisableMotion")
+    end
+end
+
+-- Angles first, then the origin (HM-28: a prop released at its resting
+-- angles settles without a jump).
+local function setAt(e, t)
+    e:SetAngles(t[4], t[5], t[6])
+    e:SetAbsOrigin(Vector(t[1], t[2], t[3]))
+end
+
+-- A prop's forward and up axes from pitch, yaw and roll (Source's order).
+local function axes(t)
+    local p, y, r = math.rad(t[4]), math.rad(t[5]), math.rad(t[6])
+    local sp, cp, sy, cy, sr, cr = math.sin(p), math.cos(p), math.sin(y), math.cos(y), math.sin(r), math.cos(r)
+    return { cp * cy, cp * sy, -sp }, { cr * sp * cy + sr * sy, cr * sp * sy - sr * cy, cr * cp }
+end
+
+-- How far apart two orientations are, in degrees. Comparing the three
+-- angles one by one is wrong near pitch 90, where the game may give the
+-- same turn as another yaw and roll.
+local function turnApart(a, b)
+    local fa, ua = axes(a)
+    local fb, ub = axes(b)
+    local worst = 0
+    for _, pair in ipairs({ { fa, fb }, { ua, ub } }) do
+        local u, v = pair[1], pair[2]
+        local dot = u[1] * v[1] + u[2] * v[2] + u[3] * v[3]
+        worst = math.max(worst, math.deg(math.acos(math.max(-1, math.min(1, dot)))))
+    end
+    return worst
+end
+
+local function offRest(t, r)
+    if t == nil or r == nil then
+        return false
+    end
+    local d = math.sqrt((t[1] - r[1]) ^ 2 + (t[2] - r[2]) ^ 2 + (t[3] - r[3]) ^ 2)
+    if d > REST_TOL then
+        return true
+    end
+    return turnApart(t, r) > REST_ANG
+end
+
+local function still(a, b)
+    if a == nil or b == nil then
+        return false
+    end
+    for k = 1, 3 do
+        if math.abs(a[k] - b[k]) > STILL_STEP then
+            return false
+        end
+    end
+    for k = 4, 6 do
+        if math.abs(wrap(a[k] - b[k])) > STILL_STEP * 2 then
+            return false
+        end
+    end
+    return true
+end
+
+local function newProp(w, id, e, mode)
+    local t = transformOf(e)
+    w.prop[id] = {
+        mode = mode,
+        frozen = false,   -- motion disabled by us
+        rest = t,         -- where it rests (the host's, once given)
+        fixes = 0,        -- times put back at this rest
+        prev = t, prevT = Time(),
+        vel = { 0, 0, 0 },
+        moving = false, lastMove = 0,
+        held = false,     -- our player holds it
+        releasedAt = nil, -- our player let go of it (thrown or dropped)
+        taken = false,    -- our player took it (claimed) and it hasn't rested since
+        sent = nil, sentT = 0,
+        placedAt = 0,     -- last sample placed (frozen copies)
+        grace = 0,
+        riding = false,
+        holdSent = false,
+        backs = 0,        -- times put back at this rest after no samples came
+        parked = false,   -- kept frozen at its rest (it kept moving by itself)
+    }
+end
+S.newProp = newProp
+
+local function unride(e, p)
+    pcall(function() e:SetParent(nil, "") end)
+    p.riding = false
+    p.placedAt = Time()
+end
+
+-- Our player took prop id: this game simulates it from now on.
+local function takeProp(w, id)
+    local p = w.prop and w.prop[id]
+    local e = w.byId[id]
+    if p == nil or not valid(e) then
+        return nil
+    end
+    w.cause[id] = Time()
+    if p.enableAt ~= nil then
+        -- it was about to be let go at its rest: let go now
+        p.enableAt = nil
+        setMotion(e, true)
+    end
+    if p.mode ~= "mine" then
+        if p.riding then
+            unride(e, p)
+        end
+        if p.frozen then
+            setMotion(e, true)
+            p.frozen = false
+            -- It goes on as it went (the owner's last speed, clamped).
+            local v = p.vel
+            local sp = math.sqrt(v[1] ^ 2 + v[2] ^ 2 + v[3] ^ 2)
+            if sp > THROW_MAX then
+                v = { v[1] * THROW_MAX / sp, v[2] * THROW_MAX / sp, v[3] * THROW_MAX / sp }
+            end
+            if sp > 0 then
+                pcall(function() e:ApplyAbsVelocityImpulse(Vector(v[1], v[2], v[3])) end)
+            end
+        end
+        p.mode = "mine"
+    end
+    p.moving = true
+    p.lastMove = Time()
+    if not p.taken then
+        p.taken = true
+        emit("WCLAIM", { { "id", id } })
+    end
+    return p
+end
+
+local function letGo(w, id)
+    local p = w.prop and w.prop[id]
+    if p == nil then
+        return
+    end
+    p.held = false
+    if p.mode == "mine" then
+        p.releasedAt = Time()
+        p.moving = true
+        p.lastMove = Time()
+    end
+    if p.holdSent then
+        p.holdSent = false
+        emit("WHOLD", { { "id", id }, { "hand", "-" }, { "at", "none" } })
+    end
+end
+
+local function idOfIndex(index)
+    if index == nil then
+        return nil
+    end
+    local ok, e = pcall(EntIndexToHScript, index)
+    if not ok or not valid(e) then
+        return nil
+    end
+    return S.world.idOf[e]
+end
+
+local function onPropPickup(data)
+    local w = S.world
+    local e, hand = S.grabbed(data and data.item, data and data.item_name)
+    local id = e and w.idOf[e]
+    local p = id and takeProp(w, id)
+    if p ~= nil then
+        p.held = true
+        p.releasedAt = nil
+        if hand ~= nil then
+            p.holdSent = true
+            emit("WHOLD", { { "id", id }, { "hand", hand }, { "at", fmt(transformOf(e)) } })
+        end
+    end
+end
+
+local function onPropRelease(data)
+    local w = S.world
+    local e = S.grabbed(data and data.item, data and data.item_name)
+    local id = e and w.idOf[e]
+    if id ~= nil then
+        letGo(w, id)
+    end
+end
+
+-- A glove pull or catch, or a no-VR `Use` pickup (it lets go at once).
+local function onPropTaken(data)
+    local w = S.world
+    local id = idOfIndex(data and data.entindex)
+    local p = id and takeProp(w, id)
+    if p ~= nil and not p.held then
+        p.releasedAt = Time()
+    end
+end
+
+-- The host's prop broke: every game breaks it (its pieces are each game's).
+local function onHostBreak(data)
+    local w = S.world
+    local id = idOfIndex(data and data.entindex)
+    if id ~= nil and w.prop ~= nil and w.prop[id] ~= nil and w.role == "host" then
+        emit("WEVENT", { { "id", id }, { "out", "OnBreak" }, { "by", "world" } })
+    end
+end
+
+local function setupProps(w)
+    w.prop = {}
+    local n = 0
+    for id, e in pairs(w.byId) do
+        if prefixed(w.classOf[id] or "", MOVING) and valid(e) then
+            newProp(w, id, e, w.role == "host" and "mine" or "host")
+            n = n + 1
+        end
+    end
+    for _, h in ipairs(S.propListeners or {}) do
+        pcall(StopListeningToGameEvent, h)
+    end
+    S.propListeners = {}
+    local events = {
+        item_pickup = onPropPickup, item_released = onPropRelease,
+        physgun_pickup = onPropTaken, grabbity_glove_pull = onPropTaken,
+        grabbity_glove_catch = onPropTaken,
+    }
+    if w.role == "host" then
+        events.break_prop = onHostBreak
+    end
+    for ev, fn in pairs(events) do
+        local ok, h = pcall(ListenToGameEvent, ev, fn, nil)
+        if ok and h ~= nil then
+            table.insert(S.propListeners, h)
+        end
+    end
+    emit("WPROPS", { { "count", n }, { "events", #S.propListeners } })
+end
+S.setupProps = setupProps
+
+-- A frozen copy placed at another game's sample.
+S.followProp = function(e, p, t, v)
+    p.parked = false
+    p.enableAt = nil
+    if not p.frozen then
+        setMotion(e, false)
+        p.frozen = true
+    end
+    setAt(e, t)
+    p.vel = v
+    p.placedAt = Time()
+    p.prev = t
+    p.prevT = Time()
+end
+
+-- Back to its rest with motion on (no samples came for a frozen copy).
+-- One that keeps moving by itself here (it can't rest where the host's
+-- does) is kept frozen at its rest after REST_FIXES tries.
+local function putBack(e, p, now)
+    if p.rest ~= nil then
+        setAt(e, p.rest)
+    end
+    p.backs = p.backs + 1
+    if p.backs > REST_FIXES then
+        p.parked = true
+        return
+    end
+    setMotion(e, true)
+    p.frozen = false
+    p.grace = now + GRACE
+end
+
+-- Whether our player's body or hands are within reach of t.
+local function nearPlayer(t)
+    local player = localPlayer()
+    if player == nil then
+        return false
+    end
+    local at = Vector(t[1], t[2], t[3])
+    local spots = { player:GetAbsOrigin(), player:EyePosition() }
+    local okA, avatar = pcall(function() return player:GetHMDAvatar() end)
+    if okA and valid(avatar) then
+        for i = 0, 1 do
+            local okH, hand = pcall(function() return avatar:GetVRHand(i) end)
+            if okH and valid(hand) then
+                table.insert(spots, hand:GetAbsOrigin())
+            end
+        end
+    end
+    for _, s in ipairs(spots) do
+        if (s - at):Length() <= BODY_REACH then
+            return true
+        end
+    end
+    return false
+end
+
+-- A copy set at its rest can wake and slide a little (on a slope it may
+-- start sliding when its motion is turned back on). That is only settling:
+-- it is put back at the rest once still, and never becomes a new rest.
+local function drifting(p, t, now)
+    if p.held or p.taken or p.rest == nil or p.restSetAt == nil or now - p.restSetAt > DRIFT_TIME then
+        return false
+    end
+    local r = p.rest
+    return math.sqrt((t[1] - r[1]) ^ 2 + (t[2] - r[2]) ^ 2 + (t[3] - r[3]) ^ 2) <= DRIFT_UNITS
+end
+
+-- One look at the props (every PROP_FAST seconds).
+local function propsLook(w, now)
     local moves = {}
+    for id, p in pairs(w.prop) do
+        local e = w.byId[id]
+        if valid(e) and p.enableAt ~= nil and now >= p.enableAt then
+            -- Set at its rest a moment ago while frozen: let it go there,
+            -- asleep (woken, a prop creeps where the owner's had settled).
+            p.enableAt = nil
+            setAt(e, p.rest)
+            if not p.frozen then
+                setMotion(e, true)
+                fire(e, "Sleep")
+            end
+        end
+        if valid(e) then
+            local t = transformOf(e)
+            local dt = now - (p.prevT or now)
+            local isStill = still(t, p.prev)
+            if p.mode == "mine" then
+                -- Velocity from this look and the one before (never across
+                -- a gap: looks are PROP_FAST apart).
+                if dt > 0 and dt < 0.2 and p.prev ~= nil then
+                    p.vel = { (t[1] - p.prev[1]) / dt, (t[2] - p.prev[2]) / dt, (t[3] - p.prev[3]) / dt }
+                else
+                    p.vel = { 0, 0, 0 }
+                end
+                if not isStill and now >= p.grace and not (not p.moving and drifting(p, t, now)) then
+                    p.moving = true
+                    p.lastMove = now
+                end
+                local fast = p.held or p.taken
+                local due = fast or now - p.sentT >= PROP_SLOW - 0.001
+                if p.moving and due and moved(t, p.sent) then
+                    p.sent = t
+                    p.sentT = now
+                    table.insert(moves, string.format("%d:%s,%.0f,%.0f,%.0f,%d", id, fmt(t),
+                        p.vel[1], p.vel[2], p.vel[3], fast and 1 or 0))
+                end
+                if p.moving and not p.held and now >= p.grace then
+                    local settled = isStill and now - p.lastMove >= SETTLE
+                    local late = p.releasedAt ~= nil and now - p.releasedAt >= SETTLE_MAX
+                    if settled or late then
+                        p.moving = false
+                        p.releasedAt = nil
+                        p.rest = t
+                        p.fixes = 0
+                        emit("WREST", { { "id", id }, { "at", fmt(t) } })
+                    end
+                elseif not p.moving and isStill and now >= p.grace and p.fixes < REST_FIXES
+                    and offRest(t, p.rest) then
+                    -- Settled a little off its exact rest: put it back asleep.
+                    setMotion(e, false)
+                    setAt(e, p.rest)
+                    p.enableAt = now + 2 * PROP_FAST
+                    p.fixes = p.fixes + 1
+                    w.corrected = w.corrected + 1
+                    t = p.rest
+                elseif not p.moving and isStill and now >= p.grace and p.rest ~= nil
+                    and offRest(t, p.rest) and p.mode == "mine" then
+                    -- It won't stay at that rest here (something else in
+                    -- this game holds it off): where it stays is the new one.
+                    p.rest = t
+                    p.fixes = 0
+                    emit("WREST", { { "id", id }, { "at", fmt(t) } })
+                end
+            elseif not p.riding then
+                if p.frozen then
+                    if p.mode == "host" and not p.parked and now - p.placedAt > FOLLOW_WAIT then
+                        putBack(e, p, now) -- no samples came
+                        t = transformOf(e)
+                    elseif p.parked and nearPlayer(t) then
+                        -- Our player may touch it: motion back on.
+                        p.parked = false
+                        p.frozen = false
+                        setMotion(e, true)
+                        p.grace = now + GRACE
+                    end
+                elseif now < p.grace then
+                    -- settling by itself after being set at its rest
+                elseif not isStill and drifting(p, t, now) and not S.causedBy(id) then
+                    -- settling after its rest was set: put back once still
+                elseif not isStill then
+                    if S.causedBy(id) or nearPlayer(t) then
+                        takeProp(w, id)
+                        p.releasedAt = Time()
+                    else
+                        -- Not ours to move: frozen until the host says.
+                        setMotion(e, false)
+                        p.frozen = true
+                        p.placedAt = now
+                        w.pushed = w.pushed + 1
+                    end
+                elseif p.fixes < REST_FIXES and offRest(t, p.rest) then
+                    setMotion(e, false)
+                    setAt(e, p.rest)
+                    p.enableAt = now + 2 * PROP_FAST
+                    p.fixes = p.fixes + 1
+                    w.corrected = w.corrected + 1
+                    t = p.rest
+                elseif offRest(t, p.rest) and not nearPlayer(t) then
+                    -- It won't stay at the host's rest in this game: kept
+                    -- frozen there (parked) until the host moves it or our
+                    -- player comes near.
+                    setMotion(e, false)
+                    setAt(e, p.rest)
+                    p.frozen = true
+                    p.parked = true
+                    p.placedAt = now
+                    w.corrected = w.corrected + 1
+                    t = p.rest
+                end
+            end
+            p.prev = t
+            p.prevT = now
+        end
+    end
+    for i = 1, #moves, MOVES_PER_LINE do
+        local part = {}
+        for j = i, math.min(i + MOVES_PER_LINE - 1, #moves) do
+            table.insert(part, moves[j])
+        end
+        emit("WMOVE", { { "list", table.concat(part, "|"), 4000 } })
+    end
+end
+S.propsLook = propsLook
+
+local function sixNumbers(a, i)
+    local t = {}
+    for k = 0, 5 do
+        t[k + 1] = tonumber(a[i + k])
+    end
+    if t[6] == nil then
+        return nil
+    end
+    return t
+end
+
+-- hlamp_wown <id> <mine|host|player> [x y z pitch yaw roll]: who simulates
+-- the prop now, and its exact rest once it settled (set here, with motion
+-- on, whoever had it).
+Convars:RegisterCommand("hlamp_wown", function(_, idText, mode, ...)
+    local w = W()
+    local id = tonumber(idText)
+    local p = w.prop and w.prop[id]
+    local e = w.byId[id]
+    if p == nil or not valid(e) or (mode ~= "mine" and mode ~= "host" and mode ~= "player") then
+        return
+    end
+    local rest = sixNumbers({ ... }, 1)
+    local now = Time()
+    local old = p.mode
+    p.mode = mode
+    w.replaying = true
+    local ok, err = pcall(function()
+        if rest ~= nil then
+            if p.riding then
+                unride(e, p)
+            end
+            p.rest = rest
+            p.fixes = 0
+            p.backs = 0
+            p.parked = false
+            local here = transformOf(e)
+            if not p.frozen and here ~= nil and not offRest(here, rest) then
+                -- Already there (the owner's own copy): set it exactly but
+                -- leave its motion alone, so it stays asleep. Turning motion
+                -- on again wakes it, and on a slope it slides.
+                setAt(e, rest)
+            else
+                -- Frozen first: that drops any speed it still had (a prop
+                -- rested late may still roll), so it stays where it is set.
+                -- Frozen, set, and let go a moment later: a place set in the
+                -- frame motion comes back on is lost (the physics keeps the
+                -- frozen place).
+                setMotion(e, false)
+                setAt(e, rest)
+                p.enableAt = now + 2 * PROP_FAST
+            end
+            p.frozen = false
+            p.moving = false
+            p.held = false
+            p.releasedAt = nil
+            p.taken = false
+            p.grace = now + GRACE
+            p.restSetAt = now
+            p.prev = rest
+            p.prevT = now
+        elseif mode == "mine" then
+            -- our claim was granted: nothing changes here
+        elseif old == "mine" then
+            -- Another player had it first: we drop it and follow them.
+            p.held = false
+            p.taken = false
+            p.moving = false
+            p.releasedAt = nil
+            setMotion(e, false)
+            p.frozen = true
+            p.placedAt = now
+            if p.holdSent then
+                p.holdSent = false
+            end
+            w.lost = w.lost + 1
+        elseif mode == "player" and not p.frozen then
+            setMotion(e, false)
+            p.frozen = true
+            p.placedAt = now
+        end
+    end)
+    w.replaying = false
+    if not ok then
+        emit("ERROR", { { "where", "wown" }, { "what", err } })
+    end
+end, "HLA-MP: who simulates a prop, and where it rests", 0)
+
+-- hlamp_wride <id> <slot> <hand> <x y z pitch yaw roll> | <id> -: a prop
+-- held by another player rides that player's avatar hand (0 left, 1
+-- right) at this place in it, or stops riding.
+Convars:RegisterCommand("hlamp_wride", function(_, idText, slotText, handText, ...)
+    local w = W()
+    local id = tonumber(idText)
+    local p = w.prop and w.prop[id]
+    local e = w.byId[id]
+    if p == nil or not valid(e) then
+        return
+    end
+    local off = sixNumbers({ ... }, 1)
+    local ok, err = pcall(function()
+        if slotText == "-" then
+            if p.riding then
+                unride(e, p)
+            end
+            return
+        end
+        local av = S.slots[tonumber(slotText)]
+        local hand = av and ((tonumber(handText) == 0) and av.left or av.right)
+        if not valid(hand) or off == nil then
+            return
+        end
+        if not p.frozen then
+            setMotion(e, false)
+            p.frozen = true
+        end
+        e:SetParent(hand, "")
+        e:SetLocalOrigin(Vector(off[1], off[2], off[3]))
+        e:SetLocalAngles(off[4], off[5], off[6])
+        p.riding = true
+    end)
+    if not ok then
+        emit("ERROR", { { "where", "wride" }, { "what", err } })
+    end
+end, "HLA-MP: a held prop rides its holder's avatar hand", 0)
+
+-- Checks without VR stand in for the hands (hlamp-bot pair --props):
+-- hlamp_wgrab <id>: our player picks the prop up (holds it).
+-- hlamp_wthrow <id> <vx vy vz>: our player lets go of it at that speed.
+-- hlamp_wpush <id> <vx vy vz>: the prop is knocked here, by nobody.
+-- hlamp_wbreak <id> player|world: the prop breaks here.
+Convars:RegisterCommand("hlamp_wgrab", function(_, idText)
+    local w = W()
+    local p = takeProp(w, tonumber(idText))
+    if p ~= nil then
+        p.held = true
+        p.releasedAt = nil
+    end
+end, "HLA-MP: our player picks a prop up (checks)", 0)
+
+Convars:RegisterCommand("hlamp_wthrow", function(_, idText, vx, vy, vz)
+    local w = W()
+    local id = tonumber(idText)
+    local p = w.prop and w.prop[id]
+    local e = w.byId[id]
+    if p == nil or not valid(e) or p.mode ~= "mine" then
+        return
+    end
+    letGo(w, id)
+    -- A resting map prop may sleep with motion off; a hand would wake it.
+    setMotion(e, true)
+    pcall(function()
+        e:ApplyAbsVelocityImpulse(Vector(tonumber(vx) or 0, tonumber(vy) or 0, tonumber(vz) or 0))
+    end)
+end, "HLA-MP: our player throws a prop it holds (checks)", 0)
+
+Convars:RegisterCommand("hlamp_wpush", function(_, idText, vx, vy, vz)
+    local w = W()
+    local e = w.byId[tonumber(idText)]
+    local p = w.prop and w.prop[tonumber(idText)]
+    if valid(e) and not (p and p.frozen) then
+        setMotion(e, true)
+        pcall(function()
+            e:ApplyAbsVelocityImpulse(Vector(tonumber(vx) or 0, tonumber(vy) or 0, tonumber(vz) or 0))
+        end)
+    end
+end, "HLA-MP: knock a prop, as nobody (checks)", 0)
+
+Convars:RegisterCommand("hlamp_wbreak", function(_, idText, who)
+    local w = W()
+    local id = tonumber(idText)
+    local e = w.byId[id]
+    if not valid(e) then
+        return
+    end
+    if who == "player" then
+        w.cause[id] = Time()
+    end
+    fire(e, "Break")
+end, "HLA-MP: break a prop, as the player or the world (checks)", 0)
+
+-- hlamp_wprops: answers WPROPSINFO with counts, for checks.
+Convars:RegisterCommand("hlamp_wprops", function()
+    local w = W()
+    local n, mine, frozen = 0, 0, 0
+    for _, p in pairs(w.prop or {}) do
+        n = n + 1
+        if p.mode == "mine" then
+            mine = mine + 1
+        end
+        if p.frozen then
+            frozen = frozen + 1
+        end
+    end
+    emit("WPROPSINFO", { { "props", n }, { "mine", mine }, { "frozen", frozen },
+        { "pushed", w.pushed }, { "corrected", w.corrected }, { "lost", w.lost } })
+end, "HLA-MP: count the props by mode (checks)", 0)
+
+-- One look at the listed entities: gone and health (props: propsLook).
+local function pollWorld(w)
     for id, e in pairs(w.byId) do
         local k = w.known[id] or { flags = 0 }
         if not valid(e) then
@@ -1740,21 +2463,7 @@ local function pollWorld(w)
                         { "by", S.causedBy(id) and "player" or "world" } })
                 end
             end
-            if w.role == "host" and prefixed(w.classOf[id] or "", MOVING) then
-                local t = transformOf(e)
-                if moved(t, w.pos[id]) then
-                    w.pos[id] = t
-                    table.insert(moves, id .. ":" .. fmt(t))
-                end
-            end
         end
-    end
-    for i = 1, #moves, MOVES_PER_LINE do
-        local part = {}
-        for j = i, math.min(i + MOVES_PER_LINE - 1, #moves) do
-            table.insert(part, moves[j])
-        end
-        emit("WMOVE", { { "list", table.concat(part, "|"), 4000 } })
     end
 end
 
@@ -1791,6 +2500,19 @@ local function worldThink(now)
     if now >= w.nextPoll then
         w.nextPoll = now + POLL
         pollWorld(w)
+    end
+    if w.prop ~= nil and S.propsLook ~= nil and now >= w.nextProps then
+        w.nextProps = now + PROP_FAST
+        S.propsLook(w, now)
+    end
+    for id, due in pairs(w.breakWait) do
+        if now >= due then
+            w.breakWait[id] = nil
+            local e = w.byId[id]
+            if valid(e) then
+                UTIL_Remove(e) -- it didn't break: gone all the same
+            end
+        end
     end
     if w.role == "host" and now >= w.nextScan then
         w.nextScan = now + SCAN

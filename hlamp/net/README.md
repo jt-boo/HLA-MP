@@ -93,15 +93,16 @@ UTF-8 (at most 255).
 | 11 | `Pings` | host to everyone, once a second | count u8, then count x (slot u8, round trip ms u16) |
 | 12 | `WorldList` | host to everyone | gen u32, part u16, parts u16, count u16, then count x (id u32, class string, name string, pos 3 x i32) |
 | 13 | `WorldState` | host to everyone | gen u32, id u32, ver u32, state |
-| 14 | `Motion` | host to everyone | gen u32, tick u32, count u8, then count x (id u32, qtransform) |
-| 15 | `Request` | client to host | gen u32, id u32, ver u32, action u8 (0 remove, 1 event + output string, 2 damage + i32) |
+| 14 | `Motion` | host to everyone | gen u32, tick u32 (the host's clock, ms), count u8, then count x moving |
+| 15 | `Request` | client to host | gen u32, id u32, ver u32, action u8 (0 remove, 1 event + output string, 2 damage + i32, 3 claim + epoch u16, 4 rest + epoch u16 + qtransform, 5 hold + epoch u16 + u8 (0 let go, 1 held: hand u8, qtransform)) |
 | 16 | `Match` | client to host | gen u32, matched, client leftovers, host leftovers, ties (u32 each), count u8, then count x sample string |
 | 17 | `Checkpoint` | host to everyone | gen u32, ver u32, name string, qtransform |
 | 18 | `Restate` | host to one client | gen u32, id u32, ver u32, state (as `WorldState`): the host refused that client's request (HM-41) |
+| 19 | `OwnerMotion` | client to host | gen u32, seq u32, count u8, then count x moving: the props the client's game simulates (HM-31) |
 
 All are reliable except `Pose` (reliable only for the poses sent with a
-`Welcome`), `Ping`, `Pong`, `Pings` and `Motion` (reliable only for the
-motion sent with a `Welcome`).
+`Welcome`), `Ping`, `Pong`, `Pings`, `Motion` (reliable only for the
+motion sent with a `Welcome`) and `OwnerMotion`.
 
 **Pings** (protocol 2, HM-19): about once a second the host sends every
 client a `Ping`, times the matching `Pong` (an older unanswered ping no longer
@@ -114,9 +115,11 @@ yaw and roll as three u16 (degrees times 65536/360; read back in
 (-180, 180], about 0.0055 degrees a step). A pose with both hands is 61
 bytes; head only (no VR) is 25.
 
-`PROTOCOL` is 5 (2 added the pings; 3 the world messages and `gen` in
+`PROTOCOL` is 6 (2 added the pings; 3 the world messages and `gen` in
 `Welcome` and `Map`; 4 `Restate`; 5 `ver` in `Request` and `count` in an
-entity state). Change it whenever any message's encoding changes.
+entity state; 6 physics props: `epoch` and `hold` in a state, the epoch and
+velocity in `Motion`, `OwnerMotion`, and the claim, rest and hold requests).
+Change it whenever any message's encoding changes.
 
 ## The world (protocol 3, HM-29)
 
@@ -139,10 +142,21 @@ The rules behind it are in `docs/projects/P-1.md`, "Replication rules".
   game made later the next id (after the list's) and sends its state with
   how to make it (`Spawn`: class, name, model, place, template). Checkpoints
   are versioned the same way (`Checkpoint`).
-- **MOTION, unreliable.** `Host::send_motion` stamps a batch with the next
-  host tick and sends it in messages of at most 48 entities (one packet
-  under Steam's 1,200-byte limit). A client takes a position only when its
-  tick is newer than the last one it took for that entity.
+- **MOTION, unreliable.** `Host::send_motion` stamps a batch with the host's
+  clock (milliseconds since it started, always going up) and sends it in
+  messages of at most 32 entities (one packet under Steam's 1,200-byte
+  limit). A client takes a sample only when its tick is newer than the last
+  one it took for that entity, and only under the ownership epoch the
+  entity's state has (HM-31).
+- **Physics props (HM-31).** `props` holds the rules (`docs/projects/P-1.md`,
+  "Physics props"): `props::claim`, `rest`, `hold`, `host_rest` and
+  `orphaned` give a prop's new state or why not; `takes_motion` says whose
+  samples count; `Budget` picks which samples to send each beat;
+  `Clock` and `Playback` play other games' samples back 100 ms behind.
+  A client sends the props its game owns with `Client::send_owner_motion`;
+  the host keeps a sample only from the prop's owner under its current
+  epoch (`Host::stale_motion` counts the rest), passes it to everyone else
+  as `Motion` and gives it to its app as `HostEvent::OwnerMotion`.
 - **Requests.** A client never changes the world itself:
   `Client::request(id, Action)` asks the host (`HostEvent::Request`); the
   host's app checks it and applies it to the host's game, and the result
@@ -166,9 +180,12 @@ The rules behind it are in `docs/projects/P-1.md`, "Replication rules".
 
 An entity state is: flags u16 (`world::flags`: 1 removed, 2 open, 4 locked,
 8 fired, 16 solved, 32 broken, 64 on, 128 moving), owner u8 (255 none), has
-u8 (bit 0 health, bit 1 rest, bit 2 spawn, bit 3 count), then health i32,
-rest qtransform, spawn (class, name, model strings, qtransform, template
-string), count u32 (a button's presses, HM-30) if present. A door's state
+u8 (bit 0 health, bit 1 rest, bit 2 spawn, bit 3 count, bit 4 epoch, bit 5
+hold), then health i32, rest qtransform, spawn (class, name, model strings,
+qtransform, template string), count u32 (a button's presses, HM-30), epoch
+u16 (a prop's ownership epoch, HM-31), hold (hand u8, qtransform: where a
+held prop sits in its holder's hand) if present. A moving entry is 30
+bytes: id u32, epoch u16, qtransform, velocity 3 x i16 (units a second). A door's state
 (HM-30) is its flags (closed: none; open: 2; opening: 2 + 128; closing:
 128; locked adds 4) and, once it has settled, `rest`: where it stopped. A
 qtransform is 18 bytes: position 3 x i32, angles 3 x i16.

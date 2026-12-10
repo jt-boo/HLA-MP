@@ -81,10 +81,15 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 WHP id=<id> hp=<n> by=<player\|world>` | A shared entity's health changed to something the host never said. |
 | `HLAMP 3 WEVENT id=<id> out=<output> by=<player\|world>` | A hooked output fired (`hlamp_whook`), not during a replay. `by=player` when its activator is the local player or one of its things. |
 | `HLAMP 3 WCAUSE hooked=<n> events=<n>` | A client's addon is ready to tell its player's doings from the rest: `n` entities with health have their damage outputs hooked, and the pickup, release and break events are listened to. |
-| `HLAMP 3 WMOVE list=<id>:<t>\|<id>:<t>...` | Host only, 10 times a second: moving props (`prop_physics`, `func_physbox`, `item_`) that moved more than 0.5 units or 1 degree, up to 8 a line. |
+| `HLAMP 3 WMOVE list=<id>:<t>,<vx>,<vy>,<vz>,<fast>\|...` | The props this game simulates (`prop_physics`, `func_physbox`, `item_`; HM-31) that moved more than 0.5 units or 1 degree since last sent, up to 8 a line: where each is, its velocity (units a second, from this look and the one before) and `fast` 1 when our player holds it or took it and it hasn't rested since (sent each look, 30 a second) or 0 (10 a second). |
+| `HLAMP 3 WCLAIM id=<id>` | Our player took a prop (picked it up, pulled or caught it with the gloves, or pushed it by hand or body): this game simulates it from now on, and the app asks the host (HM-31). |
+| `HLAMP 3 WREST id=<id> at=<t>` | A prop this game simulates has settled (still for 0.5 s, or 5 s after our player let go of it): where it rests (HM-31). |
+| `HLAMP 3 WHOLD id=<id> hand=<0\|1\|-> at=<t\|none>` | Our player holds a prop in a VR hand (0 left, 1 right) with the prop at `t`, or let go of it (`-`); other games draw it riding that hand (HM-31). Never without VR. |
+| `HLAMP 3 WPROPS count=<n> events=<n>` | The props are set up when the addon becomes ready (HM-31): `n` props, and the pickup, glove and (host) break events listened to. |
+| `HLAMP 3 WPROPSINFO props=<n> mine=<n> frozen=<n> pushed=<n> corrected=<n> lost=<n>` | Answer to `hlamp_wprops`. For checks: props by mode, how many moved here by themselves and were frozen, were put back at their rest while asleep, and were taken by our player while another player had them first. |
 | `HLAMP 3 WSPAWN n=<n> i=<index> class=<class> name=<name\|-> model=<model\|-> at=<t>` | Host only, looked for once a second: a shared entity made after the map loaded. The app answers `hlamp_wid <n> <id>`. |
 | `HLAMP 3 WSPAWNED id=<id> ok=<0\|1>` | Answer to `hlamp_wspawn`. |
-| `HLAMP 3 WINFO id=<id> valid=<0\|1> known=<flags> hp=<n\|-> class=<class> door=<state\|-> at=<t\|none> count=<n\|-> opens=<n\|->` | Answer to `hlamp_winfo`. For checks. `door` is a door's own state as its outputs said (`closed`, `opening`, `open`, `closing`, `+locked` when a player found it locked), `at` where the entity is, `count` the host's presses a button was given (a client) or `0` (the host), `opens` how many times the door started opening. |
+| `HLAMP 3 WINFO id=<id> valid=<0\|1> known=<flags> hp=<n\|-> class=<class> door=<state\|-> at=<t\|none> count=<n\|-> opens=<n\|-> mode=<m\|-> frozen=<0\|1> rest=<t\|none> fixes=<n\|-> moving=<0\|1> held=<0\|1>` | Answer to `hlamp_winfo`. For checks. `door` is a door's own state as its outputs said (`closed`, `opening`, `open`, `closing`, `+locked` when a player found it locked), `at` where the entity is, `count` the host's presses a button was given (a client) or `0` (the host), `opens` how many times the door started opening; for a prop (HM-31) its `mode` (`mine`, `host`, `player`), whether we froze it, the rest it has, how many times it was put back there, whether this game is sending it as moving and whether our player holds it. |
 | `HLAMP 3 WKINDS doors=<n> buttons=<n> triggers=<n>` | HM-30: the addon set up this many doors, buttons and touch triggers once ready. |
 | `HLAMP 3 WDOOR id=<id> flags=<f> at=<t\|none> by=<player\|world>` | HM-30: a door's state as this game sees it (flags 2 open, 4 locked, 128 moving; `at` where it stopped, `none` while it moves). The host: every change. A client: only a settled door that is open where the host's is closed or the other way, not while a replayed `Open` or `Close` still moves it; once per host state. |
 | `HLAMP 3 WBACK id=<id> why=no_answer` | HM-30, a client: the host never followed our player's door push (2.5 s), so our door went back to the host's state. |
@@ -106,7 +111,11 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_wready` | A client's ids are all given: report from now on. Prints `WREADY`. |
 | `hlamp_wid <n> <id>` | The host's app gives an entity reported by `WSPAWN` its id. |
 | `hlamp_wset <id> <flags> <hp\|-> <count> <x y z pitch yaw roll\|-> [force]` | The host's state of an entity, replayed in a client's game: removed, broken (`Break`), open (`Open`/`Close`), locked (`Lock`/`Unlock`), health (`SetHealth`). It becomes the entity's known state, so its effects are never reported back. With `force` (HM-41: local drift, or a refused request) open/closed and locked/unlocked are fired again even when the known state already says so, since the game may differ from it. HM-30: a door is applied as in "Doors, buttons and triggers" below, the transform being where the host's door stopped; `count` is a button's presses, each new one replayed once. |
-| `hlamp_wmove <id> <x y z pitch yaw roll>` | Places an entity where the host has it (`SetAbsOrigin`, `SetAngles`). |
+| `hlamp_wmove <id> <x y z pitch yaw roll> [<vx vy vz>]` | Places an entity where another game has it. A prop another game simulates is frozen (`DisableMotion`) and placed (angles, then origin); its velocity is kept in case our player takes it over (HM-31). Ignored for a prop this game simulates or one riding a hand. |
+| `hlamp_wown <id> <mine\|host\|player> [<x y z pitch yaw roll>]` | Who simulates a prop now (HM-31): this game, the host's (a client: at rest here, frozen while the host moves it), or another player's (frozen here, following). With a transform, the prop has settled there: it is set exactly (angles, then origin) with motion on, in every game. A prop of ours given to another player is dropped and frozen. |
+| `hlamp_wride <id> <slot> <hand> <x y z pitch yaw roll>` / `hlamp_wride <id> -` | A prop another player holds rides that player's avatar glove (`SetParent`, local origin and angles), or stops riding (HM-31). |
+| `hlamp_wgrab <id>`, `hlamp_wthrow <id> <vx vy vz>`, `hlamp_wpush <id> <vx vy vz>`, `hlamp_wbreak <id> player\|world` | For checks without VR (`hlamp-bot pair --props`): our player picks a prop up; lets go of it at that speed (`ApplyAbsVelocityImpulse`); the prop is knocked by nobody; the prop breaks (`Break`), as our player or the world. |
+| `hlamp_wprops` | Prints `WPROPSINFO`. For checks. |
 | `hlamp_wspawn <id> <class> <model\|-> <x y z pitch yaw roll> <name\|->` | Makes an entity the host's game made (`SpawnEntityFromTableSynchronous`) and gives it the id. Prints `WSPAWNED`. |
 | `hlamp_wdo <id> remove\|fire <output> [slot]\|damage <n>` | On the host: applies a client's request in the host's own game. Not a replay, so what changes is reported and goes to everyone. HM-30: a door's `OnOpen`/`OnClose` is done with `Open`/`Close`; a trigger's `OnStartTouch`/`OnEndTouch` is checked first (the avatar of `slot` inside, the trigger enabled) and answered with `WTOUCH`; a button's press waits 0.3 s and is answered with `WPRESS`; anything else fires the output with the host's player as its activator. |
 | `hlamp_whook <id> <output>` | Reports the entity's output as `WEVENT` (`RedirectOutput`). The door, button and puzzle tickets hook what they share. |
@@ -204,6 +213,45 @@ addon's part of them.
     one (`TransformPointWorldToEntity`, `GetBoundingMins`/`Maxs`) and
     reports `OnStartTouch` when the player walks in (and `OnEndTouch` when
     it leaves a `trigger_multiple`), always `by=player`.
+- **Physics props (HM-31).** The rules are in `docs/projects/P-1.md`
+  ("Physics props"). Each prop (`prop_physics`, `func_physbox`, `item_`) has
+  a mode in each game (`mode=` in `WINFO`): `mine` (this game simulates it:
+  the host's for every prop nobody holds), `host` (a client's view of those)
+  or `player` (another player's game has it). Every 1/30 s the addon looks
+  at every prop:
+  - *mine*: a prop that moved is reported (`WMOVE`); once it has been
+    still (under 0.1 units a look) for 0.5 s, or 5 s after our player let
+    go of it, its rest is reported (`WREST`). The app sets the exact rest
+    back (`hlamp_wown ... <t>`), even here.
+  - *host* and *player*: a frozen copy follows `hlamp_wmove`. A `host` copy
+    with no sample for 1 s goes back to its rest with motion on (after 3
+    tries it stays frozen there until the host moves it). An unfrozen prop
+    that starts moving by itself is frozen at once, unless our player
+    caused it (holds it, hit or threw it lately, or is within 72 units),
+    which makes it ours (`WCLAIM`). A still prop more than 0.1 units or 0.1
+    degree off its rest is put back there while asleep (up to 3 times per
+    rest), as is a prop of ours that settled a little off the rest it was
+    given. A client copy that still won't stay is kept frozen at the rest
+    (parked) until the host moves it or our player comes within 72 units;
+    when the host's own copy won't stay, where it stays is reported as the
+    new rest.
+  - *Setting a rest*: a copy already within 0.1 of it is only placed (it
+    stays asleep); any other is frozen, placed (angles, then origin), and
+    let go two looks later with `Sleep` (turning motion on wakes a prop,
+    and in the same frame the place is lost). For 1 s after, it may settle
+    unwatched; for 3 s, a slide of under 16 units nobody caused is only
+    settling: put back once still, never a new rest or a claim.
+  - *Taking a prop*: `item_pickup` (the nearest listed entity of that class
+    to a hand or the eyes; `WHOLD` names the hand), `physgun_pickup`,
+    `grabbity_glove_pull` and `grabbity_glove_catch` make it ours at once:
+    a frozen copy is let go with the velocity the owner last had (at most
+    2,000 units a second). `item_released` lets go of it.
+  - *Breaking*: the host's `break_prop` on a listed prop becomes `WEVENT
+    out=OnBreak` (the prop's state gets broken); a game given that state
+    breaks its own copy (`Break`: the pieces are each game's own). A client's
+    break by its player is a removal request; the host's game breaks its
+    copy (`Break`, removed if it doesn't break), and `hlamp_wdo <id> damage`
+    that takes a prop's health to 0 breaks it too.
 - **Flags** in `hlamp_wset` and `WINFO` are the session's
   (`hlamp_net::world::flags`, `WF_*` in the script; a test keeps them equal):
   1 removed, 2 open, 4 locked, 8 fired, 16 solved, 32 broken, 64 on, 128

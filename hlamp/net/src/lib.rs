@@ -14,7 +14,8 @@
 //!   latest poses.
 //! - [`world`] (protocol 3): the shared world, by state the host owns:
 //!   entity ids, versions, map generations and fixed-point transforms; and
-//!   [`matching`], how a game matches its entities to the host's list.
+//!   [`matching`], how a game matches its entities to the host's list;
+//!   [`props`] (HM-31), physics props: ownership, what is sent, playback.
 //!
 //! The protocol is described in `net/README.md`.
 
@@ -24,6 +25,7 @@ pub mod host;
 pub mod local;
 pub mod matching;
 pub mod msg;
+pub mod props;
 pub mod transport;
 pub mod world;
 
@@ -32,4 +34,6 @@ pub use conditions::Conditions;
 pub use host::{Host, HostEvent};
 pub use msg::{DecodeError, Hand, Message, Pose, Transform, MAX_PLAYERS, PROTOCOL};
 pub use transport::{PeerId, Reliability, Transport, TransportEvent, HOST_PEER};
-pub use world::{Action, Applied, EntState, Listed, MatchReport, QTransform, Spawn, World};
+pub use world::{
+    Action, Applied, EntState, Hold, Listed, MatchReport, Moving, QTransform, Spawn, World,
+};

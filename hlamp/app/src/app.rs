@@ -43,7 +43,7 @@ use hlamp_check::addon::NAME as ADDON_NAME;
 use hlamp_check::check::{start_command, JOINED};
 use hlamp_check::protocol::{self, LocalPose, MAX_SLOT, PROTOCOL};
 use hlamp_check::world::Report;
-use hlamp_net::{Client, ClientEvent, Host, HostEvent, Pose, Transport, World};
+use hlamp_net::{Action, Client, ClientEvent, Host, HostEvent, Pose, Transport, World};
 
 use crate::world::{packets, WorldLink, WorldStats};
 use vconsole::Event;
@@ -51,7 +51,7 @@ use vconsole::Event;
 /// The addon version this app goes with (`HLAMP_VERSION` in the addon; a
 /// test keeps them equal). The session host refuses players whose version
 /// differs.
-pub const ADDON_VERSION: &str = "0.5.0";
+pub const ADDON_VERSION: &str = "0.6.0";
 
 /// Lines the game prints when it drops commands (`docs/research/hla-modding.md`,
 /// "Console throughput"). They are reported, never hidden.
@@ -145,6 +145,8 @@ pub struct PlayerRow {
 }
 
 /// The session side: host or client.
+// One per app, for its whole life: the size difference doesn't matter.
+#[allow(clippy::large_enum_variant)]
 pub enum Session<T: Transport> {
     Host(Host<T>),
     Client(Client<T>),
@@ -531,7 +533,10 @@ impl<T: Transport> App<T> {
             "POSE" => {
                 if matches!(self.state, GameState::Running(_)) {
                     match LocalPose::from_tagged(&t) {
-                        Ok(lp) => self.send_own_pose(lp.pose),
+                        Ok(lp) => {
+                            self.world.set_hands(&lp.pose);
+                            self.send_own_pose(lp.pose)
+                        }
                         Err(e) => self.warn_once(format!("unreadable POSE line: {e}")),
                     }
                 }
@@ -566,6 +571,13 @@ impl<T: Transport> App<T> {
                 let ev = t.get("events").unwrap_or("0").to_string();
                 self.say(&format!(
                     "this game tells its player's doings from the rest: {n} entities with health watched for hits, {ev} game events (pickups, throws, breaks)"
+                ));
+            }
+            "WPROPS" => {
+                let n = t.get("count").unwrap_or("0").to_string();
+                let ev = t.get("events").unwrap_or("0").to_string();
+                self.say(&format!(
+                    "{n} physics props shared: whoever holds one moves it ({ev} game events watched)"
                 ));
             }
             "WSPAWNED" if t.get("ok") == Some("0") => {
@@ -637,7 +649,19 @@ impl<T: Transport> App<T> {
         if !self.world.is_ready() {
             return;
         }
+        let prop = matches!(
+            r,
+            Report::Move(_) | Report::Claim(_) | Report::Rest(..) | Report::Hold(..)
+        );
         match &mut self.session {
+            Session::Host(h) if prop => {
+                let cmds = self.world.host_prop(r, h);
+                self.send_all(&cmds);
+            }
+            Session::Client(c) if prop => {
+                let cmds = self.world.client_prop(r, c);
+                self.send_all(&cmds);
+            }
             Session::Host(h) => {
                 let snapshot = h.world().clone();
                 let h = std::cell::RefCell::new(h);
@@ -645,7 +669,6 @@ impl<T: Transport> App<T> {
                     r,
                     |id| snapshot.state_of(id),
                     |id, s| h.borrow_mut().set_state(id, s),
-                    |list| h.borrow_mut().send_motion(list),
                     |s, sp| h.borrow_mut().spawn(s, sp),
                 );
                 self.send_all(&cmds);
@@ -780,7 +803,12 @@ impl<T: Transport> App<T> {
             HostEvent::Left { slot } => {
                 self.say(&format!("slot {slot} left"));
                 self.remove_avatar(slot);
+                if let Session::Host(h) = &mut self.session {
+                    let cmds = self.world.host_orphans(h, slot);
+                    self.send_all(&cmds);
+                }
             }
+            HostEvent::OwnerMotion { tick, list, .. } => self.world.motion(tick, &list),
             HostEvent::Pose { slot, pose } => self.got_pose(slot, pose),
             HostEvent::Refused { reason, .. } => {
                 self.say(&format!("turned a player away: {reason}"))
@@ -802,6 +830,18 @@ impl<T: Transport> App<T> {
                         .find(|p| p.0 == slot)
                         .and_then(|p| p.2)
                         .map(|p| p.head.pos);
+                    if matches!(action, Action::Claim(_) | Action::Rest(..) | Action::Hold(..)) {
+                        match self.world.host_prop_request(h, slot, id, &action, at) {
+                            Ok(cmds) => self.send_all(&cmds),
+                            Err(why) => {
+                                h.restate(slot, id);
+                                self.say(&format!(
+                                    "refused slot {slot}'s {action:?} on prop {id}: {why}; sent it the host's state"
+                                ));
+                            }
+                        }
+                        return;
+                    }
                     match self.world.host_request(h.world(), id, ver, &action, at, slot) {
                         Ok(cmd) => self.send(&cmd),
                         Err(why) => {
@@ -843,6 +883,7 @@ impl<T: Transport> App<T> {
                 self.say(&format!(
                     "joined the session as slot {slot}; the host's map: {map}"
                 ));
+                self.world.set_slot(slot);
                 self.retry_at = None;
             }
             ClientEvent::Joined { slot, name } => {
@@ -867,14 +908,20 @@ impl<T: Transport> App<T> {
             }
             ClientEvent::WorldListed => self.try_match(),
             ClientEvent::State { id, ver, state } => {
-                let cmds = self.world.state(id, ver, &state);
+                let Session::Client(c) = &self.session else {
+                    return;
+                };
+                let cmds = self.world.state(c.world(), id, ver, &state);
                 self.send_all(&cmds);
             }
             ClientEvent::Restate { id, state } => {
-                let cmds = self.world.restore(id, &state);
+                let Session::Client(c) = &self.session else {
+                    return;
+                };
+                let cmds = self.world.restated(c.world(), id, &state);
                 self.send_all(&cmds);
             }
-            ClientEvent::Motion(list) => self.world.motion(&list),
+            ClientEvent::Motion { tick, list } => self.world.motion(tick, &list),
             ClientEvent::Checkpoint(cp) => {
                 self.say(&format!("the host reached checkpoint {}", cp.name));
             }
@@ -974,7 +1021,7 @@ impl<T: Transport> App<T> {
         }
 
         if matches!(self.state, GameState::Running(_))
-            && (!self.dirty.is_empty() || self.world.has_motion())
+            && (!self.dirty.is_empty() || self.world.has_props())
             && now >= self.next_flush
         {
             self.flush(now);
@@ -997,8 +1044,15 @@ impl<T: Transport> App<T> {
             self.next_flush = now + self.cfg.pose_interval;
         }
         let mut cmds = protocol::pose_commands(&poses);
-        // The host's moving entities go in the same beat.
-        cmds.extend(self.world.take_motion());
+        // Other games' props go in the same beat (HM-31), and ours go out.
+        let (moves, send) = self.world.prop_beat();
+        cmds.extend(moves);
+        if !send.is_empty() {
+            match &mut self.session {
+                Session::Host(h) => h.send_motion(&send),
+                Session::Client(c) => c.send_owner_motion(&send),
+            }
+        }
         if !cmds.is_empty() {
             self.send_all(&cmds);
         }

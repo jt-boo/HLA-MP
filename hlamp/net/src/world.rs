@@ -146,6 +146,34 @@ pub struct EntState {
     /// How many times the host's game pressed it (a button, HM-30). Each
     /// step is replayed once in every other game; 0 for everything else.
     pub count: u32,
+    /// A physics prop's ownership epoch (HM-31): bumped by the host each
+    /// time ownership is granted or a rest is taken, so a claim or motion
+    /// from an older epoch is ignored everywhere.
+    pub epoch: u16,
+    /// A prop the owner's player holds in a hand (HM-31): which hand of the
+    /// owner's avatar it rides, and where in that hand.
+    pub hold: Option<Hold>,
+}
+
+/// Where a held prop sits in its holder's hand: the hand (0 left, 1 right)
+/// and the prop's transform relative to the hand (HM-31). Other games draw
+/// it riding the holder's avatar hand instead of following a stream.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hold {
+    pub hand: u8,
+    pub off: QTransform,
+}
+
+/// One moving entity in a MOTION message (HM-31): where it is, the
+/// ownership epoch the sender moves it under, and its velocity in whole
+/// units a second as the simulating game measured it from its own
+/// consecutive samples.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Moving {
+    pub id: u32,
+    pub epoch: u16,
+    pub at: QTransform,
+    pub vel: [i16; 3],
 }
 
 impl Default for EntState {
@@ -157,6 +185,8 @@ impl Default for EntState {
             rest: None,
             spawn: None,
             count: 0,
+            epoch: 0,
+            hold: None,
         }
     }
 }
@@ -197,6 +227,16 @@ pub enum Action {
     Event(String),
     /// A player hurt it by this much.
     Damage(i32),
+    /// The player picked up, pulled or pushed a physics prop (HM-31): its
+    /// game simulates it from now on, if the host grants it. Names the
+    /// epoch the client had; the first claim for an epoch wins.
+    Claim(u16),
+    /// The owner's prop came to rest here (HM-31): ownership goes back to
+    /// the host and every game sets exactly this transform.
+    Rest(u16, QTransform),
+    /// The owner's player holds the prop in a hand (`Some`) or let go of
+    /// it (`None`) (HM-31).
+    Hold(u16, Option<Hold>),
 }
 
 /// A client's summary of matching its entities to the host's list, so a
@@ -252,8 +292,8 @@ pub struct World {
     ents: BTreeMap<u32, Entry>,
     next_id: u32,
     checkpoint: Option<Checkpoint>,
-    /// Newest motion per entity: (host tick, transform).
-    motion: BTreeMap<u32, (u32, QTransform)>,
+    /// Newest motion per entity: (host tick, sample).
+    motion: BTreeMap<u32, (u32, Moving)>,
 }
 
 impl World {
@@ -292,8 +332,8 @@ impl World {
         self.checkpoint.as_ref()
     }
 
-    /// Newest motion per entity: (tick, transform).
-    pub fn motion(&self) -> &BTreeMap<u32, (u32, QTransform)> {
+    /// Newest motion per entity: (tick, sample).
+    pub fn motion(&self) -> &BTreeMap<u32, (u32, Moving)> {
         &self.motion
     }
 
@@ -367,8 +407,8 @@ impl World {
     /// listed.
     pub fn place_of(&self, id: u32) -> Option<[f32; 3]> {
         let unq = |p: [i32; 3]| p.map(|v| v as f32 / POS_SCALE);
-        if let Some((_, at)) = self.motion.get(&id) {
-            return Some(unq(at.pos));
+        if let Some((_, m)) = self.motion.get(&id) {
+            return Some(unq(m.at.pos));
         }
         if let Some(e) = self.ents.get(&id) {
             if let Some(r) = &e.state.rest {
@@ -394,9 +434,14 @@ impl World {
         (id, 1)
     }
 
-    /// Records the host's newest motion for an entity; returns the tick.
-    pub fn set_motion(&mut self, id: u32, tick: u32, at: QTransform) {
-        self.motion.insert(id, (tick, at));
+    /// Records the host's newest motion for an entity.
+    pub fn set_motion(&mut self, tick: u32, m: Moving) {
+        self.motion.insert(m.id, (tick, m));
+    }
+
+    /// Forgets an entity's motion (it came to rest: the rest is the truth).
+    pub fn clear_motion(&mut self, id: u32) {
+        self.motion.remove(&id);
     }
 
     /// Sets the checkpoint; returns its new version.
@@ -472,16 +517,22 @@ impl World {
 
     /// A MOTION sample: taken only when it is for this `gen` and newer (by
     /// tick) than the last one for that entity.
-    pub fn apply_motion(&mut self, gen: u32, tick: u32, id: u32, at: QTransform) -> Applied {
+    /// A sample under another ownership epoch than the entity's state has
+    /// is dropped too (HM-31: motion from an old owner, or sent before a
+    /// rest, never moves anything).
+    pub fn apply_motion(&mut self, gen: u32, tick: u32, m: Moving) -> Applied {
         if gen != self.gen {
             return Applied::WrongGen;
         }
-        if let Some((old, _)) = self.motion.get(&id) {
+        if let Some((old, _)) = self.motion.get(&m.id) {
             if !newer(tick, *old) {
                 return Applied::Stale;
             }
         }
-        self.motion.insert(id, (tick, at));
+        if m.epoch != self.state_of(m.id).epoch {
+            return Applied::Stale;
+        }
+        self.motion.insert(m.id, (tick, m));
         Applied::New
     }
 
@@ -573,7 +624,7 @@ mod tests {
         assert_eq!(w.apply(1, 2, 7, st(flags::OPEN, None)), Applied::WrongGen);
         assert_eq!(w.apply(3, 2, 7, st(flags::OPEN, None)), Applied::WrongGen);
         assert_eq!(
-            w.apply_motion(1, 5, 2, QTransform::default()),
+            w.apply_motion(1, 5, Moving { id: 2, ..Moving::default() }),
             Applied::WrongGen
         );
         assert!(w.entries().is_empty());
@@ -595,9 +646,16 @@ mod tests {
             pos: [9, 9, 9],
             ang: [0, 0, 0],
         };
-        assert_eq!(w.apply_motion(1, 11, 4, b), Applied::New);
-        assert_eq!(w.apply_motion(1, 10, 4, a), Applied::Stale);
-        assert_eq!(w.motion()[&4], (11, b));
+        let mv = |at| Moving { id: 4, at, ..Moving::default() };
+        assert_eq!(w.apply_motion(1, 11, mv(b)), Applied::New);
+        assert_eq!(w.apply_motion(1, 10, mv(a)), Applied::Stale);
+        assert_eq!(w.motion()[&4], (11, mv(b)));
+        // Another epoch than the state's: dropped.
+        w.apply(1, 4, 3, EntState { epoch: 2, ..EntState::default() });
+        assert_eq!(w.apply_motion(1, 12, mv(a)), Applied::Stale);
+        let mut m = mv(a);
+        m.epoch = 2;
+        assert_eq!(w.apply_motion(1, 12, m), Applied::New);
     }
 
     #[test]
