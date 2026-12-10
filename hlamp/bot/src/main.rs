@@ -77,6 +77,11 @@ problem. Both games are closed and the addon taken out afterwards.
                    both games pick up at once, 20 knocked at once, and a
                    breakable the client's player breaks; each must end at
                    the same rest in both games
+  --enemies        also check enemies (HM-32; use --map a2_pistol): every
+                   enemy drawn by a puppet in the client's game, a zombie
+                   going after the client's avatar and followed there with
+                   its animation, its hit reaching the client's player, and
+                   five quick hits by the client's player killing it once
   --bots N         bots that join afterwards (0 to 13, default 2)
   --map NAME       the map to load (default: a1_intro_world)
   --setpos CMD     the command that moves a player, before X Y Z
@@ -443,6 +448,7 @@ fn pair(argv: &[String]) -> ExitCode {
                 "--world" => opts.world = true,
                 "--doors" => opts.doors = true,
                 "--props" => opts.props = true,
+                "--enemies" => opts.enemies = true,
                 "--setpos" => opts.setpos = value("--setpos")?,
                 "--game-dir" => game_dir = value("--game-dir")?.into(),
                 "--addon" => addon_dir = value("--addon")?.into(),

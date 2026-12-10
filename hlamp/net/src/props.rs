@@ -367,6 +367,9 @@ pub struct Shown {
     /// Its velocity (units a second), for a hand-over: a game that takes the
     /// prop over lets it go on with this.
     pub vel: [f32; 3],
+    /// What an enemy is doing (HM-32): the newest sample's at or before
+    /// that moment, never a blend.
+    pub anim: u16,
 }
 
 /// One prop played back from another game's samples (rule 3).
@@ -412,6 +415,7 @@ impl Playback {
             return Some(Shown {
                 at: first.at.to_transform(),
                 vel: [0.0; 3],
+                anim: first.anim,
             });
         }
         for w in self.samples.iter().collect::<Vec<_>>().windows(2) {
@@ -427,7 +431,8 @@ impl Playback {
                 }
                 let span = ((tb - ta) / 1000.0) as f32;
                 let vel = clamp_speed([0, 1, 2].map(|i| (pb.pos[i] - pa.pos[i]) / span));
-                return Some(Shown { at, vel });
+                let anim = if t >= *tb { b.anim } else { a.anim };
+                return Some(Shown { at, vel, anim });
             }
         }
         let (tn, last) = self.samples.back()?;
@@ -444,7 +449,11 @@ impl Playback {
         } else {
             vel
         };
-        Some(Shown { at, vel })
+        Some(Shown {
+            at,
+            vel,
+            anim: last.anim,
+        })
     }
 
     /// What to show at `t` (host ms, already [`DELAY_MS`] behind): the
@@ -470,6 +479,7 @@ impl Playback {
                     Shown {
                         at,
                         vel: target.vel,
+                        anim: target.anim,
                     }
                 }
             }
@@ -685,6 +695,7 @@ mod tests {
                 epoch: 1,
                 at: q(42.0),
                 vel: [0; 3],
+                anim: 0,
             },
         );
         let back = orphaned(&w, 3);
@@ -890,5 +901,37 @@ mod tests {
                 ang: [0.0, 90.0, 0.0]
             }
         ));
+    }
+
+    #[test]
+    fn playback_shows_the_animation_of_the_sample_it_is_at() {
+        let mut p = Playback::new();
+        p.push(
+            0.0,
+            Moving {
+                anim: 1,
+                ..mv(5, 0.0)
+            },
+        );
+        p.push(
+            100.0,
+            Moving {
+                anim: 3,
+                ..mv(5, 10.0)
+            },
+        );
+        assert_eq!(p.sample(50.0).unwrap().anim, 1);
+        assert_eq!(p.sample(100.0).unwrap().anim, 3);
+        // Past the newest sample: still its animation (state, not a blend).
+        assert_eq!(p.sample(250.0).unwrap().anim, 3);
+        // An older sample arriving late changes nothing after it.
+        p.push(
+            60.0,
+            Moving {
+                anim: 6,
+                ..mv(5, 6.0)
+            },
+        );
+        assert_eq!(p.sample(300.0).unwrap().anim, 3);
     }
 }

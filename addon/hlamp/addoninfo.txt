@@ -1,5 +1,5 @@
 "AddonInfo"
 {
 	"addontitle"	"HLA-MP"
-	"addonversion"	"0.6.0"
+	"addonversion"	"0.7.0"
 }

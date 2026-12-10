@@ -29,12 +29,20 @@
 //!   fits its class, it isn't already in that state, and the asking player
 //!   is within reach. A refused request is logged with the reason, and the
 //!   asking client is sent the host's state for that entity again.
+//! - **Enemies (HM-32).** The host's addon reports where its enemies are and
+//!   what they are doing (`WNPC`); they go out in the motion batches. A
+//!   client plays them back 100 ms behind (`hlamp_wnpc`) for its puppets. A
+//!   hit on a client's copy (`WHIT`) is a damage request when its player did
+//!   it; the host's game applies it and the new health (or the death) comes
+//!   back as state. A hit by the host's enemy on another player's avatar
+//!   (`WNPCHIT`) goes to that player's game only (`hlamp_whurt`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
 use hlamp_check::protocol::Tagged;
-use hlamp_check::world::{self as wl, Cause, Mode, Report, Sample, Went};
+use hlamp_check::world::{self as wl, Cause, Mode, NpcSample, Report, Sample, Went};
+use hlamp_net::enemies;
 use hlamp_net::matching::{match_entities, Local};
 use hlamp_net::props::{self, frame, Budget, Clock, Playback, DELAY_MS, PER_BEAT};
 use hlamp_net::world::{
@@ -86,6 +94,15 @@ pub struct WorldStats {
     /// into ours (HM-31).
     pub prop_sent: u64,
     pub prop_written: u64,
+    /// Enemy samples sent (host) or written into our game for the puppets
+    /// (client) (HM-32).
+    pub npc_sent: u64,
+    pub npc_written: u64,
+    /// Client: hits on our copies of enemies that became damage requests.
+    pub hits: u64,
+    /// Host: hits by our enemies on other players, sent to their games;
+    /// client: hits on our player from the host's enemies, applied.
+    pub hurts: u64,
 }
 
 /// Local drift lines logged in full per map; after that one line in
@@ -192,7 +209,9 @@ pub fn check_request(
             let (set, clear) = wl::output_flags(out);
             let set = set & !flags::FIRED;
             if set | clear != 0 && (state.flags | set) & !clear == state.flags {
-                return Err(format!("the {class} is already in the state {out} leads to"));
+                return Err(format!(
+                    "the {class} is already in the state {out} leads to"
+                ));
             }
         }
         _ => {}
@@ -319,6 +338,13 @@ pub struct WorldLink {
     hands: [Option<Transform>; 2],
     /// Where the clock of this link started.
     t0: Option<Instant>,
+    // ---- enemies (HM-32) ----
+    /// Host: the newest sample of each enemy, waiting for the next beat.
+    npc_out: BTreeMap<u32, Moving>,
+    /// Client: the host's enemies, played back into our game.
+    npc_follow: BTreeMap<u32, Playback>,
+    /// Client: what was last written per enemy (place and animation).
+    npc_shown: BTreeMap<u32, (Transform, u16)>,
 }
 
 impl WorldLink {
@@ -366,6 +392,10 @@ impl WorldLink {
         self.stats.rests = keep.rests;
         self.stats.prop_sent = keep.prop_sent;
         self.stats.prop_written = keep.prop_written;
+        self.stats.npc_sent = keep.npc_sent;
+        self.stats.npc_written = keep.npc_written;
+        self.stats.hits = keep.hits;
+        self.stats.hurts = keep.hurts;
         self.map = Some(map.to_string());
         wl::list_command(self.host)
     }
@@ -389,6 +419,9 @@ impl WorldLink {
         self.modes.clear();
         self.rides.clear();
         self.holding.clear();
+        self.npc_out.clear();
+        self.npc_follow.clear();
+        self.npc_shown.clear();
     }
 
     /// A `WENT` line.
@@ -471,7 +504,7 @@ impl WorldLink {
         let now = self.now_ms();
         let motion: Vec<(u32, Moving)> = c.world().motion().values().copied().collect();
         for (tick, m) in motion {
-            self.follow_sample(now, tick, m);
+            self.follow_sample(c.world(), now, tick, m);
         }
         cmds
     }
@@ -605,31 +638,48 @@ impl WorldLink {
         cmds
     }
 
-    fn follow_sample(&mut self, now: f64, tick: u32, m: Moving) {
-        let mine = self.modes.get(&m.id).is_some_and(|(md, _)| *md == Mode::Mine)
+    fn follow_sample(&mut self, world: &World, now: f64, tick: u32, m: Moving) {
+        if world.class_of(m.id).is_some_and(enemies::is_enemy) {
+            // The host's enemy (HM-32): only clients draw copies.
+            if !self.host {
+                self.clock.observe(now, tick);
+                self.npc_follow
+                    .entry(m.id)
+                    .or_default()
+                    .push(tick as f64, m);
+            }
+            return;
+        }
+        let mine = self
+            .modes
+            .get(&m.id)
+            .is_some_and(|(md, _)| *md == Mode::Mine)
             || self.claims.contains_key(&m.id);
         if mine || self.rides.contains_key(&m.id) {
             return;
         }
         self.clock.observe(now, tick);
-        self.follow
-            .entry(m.id)
-            .or_default()
-            .push(tick as f64, m);
+        self.follow.entry(m.id).or_default().push(tick as f64, m);
     }
 
     /// Other games' samples of props (the host's motion on a client; a
-    /// client owner's samples on the host), played back at the next beats.
-    pub fn motion(&mut self, tick: u32, list: &[Moving]) {
+    /// client owner's samples on the host), played back at the next beats;
+    /// on a client also the host's enemies (HM-32).
+    pub fn motion(&mut self, world: &World, tick: u32, list: &[Moving]) {
         let now = self.now_ms();
         for m in list {
-            self.follow_sample(now, tick, *m);
+            self.follow_sample(world, now, tick, *m);
         }
     }
 
-    /// Whether a beat has prop work: samples to send or props to play back.
+    /// Whether a beat has prop or enemy work: samples to send, or props and
+    /// enemies to play back.
     pub fn has_props(&self) -> bool {
-        self.stats.ready && (self.budget.has_waiting() || !self.follow.is_empty())
+        self.stats.ready
+            && (self.budget.has_waiting()
+                || !self.follow.is_empty()
+                || !self.npc_out.is_empty()
+                || !self.npc_follow.is_empty())
     }
 
     /// One beat of props: the commands that place other games' props in
@@ -639,11 +689,38 @@ impl WorldLink {
             return (Vec::new(), Vec::new());
         }
         let now = self.now_ms();
-        let send = self.budget.take(now, PER_BEAT);
+        let mut send = self.budget.take(now, PER_BEAT);
         self.stats.prop_sent += send.len() as u64;
+        // The host's enemies go in the same batches (HM-32).
+        let npcs = std::mem::take(&mut self.npc_out);
+        self.stats.npc_sent += npcs.len() as u64;
+        send.extend(npcs.into_values());
         let mut moves = Vec::new();
+        let mut npc_moves = Vec::new();
         if let Some(host_now) = self.clock.host_now(now) {
             let t = host_now - DELAY_MS;
+            let ids: Vec<u32> = self.npc_follow.keys().copied().collect();
+            for id in ids {
+                let p = self.npc_follow.get_mut(&id).expect("listed");
+                if p.done(t) {
+                    // No samples for a while: it stays where it was shown.
+                    self.npc_follow.remove(&id);
+                    continue;
+                }
+                let Some(sh) = p.sample(t) else { continue };
+                if !self.ids.contains(&id) {
+                    continue;
+                }
+                let anim = enemies::shown_anim(sh.anim);
+                let same = self
+                    .npc_shown
+                    .get(&id)
+                    .is_some_and(|(old, a)| *a == anim && apart(old, &sh.at) < 0.01);
+                if !same {
+                    self.npc_shown.insert(id, (sh.at, anim));
+                    npc_moves.push((id, sh.at, anim));
+                }
+            }
             let ids: Vec<u32> = self.follow.keys().copied().collect();
             for id in ids {
                 let p = self.follow.get_mut(&id).expect("listed");
@@ -666,7 +743,102 @@ impl WorldLink {
             }
         }
         self.stats.prop_written += moves.len() as u64;
-        (wl::move_commands(&moves), send)
+        self.stats.npc_written += npc_moves.len() as u64;
+        let mut cmds = wl::move_commands(&moves);
+        cmds.extend(wl::npc_commands(&npc_moves));
+        (cmds, send)
+    }
+
+    // ---- enemies (HM-32) ----
+
+    /// Host: our addon's enemy samples, kept (newest per enemy) for the
+    /// next beat.
+    pub fn host_npcs(&mut self, world: &World, list: Vec<NpcSample>) {
+        for smp in list {
+            if !world.class_of(smp.id).is_some_and(enemies::is_enemy) {
+                continue;
+            }
+            self.npc_out.insert(
+                smp.id,
+                Moving {
+                    id: smp.id,
+                    epoch: world.state_of(smp.id).epoch,
+                    at: QTransform::from_transform(&smp.at),
+                    vel: [0; 3],
+                    anim: smp.anim,
+                },
+            );
+        }
+    }
+
+    /// Host: our enemy hit the avatar of the player in `slot`: that
+    /// player's game is told (it owns its player's health). Returns whether
+    /// a client has that slot.
+    pub fn host_attack<T: Transport>(
+        &mut self,
+        h: &mut Host<T>,
+        slot: u8,
+        id: u32,
+        dmg: i32,
+    ) -> bool {
+        if dmg <= 0 || slot == 0 {
+            return false;
+        }
+        let sent = h.hurt(slot, id, dmg);
+        if sent {
+            self.stats.hurts += 1;
+        }
+        sent
+    }
+
+    /// Client: our copy of an enemy was hurt (its health was put back in
+    /// our game at once). A hit our own player made is a damage request;
+    /// anything else (a hit by the map, a barrel no player threw) is local
+    /// drift and goes nowhere.
+    pub fn client_hit<T: Transport>(
+        &mut self,
+        id: u32,
+        dmg: i32,
+        by: Cause,
+        c: &mut Client<T>,
+    ) -> ClientOutcome {
+        self.stats.reports += 1;
+        let class = c.world().class_of(id).unwrap_or("?").to_string();
+        let action = Action::Damage(dmg);
+        let why = match by {
+            Cause::Player if dmg > 0 => match action_fits(&class, &action) {
+                Ok(()) => {
+                    c.request(id, action);
+                    self.stats.requests += 1;
+                    self.stats.hits += 1;
+                    return ClientOutcome::default();
+                }
+                Err(e) => e,
+            },
+            Cause::Player => format!("no damage ({dmg})"),
+            Cause::World => "not caused by this player".to_string(),
+        };
+        self.stats.drift += 1;
+        let n = self.stats.drift;
+        let say = (n <= DRIFT_LOGGED || n % DRIFT_EVERY == 0).then(|| {
+            format!(
+                "local drift #{n}: enemy {id} ({class}) hit for {dmg}, {why}; not sent to the host"
+            )
+        });
+        ClientOutcome {
+            cmds: Vec::new(),
+            say,
+        }
+    }
+
+    /// Client: the host's enemy `id` hit our player. Returns the command
+    /// for our game.
+    pub fn hurt(&mut self, id: u32, amount: i32) -> Option<String> {
+        if !self.stats.ready || amount <= 0 {
+            return None;
+        }
+        self.stats.hurts += 1;
+        Some(wl::hurt_command(id, amount))
     }
 
     /// Our game's samples of props it simulates: kept for the next beat,
@@ -692,6 +864,7 @@ impl WorldLink {
                     epoch,
                     at: QTransform::from_transform(&smp.at),
                     vel: props::quantise_vel(smp.vel),
+                    anim: 0,
                 },
                 smp.fast,
             );
@@ -829,8 +1002,9 @@ impl WorldLink {
             Action::Claim(e) => {
                 let at = player.ok_or("the asking player's place is not known yet")?;
                 if let Some(p) = w.place_of(id) {
-                    let d = ((p[0] - at[0]).powi(2) + (p[1] - at[1]).powi(2) + (p[2] - at[2]).powi(2))
-                        .sqrt();
+                    let d =
+                        ((p[0] - at[0]).powi(2) + (p[1] - at[1]).powi(2) + (p[2] - at[2]).powi(2))
+                            .sqrt();
                     if d > REACH_THROW {
                         self.stats.refused += 1;
                         return Err(format!(
@@ -924,8 +1098,15 @@ impl WorldLink {
                 };
                 changed(self, id, s);
             }
-            // Props go through `host_prop` (HM-31).
-            Report::Move(_) | Report::Claim(_) | Report::Rest(..) | Report::Hold(..) => {}
+            // Props go through `host_prop` (HM-31), enemies through
+            // `host_npcs` and `host_attack` (HM-32).
+            Report::Move(_)
+            | Report::Claim(_)
+            | Report::Rest(..)
+            | Report::Hold(..)
+            | Report::Npc(_)
+            | Report::Hit(..)
+            | Report::Attack { .. } => {}
             Report::Spawn {
                 n,
                 class,
@@ -1001,15 +1182,20 @@ impl WorldLink {
             }
             Report::Health(id, hp, by) => match host(id).health {
                 Some(h) if h == hp => None,
-                Some(h) if hp < h => {
-                    Some((id, Some(Action::Damage(h - hp)), format!("health {h} -> {hp}"), by))
-                }
+                Some(h) if hp < h => Some((
+                    id,
+                    Some(Action::Damage(h - hp)),
+                    format!("health {h} -> {hp}"),
+                    by,
+                )),
                 // Healing is never asked for: the host's game decides it.
                 Some(h) => Some((id, None, format!("health {h} -> {hp}"), by)),
                 // Health the host never shared: nothing to compare or ask.
                 None => None,
             },
-            Report::Door { id, flags: f, by, .. } => {
+            Report::Door {
+                id, flags: f, by, ..
+            } => {
                 // A door our player pushed, or our game moved by itself:
                 // only open or closed is asked for (the host's game decides
                 // the rest).
@@ -1035,12 +1221,16 @@ impl WorldLink {
                     Some((id, Some(Action::Event(out.clone())), out, by))
                 }
             }
-            // Clients don't report spawns; props go through `client_prop`.
+            // Clients don't report spawns; props go through `client_prop`,
+            // hits on enemies through `client_hit`.
             Report::Move(_)
             | Report::Spawn { .. }
             | Report::Claim(_)
             | Report::Rest(..)
-            | Report::Hold(..) => None,
+            | Report::Hold(..)
+            | Report::Npc(_)
+            | Report::Hit(..)
+            | Report::Attack { .. } => None,
         };
         let Some((id, action, what, by)) = differs else {
             self.stats.echoes += 1;
@@ -1238,7 +1428,10 @@ mod tests {
         let ev = |o: &str| Action::Event(o.into());
         // Fine: a press next to the door, damage from across a room.
         assert_eq!(check_request(&w, 1, &ev("OnOpen"), near(0.0)), Ok(()));
-        assert_eq!(check_request(&w, 4, &Action::Damage(10), near(3000.0)), Ok(()));
+        assert_eq!(
+            check_request(&w, 4, &Action::Damage(10), near(3000.0)),
+            Ok(())
+        );
         assert_eq!(check_request(&w, 2, &Action::Remove, near(500.0)), Ok(()));
         // Not in this generation.
         let e = check_request(&w, 99, &Action::Remove, near(0.0)).unwrap_err();
@@ -1273,13 +1466,31 @@ mod tests {
         assert!(check_request(&w, 2, &Action::Remove, near(100.0)).is_err());
         // Already in that state: an open door opened again, a dead NPC, a
         // removed prop.
-        w.set(1, EntState { flags: flags::OPEN, ..EntState::default() });
+        w.set(
+            1,
+            EntState {
+                flags: flags::OPEN,
+                ..EntState::default()
+            },
+        );
         let e = check_request(&w, 1, &ev("OnOpen"), near(0.0)).unwrap_err();
         assert!(e.contains("already"), "{e}");
         assert_eq!(check_request(&w, 1, &ev("OnClose"), near(0.0)), Ok(()));
-        w.set(4, EntState { health: Some(0), ..EntState::default() });
+        w.set(
+            4,
+            EntState {
+                health: Some(0),
+                ..EntState::default()
+            },
+        );
         assert!(check_request(&w, 4, &Action::Damage(10), near(300.0)).is_err());
-        w.set(2, EntState { flags: flags::REMOVED, ..EntState::default() });
+        w.set(
+            2,
+            EntState {
+                flags: flags::REMOVED,
+                ..EntState::default()
+            },
+        );
         let e = check_request(&w, 2, &Action::Remove, near(2000.0)).unwrap_err();
         assert!(e.contains("already gone"), "{e}");
         // An old map's ids mean nothing in the new generation.
@@ -1293,7 +1504,9 @@ mod tests {
         let mut link = WorldLink::new(true);
         let ok = link.host_request(&w, 1, 9, &Action::Event("OnOpen".into()), Some([0.0; 3]), 2);
         assert_eq!(ok, Ok("hlamp_wdo 1 fire OnOpen 2".to_string()));
-        assert!(link.host_request(&w, 1, 9, &Action::Remove, Some([0.0; 3]), 2).is_err());
+        assert!(link
+            .host_request(&w, 1, 9, &Action::Remove, Some([0.0; 3]), 2)
+            .is_err());
         assert_eq!((link.stats().applied, link.stats().refused), (1, 1));
     }
 
@@ -1303,11 +1516,20 @@ mod tests {
     #[test]
     fn the_owner_of_a_prop_is_never_out_of_its_reach() {
         let mut w = host_world();
-        w.set(2, EntState { owner: 1, epoch: 1, ..EntState::default() });
+        w.set(
+            2,
+            EntState {
+                owner: 1,
+                epoch: 1,
+                ..EntState::default()
+            },
+        );
         let far = Some([9000.0, 0.0, 64.0]);
         let mut link = WorldLink::new(true);
         assert!(link.host_request(&w, 2, 1, &Action::Remove, far, 1).is_ok());
-        assert!(link.host_request(&w, 2, 1, &Action::Remove, far, 2).is_err());
+        assert!(link
+            .host_request(&w, 2, 1, &Action::Remove, far, 2)
+            .is_err());
     }
 
     /// HM-30: a press or a door push made against an older state than the
@@ -1340,15 +1562,33 @@ mod tests {
         assert_eq!(check_stale(&w, 5, 0, &ev("OnIn")), Ok(()));
         // The host's own player pressed it (version 1); a client's press
         // made while it still had version 0 is the same press.
-        w.set(5, EntState { count: 1, ..EntState::default() });
+        w.set(
+            5,
+            EntState {
+                count: 1,
+                ..EntState::default()
+            },
+        );
         let e = check_stale(&w, 5, 0, &ev("OnIn")).unwrap_err();
         assert!(e.contains("done once"), "{e}");
         assert_eq!(check_stale(&w, 5, 1, &ev("OnIn")), Ok(()));
         // The same for a door.
-        w.set(1, EntState { flags: flags::OPEN | flags::MOVING, ..EntState::default() });
+        w.set(
+            1,
+            EntState {
+                flags: flags::OPEN | flags::MOVING,
+                ..EntState::default()
+            },
+        );
         assert!(check_stale(&w, 1, 0, &ev("OnClose")).is_err());
         // Touches and damage are never merged.
-        w.set(6, EntState { flags: flags::FIRED, ..EntState::default() });
+        w.set(
+            6,
+            EntState {
+                flags: flags::FIRED,
+                ..EntState::default()
+            },
+        );
         assert_eq!(check_stale(&w, 6, 0, &ev("OnStartTouch")), Ok(()));
         assert_eq!(check_stale(&w, 5, 0, &Action::Damage(3)), Ok(()));
         // Through host_request: refused, counted, nothing for the game.
@@ -1396,7 +1636,11 @@ mod tests {
             at,
             by: Cause::Player,
         };
-        report(&mut link, door(flags::OPEN | flags::MOVING, None), &mut states);
+        report(
+            &mut link,
+            door(flags::OPEN | flags::MOVING, None),
+            &mut states,
+        );
         assert_eq!(states[&1].flags, flags::OPEN | flags::MOVING);
         assert_eq!(states[&1].rest, None);
         report(&mut link, door(flags::OPEN, Some(at)), &mut states);
@@ -1407,7 +1651,11 @@ mod tests {
         assert_eq!(link.stats().changes, 2);
         // Each press is counted.
         for _ in 0..2 {
-            report(&mut link, Report::Event(5, "OnIn".into(), Cause::Player), &mut states);
+            report(
+                &mut link,
+                Report::Event(5, "OnIn".into(), Cause::Player),
+                &mut states,
+            );
         }
         assert_eq!(states[&5].count, 2);
         assert_eq!(states[&5].flags, 0);

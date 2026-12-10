@@ -617,6 +617,29 @@ Each step waits up to 8 seconds after the rest for that.
 Measured results are in `docs/research/puzzles-and-physics.md` ("As built
 (HM-31)").
 
+**`--enemies`** (HM-32; `--map a2_pistol`) adds checks of enemies, with
+the addon's check commands standing in for a gun (`hlamp_whit`) and for a
+zombie the map would spawn (`hlamp_wnpcspawn`), and asking each game what
+it has (`hlamp_wnpcinfo`, `hlamp_whealth`):
+
+1. Every living enemy of the host's game is drawn in the client's by a
+   puppet within 4 units of it, its copy alive with health padded above
+   100000.
+2. The host's game makes a zombie (`check_zombie` at 450,650,336): the
+   client's game must draw it.
+3. The client player stands at 600,650,336, nearer to the zombie than the
+   host's player: the host's zombie must walk at least 64 units towards the
+   client's avatar; the client's puppet must stay within 8 units on average
+   (24 at worst) of the host's path, playing the host's animation in at
+   least 80% of the samples; the zombie must hit the avatar and the client
+   player must lose health.
+4. Five hits by the client's player, a quarter second apart, four of which
+   leave the zombie alive: five requests, the client's copy still alive,
+   the host's zombie dead once, a ragdoll in both games and no puppet left.
+
+Measured results (plain and `--net bad`) are in `docs/research/enemies.md`
+("As built (HM-32)").
+
 If a player turns during a dump, the dump is taken again once it stands
 still, up to 5 times. (Watch mode games ignore the tester's mouse and keyboard
 since HM-24, so this should now be rare.)
@@ -625,7 +648,7 @@ copy of the game is left and the addon folder is gone. It prints PASS or
 FAIL; exit code 0, 1, or 2 for a setup problem. Other options: `--moves N`
 (default 3), `--world`, `--doors`, `--map`, `--game-dir`, `--addon`, `--port N` (the host's; the
 client's is N+1), `--show`, `--quiet`, `--keep-addon`, `--net NET`,
-`--props`.
+`--props`, `--enemies`.
 
 **A bad network (`--net`).** Both checks run over a perfect loopback by
 default. `--net bad` runs the session over a simulated poor connection

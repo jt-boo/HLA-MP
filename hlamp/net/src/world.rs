@@ -167,13 +167,16 @@ pub struct Hold {
 /// One moving entity in a MOTION message (HM-31): where it is, the
 /// ownership epoch the sender moves it under, and its velocity in whole
 /// units a second as the simulating game measured it from its own
-/// consecutive samples.
+/// consecutive samples. `anim` is what an enemy is doing (HM-32: one of
+/// [`crate::enemies::anim`], sent in every sample as state, so a lost one
+/// never leaves a copy stuck in an attack); 0 for props.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Moving {
     pub id: u32,
     pub epoch: u16,
     pub at: QTransform,
     pub vel: [i16; 3],
+    pub anim: u16,
 }
 
 impl Default for EntState {
@@ -624,7 +627,14 @@ mod tests {
         assert_eq!(w.apply(1, 2, 7, st(flags::OPEN, None)), Applied::WrongGen);
         assert_eq!(w.apply(3, 2, 7, st(flags::OPEN, None)), Applied::WrongGen);
         assert_eq!(
-            w.apply_motion(1, 5, Moving { id: 2, ..Moving::default() }),
+            w.apply_motion(
+                1,
+                5,
+                Moving {
+                    id: 2,
+                    ..Moving::default()
+                }
+            ),
             Applied::WrongGen
         );
         assert!(w.entries().is_empty());
@@ -646,12 +656,24 @@ mod tests {
             pos: [9, 9, 9],
             ang: [0, 0, 0],
         };
-        let mv = |at| Moving { id: 4, at, ..Moving::default() };
+        let mv = |at| Moving {
+            id: 4,
+            at,
+            ..Moving::default()
+        };
         assert_eq!(w.apply_motion(1, 11, mv(b)), Applied::New);
         assert_eq!(w.apply_motion(1, 10, mv(a)), Applied::Stale);
         assert_eq!(w.motion()[&4], (11, mv(b)));
         // Another epoch than the state's: dropped.
-        w.apply(1, 4, 3, EntState { epoch: 2, ..EntState::default() });
+        w.apply(
+            1,
+            4,
+            3,
+            EntState {
+                epoch: 2,
+                ..EntState::default()
+            },
+        );
         assert_eq!(w.apply_motion(1, 12, mv(a)), Applied::Stale);
         let mut m = mv(a);
         m.epoch = 2;

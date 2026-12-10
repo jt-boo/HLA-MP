@@ -115,10 +115,11 @@ yaw and roll as three u16 (degrees times 65536/360; read back in
 (-180, 180], about 0.0055 degrees a step). A pose with both hands is 61
 bytes; head only (no VR) is 25.
 
-`PROTOCOL` is 6 (2 added the pings; 3 the world messages and `gen` in
+`PROTOCOL` is 7 (2 added the pings; 3 the world messages and `gen` in
 `Welcome` and `Map`; 4 `Restate`; 5 `ver` in `Request` and `count` in an
 entity state; 6 physics props: `epoch` and `hold` in a state, the epoch and
-velocity in `Motion`, `OwnerMotion`, and the claim, rest and hold requests).
+velocity in `Motion`, `OwnerMotion`, and the claim, rest and hold requests;
+7 enemies: an animation code in each moving entry, and `Hurt`).
 Change it whenever any message's encoding changes.
 
 ## The world (protocol 3, HM-29)
@@ -184,8 +185,16 @@ u8 (bit 0 health, bit 1 rest, bit 2 spawn, bit 3 count, bit 4 epoch, bit 5
 hold), then health i32, rest qtransform, spawn (class, name, model strings,
 qtransform, template string), count u32 (a button's presses, HM-30), epoch
 u16 (a prop's ownership epoch, HM-31), hold (hand u8, qtransform: where a
-held prop sits in its holder's hand) if present. A moving entry is 30
-bytes: id u32, epoch u16, qtransform, velocity 3 x i16 (units a second). A door's state
+held prop sits in its holder's hand) if present. A moving entry is 32
+bytes: id u32, epoch u16, qtransform, velocity 3 x i16 (units a second),
+anim u16 (an enemy's animation code, `enemies::anim`; 0 for props).
+
+Enemies (HM-32, `enemies`): zombies and headcrabs move as moving entries
+like props, with their animation code in every entry, and their health and
+death are entity state. `Hurt { gen, id, amount }` goes reliably from the
+host to one client (`Host::hurt`): the host's enemy `id` hit that client's
+player for `amount`; the client gets `ClientEvent::Hurt`. A client's hit on
+its copy of an enemy is an ordinary `Damage` request. A door's state
 (HM-30) is its flags (closed: none; open: 2; opening: 2 + 128; closing:
 128; locked adds 4) and, once it has settled, `rest`: where it stopped. A
 qtransform is 18 bytes: position 3 x i32, angles 3 x i16.

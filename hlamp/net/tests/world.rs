@@ -9,7 +9,7 @@ use hlamp_net::{
     Action, Client, ClientEvent, Conditions, EntState, Host, HostEvent, Listed, Moving, QTransform,
 };
 
-const ADDON: &str = "0.6.0";
+const ADDON: &str = "0.7.0";
 
 struct Rng(u64);
 
@@ -178,6 +178,7 @@ fn converges_under(net: Conditions, seed: u64) {
                         ang: [0; 3],
                     },
                     vel: [0; 3],
+                    anim: (k % 7) as u16,
                 })
                 .collect();
             sim.host.send_motion(&moving);
@@ -396,6 +397,58 @@ fn a_restate_goes_to_the_asking_client_only() {
     }
 }
 
+/// HM-32: a hit by the host's enemy goes to the hurt player's game only,
+/// once, even on a bad network; an enemy's animation rides every sample.
+#[test]
+fn a_hurt_goes_to_that_player_only_and_animation_rides_motion() {
+    let mut sim = Sim::new(Conditions::bad(32));
+    sim.host.set_list(list(10, "a"));
+    sim.join();
+    sim.join();
+    sim.until("converged", |s| s.converged());
+    let slot = sim.clients[1].slot().unwrap();
+    assert!(sim.host.hurt(slot, 4, 15));
+    assert!(!sim.host.hurt(9, 4, 15), "no client has slot 9");
+    let mut got: Vec<Vec<ClientEvent>> = vec![Vec::new(), Vec::new()];
+    let mut anims: Vec<u16> = Vec::new();
+    let end = Instant::now() + Duration::from_secs(10);
+    let mut tick = 0;
+    while got[1].is_empty() || anims.is_empty() {
+        assert!(Instant::now() < end, "the hurt or the motion never came");
+        tick += 1;
+        if tick % 20 == 0 {
+            sim.host.send_motion(&[Moving {
+                id: 4,
+                anim: 3,
+                ..Moving::default()
+            }]);
+        }
+        sim.host.pump(Duration::from_millis(1));
+        for (i, c) in sim.clients.iter_mut().enumerate() {
+            for e in c.pump(Duration::ZERO) {
+                match e {
+                    ClientEvent::Hurt { .. } => got[i].push(e),
+                    ClientEvent::Motion { list, .. } if i == 0 => {
+                        anims.extend(list.iter().map(|m| m.anim))
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    sim.host.pump(Duration::from_millis(300));
+    for (i, c) in sim.clients.iter_mut().enumerate() {
+        got[i].extend(
+            c.pump(Duration::from_millis(50))
+                .into_iter()
+                .filter(|e| matches!(e, ClientEvent::Hurt { .. })),
+        );
+    }
+    assert!(got[0].is_empty(), "{:?}", got[0]);
+    assert_eq!(got[1], vec![ClientEvent::Hurt { id: 4, amount: 15 }]);
+    assert!(anims.iter().all(|a| *a == 3), "{anims:?}");
+}
+
 /// HM-31: a client's game simulates a prop it owns; the host takes its
 /// samples only from the owner under the current epoch, and passes them on
 /// to everyone but the owner. A claim against an old epoch loses.
@@ -407,9 +460,14 @@ fn owner_motion_goes_through_the_host_only_from_the_owner() {
     sim.join();
     sim.join();
     sim.until("two clients on the list", |s| {
-        s.clients.iter().all(|c| c.slot().is_some() && c.world().is_listed())
+        s.clients
+            .iter()
+            .all(|c| c.slot().is_some() && c.world().is_listed())
     });
-    let (a, b) = (sim.clients[0].slot().unwrap(), sim.clients[1].slot().unwrap());
+    let (a, b) = (
+        sim.clients[0].slot().unwrap(),
+        sim.clients[1].slot().unwrap(),
+    );
     // Both clients claim prop 1 under epoch 0; the host grants the first.
     sim.clients[0].request(1, Action::Claim(0));
     sim.clients[1].request(1, Action::Claim(0));
@@ -438,7 +496,11 @@ fn owner_motion_goes_through_the_host_only_from_the_owner() {
     assert_eq!(granted.len(), 1, "one claim wins");
     let (a, b) = (granted[0], if granted[0] == a { b } else { a });
     // Index of the owner's and the other's client.
-    let own = sim.clients.iter().position(|c| c.slot() == Some(a)).unwrap();
+    let own = sim
+        .clients
+        .iter()
+        .position(|c| c.slot() == Some(a))
+        .unwrap();
     let other = 1 - own;
     sim.until("the grant reaches both", |s| {
         s.clients.iter().all(|c| c.world().state_of(1).owner == a)
@@ -455,18 +517,21 @@ fn owner_motion_goes_through_the_host_only_from_the_owner() {
         epoch,
         at: at(5),
         vel: [0; 3],
+        anim: 0,
     }]);
     sim.clients[own].send_owner_motion(&[Moving {
         id: 1,
         epoch: 0,
         at: at(6),
         vel: [0; 3],
+        anim: 0,
     }]);
     sim.clients[own].send_owner_motion(&[Moving {
         id: 1,
         epoch,
         at: at(7),
         vel: [100, 0, 0],
+        anim: 0,
     }]);
     let mut seen: Vec<(usize, Moving)> = Vec::new();
     let end = Instant::now() + Duration::from_secs(5);
@@ -490,7 +555,11 @@ fn owner_motion_goes_through_the_host_only_from_the_owner() {
         }
     }
     let ats: Vec<(usize, i32)> = seen.iter().map(|(k, m)| (*k, m.at.pos[0])).collect();
-    assert_eq!(ats, vec![(other, 7)], "only the owner's sample, only to the other client");
+    assert_eq!(
+        ats,
+        vec![(other, 7)],
+        "only the owner's sample, only to the other client"
+    );
     assert_eq!(sim.host.stale_motion(), 2);
     let relayed: Vec<&HostEvent> = sim
         .host_events

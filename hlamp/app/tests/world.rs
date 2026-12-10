@@ -87,7 +87,7 @@ impl FakeGame {
                     "ent_create" if cmd.contains("hlamp_main") => {
                         let map = s.map.clone()?;
                         s.running = true;
-                        Some(vec![line(&format!("HELLO version=0.6.0 map={map}"))])
+                        Some(vec![line(&format!("HELLO version=0.7.0 map={map}"))])
                     }
                     "hlamp_ping" if s.running => {
                         let map = s.map.clone().unwrap_or_default();
@@ -182,7 +182,9 @@ impl FakeGame {
                             _ => Some(vec![]),
                         }
                     }
-                    "hlamp_add" | "hlamp_remove" | "hlamp_pose" => Some(vec![]),
+                    "hlamp_add" | "hlamp_remove" | "hlamp_pose" | "hlamp_wnpc" | "hlamp_whurt" => {
+                        Some(vec![])
+                    }
                     _ => None,
                 }
             })
@@ -323,6 +325,8 @@ fn maps() -> (BTreeMap<u32, Ent>, BTreeMap<u32, Ent>) {
             "func_physical_button"
         } else if k == 37 {
             "trigger_multiple"
+        } else if k == 38 {
+            "npc_zombie"
         } else {
             "prop_physics"
         }
@@ -409,7 +413,9 @@ fn host_changes_reach_the_client_and_nothing_comes_back() {
         let e3 = b.ent(3).unwrap();
         let e5 = b.ent(5).unwrap();
         let e7 = b.ent(7).unwrap();
-        !e3.alive && e5.hp == 40 && e7.moved_to.as_deref() == Some("100.00 20.00 30.00 0.00 90.00 0.00 0 0 0")
+        !e3.alive
+            && e5.hp == 40
+            && e7.moved_to.as_deref() == Some("100.00 20.00 30.00 0.00 90.00 0.00 0 0 0")
     });
 
     // A player breaks something in the client's game: it becomes a request,
@@ -490,7 +496,10 @@ fn only_the_client_s_player_drives_the_host() {
             && client.stats().drift == 4
     });
     // A removal can't be put back (the desync repair, HM-40, will).
-    assert_eq!(b.count(|c| c.starts_with("hlamp_wset 4 ") || c.starts_with("hlamp_wset 9 ")), 0);
+    assert_eq!(
+        b.count(|c| c.starts_with("hlamp_wset 4 ") || c.starts_with("hlamp_wset 9 ")),
+        0
+    );
     let c = client.stats();
     assert_eq!((c.requests, c.drift), (0, 4), "{c:?}");
     assert!(client.logged("local drift #1: entity 6 (prop_physics) health 80 -> 50"));
@@ -546,12 +555,16 @@ fn doors_buttons_and_triggers() {
     wait_until("the client is told it opens", || {
         b.count(|c| c == "hlamp_wset 8 130 - 0 -") == 1
     });
-    a.change(8, |_| "WDOOR id=8 flags=2 at=320.00,10.00,0.00,0.00,-20.00,0.00 by=world".into());
+    a.change(8, |_| {
+        "WDOOR id=8 flags=2 at=320.00,10.00,0.00,0.00,-20.00,0.00 by=world".into()
+    });
     wait_until("the client is told where it stopped", || {
         b.count(|c| c == "hlamp_wset 8 2 - 0 320 10 0 0 -20 0") == 1
     });
     // The client's game agrees (its addon reports the same): an echo.
-    b.change(8, |_| "WDOOR id=8 flags=2 at=320.00,10.00,0.00,0.00,-20.00,0.00 by=player".into());
+    b.change(8, |_| {
+        "WDOOR id=8 flags=2 at=320.00,10.00,0.00,0.00,-20.00,0.00 by=player".into()
+    });
 
     // The client's player pushes door 12 (x = 480) open: a request.
     b.change(12, |_| "WDOOR id=12 flags=130 at=none by=player".into());
@@ -572,7 +585,9 @@ fn doors_buttons_and_triggers() {
     thread::sleep(Duration::from_millis(400));
     a.change(35, |_| "WEVENT id=35 out=OnIn by=player".into());
     b.change(35, |_| "WEVENT id=35 out=OnIn by=player".into());
-    wait_until("the host refuses the second press", || host.stats().refused == 1);
+    wait_until("the host refuses the second press", || {
+        host.stats().refused == 1
+    });
     assert!(host.logged("done once"), "the refusal says why");
     wait_until("the client has the one press", || {
         b.count(|c| c.starts_with("hlamp_wset 35 0 - 1 -")) >= 1
@@ -586,7 +601,10 @@ fn doors_buttons_and_triggers() {
         .collect();
     assert_eq!(
         asked,
-        vec!["hlamp_wdo 12 fire OnOpen 1", "hlamp_wdo 37 fire OnStartTouch 1"]
+        vec![
+            "hlamp_wdo 12 fire OnOpen 1",
+            "hlamp_wdo 37 fire OnStartTouch 1"
+        ]
     );
     // Never a press count of 2 anywhere.
     assert_eq!(b.count(|c| c.starts_with("hlamp_wset 35 0 - 2")), 0);
@@ -637,7 +655,11 @@ fn a_prop_the_client_takes_moves_from_its_game_and_rests_the_same_in_both() {
         moves,
         "nothing plays back after the rest"
     );
-    assert_eq!(b.count(|c| c.starts_with("hlamp_wmove 7 ")), 0, "the owner never follows");
+    assert_eq!(
+        b.count(|c| c.starts_with("hlamp_wmove 7 ")),
+        0,
+        "the owner never follows"
+    );
 
     // Both games take prop 9 at once: one owner, the other drops it.
     b.stand_at(360.0);
@@ -659,4 +681,69 @@ fn a_prop_the_client_takes_moves_from_its_game_and_rests_the_same_in_both() {
         host.stats(),
         client.stats()
     );
+}
+
+/// HM-32, over a bad network: the host's enemy is played back in the
+/// client's game with its animation; hits on the client's copy are damage
+/// requests only when its player made them, each applied once by the host;
+/// a hit by the host's enemy on the client's avatar reaches the client's
+/// game only.
+#[test]
+fn enemies_follow_the_host_and_hits_go_both_ways() {
+    let (a, b, host, client) = start_pair(Conditions::bad(32));
+    b.stand_at(1400.0);
+    let print = |g: &FakeGame, l: &str| g.fake.print(&line(l)).unwrap();
+
+    // The host's zombie (38) walks, then attacks.
+    for k in 0..8 {
+        let anim = if k < 6 { 1 } else { 3 };
+        print(
+            &a,
+            &format!(
+                "WNPC list=38:{}.00,10.00,0.00,0.00,90.00,0.00,{anim}",
+                1520 + 5 * k
+            ),
+        );
+        thread::sleep(Duration::from_millis(50));
+    }
+    wait_until(
+        "the client's game plays the zombie back, walking then attacking",
+        || {
+            b.count(|c| c.starts_with("hlamp_wnpc 38 ") && c.ends_with(" 1")) > 0
+                && b.count(|c| c == "hlamp_wnpc 38 1555.00 10.00 0.00 0.00 90.00 0.00 3") > 0
+        },
+    );
+    assert_eq!(
+        a.count(|c| c.starts_with("hlamp_wnpc")),
+        0,
+        "the host's game is never told"
+    );
+
+    // Five quick hits by the client's player: five requests, each applied
+    // once in the host's game; a hit nobody made goes nowhere.
+    for _ in 0..5 {
+        print(&b, "WHIT id=38 dmg=10 by=player");
+    }
+    print(&b, "WHIT id=38 dmg=99 by=world");
+    wait_until("the host applied five hits", || a.ent(38).unwrap().hp == 50);
+    wait_until("the client has the host's health", || {
+        b.ent(38).unwrap().hp == 50
+    });
+    thread::sleep(Duration::from_millis(500));
+    assert_eq!(a.count(|c| c == "hlamp_wdo 38 damage 10"), 5);
+    assert_eq!(a.count(|c| c.starts_with("hlamp_wdo 38 damage 99")), 0);
+    let c = client.stats();
+    assert_eq!(c.hits, 5, "{c:?}");
+
+    // The host's zombie hits the client's avatar (slot 1): only the
+    // client's game is told, once.
+    print(&a, "WNPCHIT slot=1 id=38 dmg=7");
+    wait_until("the client's game is hurt", || {
+        b.count(|c| c == "hlamp_whurt 7 38") == 1
+    });
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(b.count(|c| c.starts_with("hlamp_whurt")), 1);
+    assert_eq!(a.count(|c| c.starts_with("hlamp_whurt")), 0);
+    assert_eq!(host.stats().hurts, 1);
+    assert_eq!(client.stats().hurts, 1);
 }

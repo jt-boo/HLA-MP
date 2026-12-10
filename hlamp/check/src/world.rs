@@ -158,6 +158,31 @@ fn sample(part: &str) -> Result<Sample, String> {
     Ok(Sample { id, at, vel, fast })
 }
 
+/// One enemy's sample in a `WNPC` line (HM-32): where the host's enemy
+/// is and what it is doing (`hlamp_net::enemies::anim`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NpcSample {
+    pub id: u32,
+    pub at: Transform,
+    pub anim: u16,
+}
+
+fn npc_sample(part: &str) -> Result<NpcSample, String> {
+    let (id, rest) = part
+        .split_once(':')
+        .ok_or_else(|| format!("WNPC part {part:?} has no ':'"))?;
+    let id: u32 = id.parse().map_err(|_| format!("WNPC id {id:?}"))?;
+    let nums: Vec<&str> = rest.split(',').collect();
+    if nums.len() != 7 {
+        return Err(format!("WNPC part {part:?}: 7 numbers"));
+    }
+    let at = parse_transform(&nums[..6].join(","))?.ok_or("WNPC transform is none")?;
+    let anim: u16 = nums[6]
+        .parse()
+        .map_err(|_| format!("WNPC animation {part:?}"))?;
+    Ok(NpcSample { id, at, anim })
+}
+
 /// What the addon reports about a listed entity.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Report {
@@ -192,6 +217,17 @@ pub enum Report {
     /// `WHOLD id=<id> hand=<0|1|-> at=<t|none>` (HM-31): this game's player
     /// holds the prop in that hand (VR), or let go of it (`-`).
     Hold(u32, Option<(u8, Transform)>),
+    /// `WNPC list=<id>:<x,y,z,p,y,r>,<anim>|...` (HM-32, host): where the
+    /// host's enemies are and what they are doing, sent while they move or
+    /// change and at least once a second.
+    Npc(Vec<NpcSample>),
+    /// `WHIT id=<id> dmg=<n> by=<player|world>` (HM-32, client): our copy of
+    /// an enemy was hurt by this much (its health was put back at once: it
+    /// never dies by itself).
+    Hit(u32, i32, Cause),
+    /// `WNPCHIT slot=<slot> id=<id> dmg=<n>` (HM-32, host): the host's
+    /// enemy hit the avatar of the player in `slot`.
+    Attack { slot: u8, id: u32, dmg: i32 },
     /// `WSPAWN n=<n> i=<index> class=<c> name=<name|-> model=<m|-> at=<t>`:
     /// the host's game made a shared entity after the map loaded.
     Spawn {
@@ -228,6 +264,19 @@ impl Report {
                     .collect::<Result<_, _>>()?,
             ),
             "WCLAIM" => Report::Claim(num(t, "id")?),
+            "WNPC" => Report::Npc(
+                field(t, "list")?
+                    .split('|')
+                    .filter(|p| !p.is_empty())
+                    .map(npc_sample)
+                    .collect::<Result<_, _>>()?,
+            ),
+            "WHIT" => Report::Hit(num(t, "id")?, num(t, "dmg")?, Cause::from_tagged(t)),
+            "WNPCHIT" => Report::Attack {
+                slot: num(t, "slot")?,
+                id: num(t, "id")?,
+                dmg: num(t, "dmg")?,
+            },
             "WREST" => Report::Rest(
                 num(t, "id")?,
                 parse_transform(field(t, "at")?)?.ok_or("WREST at is none")?,
@@ -390,6 +439,26 @@ pub fn move_commands(list: &[(u32, Transform, [f32; 3])]) -> Vec<String> {
             )
         })
         .collect()
+}
+
+/// `hlamp_wnpc <id> <x y z pitch yaw roll> <anim>` (HM-32): where the
+/// host's enemy is now (played back 100 ms behind) and what it is doing,
+/// for a client's puppet and the copy under it. One command per enemy.
+pub fn npc_commands(list: &[(u32, Transform, u16)]) -> Vec<String> {
+    list.iter()
+        .map(|(id, t, anim)| {
+            format!(
+                "hlamp_wnpc {id} {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} {anim}",
+                t.pos[0], t.pos[1], t.pos[2], t.ang[0], t.ang[1], t.ang[2]
+            )
+        })
+        .collect()
+}
+
+/// `hlamp_whurt <amount> <id>` (HM-32): the host's enemy `id` hit our
+/// player; our game applies it to our player's health.
+pub fn hurt_command(id: u32, amount: i32) -> String {
+    format!("hlamp_whurt {amount} {id}")
 }
 
 /// Who simulates a prop, as one game sees it (HM-31).
@@ -562,7 +631,9 @@ mod tests {
             })
         );
         match r("HLAMP 3 WDOOR id=5 flags=2 at=1.00,2.00,3.00,0.00,-20.00,0.00").unwrap() {
-            Report::Door { at: Some(t), by, .. } => {
+            Report::Door {
+                at: Some(t), by, ..
+            } => {
                 assert_eq!(t.ang[1], -20.0);
                 assert_eq!(by, Cause::World);
             }
@@ -580,13 +651,18 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        assert!(Report::from_tagged(&parse("HLAMP 3 WMOVE list=1:1,2,3,4,5,6,7").unwrap()).is_err());
+        assert!(
+            Report::from_tagged(&parse("HLAMP 3 WMOVE list=1:1,2,3,4,5,6,7").unwrap()).is_err()
+        );
         assert_eq!(r("HLAMP 3 WCLAIM id=7"), Some(Report::Claim(7)));
         match r("HLAMP 3 WREST id=7 at=1,2,3,4,5,6").unwrap() {
             Report::Rest(7, t) => assert_eq!(t.pos, [1.0, 2.0, 3.0]),
             other => panic!("{other:?}"),
         }
-        assert_eq!(r("HLAMP 3 WHOLD id=7 hand=- at=none"), Some(Report::Hold(7, None)));
+        assert_eq!(
+            r("HLAMP 3 WHOLD id=7 hand=- at=none"),
+            Some(Report::Hold(7, None))
+        );
         match r("HLAMP 3 WHOLD id=7 hand=1 at=1,2,3,4,5,6").unwrap() {
             Report::Hold(7, Some((1, t))) => assert_eq!(t.ang, [4.0, 5.0, 6.0]),
             other => panic!("{other:?}"),
@@ -657,7 +733,10 @@ mod tests {
             },
             [120.4, -3.6, 0.0],
         )]);
-        assert_eq!(m, vec!["hlamp_wmove 4 1.00 -2.50 3.00 0.00 90.00 -45.13 120 -4 0"]);
+        assert_eq!(
+            m,
+            vec!["hlamp_wmove 4 1.00 -2.50 3.00 0.00 90.00 -45.13 120 -4 0"]
+        );
     }
 
     #[test]
@@ -736,5 +815,63 @@ mod tests {
                 want.trim()
             );
         }
+        use hlamp_net::enemies::anim;
+        for (name, v) in [
+            ("IDLE", anim::IDLE),
+            ("WALK", anim::WALK),
+            ("RUN", anim::RUN),
+            ("ATTACK", anim::ATTACK),
+            ("ATTACK2", anim::ATTACK2),
+            ("FLINCH", anim::FLINCH),
+            ("THREAT", anim::THREAT),
+        ] {
+            let want = format!("A_{name} = {v}\n");
+            assert!(
+                lua.contains(&want),
+                "hlamp_main.lua should say `{}`",
+                want.trim()
+            );
+        }
+    }
+
+    #[test]
+    fn enemy_lines_and_commands() {
+        let t = crate::protocol::parse(
+            "HLAMP 3 WNPC list=12:1.5,-2.25,336.00,0.00,90.50,0.00,3|13:0,0,0,0,0,0,0",
+        )
+        .unwrap();
+        let Ok(Some(Report::Npc(list))) = Report::from_tagged(&t) else {
+            panic!("not a WNPC report");
+        };
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].id, 12);
+        assert_eq!(list[0].anim, 3);
+        assert_eq!(list[0].at.pos, [1.5, -2.25, 336.0]);
+        assert_eq!(list[0].at.ang[1], 90.5);
+        let bad = crate::protocol::parse("HLAMP 3 WNPC list=12:1,2,3,0,0,0").unwrap();
+        assert!(Report::from_tagged(&bad).is_err());
+        let t = crate::protocol::parse("HLAMP 3 WHIT id=12 dmg=10 by=player").unwrap();
+        assert_eq!(
+            Report::from_tagged(&t),
+            Ok(Some(Report::Hit(12, 10, Cause::Player)))
+        );
+        let t = crate::protocol::parse("HLAMP 3 WNPCHIT slot=2 id=12 dmg=10").unwrap();
+        assert_eq!(
+            Report::from_tagged(&t),
+            Ok(Some(Report::Attack {
+                slot: 2,
+                id: 12,
+                dmg: 10
+            }))
+        );
+        let t = Transform {
+            pos: [1.0, 2.5, -3.0],
+            ang: [0.0, 179.99, 0.0],
+        };
+        assert_eq!(
+            npc_commands(&[(7, t, 2)]),
+            vec!["hlamp_wnpc 7 1.00 2.50 -3.00 0.00 179.99 0.00 2".to_string()]
+        );
+        assert_eq!(hurt_command(7, 15), "hlamp_whurt 15 7");
     }
 }

@@ -21,7 +21,7 @@
 --   reports what happens to them and takes world commands by id (the
 --   "shared world" section below).
 
-HLAMP_VERSION = "0.6.0"
+HLAMP_VERSION = "0.7.0"
 HLAMP_PROTOCOL = 3
 
 -- Models of an avatar. KCOM used the same ones (docs/research/kcom.md);
@@ -819,6 +819,15 @@ local function freshWorld(role)
         pushed = 0,     -- props that moved here by themselves and were frozen
         corrected = 0,  -- props put back at their rest while asleep
         lost = 0,       -- props our player took that another player had first
+        -- HM-32
+        npc = {},       -- id -> enemy tracking (see newNpc)
+        npcName = {},   -- id -> an enemy's name, kept after it died (its ragdoll has it)
+        targets = {},   -- slot -> info_target an enemy chasing that avatar runs to (host)
+        renames = {},   -- id -> {due, name}: a chased enemy's own name, given back (host)
+        nextNpc = 0, nextChase = 0,
+        slept = 0,      -- map-placed enemies replaced by sleeping copies (client)
+        npcRagdolls = 0,
+        hurts = 0,      -- hits by the host's enemies on our player (client)
     }
 end
 
@@ -867,6 +876,9 @@ local function assign(w, e, id)
     w.pos[id] = transformOf(e)
     if w.prop ~= nil and S.newProp ~= nil and prefixed(w.classOf[id] or "", MOVING) then
         S.newProp(w, id, e, w.role == "host" and "mine" or "host")
+    end
+    if S.newNpc ~= nil and S.kindOf(w.classOf[id]) ~= nil then
+        S.newNpc(w, id, e)
     end
 end
 
@@ -937,9 +949,17 @@ Convars:RegisterCommand("hlamp_wlist", function(_, role)
     end
     -- Rule 4: this game doesn't run shared logic by itself.
     local stripped = 0
-    for _, ent in pairs(w.byN) do
+    for n, ent in pairs(w.byN) do
         local class = ent:GetClassname()
-        if CLIENT_DISABLE[class] then
+        if S.kindOf ~= nil and S.kindOf(class) ~= nil then
+            -- HM-32: enemies think only in the host's game.
+            local copy = S.sleepCopy(ent)
+            if copy ~= ent then
+                w.byN[n] = copy
+                w.seen[copy] = true
+                w.slept = w.slept + 1
+            end
+        elseif CLIENT_DISABLE[class] then
             fire(ent, "Disable")
             stripped = stripped + 1
         elseif CLIENT_REMOVE[class] then
@@ -948,7 +968,7 @@ Convars:RegisterCommand("hlamp_wlist", function(_, role)
             stripped = stripped + 1
         end
     end
-    emit("WSTRIP", { { "count", stripped } })
+    emit("WSTRIP", { { "count", stripped }, { "slept", w.slept } })
 end, "HLA-MP: list the shared entities (host or client)", 0)
 
 -- hlamp_wids n_id,n_id,...: gives a client's listed entities the host's ids.
@@ -1386,6 +1406,9 @@ Convars:RegisterCommand("hlamp_wset", function(_, idText, flagsText, hpText, cou
         if has(flags, WF_REMOVED) and not has(old.flags, WF_REMOVED) then
             w.gone[id] = true
             w.byId[id] = nil
+            if w.npc[id] ~= nil then
+                S.npcDie(w, id) -- the host's enemy died (HM-32)
+            end
             UTIL_Remove(e)
             return
         end
@@ -1413,7 +1436,9 @@ Convars:RegisterCommand("hlamp_wset", function(_, idText, flagsText, hpText, cou
         if w.press[id] ~= nil then
             S.applyPress(w, id, e, count, force)
         end
-        if hp ~= nil and health(e) ~= hp then
+        if hp ~= nil and w.npc[id] ~= nil and w.role == "client" then
+            S.npcHealth(w, id, hp) -- kept above the host's (HM-32)
+        elseif hp ~= nil and health(e) ~= hp then
             e:SetHealth(hp)
             w.hp[id] = hp
         end
@@ -1474,6 +1499,11 @@ Convars:RegisterCommand("hlamp_wspawn", function(_, idText, class, model, x, y, 
     if name ~= nil and name ~= "-" then
         kv.targetname = name
     end
+    if w.role == "client" and S.kindOf ~= nil and S.kindOf(class) ~= nil then
+        -- The host's enemy (HM-32): asleep and hidden here, drawn by a puppet.
+        kv.sleepstate = "3"
+        kv.rendermode = "10"
+    end
     w.replaying = true
     local ok, e = pcall(SpawnEntityFromTableSynchronous, class, kv)
     w.replaying = false
@@ -1522,6 +1552,8 @@ Convars:RegisterCommand("hlamp_wdo", function(_, idText, what, arg, slotText)
             w.pressWait[id] = { out = arg, asked = Time(), due = Time() + PRESS_MERGE }
         elseif what == "fire" and arg ~= nil then
             e:FireOutput(arg, Entities:GetLocalPlayer(), e, nil, 0)
+        elseif what == "damage" and w.npc[id] ~= nil then
+            S.npcDamage(e, tonumber(arg) or 0) -- HM-32: TakeDamage, so it can die
         elseif what == "damage" then
             local n = tonumber(arg) or 0
             local hp = health(e)
@@ -2434,6 +2466,671 @@ Convars:RegisterCommand("hlamp_wprops", function()
         { "pushed", w.pushed }, { "corrected", w.corrected }, { "lost", w.lost } })
 end, "HLA-MP: count the props by mode (checks)", 0)
 
+---------------------------------------------------------------------------
+-- Enemies (HM-32; docs/projects/P-1.md, "Enemies"; the measurements are in
+-- docs/research/enemies.md, "As built (HM-32)"). Enemies think only in the
+-- host's game.
+--
+-- Host: every NPC_POLL seconds each enemy's place and what it is doing (an
+-- animation code, A_* below, from its animgraph parameters and its speed)
+-- go out as WNPC lines, while it moves or changes and at least every
+-- NPC_KEEP seconds. Its health and death go as state (WHP, WGONE). When the
+-- nearest player to an enemy is another player's avatar, the host's addon
+-- sends the enemy after it (an aiscripted_schedule to a target kept at the
+-- avatar's feet: the host's AI knows only its own player) and, within
+-- reach, plays its attack and reports the hit (WNPCHIT): that player's game
+-- owns its health.
+--
+-- Client: each enemy's own copy is asleep and hidden (map-placed ones are
+-- replaced at load by a sleeping copy at the same place, with the same
+-- class, name and model), kept HP_PAD above the host's health so it never
+-- dies by itself, and moved with the host's samples (hlamp_wnpc): it is
+-- what this player's shots hit. A prop_dynamic puppet with the same model
+-- draws it, playing the animation for the host's code. A hit on the copy is
+-- reported (WHIT) with the amount and put back at once. On the host's death
+-- state the copy and the puppet go and a ragdoll falls where the puppet
+-- stood.
+
+-- Animation codes, the same numbers as hlamp_net::enemies::anim (a test
+-- checks).
+local A_IDLE = 0
+local A_WALK = 1
+local A_RUN = 2
+local A_ATTACK = 3
+local A_ATTACK2 = 4
+local A_FLINCH = 5
+local A_THREAT = 6
+
+local NPC_POLL = 0.05     -- host: seconds between looks at the enemies (20 a second)
+local NPC_KEEP = 1.0      -- host: an enemy that doesn't change is still sent this often
+local NPC_STEP = 0.5      -- units an enemy must move (degrees: 2x) to be sent again
+local NPC_WALK = 8        -- units a second: slower counts as standing
+local NPC_RUN = 90        -- units a second: faster counts as running
+local NPCS_PER_LINE = 6
+local HP_PAD = 100000     -- client: a copy's health is kept this far above the host's
+local CHASE_LOOK = 0.25   -- host: seconds between looks for other players near enemies
+local CHASE_RANGE = 768   -- an avatar this near an enemy, and nearer than our player, is chased
+local CHASE_AGAIN = 48    -- the avatar moved this far from where the enemy was sent: sent again
+local CHASE_EVERY = 2.0   -- seconds: a chasing enemy is sent again at least this often
+local ATTACK_HIT = 0.6    -- seconds from the start of an attack to its hit
+local ATTACK_END = 1.0    -- seconds the attack parameter stays set
+local ATTACK_REST = 1.6   -- seconds between attacks
+local EYE = 64            -- an avatar's eyes above its feet (no-VR players)
+local RENAME_BACK = 0.2   -- seconds a chased enemy keeps the name its schedule found it by
+local FLOOR_MASK = 33570827
+
+-- Kinds of enemy (by class prefix): the animgraph parameters that say what
+-- it is doing (first set one wins), the animation the puppet plays for each
+-- code, the parameter that makes it attack, its reach and a hit's damage.
+-- Names are the models' own (docs/research/enemies.md).
+local KINDS = {
+    {
+        prefix = "npc_zombie", reach = 72, dmg = 10, attack = "b_melee",
+        params = {
+            { "b_melee", A_ATTACK }, { "b_swat", A_ATTACK2 },
+            { "b_aiinterrupt_flinch", A_FLINCH }, { "b_sprinting", A_RUN },
+            { "b_walking", A_WALK }, { "b_rage", A_THREAT },
+        },
+        anims = {
+            [A_IDLE] = "zombie_classic_stand_idle_aware_01",
+            [A_WALK] = "zombie_classic_stumble_n_loop_01",
+            [A_RUN] = "zombie_classic_sprint_n_v2_01_loop",
+            [A_ATTACK] = "zombie_classic_attack_a_01",
+            [A_ATTACK2] = "zombie_classic_attack_b_01",
+            [A_FLINCH] = "zombie_flinch_chest2",
+            [A_THREAT] = "zombie_classic_stand_idle_raging",
+        },
+    },
+    {
+        prefix = "npc_headcrab", reach = 96, dmg = 5, attack = "b_ranged_attack",
+        params = {
+            { "b_ranged_attack", A_ATTACK2 }, { "b_hug_player_face", A_ATTACK },
+            { "b_aiinterrupt_flinch", A_FLINCH }, { "b_threat_display", A_THREAT },
+            { "b_running", A_RUN }, { "b_walking", A_WALK },
+        },
+        anims = {
+            [A_IDLE] = "headcrab_classic_idle",
+            [A_WALK] = "headcrab_classic_walk",
+            [A_RUN] = "headcrab_classic_run",
+            [A_ATTACK] = "headcrab_classic_jumpattack",
+            [A_ATTACK2] = "headcrab_classic_jumpattack",
+            [A_FLINCH] = "headcrab_classic_flinch_03",
+            [A_THREAT] = "headcrab_classic_threatdisplay",
+        },
+    },
+}
+-- Codes that loop (the puppet's default animation); the rest play once and
+-- go back to the loop.
+local LOOPS = { [A_IDLE] = true, [A_WALK] = true, [A_RUN] = true, [A_THREAT] = true }
+
+local function kindOf(class)
+    for _, k in ipairs(KINDS) do
+        if class ~= nil and string.sub(class, 1, #k.prefix) == k.prefix then
+            return k
+        end
+    end
+    return nil
+end
+S.kindOf = kindOf
+
+local function graphBool(e, name)
+    local ok, v = pcall(function() return e:GetGraphParameter(name) end)
+    return ok and v == true
+end
+
+local function setGraph(e, name, on)
+    local ok = pcall(function() e:SetGraphParameterBool(name, on) end)
+    if not ok then
+        pcall(function() e:SetGraphParameter(name, on) end)
+    end
+end
+
+local function flatDist(a, b)
+    return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
+end
+
+-- Client: a map-placed enemy is awake when the addon starts and can't be
+-- put to sleep (HM-27), so it is replaced by a sleeping, hidden copy at the
+-- same place, with the same class, name and model.
+local function sleepCopy(e)
+    local okC, class = pcall(function() return e:GetClassname() end)
+    if not okC then
+        return e
+    end
+    local p = e:GetAbsOrigin()
+    local a = e:GetAnglesAsVector()
+    local kv = {
+        origin = string.format("%.3f %.3f %.3f", p.x, p.y, p.z),
+        angles = string.format("%.3f %.3f %.3f", a.x, a.y, a.z),
+        sleepstate = "3",
+        rendermode = "10",
+    }
+    local name = e:GetName()
+    if name ~= nil and name ~= "" then
+        kv.targetname = name
+    end
+    local model = e:GetModelName()
+    if model ~= nil and model ~= "" then
+        kv.model = model
+    end
+    local ok, copy = pcall(SpawnEntityFromTableSynchronous, class, kv)
+    if not ok or not valid(copy) then
+        return e -- left as it was: it thinks here (counted in WNPCREADY)
+    end
+    UTIL_Remove(e)
+    return copy
+end
+S.sleepCopy = sleepCopy
+
+local function setCopyHealth(n, hp)
+    if hp == nil or not valid(n.copy) then
+        return
+    end
+    n.base = math.max(hp, 0) + HP_PAD
+    pcall(function() n.copy:SetMaxHealth(n.base) end)
+    pcall(function() n.copy:SetHealth(n.base) end)
+end
+
+local function playAnim(n, code)
+    if n.anim == code or not valid(n.puppet) then
+        return
+    end
+    n.anim = code
+    local name = n.kind.anims[code] or n.kind.anims[A_IDLE]
+    if LOOPS[code] then
+        fire(n.puppet, "SetDefaultAnimation", name)
+    end
+    fire(n.puppet, "SetAnimation", name)
+end
+
+-- A listed enemy got its id. Host: watched. Client: its copy is kept above
+-- the host's health and hidden, and a puppet draws it.
+local function newNpc(w, id, e)
+    local kind = kindOf(w.classOf[id])
+    if kind == nil then
+        return
+    end
+    local n = { kind = kind, copy = e, anim = nil, sent = -1, hits = 0 }
+    w.npc[id] = n
+    w.npcName[id] = e:GetName()
+    if w.role ~= "client" then
+        return
+    end
+    setCopyHealth(n, health(e))
+    pcall(function() e:SetRenderAlpha(0) end)
+    local p = e:GetAbsOrigin()
+    local a = e:GetAnglesAsVector()
+    local ok, pup = pcall(SpawnEntityFromTableSynchronous, "prop_dynamic", {
+        targetname = "hlamp_pup_" .. id,
+        model = e:GetModelName(),
+        origin = string.format("%.3f %.3f %.3f", p.x, p.y, p.z),
+        angles = string.format("%.3f %.3f %.3f", a.x, a.y, a.z),
+        solid = "0",
+        DefaultAnim = kind.anims[A_IDLE],
+    })
+    if ok and valid(pup) then
+        n.puppet = pup
+        n.anim = A_IDLE
+    end
+    local scope = e:GetOrCreatePrivateScriptScope()
+    scope.HLAMP_CAUSE = function(params)
+        if params and S.byPlayer(params.activator) then
+            S.world.cause[id] = Time()
+        end
+    end
+    for _, out in ipairs(DAMAGE_OUTPUTS) do
+        pcall(function() e:RedirectOutput(out, "HLAMP_CAUSE", e) end)
+    end
+end
+S.newNpc = newNpc
+
+-- Client: the host's health for an enemy (its copy stays HP_PAD above).
+S.npcHealth = function(w, id, hp)
+    local n = w.npc[id]
+    if n ~= nil then
+        setCopyHealth(n, hp)
+    end
+end
+
+-- Client: the host's enemy died. The copy and the puppet go; a ragdoll
+-- falls where the puppet stood (this game's own: ragdolls aren't shared).
+S.npcDie = function(w, id)
+    local n = w.npc[id]
+    if n == nil then
+        return
+    end
+    w.npc[id] = nil
+    local from = valid(n.puppet) and n.puppet or n.copy
+    if valid(from) then
+        local p = from:GetAbsOrigin()
+        local a = from:GetAnglesAsVector()
+        local ok, rag = pcall(SpawnEntityFromTableSynchronous, "prop_ragdoll", {
+            targetname = "hlamp_rag_" .. id,
+            model = from:GetModelName(),
+            origin = string.format("%.3f %.3f %.3f", p.x, p.y, p.z + 2),
+            angles = string.format("%.3f %.3f %.3f", a.x, a.y, a.z),
+        })
+        w.npcRagdolls = w.npcRagdolls + ((ok and valid(rag)) and 1 or 0)
+    end
+    if valid(n.puppet) then
+        UTIL_Remove(n.puppet)
+    end
+end
+
+-- What a host enemy is doing: its animgraph parameters first, then its
+-- speed.
+local function animOf(n, e, speed)
+    for _, pc in ipairs(n.kind.params) do
+        if graphBool(e, pc[1]) then
+            return pc[2]
+        end
+    end
+    if speed >= NPC_RUN then
+        return A_RUN
+    elseif speed >= NPC_WALK then
+        return A_WALK
+    end
+    return A_IDLE
+end
+
+-- Host: the target entity an enemy chasing slot's avatar is sent to.
+local function chaseTarget(w, slot)
+    local t = w.targets[slot]
+    if not valid(t) then
+        local ok, e = pcall(SpawnEntityFromTableSynchronous, "info_target", {
+            targetname = "hlamp_tgt_" .. slot, origin = "16128 16128 16128",
+        })
+        t = (ok and valid(e)) and e or nil
+        w.targets[slot] = t
+    end
+    return t
+end
+
+-- Where a slot's avatar stands: the floor under its head.
+local function avatarFeet(slot)
+    local av = S.slots[slot]
+    local head = av and (av.current or av.target) and (av.current or av.target).head
+    if head == nil then
+        return nil
+    end
+    local h = Vector(head[1], head[2], head[3])
+    local tr = { startpos = h, endpos = h - Vector(0, 0, EYE * 3), mask = FLOOR_MASK }
+    if valid(av.head) then
+        tr.ignore = av.head
+    end
+    pcall(TraceLine, tr)
+    if tr.hit and tr.pos ~= nil then
+        return tr.pos
+    end
+    return h - Vector(0, 0, EYE)
+end
+
+local function stopChase(n)
+    local c = n.chase
+    if c == nil then
+        return
+    end
+    n.chase = nil
+    if valid(c.sched) then
+        UTIL_Remove(c.sched)
+    end
+    if valid(n.copy) and c.attacking then
+        setGraph(n.copy, n.kind.attack, false)
+    end
+end
+
+-- Host: sends enemy n after the target with a scripted schedule. The
+-- schedule finds its NPC by name, so the enemy wears a unique one for a
+-- moment and gets its own back after RENAME_BACK.
+local function sendAfter(w, id, n, slot, target, now)
+    local e = n.copy
+    local c = n.chase
+    if valid(c.sched) then
+        UTIL_Remove(c.sched)
+    end
+    local own = e:GetName() or ""
+    local unique = "hlamp_npc_" .. id
+    local named = pcall(function() e:SetEntityName(unique) end)
+    c.named = named and e:GetName() == unique
+    local p = e:GetAbsOrigin()
+    local ok, sched = pcall(SpawnEntityFromTableSynchronous, "aiscripted_schedule", {
+        targetname = "hlamp_sch_" .. id,
+        origin = string.format("%.3f %.3f %.3f", p.x, p.y, p.z),
+        m_iszEntity = unique,
+        goalent = target:GetName(),
+        schedule = "2",       -- run to the goal entity
+        forcestate = "3",     -- combat
+        interruptability = "2", -- only death ends it (0 lets anything interrupt it)
+    })
+    if ok and valid(sched) then
+        c.sched = sched
+        fire(sched, "StartSchedule")
+        c.sends = (c.sends or 0) + 1
+    end
+    w.renames[id] = { due = now + RENAME_BACK, name = own }
+    c.sentAt = target:GetAbsOrigin()
+    c.next = now + CHASE_EVERY
+end
+
+-- Host, every CHASE_LOOK: which enemies go after another player.
+local function chaseLook(w, now)
+    local me = localPlayer()
+    local mine = me and me:GetAbsOrigin()
+    local feet = {}
+    for slot, _ in pairs(S.slots) do
+        feet[slot] = avatarFeet(slot)
+    end
+    for id, n in pairs(w.npc) do
+        local e = n.copy
+        if valid(e) and (health(e) or 0) > 0 then
+            local at = e:GetAbsOrigin()
+            local best, bestD = nil, CHASE_RANGE
+            for slot, f in pairs(feet) do
+                local d = (f - at):Length()
+                if d < bestD then
+                    best, bestD = slot, d
+                end
+            end
+            if best ~= nil and mine ~= nil and (mine - at):Length() <= bestD then
+                best = nil -- our own player is nearer: the game's own AI decides
+            end
+            if best == nil then
+                stopChase(n)
+            else
+                if n.chase == nil or n.chase.slot ~= best then
+                    stopChase(n)
+                    n.chase = { slot = best, next = 0 }
+                end
+                local c = n.chase
+                local t = chaseTarget(w, best)
+                if t ~= nil then
+                    t:SetAbsOrigin(feet[best])
+                    c.dist = flatDist(feet[best], at)
+                    if c.dist > n.kind.reach then
+                        local stuck = now >= c.next and (n.speed or 0) < NPC_WALK
+                        if c.sentAt == nil or stuck
+                            or (feet[best] - c.sentAt):Length() > CHASE_AGAIN then
+                            sendAfter(w, id, n, best, t, now)
+                        end
+                    elseif not c.attacking and now >= (c.rest or 0) then
+                        -- Within reach: face it and attack.
+                        local dir = feet[best] - at
+                        e:SetAngles(0, math.deg(math.atan2(dir.y, dir.x)), 0)
+                        setGraph(e, n.kind.attack, true)
+                        c.attacking = true
+                        n.attacks = (n.attacks or 0) + 1
+                        c.hitAt = now + ATTACK_HIT
+                        c.endAt = now + ATTACK_END
+                        c.rest = now + ATTACK_REST
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- Host: an attack's timing, every look. The hit lands when the avatar is
+-- still within reach.
+local function attackTick(w, id, n, now)
+    local c = n.chase
+    if c == nil or not c.attacking then
+        return
+    end
+    if c.hitAt ~= nil and now >= c.hitAt then
+        c.hitAt = nil
+        local f = avatarFeet(c.slot)
+        if f ~= nil and flatDist(f, n.copy:GetAbsOrigin()) <= n.kind.reach * 1.5 then
+            n.hits = n.hits + 1
+            emit("WNPCHIT", { { "slot", c.slot }, { "id", id }, { "dmg", n.kind.dmg } })
+        end
+    end
+    if c.endAt ~= nil and now >= c.endAt then
+        c.endAt = nil
+        c.attacking = false
+        setGraph(n.copy, n.kind.attack, false)
+    end
+end
+
+-- Host, every NPC_POLL: where each enemy is and what it is doing.
+local function npcSend(w, now)
+    local parts = {}
+    local function flush()
+        if #parts > 0 then
+            emit("WNPC", { { "list", table.concat(parts, "|"), 480 } })
+            parts = {}
+        end
+    end
+    for id, n in pairs(w.npc) do
+        local e = n.copy
+        if not valid(e) or (health(e) or 1) <= 0 then
+            stopChase(n)
+            if not valid(e) then
+                w.npc[id] = nil
+            end
+        else
+            attackTick(w, id, n, now)
+            local t = transformOf(e)
+            local speed = 0
+            if n.at ~= nil and n.atT ~= nil and now > n.atT then
+                local d = math.sqrt((t[1] - n.at[1]) ^ 2 + (t[2] - n.at[2]) ^ 2 + (t[3] - n.at[3]) ^ 2)
+                speed = d / (now - n.atT)
+            end
+            n.at, n.atT = t, now
+            n.speed = (n.speed or 0) * 0.5 + speed * 0.5
+            local code = animOf(n, e, n.speed)
+            local last = n.last
+            local changed = last == nil or code ~= n.sentAnim or now - n.sent >= NPC_KEEP
+                or math.abs(t[1] - last[1]) > NPC_STEP or math.abs(t[2] - last[2]) > NPC_STEP
+                or math.abs(t[3] - last[3]) > NPC_STEP or math.abs(wrap(t[5] - last[5])) > 2 * NPC_STEP
+            if changed then
+                n.last, n.sent, n.sentAnim = t, now, code
+                table.insert(parts, string.format("%d:%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%d",
+                    id, t[1], t[2], t[3], wrap(t[4]), wrap(t[5]), wrap(t[6]), code))
+                if #parts >= NPCS_PER_LINE then
+                    flush()
+                end
+            end
+        end
+    end
+    flush()
+end
+
+-- Client, every NPC_POLL: a hit on a copy is reported and put back.
+local function npcHits(w)
+    for id, n in pairs(w.npc) do
+        local e = n.copy
+        if valid(e) and n.base ~= nil then
+            local hp = health(e)
+            if hp ~= nil and hp < n.base then
+                local dmg = n.base - hp
+                pcall(function() e:SetHealth(n.base) end)
+                emit("WHIT", { { "id", id }, { "dmg", dmg },
+                    { "by", S.causedBy(id) and "player" or "world" } })
+            end
+        end
+    end
+end
+
+S.npcLook = function(w, now)
+    if w.role == "host" then
+        npcSend(w, now)
+        if now >= w.nextChase then
+            w.nextChase = now + CHASE_LOOK
+            chaseLook(w, now)
+        end
+        for id, r in pairs(w.renames) do
+            if now >= r.due then
+                w.renames[id] = nil
+                local n = w.npc[id]
+                if n ~= nil and valid(n.copy) then
+                    pcall(function() n.copy:SetEntityName(r.name) end)
+                end
+            end
+        end
+    else
+        npcHits(w)
+    end
+end
+S.NPC_POLL = NPC_POLL
+
+-- Host: a client's hit on an enemy, applied as damage (so it can die here,
+-- which SetHealth alone doesn't do). The attacker is the world: our own
+-- player didn't do it, and the enemy shouldn't turn on them for it.
+S.npcDamage = function(e, n)
+    -- Exactly the amount asked: the game drops a second hit in the same
+    -- moment (HM-32's runs: five requests, four applied), so health is
+    -- lowered by hand and only the killing blow is real damage.
+    local hp = health(e) or 0
+    if hp - n > 0 then
+        pcall(function() e:SetHealth(hp - n) end)
+        return
+    end
+    local world = Entities:FindByClassname(nil, "worldent")
+    local by = valid(world) and world or e
+    local info = CreateDamageInfo(by, by, Vector(0, 0, 0), e:GetCenter(), math.max(n, hp + 1), 2)
+    pcall(function() e:TakeDamage(info) end)
+    DestroyDamageInfo(info)
+end
+
+-- hlamp_wnpc <id> <x y z pitch yaw roll> <anim>: where the host's enemy is
+-- and what it is doing (client).
+Convars:RegisterCommand("hlamp_wnpc", function(_, idText, x, y, z, p, yw, r, animText)
+    local w = W()
+    local n = w.npc[tonumber(idText)]
+    local t = { tonumber(x), tonumber(y), tonumber(z), tonumber(p), tonumber(yw), tonumber(r) }
+    if n == nil or t[6] == nil or w.role ~= "client" then
+        return
+    end
+    local ok, err = pcall(function()
+        local at = Vector(t[1], t[2], t[3])
+        for _, e in ipairs({ n.copy, n.puppet }) do
+            if valid(e) then
+                e:SetAbsOrigin(at)
+                e:SetAngles(t[4], t[5], t[6])
+            end
+        end
+        local code = tonumber(animText) or A_IDLE
+        if n.kind.anims[code] == nil then
+            code = A_IDLE
+        end
+        playAnim(n, code)
+        n.shownAt = t
+    end)
+    if not ok then
+        emit("ERROR", { { "where", "wnpc" }, { "what", err } })
+    end
+end, "HLA-MP: place and animate the host's enemy", 0)
+
+-- hlamp_whurt <amount> <id>: the host's enemy id hit our player.
+Convars:RegisterCommand("hlamp_whurt", function(_, amountText, idText)
+    local w = W()
+    local player = localPlayer()
+    local amount = tonumber(amountText) or 0
+    if player == nil or amount <= 0 then
+        return
+    end
+    local n = w.npc[tonumber(idText)]
+    local by = (n and valid(n.copy)) and n.copy or player
+    local before = health(player)
+    local info = CreateDamageInfo(by, by, Vector(0, 0, 0), player:GetAbsOrigin(), amount, 4)
+    local ok, err = pcall(function() player:TakeDamage(info) end)
+    DestroyDamageInfo(info)
+    w.hurts = w.hurts + 1
+    emit("WHURT", { { "id", idText or "-" }, { "dmg", amount }, { "before", before or "-" },
+        { "hp", health(player) or "-" }, { "ok", ok and 1 or 0 } })
+    if not ok then
+        emit("ERROR", { { "where", "whurt" }, { "what", err } })
+    end
+end, "HLA-MP: the host's enemy hit our player", 0)
+
+-- hlamp_whit <id> <amount> player|world: hurts our copy of an enemy as our
+-- player's shot (or the world) would. For checks (hlamp-bot pair --enemies).
+Convars:RegisterCommand("hlamp_whit", function(_, idText, amountText, who)
+    local w = W()
+    local id = tonumber(idText)
+    local n = w.npc[id]
+    if n == nil or not valid(n.copy) then
+        return
+    end
+    local by = nil
+    if who == "player" then
+        by = localPlayer()
+        w.cause[id] = Time()
+    end
+    by = by or Entities:FindByClassname(nil, "worldent") or n.copy
+    local info = CreateDamageInfo(by, by, Vector(0, 0, 0), n.copy:GetCenter(), tonumber(amountText) or 10, 2)
+    local ok, err = pcall(function() n.copy:TakeDamage(info) end)
+    DestroyDamageInfo(info)
+    if not ok then
+        emit("ERROR", { { "where", "whit" }, { "what", err } })
+    end
+end, "HLA-MP: hurt our copy of an enemy (checks)", 0)
+
+-- hlamp_wnpcinfo <id>: answers WNPCINFO with what this game has for an
+-- enemy, for checks.
+Convars:RegisterCommand("hlamp_wnpcinfo", function(_, idText)
+    local w = W()
+    local id = tonumber(idText) or -1
+    local n = w.npc[id]
+    local e = w.byId[id]
+    local seq = "-"
+    if n ~= nil and valid(n.puppet) then
+        local ok, s = pcall(function() return n.puppet:GetSequence() end)
+        seq = ok and tostring(s) or "-"
+    end
+    local rag = Entities:FindByName(nil, "hlamp_rag_" .. id)
+    if w.role == "host" then
+        -- The host's enemy became a ragdoll with its own name (HM-27).
+        rag = nil
+        local name = w.npcName[id]
+        if name ~= nil and name ~= "" then
+            for _, r in ipairs(Entities:FindAllByName(name)) do
+                if r:GetClassname() == "prop_ragdoll" then
+                    rag = r
+                end
+            end
+        end
+    end
+    emit("WNPCINFO", {
+        { "id", id },
+        { "role", w.role or "-" },
+        { "npc", n ~= nil and 1 or 0 },
+        { "valid", valid(e) and 1 or 0 },
+        { "hp", valid(e) and (health(e) or "-") or "-" },
+        { "at", valid(e) and fmt(transformOf(e)) or "none" },
+        { "anim", n and ((w.role == "client" and n.anim or n.sentAnim) or "-") or "-" },
+        { "pup", (n and valid(n.puppet)) and 1 or 0 },
+        { "pupat", (n and valid(n.puppet)) and fmt(transformOf(n.puppet)) or "none" },
+        { "seq", seq, 96 },
+        { "rag", valid(rag) and 1 or 0 },
+        { "chase", (n and n.chase) and n.chase.slot or "-" },
+        { "sends", (n and n.chase) and (n.chase.sends or 0) or "-" },
+        { "goal", (n and n.chase and n.chase.sentAt) and string.format("%.0f,%.0f,%.0f",
+            n.chase.sentAt.x, n.chase.sentAt.y, n.chase.sentAt.z) or "-" },
+        { "named", (n and n.chase and n.chase.named) and 1 or 0 },
+        { "cdist", (n and n.chase and n.chase.dist) and string.format("%.0f", n.chase.dist) or "-" },
+        { "attacks", n and (n.attacks or 0) or "-" },
+        { "hits", n and n.hits or "-" },
+    })
+end, "HLA-MP: print what the addon knows of an enemy", 0)
+
+-- hlamp_wnpcspawn <class> <x> <y> <z> <yaw> <name>: makes an enemy in this
+-- game, as the map's own makers would (checks, on the host).
+Convars:RegisterCommand("hlamp_wnpcspawn", function(_, class, x, y, z, yaw, name)
+    local ok, e = pcall(SpawnEntityFromTableSynchronous, class or "npc_zombie", {
+        origin = string.format("%s %s %s", x or 0, y or 0, z or 0),
+        angles = "0 " .. (yaw or 0) .. " 0",
+        targetname = name or "check_enemy",
+    })
+    emit("WNPCSPAWNED", { { "ok", (ok and valid(e)) and 1 or 0 }, { "i", (ok and valid(e)) and e:GetEntityIndex() or "-" } })
+end, "HLA-MP: make an enemy (checks)", 0)
+
+-- hlamp_whealth: answers WHEALTH hp=<our player's health> hurts=<n>.
+Convars:RegisterCommand("hlamp_whealth", function()
+    local p = localPlayer()
+    emit("WHEALTH", { { "hp", p and (health(p) or "-") or "-" }, { "hurts", W().hurts } })
+end, "HLA-MP: print our player's health (checks)", 0)
+
 -- One look at the listed entities: gone and health (props: propsLook).
 local function pollWorld(w)
     for id, e in pairs(w.byId) do
@@ -2456,7 +3153,8 @@ local function pollWorld(w)
                 S.touchLook(w, id, e, tr)
             end
             local hp = health(e)
-            if hp ~= w.hp[id] then
+            -- A client's copy of an enemy reports hits as WHIT (HM-32).
+            if hp ~= w.hp[id] and not (w.role == "client" and w.npc[id] ~= nil) then
                 w.hp[id] = hp
                 if hp ~= nil and hp ~= k.hp then
                     emit("WHP", { { "id", id }, { "hp", hp },
@@ -2500,6 +3198,13 @@ local function worldThink(now)
     if now >= w.nextPoll then
         w.nextPoll = now + POLL
         pollWorld(w)
+    end
+    if S.npcLook ~= nil and now >= w.nextNpc then
+        w.nextNpc = now + S.NPC_POLL
+        local ok, err = pcall(S.npcLook, w, now)
+        if not ok then
+            emit("ERROR", { { "where", "npcLook" }, { "what", err } })
+        end
     end
     if w.prop ~= nil and S.propsLook ~= nil and now >= w.nextProps then
         w.nextProps = now + PROP_FAST

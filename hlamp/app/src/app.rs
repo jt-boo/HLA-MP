@@ -51,7 +51,7 @@ use vconsole::Event;
 /// The addon version this app goes with (`HLAMP_VERSION` in the addon; a
 /// test keeps them equal). The session host refuses players whose version
 /// differs.
-pub const ADDON_VERSION: &str = "0.6.0";
+pub const ADDON_VERSION: &str = "0.7.0";
 
 /// Lines the game prints when it drops commands (`docs/research/hla-modding.md`,
 /// "Console throughput"). They are reported, never hidden.
@@ -653,6 +653,30 @@ impl<T: Transport> App<T> {
             r,
             Report::Move(_) | Report::Claim(_) | Report::Rest(..) | Report::Hold(..)
         );
+        // Enemies (HM-32).
+        match (r, &mut self.session) {
+            (Report::Npc(list), Session::Host(h)) => {
+                self.world.host_npcs(h.world(), list);
+            }
+            (Report::Attack { slot, id, dmg }, Session::Host(h)) => {
+                if !self.world.host_attack(h, slot, id, dmg) {
+                    self.warn_once(format!(
+                        "enemy {id} hit slot {slot}, which has no game to tell"
+                    ));
+                }
+            }
+            (Report::Hit(id, dmg, by), Session::Client(c)) => {
+                let out = self.world.client_hit(id, dmg, by, c);
+                if let Some(line) = out.say {
+                    self.say(&line);
+                }
+            }
+            (Report::Npc(_) | Report::Attack { .. } | Report::Hit(..), _) => {}
+            (r, _) => self.world_report_rest(r, prop),
+        }
+    }
+
+    fn world_report_rest(&mut self, r: Report, prop: bool) {
         match &mut self.session {
             Session::Host(h) if prop => {
                 let cmds = self.world.host_prop(r, h);
@@ -808,7 +832,11 @@ impl<T: Transport> App<T> {
                     self.send_all(&cmds);
                 }
             }
-            HostEvent::OwnerMotion { tick, list, .. } => self.world.motion(tick, &list),
+            HostEvent::OwnerMotion { tick, list, .. } => {
+                if let Session::Host(h) = &self.session {
+                    self.world.motion(h.world(), tick, &list);
+                }
+            }
             HostEvent::Pose { slot, pose } => self.got_pose(slot, pose),
             HostEvent::Refused { reason, .. } => {
                 self.say(&format!("turned a player away: {reason}"))
@@ -830,7 +858,10 @@ impl<T: Transport> App<T> {
                         .find(|p| p.0 == slot)
                         .and_then(|p| p.2)
                         .map(|p| p.head.pos);
-                    if matches!(action, Action::Claim(_) | Action::Rest(..) | Action::Hold(..)) {
+                    if matches!(
+                        action,
+                        Action::Claim(_) | Action::Rest(..) | Action::Hold(..)
+                    ) {
                         match self.world.host_prop_request(h, slot, id, &action, at) {
                             Ok(cmds) => self.send_all(&cmds),
                             Err(why) => {
@@ -842,7 +873,10 @@ impl<T: Transport> App<T> {
                         }
                         return;
                     }
-                    match self.world.host_request(h.world(), id, ver, &action, at, slot) {
+                    match self
+                        .world
+                        .host_request(h.world(), id, ver, &action, at, slot)
+                    {
                         Ok(cmd) => self.send(&cmd),
                         Err(why) => {
                             // Refused: the asking client gets the host's
@@ -921,7 +955,16 @@ impl<T: Transport> App<T> {
                 let cmds = self.world.restated(c.world(), id, &state);
                 self.send_all(&cmds);
             }
-            ClientEvent::Motion { tick, list } => self.world.motion(tick, &list),
+            ClientEvent::Motion { tick, list } => {
+                if let Session::Client(c) = &self.session {
+                    self.world.motion(c.world(), tick, &list);
+                }
+            }
+            ClientEvent::Hurt { id, amount } => {
+                if let Some(cmd) = self.world.hurt(id, amount) {
+                    self.send(&cmd);
+                }
+            }
             ClientEvent::Checkpoint(cp) => {
                 self.say(&format!("the host reached checkpoint {}", cp.name));
             }

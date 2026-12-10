@@ -15,12 +15,14 @@
 //! - [`world`] (protocol 3): the shared world, by state the host owns:
 //!   entity ids, versions, map generations and fixed-point transforms; and
 //!   [`matching`], how a game matches its entities to the host's list;
-//!   [`props`] (HM-31), physics props: ownership, what is sent, playback.
+//!   [`props`] (HM-31), physics props: ownership, what is sent, playback;
+//!   [`enemies`] (HM-32), which enemies are shared and what they are doing.
 //!
 //! The protocol is described in `net/README.md`.
 
 pub mod client;
 pub mod conditions;
+pub mod enemies;
 pub mod host;
 pub mod local;
 pub mod matching;

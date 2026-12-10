@@ -316,8 +316,8 @@ tester judges whether that is acceptable.
   flinching, idle), as a matching animation from the model on a puppet. Not
   shared: the exact blend of the host's animation, head and arm aiming, and
   where its ragdoll comes to rest.
-- **Not shared yet:** enemies attacking players other than the host (not
-  working in any of the no-VR runs; see above).
+- **Shared since HM-32:** enemies going after and hitting the other
+  players' avatars (see "As built" below).
 
 ## What wasn't tried
 
@@ -333,3 +333,74 @@ tester judges whether that is acceptable.
   network mode of HM-39 should be used when HM-32 builds it.
 - How `ai_disable 1` affects the chapter's scripted scenes, barnacles and
   `npc_furniture`.
+
+## As built (HM-32)
+
+What HM-32 built from this research, and what its runs measured
+(`hlamp-bot pair --map a2_pistol --enemies`, two quiet games on one PC,
+plain and with `--net bad`).
+
+**Which enemies.** Zombies (`npc_zombie*`) and headcrabs (`npc_headcrab*`),
+the kinds chapter 2's first map has (`hlamp_net::enemies::ENEMIES`). Other
+kinds come with the campaign in m4. Barnacles stay as they are: each game's
+barnacle eats whatever is under it in that game, and its health is shared
+like any other entity's (an `npc_barnacle` grabbed the check's first zombie
+in `a2_pistol` at 711,665, which is why the check walks it elsewhere).
+
+**The host.** Every 0.05 s the addon sends each living enemy's place and an
+animation code (`WNPC`: idle, walk, run, attack, second attack, flinch,
+threat), read from the animgraph's parameters and, while scripted, from its
+speed (under a scripted schedule `b_walking` stays false). The app sends
+them as MOTION, the same unreliable newest-wins messages as props, with the
+code in every message (`anim`, 2 bytes, so a lost message never leaves a
+client on a stale animation). Health and death are STATE, reliable and
+versioned, so a late joiner gets a dead enemy as dead.
+
+**The client.** Each map enemy is replaced by a sleeping copy
+(`sleepstate 3`) with the same class, name and model, hidden
+(`rendermode 10`; traces with `MASK_SHOT` still hit it), and its health is
+the host's plus 100000, so it never dies by itself. A `prop_dynamic` puppet
+with the model plays the named animation for the code the host sent, moved
+through the host's samples 100 ms late, like props. A hit on the copy (its
+damage output, with the player as cause) is one request carrying the damage
+it saw; the copy's health goes back to its padded value. The host lowers
+its enemy's health by exactly that amount (the game drops a second
+`TakeDamage` on an enemy in the same moment, so only the killing blow is
+real damage). The host's death reaches every game as STATE: each client
+spawns a ragdoll where its puppet stands, and removes the puppet and copy.
+Enemies a client's map would spawn stay unspawned (its makers are off); the
+host's spawns arrive as spawn messages.
+
+**Templates.** Clients take out the map's spawn templates (HM-29), and an
+enemy needs none: a spawned enemy is drawn by a puppet, which needs only
+the class and model the spawn message carries. Per kind: enemies need only
+the model; props and breakables need the full entity the host sends
+(HM-31); `point_template`s that spawn logic stay on the host.
+
+**Enemies and other players.** The host's game knows only its own player,
+so the addon chases for its AI: every 0.25 s each enemy within 768 units of
+another player's avatar, and nearer to it than to the host's own player, is
+sent after it with an `aiscripted_schedule` (schedule 2, run to the goal
+entity; the enemy's name is made unique for a moment because the schedule
+finds it by name) to an `info_target` kept at the avatar's feet. In reach
+(72 units for a zombie, 96 for a headcrab) it faces the avatar and plays
+its attack (`b_melee` or `b_ranged_attack`); 0.6 s later, if the avatar is
+still within 1.5 times the reach, the hit counts (`WNPCHIT`): the host
+sends that player `Hurt` and their game takes the damage on its own player
+(`WHURT`, 10 for a zombie, 5 for a headcrab). The avatar itself is never
+hurt or killed.
+
+**Measured** (both runs passed):
+
+| | plain | `--net bad` |
+|---|---|---|
+| map enemies drawn by puppets, distance from the host's | 6, 0.01 units | 6, 0.01 units |
+| zombie walking to the client's avatar | 93 units | 94 units |
+| puppet's distance from the host's path, mean / worst | 0.1 / 2.3 units | 0.1 / 1.2 units |
+| samples with the host's animation | 23 of 23 | 22 of 22 |
+| client player's health after one hit | 100 -> 90 | 100 -> 90 |
+| five hits of 10 on a 45-health zombie | 5 requests, one death | 5 requests, one death |
+| ragdoll in both games | yes | yes |
+
+The client's copy stayed alive through all five hits, and the host's zombie
+died once, on the fifth.

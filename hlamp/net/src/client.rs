@@ -62,9 +62,18 @@ pub enum ClientEvent {
     },
     /// Newer positions for these entities, taken at `tick` on the host's
     /// clock (ms).
-    Motion { tick: u32, list: Vec<Moving> },
+    Motion {
+        tick: u32,
+        list: Vec<Moving>,
+    },
     /// A newer checkpoint.
     Checkpoint(Checkpoint),
+    /// The host's enemy `id` hit our player for `amount` (HM-32): our game
+    /// owns our player's health and applies it.
+    Hurt {
+        id: u32,
+        amount: i32,
+    },
     /// The host turned us away; it closes the connection next.
     Refused(String),
     /// The connection to the host is gone.
@@ -360,6 +369,13 @@ impl<T: Transport> Client<T> {
                         id,
                         state: self.world.state_of(id),
                     });
+                }
+            }
+            Message::Hurt { gen, id, amount } => {
+                if gen == self.world.gen() {
+                    out.push(ClientEvent::Hurt { id, amount });
+                } else {
+                    self.counted(Applied::WrongGen);
                 }
             }
             Message::Checkpoint { gen, cp } => {

@@ -17,7 +17,7 @@ use crate::world::{
 
 /// Session protocol version. A host refuses a hello carrying any other one.
 /// Bump it whenever the encoding of any message changes.
-pub const PROTOCOL: u16 = 6;
+pub const PROTOCOL: u16 = 7;
 
 /// Slots 0..MAX_PLAYERS. Slot 0 is always the host's own player.
 pub const MAX_PLAYERS: usize = 16;
@@ -44,10 +44,11 @@ const T_WMATCH: u8 = 16;
 const T_WCHECKPOINT: u8 = 17;
 const T_WRESTATE: u8 = 18;
 const T_WOWNMOTION: u8 = 19;
+const T_WHURT: u8 = 20;
 
 /// Most entities in one motion message, so it stays one unreliable packet
-/// under Steam's 1,200-byte limit (30 bytes each: id, epoch, transform,
-/// velocity).
+/// under Steam's 1,200-byte limit (32 bytes each: id, epoch, transform,
+/// velocity, animation).
 pub const MAX_MOTION: usize = 32;
 
 /// Most entities in one part of the load-time list (each at most about 150
@@ -189,6 +190,10 @@ pub enum Message {
         ver: u32,
         state: EntState,
     },
+    /// Host to one client (reliable): the host's enemy `id` hit that
+    /// client's player for `amount` (HM-32). Each player's game owns its
+    /// player's health, so the client's game applies it.
+    Hurt { gen: u32, id: u32, amount: i32 },
 }
 
 /// Why bytes couldn't be read as a message.
@@ -338,6 +343,7 @@ impl W {
             for v in m.vel {
                 self.u16(v as u16);
             }
+            self.u16(m.anim);
         }
     }
 }
@@ -416,7 +422,11 @@ impl<'a> R<'a> {
         };
         let count = if has & 8 != 0 { self.u32()? } else { 0 };
         let epoch = if has & 16 != 0 { self.u16()? } else { 0 };
-        let hold = if has & 32 != 0 { Some(self.hold()?) } else { None };
+        let hold = if has & 32 != 0 {
+            Some(self.hold()?)
+        } else {
+            None
+        };
         Ok(EntState {
             flags,
             owner,
@@ -443,6 +453,7 @@ impl<'a> R<'a> {
                 epoch: self.u16()?,
                 at: self.qt()?,
                 vel: [self.u16()? as i16, self.u16()? as i16, self.u16()? as i16],
+                anim: self.u16()?,
             });
         }
         Ok(list)
@@ -648,6 +659,12 @@ impl Message {
                 w.u32(*ver);
                 w.state(state);
             }
+            Message::Hurt { gen, id, amount } => {
+                w.u8(T_WHURT);
+                w.u32(*gen);
+                w.u32(*id);
+                w.i32(*amount);
+            }
         }
         w.0
     }
@@ -816,6 +833,11 @@ impl Message {
                 ver: r.u32()?,
                 state: r.state()?,
             },
+            T_WHURT => Message::Hurt {
+                gen: r.u32()?,
+                id: r.u32()?,
+                amount: r.i32()?,
+            },
             t => return Err(DecodeError::UnknownTag(t)),
         };
         if !r.0.is_empty() {
@@ -920,6 +942,7 @@ mod tests {
             epoch: i as u16,
             at: qt(i as i32),
             vel: [i as i16, -(i as i16), i16::MIN],
+            anim: (i as u16).wrapping_mul(2049),
         };
         vec![
             Message::WorldList {
@@ -979,7 +1002,13 @@ mod tests {
                 gen: 2,
                 id: 5,
                 ver: 1,
-                action: Action::Hold(4, Some(Hold { hand: 0, off: qt(2) })),
+                action: Action::Hold(
+                    4,
+                    Some(Hold {
+                        hand: 0,
+                        off: qt(2),
+                    }),
+                ),
             },
             Message::Request {
                 gen: 2,
@@ -1033,6 +1062,11 @@ mod tests {
                     ..EntState::default()
                 },
             },
+            Message::Hurt {
+                gen: 2,
+                id: 77,
+                amount: -5,
+            },
         ]
     }
 
@@ -1047,6 +1081,7 @@ mod tests {
                     epoch: 9,
                     at: qt(1),
                     vel: [-300, 2, 1999],
+                    anim: u16::MAX,
                 })
                 .collect(),
         };

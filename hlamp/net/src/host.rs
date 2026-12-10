@@ -30,8 +30,8 @@ use std::time::{Duration, Instant};
 use crate::msg::{
     clip_name, hello_protocol, Message, Pose, LIST_PART, MAX_MOTION, MAX_PLAYERS, PROTOCOL,
 };
-use crate::transport::{PeerId, Reliability, Transport, TransportEvent};
 use crate::props;
+use crate::transport::{PeerId, Reliability, Transport, TransportEvent};
 use crate::world::{Action, EntState, Listed, MatchReport, Moving, QTransform, Spawn, World};
 
 /// How often the host times each client's round trip.
@@ -348,6 +348,28 @@ impl<T: Transport> Host<T> {
             id,
             ver,
             state: self.world.state_of(id),
+        };
+        self.send(peer, &msg, Reliability::Reliable);
+        true
+    }
+
+    /// The host's enemy `id` hit the player in `slot` for `amount` (HM-32):
+    /// that player's game alone is told (reliable), since each game owns
+    /// its own player's health. Returns false when no client has that slot
+    /// (the host's own player is hurt by its own game).
+    pub fn hurt(&mut self, slot: u8, id: u32, amount: i32) -> bool {
+        let Some(peer) = self
+            .peers
+            .iter()
+            .find(|(_, s)| **s == slot)
+            .map(|(p, _)| *p)
+        else {
+            return false;
+        };
+        let msg = Message::Hurt {
+            gen: self.world.gen(),
+            id,
+            amount,
         };
         self.send(peer, &msg, Reliability::Reliable);
         true

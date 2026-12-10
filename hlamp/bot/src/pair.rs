@@ -47,6 +47,15 @@
 //! all end at exactly the same rests in both; a breakable the client's
 //! player breaks breaks in the host's game.
 //!
+//! With [`Options::enemies`] (HM-32; a map with floor around the player's
+//! start, such as `a2_pistol`), after that: every enemy of the host's game
+//! has a puppet in the client's game where the host's enemy stands; a zombie
+//! the host's game makes goes after the client's avatar (the nearest
+//! player), and the client's puppet follows it within a few units with the
+//! host's animation; its hit reaches the client's player; five quick hits
+//! by the client's player kill it once in the host's game, never in the
+//! client's by itself, and both games show a ragdoll.
+//!
 //! The game takes one console client at a time and the app is it, so the
 //! check reads each game through its app ([`App::tap_console`]).
 
@@ -114,6 +123,8 @@ pub struct Options {
     /// Also check physics props (`--props`, HM-31; a map with many, such as
     /// `a2_quarantine_entrance`).
     pub props: bool,
+    /// Also check enemies (`--enemies`, HM-32; `a2_pistol`).
+    pub enemies: bool,
 }
 
 impl Default for Options {
@@ -131,6 +142,7 @@ impl Default for Options {
             world: false,
             doors: false,
             props: false,
+            enemies: false,
         }
     }
 }
@@ -227,6 +239,40 @@ impl<T: Transport> Side for App<T> {
 
 /// A prop the props step may use (HM-31): id, place, health if any.
 type Candidate = (u32, [f32; 3], Option<i32>);
+
+/// What one game has for an enemy (`hlamp_wnpcinfo`, HM-32).
+#[derive(Clone, Debug)]
+struct NpcInfo {
+    /// The addon tracks it as an enemy.
+    npc: bool,
+    /// Its entity (the host's enemy, or a client's sleeping copy) exists.
+    valid: bool,
+    hp: Option<i32>,
+    at: Option<hlamp_net::Transform>,
+    /// Host: the code it last sent; client: the code its puppet plays.
+    anim: Option<u16>,
+    /// Client: the puppet exists, where it is and what it plays.
+    pup: bool,
+    pupat: Option<hlamp_net::Transform>,
+    seq: String,
+    /// Its ragdoll is in this game.
+    rag: bool,
+    /// Host: hits it landed on other players; how it chases (for failure
+    /// messages: the slot, and how often it was sent and where).
+    hits: u32,
+    #[allow(dead_code)]
+    chase: String,
+    #[allow(dead_code)]
+    sends: String,
+}
+
+/// Where the enemy step puts things in `a2_pistol` (open floor near the
+/// player's start, measured in HM-27's and HM-32's runs): the zombie the
+/// host's game makes, and where the client's player waits for it.
+const ZOMBIE_AT: [f32; 3] = [450.0, 650.0, 336.0];
+const CLIENT_WAITS: [f32; 3] = [600.0, 650.0, 336.0];
+/// A client's copy of an enemy is kept this far above the host's health.
+const HP_PAD: i32 = 100_000;
 
 /// How far apart (units or degrees) two games may have a prop at rest:
 /// both set the same numbers; `hlamp_winfo` prints two decimals (HM-31).
@@ -615,6 +661,97 @@ impl Rig<'_> {
         }
     }
 
+    /// Sends `cmd` to game `i` and waits for its `tag` line (with `id=<id>`
+    /// when given).
+    fn ask(
+        &mut self,
+        i: usize,
+        cmd: &str,
+        tag: &str,
+        id: Option<u32>,
+        step: &'static str,
+        timeout: Duration,
+    ) -> Result<protocol::Tagged, Failure> {
+        self.players[i].inbox.clear();
+        self.players[i].app.command(cmd);
+        let until = Instant::now() + timeout;
+        loop {
+            self.once(step)?;
+            for line in std::mem::take(&mut self.players[i].inbox) {
+                let Some(t) = protocol::parse(&line) else {
+                    continue;
+                };
+                if t.is(tag) && id.map_or(true, |id| t.get("id") == Some(&id.to_string())) {
+                    return Ok(t);
+                }
+            }
+            if Instant::now() >= until {
+                return Err(fail(
+                    step,
+                    format!("no answer to `{cmd}` from the {}", self.players[i].label),
+                ));
+            }
+        }
+    }
+
+    /// What game `i` has for enemy `id` (HM-32).
+    fn npc_info(
+        &mut self,
+        i: usize,
+        id: u32,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<NpcInfo, Failure> {
+        let t = self.ask(
+            i,
+            &format!("hlamp_wnpcinfo {id}"),
+            "WNPCINFO",
+            Some(id),
+            step,
+            opts.reply,
+        )?;
+        let tr = |k: &str| {
+            t.get(k)
+                .and_then(|a| protocol::parse_transform(a).ok().flatten())
+        };
+        Ok(NpcInfo {
+            npc: t.get("npc") == Some("1"),
+            valid: t.get("valid") == Some("1"),
+            hp: t.get("hp").and_then(|h| h.parse().ok()),
+            at: tr("at"),
+            anim: t.get("anim").and_then(|a| a.parse().ok()),
+            pup: t.get("pup") == Some("1"),
+            pupat: tr("pupat"),
+            seq: t.get("seq").unwrap_or("-").to_string(),
+            rag: t.get("rag") == Some("1"),
+            hits: t.get("hits").and_then(|h| h.parse().ok()).unwrap_or(0),
+            chase: t.get("chase").unwrap_or("-").to_string(),
+            sends: format!(
+                "{} goal {} named {} dist {} attacks {}",
+                t.get("sends").unwrap_or("-"),
+                t.get("goal").unwrap_or("-"),
+                t.get("named").unwrap_or("-"),
+                t.get("cdist").unwrap_or("-"),
+                t.get("attacks").unwrap_or("-")
+            ),
+        })
+    }
+
+    /// Game `i`'s player's health and the hits on it from the host's
+    /// enemies its game applied.
+    fn player_health(
+        &mut self,
+        i: usize,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<(Option<i32>, u32), Failure> {
+        let t = self.ask(i, "hlamp_whealth", "WHEALTH", None, step, opts.reply)?;
+        Ok((
+            t.get("hp").and_then(|h| h.parse().ok()),
+            t.get("hurts").and_then(|h| h.parse().ok()).unwrap_or(0),
+        ))
+    }
+
     /// Puts the client's player at `at` (its feet) and waits until its eyes
     /// are near there and the host has heard the new place.
     fn put_client(
@@ -816,6 +953,343 @@ impl Rig<'_> {
             self.run(step, Duration::from_millis(500))?;
         }
         Ok(out)
+    }
+
+    /// The enemies step (HM-32): see [`Options::enemies`].
+    fn check_enemies(&mut self, opts: &Options) -> Result<String, Failure> {
+        let step = "enemies";
+        const NEAR_STILL: f32 = 4.0;
+        self.until(
+            step,
+            opts.reply,
+            &|_| "the world is not ready in both games".to_string(),
+            &|r| {
+                r.players.iter().all(|p| p.app.world_stats().ready)
+                    && r.players[1].app.world().is_listed()
+            },
+        )?;
+        self.run(step, Duration::from_millis(1500))?;
+        let mut said = Vec::new();
+        let dist = |a: &[f32; 3], b: &[f32; 3]| {
+            ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+        };
+
+        // 1. Every enemy the host's game has is drawn in the client's by a
+        // puppet where the host's enemy stands.
+        let enemies: Vec<u32> = self.players[0]
+            .app
+            .world()
+            .list()
+            .iter()
+            .filter(|l| hlamp_net::enemies::is_enemy(&l.class))
+            .map(|l| l.id)
+            .collect();
+        let mut drawn = 0;
+        let mut worst = 0.0f32;
+        for id in &enemies {
+            let h = self.npc_info(0, *id, step, opts)?;
+            if !h.valid {
+                continue; // already dead in the host's game
+            }
+            let c = self.npc_info(1, *id, step, opts)?;
+            let (Some(ha), Some(cp)) = (h.at, c.pupat) else {
+                return Err(fail(
+                    step,
+                    format!("enemy {id}: the client's game has no puppet for it ({c:?})"),
+                ));
+            };
+            let d = dist(&ha.pos, &cp.pos);
+            if !c.npc || !c.valid || d > NEAR_STILL {
+                return Err(fail(
+                    step,
+                    format!(
+                        "enemy {id}: the client's puppet is {d:.1} units from the host's enemy, or its copy is gone ({c:?})"
+                    ),
+                ));
+            }
+            if c.hp.is_some_and(|hp| hp < HP_PAD) {
+                return Err(fail(
+                    step,
+                    format!("enemy {id}: the client's copy has only {:?} health", c.hp),
+                ));
+            }
+            worst = worst.max(d);
+            drawn += 1;
+        }
+        if drawn == 0 {
+            return Err(fail(
+                step,
+                "the host's game has no living enemy in this map",
+            ));
+        }
+        said.push(format!(
+            "all {drawn} enemies of the host's game drawn by puppets in the client's (within {worst:.2} units, copies asleep with their health padded)"
+        ));
+
+        // 2. A zombie the host's game makes is shared too.
+        self.players[0].app.command(&format!(
+            "hlamp_wnpcspawn npc_zombie {} {} {} 0 check_zombie",
+            ZOMBIE_AT[0], ZOMBIE_AT[1], ZOMBIE_AT[2]
+        ));
+        let find = |r: &Rig| {
+            r.players[0]
+                .app
+                .world()
+                .entries()
+                .iter()
+                .find(|(_, e)| {
+                    e.state
+                        .spawn
+                        .as_ref()
+                        .is_some_and(|s| s.name == "check_zombie")
+                })
+                .map(|(id, _)| *id)
+        };
+        self.until(
+            step,
+            opts.reply,
+            &|_| "the zombie the host's game made never got an id".to_string(),
+            &|r| find(r).is_some(),
+        )?;
+        let z = find(self).expect("found");
+        let until = Instant::now() + opts.reply;
+        loop {
+            let c = self.npc_info(1, z, step, opts)?;
+            if c.pup && c.valid {
+                break;
+            }
+            if Instant::now() >= until {
+                return Err(fail(
+                    step,
+                    format!("the client's game never drew the host's new zombie {z}: {c:?}"),
+                ));
+            }
+            self.run(step, Duration::from_millis(200))?;
+        }
+
+        // 3. The client's player is the nearest player: the host's zombie
+        // goes after its avatar, and the client's puppet follows.
+        let start = self.players[1]
+            .pose
+            .ok_or_else(|| fail(step, "no pose from the client game"))?
+            .pose
+            .head
+            .pos;
+        let host_at = self.players[0]
+            .pose
+            .ok_or_else(|| fail(step, "no pose from the host game"))?
+            .pose
+            .head
+            .pos;
+        let from_host = dist(&host_at, &ZOMBIE_AT);
+        let from_client = dist(&CLIENT_WAITS, &ZOMBIE_AT);
+        if from_host < from_client + 64.0 {
+            return Err(fail(
+                step,
+                format!(
+                    "the host's player stands {from_host:.0} units from the zombie (at {host_at:?}), the client's would be {from_client:.0}: the client must be the nearest"
+                ),
+            ));
+        }
+        let (hp0, hurts0) = self.player_health(1, step, opts)?;
+        self.put_client(
+            step,
+            [CLIENT_WAITS[0], CLIENT_WAITS[1], CLIENT_WAITS[2] + LIFT],
+            opts,
+        )?;
+        let t0 = Instant::now();
+        let mut host_samples: Vec<(Instant, [f32; 3], u16)> = Vec::new();
+        let mut client_samples: Vec<(Instant, [f32; 3], u16, String)> = Vec::new();
+        let mut hurt = None;
+        let mut next_health = Instant::now();
+        let mut hits = 0;
+        let mut last_host = None;
+        while t0.elapsed() < Duration::from_secs(40) {
+            let h = self.npc_info(0, z, step, opts)?;
+            let c = self.npc_info(1, z, step, opts)?;
+            let now = Instant::now();
+            if let (Some(a), Some(code)) = (h.at, h.anim) {
+                host_samples.push((now, a.pos, code));
+            }
+            if let (Some(a), Some(code)) = (c.pupat, c.anim) {
+                client_samples.push((now, a.pos, code, c.seq.clone()));
+            }
+            hits = h.hits;
+            last_host = Some(h);
+            if now >= next_health {
+                next_health = now + Duration::from_millis(500);
+                let (hp, hurts) = self.player_health(1, step, opts)?;
+                if hurts > hurts0 {
+                    hurt = Some((hp, hurts - hurts0));
+                }
+            }
+            if hurt.is_some() && hits > 0 {
+                break;
+            }
+            self.run(step, Duration::from_millis(100))?;
+        }
+        // Away from it again: the client's player goes back where it was.
+        self.put_client(
+            step,
+            [start[0], start[1], start[2] - EYE_HEIGHT + LIFT],
+            opts,
+        )?;
+        let first = host_samples.first().map(|s| s.1);
+        let last = host_samples.last().map(|s| s.1);
+        let walked = match (first, last) {
+            (Some(a), Some(b)) => dist(&a, &b),
+            _ => 0.0,
+        };
+        if walked < 64.0 {
+            return Err(fail(
+                step,
+                format!(
+                    "the host's zombie moved only {walked:.0} units in {:.0} s with the client's avatar the nearest player (the host's game: {last_host:?})",
+                    t0.elapsed().as_secs_f32()
+                ),
+            ));
+        }
+        // Each client sample against the host's places of the last half
+        // second (the puppet plays 100 ms behind, plus the network).
+        let window = Duration::from_millis(500);
+        let mut errs = Vec::new();
+        let mut same_anim = 0;
+        for (tc, at, code, _) in &client_samples {
+            let recent: Vec<&(Instant, [f32; 3], u16)> = host_samples
+                .iter()
+                .filter(|(th, _, _)| *th <= *tc && tc.duration_since(*th) <= window)
+                .collect();
+            if recent.is_empty() {
+                continue;
+            }
+            // The nearest point of the host's path (sampled ~every 150 ms,
+            // so between samples it is a straight line).
+            let mut e = recent
+                .iter()
+                .map(|(_, p, _)| dist(p, at))
+                .fold(f32::INFINITY, f32::min);
+            for w in recent.windows(2) {
+                let (a, b) = (w[0].1, w[1].1);
+                let ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+                let len2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
+                if len2 > 0.0 {
+                    let k = (((at[0] - a[0]) * ab[0]
+                        + (at[1] - a[1]) * ab[1]
+                        + (at[2] - a[2]) * ab[2])
+                        / len2)
+                        .clamp(0.0, 1.0);
+                    let q = [a[0] + ab[0] * k, a[1] + ab[1] * k, a[2] + ab[2] * k];
+                    e = e.min(dist(&q, at));
+                }
+            }
+            errs.push(e);
+            if recent.iter().any(|(_, _, c)| c == code) {
+                same_anim += 1;
+            }
+        }
+        if errs.is_empty() {
+            return Err(fail(step, "no samples of the zombie from both games"));
+        }
+        let worst = errs.iter().copied().fold(0.0f32, f32::max);
+        let mean = errs.iter().sum::<f32>() / errs.len() as f32;
+        let anim_share = same_anim as f32 / errs.len() as f32;
+        let codes: std::collections::BTreeSet<u16> = client_samples.iter().map(|s| s.2).collect();
+        let seqs: std::collections::BTreeSet<String> =
+            client_samples.iter().map(|s| s.3.clone()).collect();
+        if worst > 24.0 || mean > 8.0 || anim_share < 0.8 {
+            return Err(fail(
+                step,
+                format!(
+                    "the client's puppet followed the host's zombie within {mean:.1} units on average, {worst:.1} at worst, with the host's animation in {:.0}% of {} samples (codes {codes:?}, animations {seqs:?})",
+                    anim_share * 100.0,
+                    errs.len()
+                ),
+            ));
+        }
+        said.push(format!(
+            "the host's zombie {z} went {walked:.0} units after the client's avatar and the client's puppet followed within {mean:.1} units on average ({worst:.1} at worst) with the host's animation in {:.0}% of {} samples (codes {codes:?}, animations {seqs:?})",
+            anim_share * 100.0,
+            errs.len()
+        ));
+        let Some((hp1, n_hurt)) = hurt else {
+            return Err(fail(
+                step,
+                format!(
+                    "the host's zombie never hurt the client's player ({hits} hits reported by the host's game; last: {last_host:?})"
+                ),
+            ));
+        };
+        if hits == 0 || !matches!((hp0, hp1), (Some(a), Some(b)) if b < a) {
+            return Err(fail(
+                step,
+                format!(
+                    "the client's player's health went {hp0:?} -> {hp1:?} after {n_hurt} hit(s); the host's game reported {hits}"
+                ),
+            ));
+        }
+        said.push(format!(
+            "it hit the client's avatar ({hits} hit(s) in the host's game) and the client's player lost health ({} -> {})",
+            hp0.unwrap_or(0),
+            hp1.unwrap_or(0)
+        ));
+
+        // 4. Five quick hits by the client's player, more than its health:
+        // no death in the client's game by itself, exactly one in the
+        // host's, and a ragdoll in both.
+        self.run(step, Duration::from_millis(1500))?;
+        let hits0 = self.players[1].app.world_stats().hits;
+        let host_hp = self.npc_info(0, z, step, opts)?.hp;
+        // Four of them leave it alive, the fifth kills it. A quarter second
+        // apart: the game drops a second hit on an enemy in the same moment.
+        let blow = host_hp.map_or(10, |h| (h / 5).max(1) + 1);
+        for _ in 0..5 {
+            self.players[1]
+                .app
+                .command(&format!("hlamp_whit {z} {blow} player"));
+            self.run(step, Duration::from_millis(250))?;
+        }
+        let c = self.npc_info(1, z, step, opts)?;
+        if !c.valid || c.hp.is_some_and(|hp| hp < HP_PAD - 5 * blow) {
+            return Err(fail(
+                step,
+                format!("the client's copy died or lost its padding by itself: {c:?}"),
+            ));
+        }
+        self.until(
+            step,
+            opts.reply,
+            &|r| {
+                format!(
+                    "the host's world never marked zombie {z} dead ({} requests): {:?}",
+                    r.players[1].app.world_stats().hits - hits0,
+                    r.players[0].app.world().state_of(z)
+                )
+            },
+            &|r| r.players[0].app.world().state_of(z).has(flags::REMOVED),
+        )?;
+        let until = Instant::now() + opts.reply;
+        let (h, c) = loop {
+            let h = self.npc_info(0, z, step, opts)?;
+            let c = self.npc_info(1, z, step, opts)?;
+            if (h.rag && c.rag && !c.pup) || Instant::now() >= until {
+                break (h, c);
+            }
+            self.run(step, Duration::from_millis(200))?;
+        };
+        let sent = self.players[1].app.world_stats().hits - hits0;
+        if !h.rag || !c.rag || c.pup || h.valid || sent != 5 {
+            return Err(fail(
+                step,
+                format!(
+                    "after five hits of {blow}: {sent} request(s); the host's game: {h:?}; the client's: {c:?}"
+                ),
+            ));
+        }
+        said.push(format!(
+            "five hits of {blow} by the client's player ({} health in the host's game) were five requests: the client's copy stayed alive, the host's zombie died once and both games show its ragdoll",
+            host_hp.unwrap_or(0)
+        ));
+        Ok(format!("enemies: {}", said.join("; ")))
     }
 
     /// The props step (HM-31): see [`Options::props`].
@@ -2095,6 +2569,14 @@ pub fn run<'a>(
         world = Some(match world {
             Some(w) => format!("{w}; {p}"),
             None => p,
+        });
+    }
+    if opts.enemies {
+        let e = rig.check_enemies(opts)?;
+        rig.say(&e);
+        world = Some(match world {
+            Some(w) => format!("{w}; {e}"),
+            None => e,
         });
     }
     if opts.doors {
