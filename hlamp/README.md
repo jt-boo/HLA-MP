@@ -12,7 +12,7 @@ It is a cargo workspace. So far it has:
 | `net` (`hlamp-net`) | The players' session: the session protocol (hello with versions, slots for up to 16 players, poses, join and leave, map), the `Transport` trait the session talks to, a local transport over loopback sockets for many players on one PC, and the host that relays poses. No Steam code. See `net/README.md`. |
 | `steam` (`hlamp-steam`) | The session over Steam: a `Transport` over Steam Networking Messages (relays, no port forwarding), friends-only lobbies with the session version and host in their data, short join codes, Steam invites, and `hlamp-steam-try` to try it under a real account. The Steam parts are behind the cargo feature `steam`, so `cargo test` needs no Steam. See `steam/README.md`. |
 | `app` (`hlamp`) | The app players run. Its launcher window hosts (a friends-only Steam lobby with a join code) or joins (by code or Steam invite), finds the game through Steam's library folders, installs or updates the addon, starts the game in VR with the console link and shows who is connected with their ping. Its core connects the local game's console to the session, sends this player's head and hands, draws everyone else as avatars, and makes a joining player's game load the host's map with the addon. See "The launcher" and "Running the app" below. |
-| `bot` (`hlamp-bot`) | Fake players: `hlamp-bot join` adds 1 to 15 bots to a session, each moving its head and hands in a scripted pattern (circle, wave, walk); `hlamp-bot check` starts one game, hosts for it with the app, adds bots up to 10 players and checks every avatar follows its bot; `hlamp-bot pair` starts two copies of the game, one hosting and one joining, and checks each draws the other player. See "Bots" below. |
+| `bot` (`hlamp-bot`) | Fake players: `hlamp-bot join` adds 1 to 15 bots to a session, each moving its head and hands in a scripted pattern (circle, wave, walk); `hlamp-bot check` starts one game, hosts for it with the app, adds bots up to 10 players and checks every avatar follows its bot; `hlamp-bot pair` starts two copies of the game, one hosting and one joining, and checks each draws the other player; `hlamp-bot chapter` drives two games and two bots through a whole chapter from a route file and compares the shared worlds after every step. See "Bots" below. |
 
 ## Setting up
 
@@ -734,6 +734,64 @@ wheel opens must be at the same height. Classes a client removes at load
 (rule 4: autosaves, makers, templates) are not compared. Entities the
 client's own game removed after it joined (local drift its app logged, not
 the snapshot's doing; HM-44) are listed apart in the PASS line.
+
+**`hlamp-bot chapter`** (HM-36) is the chapter run: two games and two bots
+(four players) driven through a whole chapter from a route file, with the
+shared worlds compared after every step. It starts the games as `pair`
+does (in the remembered mode, `--world` on, 2 bots by default) in the
+route's first map, then plays the route
+(`hlamp/bot/routes/chapter2.route`, or `--route FILE`; the format is at
+the top of `bot/src/route.rs`): `go X Y Z` puts both players there with
+`setpos` (the bots play around the host's player), and what a player
+without VR can't do is done by console in the game named: `fire` (an
+`ent_fire`, such as opening a door), `solve` (a hack, the console, a wire
+path, a wheel all the way: HM-33's steps, the player put next to it first),
+`press` (a button), `cmd`, `wait`, and `change MAP X Y Z [TRIGGER]` (the
+host's player into a level change; both games must load the map and share
+its world again). Chapter 2's route has 39 steps: the paths through
+`a2_quarantine_entrance`, `a2_pistol` and `a2_hideout`, mostly the maps' own
+`trigger_once` and `trigger_autosave` volumes in the order a player meets
+them (checkpoints move everyone), the doors, hacks, wire puzzle, console,
+locker, wheels and winch panel, and every level change out to
+`a2_headcrabs_tunnel`, the next chapter's first map.
+
+After each step it lets the games settle, then checks: both games in the
+route's map with the same map generation, each game drawing the other three
+players where they are, and every shared entity the same in both (the
+`--late` comparison: there or gone, doors, presses, puzzles, prop places,
+the flags the client has, every living enemy drawn by a puppet where the
+host's stands); what differs is looked at again twice, 3 s apart, before it
+counts. Each step prints one line: what it did, how many entities were
+compared and how many differ, the client's repairs during the step (drift
+put back and states restored, HM-41) and the requests the host applied or
+refused. Entities the client's own game removed (local drift its app logged,
+what HM-40's repair is for) are listed apart, and grouped by class and name
+at the end, so a group like HM-44's boards shows up by itself. A difference
+doesn't stop the run; it ends with a summary and PASS only if no step had
+one. The desync digest (HM-40) is not built yet, so the run compares the
+games directly rather than reporting digests. Takes `pair`'s `--bots`,
+`--setpos`, `--game-dir`, `--addon`, `--port`, `--show`, `--quiet`,
+`--keep-addon` and `--net`.
+
+What it measured (HM-36, release build, four runs, two games and two bots):
+every run reached the end of the route, with three level changes (30, 36
+and 43 s) and 490 to 1,117 shared entities compared after each step, in 9 to
+13 minutes. `a2_quarantine_entrance` had no difference in any run: the
+yard and track checkpoints, three doors, the toner port's hack and its 7 wire
+paths, the console's hack, the console and the locker each the same in both
+games. What the runs found, each now a ticket: the crank wheels a template
+makes after a level change aren't shared as puzzles, so the roller door in
+`a2_hideout` opened in the host's game only (HM-47); the client's own game
+removes `a2_hideout`'s `trigger_mural_far` and cardboard cage and
+`a2_pistol`'s ammo crate (HM-48) besides HM-44's boards; once, the client's
+sleeping copy of a zombie was killed by its own world (HM-49); under `--net
+bad`, a spawned trigger the host's game had fired stayed in the client's,
+and props by the train cars rested a few units apart (HM-50). In
+`a2_headcrabs_tunnel` (the next chapter) an oil drum and a zombie's bottle
+differ on arrival. Two of the first runs' differences were the run's own:
+a level change fired from the middle of a trigger in the air (the players
+fell out of the next map), and a button's `count` read from the host's game,
+which keeps none.
 
 If a player turns during a dump, the dump is taken again once it stands
 still, up to 5 times. (Watch mode games ignore the tester's mouse and keyboard

@@ -10,12 +10,16 @@
 //!   every avatar following its bot.
 //! - [`pair`]: the two-game check: two real copies of the game on one PC,
 //!   host and client, each drawing the other player (and bots).
+//! - [`route`]: route files for the chapter run (`hlamp-bot chapter`): the
+//!   two games and the bots driven through a chapter, the worlds compared
+//!   after every step.
 //!
 //! See `hlamp/README.md`, "Bots".
 
 pub mod bot;
 pub mod pair;
 pub mod pattern;
+pub mod route;
 pub mod scenario;
 
 use std::io;

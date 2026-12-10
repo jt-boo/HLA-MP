@@ -94,6 +94,7 @@ use hlamp_net::world::flags;
 use hlamp_net::{Conditions, Transport, World};
 
 use crate::bot::Bot;
+use crate::route::{self, Action, Route, Who};
 use crate::scenario::{best_match, FOLLOW_TOLERANCE, FOLLOW_WINDOW};
 
 /// How high the eyes are above the player's origin, which `setpos` sets.
@@ -159,6 +160,10 @@ pub struct Options {
     /// an enemy and makes a zombie; once the second game has joined, every
     /// shared entity must be the same in both games.
     pub late: bool,
+    /// Drive both games and the bots through a chapter from a route
+    /// (`hlamp-bot chapter`, HM-36), comparing the shared worlds after every
+    /// step. Needs [`Options::world`]; the run starts in the route's map.
+    pub chapter: Option<Route>,
 }
 
 /// Whose game solves the puzzles in the puzzles step (HM-33).
@@ -213,6 +218,7 @@ impl Default for Options {
             puzzles: None,
             levels: false,
             late: false,
+            chapter: None,
         }
     }
 }
@@ -239,11 +245,15 @@ pub struct Report {
 
 impl Report {
     pub fn describe(&self) -> String {
-        let mut s = format!(
-            "two games: each drew the other player within {:.2} units after {} moves \
-             (each at least {:.0} units)",
-            self.worst_player, self.moves, self.shortest_move
-        );
+        let mut s = if self.moves == 0 {
+            format!("two games: each drew the other player within {:.2} units", self.worst_player)
+        } else {
+            format!(
+                "two games: each drew the other player within {:.2} units after {} moves \
+                 (each at least {:.0} units)",
+                self.worst_player, self.moves, self.shortest_move
+            )
+        };
         if self.bots > 0 {
             s.push_str(&format!(
                 "; with {} bots both drew {} others, bots within {:.2} units of their patterns",
@@ -374,6 +384,31 @@ struct PropInfo {
     frozen: bool,
     hp: Option<i32>,
     fixes: String,
+}
+
+/// What one comparison of the two games' shared worlds found
+/// ([`Rig::compare_world`]).
+#[derive(Clone, Debug, Default)]
+struct Compared {
+    /// Shared entities compared (the host's list and its spawns).
+    ids: usize,
+    /// Each entity that differs, with how.
+    bad: Vec<String>,
+    /// Gone in the client's game by its own logic (class, name, id): local
+    /// drift its app logged, what the desync repair (HM-40) is for.
+    drift: Vec<(String, String, u32)>,
+    same: usize,
+    /// Removed in a client by design ([`CLIENT_REMOVES`]).
+    skipped: usize,
+    /// Doors and props whose places were compared, and the largest gaps.
+    placed: usize,
+    worst_prop: f32,
+    worst_door: f32,
+    /// Enemies living and dead in the host's game, and the largest gap
+    /// between a living one and its puppet.
+    alive: usize,
+    dead: usize,
+    worst_npc: f32,
 }
 
 /// What the host's game did by itself before the second game started
@@ -2821,6 +2856,215 @@ impl Rig<'_> {
         Ok(play)
     }
 
+    /// Compares every shared entity of the two games once (HM-35, HM-36):
+    /// there or gone, a door's state and place, presses, a puzzle's state, a
+    /// prop's place, the flags the client has from the host, and every
+    /// living enemy drawn by a puppet where the host's stands. `exact` is a
+    /// prop that must rest at exactly the host's numbers ([`SAME_REST`]).
+    fn compare_world(
+        &mut self,
+        step: &'static str,
+        opts: &Options,
+        exact: Option<u32>,
+    ) -> Result<Compared, Failure> {
+        let host = self.players[0].app.world().clone();
+        let mut ids: Vec<u32> = host.list().iter().map(|l| l.id).collect();
+        ids.extend(
+            host.entries()
+                .iter()
+                .filter(|(_, e)| e.state.spawn.is_some())
+                .map(|(id, _)| *id),
+        );
+        let name_of = |id: u32| {
+            host.list()
+                .iter()
+                .find(|l| l.id == id)
+                .map(|l| l.name.clone())
+                .or_else(|| host.state_of(id).spawn.map(|s| s.name))
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| "-".into())
+        };
+        let h = self.winfo_many(0, &ids, step, opts.reply)?;
+        let c = self.winfo_many(1, &ids, step, opts.reply)?;
+        let tr = |t: &protocol::Tagged| {
+            t.get("at")
+                .and_then(|a| protocol::parse_transform(a).ok().flatten())
+        };
+        let lost = self.players[1].app.world_stats().lost;
+        let mut bad = Vec::new();
+        let mut drift = Vec::new();
+        let mut enemies = Vec::new();
+        let (mut same, mut skipped, mut placed) = (0usize, 0usize, 0usize);
+        let (mut worst_prop, mut worst_door) = (0.0f32, 0.0f32);
+        for id in &ids {
+            let class = host.class_of(*id).unwrap_or("-").to_string();
+            if hlamp_net::enemies::is_enemy(&class) {
+                enemies.push(*id);
+                continue;
+            }
+            if CLIENT_REMOVES.contains(&class.as_str()) {
+                skipped += 1;
+                continue;
+            }
+            let (a, b) = (&h[id], &c[id]);
+            let want = host.state_of(*id).flags;
+            let known: u16 = b.get("known").and_then(|k| k.parse().ok()).unwrap_or(0);
+            // Gone in the client's game by its own logic (the host never
+            // said so; the client app saw it go and logged it as local
+            // drift, [`WorldStats::lost`]): what the
+            // desync repair (HM-40) is for. Not the snapshot's doing:
+            // listed apart, so a joiner's game is still compared whole.
+            if b.get("valid") == Some("0")
+                && a.get("valid") == Some("1")
+                && want & flags::REMOVED == 0
+                && lost.contains(id)
+            {
+                drift.push((class.clone(), name_of(*id), *id));
+                continue;
+            }
+            let mut diff = Vec::new();
+            // A button's presses: the host's addon keeps no count of its
+            // own (its `count` is only what the host's state told it, and
+            // the host's state is never written back into the host's game),
+            // so the client's count is compared with the host's state.
+            let button = hlamp_check::world::press_output(&class).is_some();
+            if button {
+                let want = host.state_of(*id).count.to_string();
+                if b.get("count") != Some(want.as_str()) {
+                    diff.push(format!(
+                        "count {want} (host's state) / {} (client)",
+                        b.get("count").unwrap_or("?")
+                    ));
+                }
+            }
+            for k in ["valid", "door", "count", "solved", "on"] {
+                if k == "count" && button {
+                    continue;
+                }
+                if a.get(k) != b.get(k) {
+                    diff.push(format!(
+                        "{k} {} (host) / {} (client)",
+                        a.get(k).unwrap_or("?"),
+                        b.get(k).unwrap_or("?")
+                    ));
+                }
+            }
+            if a.get("puz") != Some("-") {
+                let prog = |t: &protocol::Tagged| t.get("prog").and_then(|p| p.parse::<u32>().ok());
+                if let (Some(x), Some(y)) = (prog(a), prog(b)) {
+                    if x.abs_diff(y) > 10 {
+                        diff.push(format!("turned {x} (host) / {y} (client)"));
+                    }
+                }
+            }
+            // Something the host made and lost before the client came
+            // (a breakable's pieces) is never made there: nothing known.
+            let never_here = want & flags::REMOVED != 0
+                && host.state_of(*id).spawn.is_some()
+                && b.get("valid") == Some("0")
+                && b.get("class") == Some("-");
+            if known != want && !never_here {
+                diff.push(format!("the client knows flags {known}, the host's state has {want}"));
+            }
+            let prop = class.starts_with("prop_physics");
+            let door = class.starts_with("prop_door_rotating")
+                || class.starts_with("func_door")
+                || class == "func_movelinear";
+            if (prop || door) && a.get("valid") == Some("1") && b.get("valid") == Some("1") {
+                if let (Some(x), Some(y)) = (tr(a), tr(b)) {
+                    let d = apart(&x, &y);
+                    placed += 1;
+                    let limit = if Some(*id) == exact {
+                        SAME_REST
+                    } else {
+                        LATE_SAME
+                    };
+                    if prop {
+                        worst_prop = worst_prop.max(d);
+                    } else {
+                        worst_door = worst_door.max(d);
+                    }
+                    if d > limit {
+                        diff.push(format!(
+                            "{d:.2} apart (host {:?}, client {:?})",
+                            x.pos, y.pos
+                        ));
+                    }
+                }
+            }
+            if diff.is_empty() {
+                same += 1;
+            } else {
+                bad.push(format!("{class} {} ({id}): {}", name_of(*id), diff.join(", ")));
+            }
+        }
+
+        // Enemies: alive in the host's game, drawn by a puppet where it
+        // stands; dead there, gone here.
+        let (mut alive, mut dead, mut worst_npc) = (0usize, 0usize, 0.0f32);
+        let dist = |a: &[f32; 3], b: &[f32; 3]| {
+            ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+        };
+        for id in &enemies {
+            let a = self.npc_info(0, *id, step, opts)?;
+            let b = self.npc_info(1, *id, step, opts)?;
+            let class = host.class_of(*id).unwrap_or("-").to_string();
+            if !a.valid {
+                dead += 1;
+                if b.valid || b.pup {
+                    bad.push(format!(
+                        "{class} {} ({id}): dead in the host's game, still there in the client's ({b:?})",
+                        name_of(*id)
+                    ));
+                }
+                continue;
+            }
+            alive += 1;
+            match (a.at, b.pupat) {
+                (Some(x), Some(y)) if b.valid => {
+                    let mut d = dist(&x.pos, &y.pos);
+                    if d > LATE_NPC_STILL {
+                        // Walking? Then the puppet is a little behind.
+                        self.run(step, Duration::from_millis(500))?;
+                        let a2 = self.npc_info(0, *id, step, opts)?;
+                        let b2 = self.npc_info(1, *id, step, opts)?;
+                        let walked = a2.at.map_or(0.0, |p| dist(&p.pos, &x.pos));
+                        d = match (a2.at, b2.pupat) {
+                            (Some(p), Some(q)) => dist(&p.pos, &q.pos),
+                            _ => f32::INFINITY,
+                        };
+                        let limit = if walked > 1.0 { LATE_NPC_MOVING } else { LATE_NPC_STILL };
+                        if d > limit {
+                            bad.push(format!(
+                                "{class} {} ({id}): its puppet is {d:.1} units from the host's enemy",
+                                name_of(*id)
+                            ));
+                        }
+                    }
+                    worst_npc = worst_npc.max(d);
+                }
+                _ => bad.push(format!(
+                    "{class} {} ({id}): alive in the host's game, no puppet in the client's ({b:?})",
+                    name_of(*id)
+                )),
+            }
+        }
+
+        Ok(Compared {
+            ids: ids.len(),
+            bad,
+            drift,
+            same,
+            skipped,
+            placed,
+            worst_prop,
+            worst_door,
+            alive,
+            dead,
+            worst_npc,
+        })
+    }
+
     /// The late-join step's second half (HM-35): the second game joined
     /// after [`Rig::late_play`]; every shared entity must be the same in
     /// both games: there or gone, a door's state and place, a button's
@@ -2854,172 +3098,19 @@ impl Rig<'_> {
         let mut tries = 0;
         loop {
             tries += 1;
-            let host = self.players[0].app.world().clone();
-            let mut ids: Vec<u32> = host.list().iter().map(|l| l.id).collect();
-            ids.extend(
-                host.entries()
-                    .iter()
-                    .filter(|(_, e)| e.state.spawn.is_some())
-                    .map(|(id, _)| *id),
-            );
-            let name_of = |id: u32| {
-                host.list()
-                    .iter()
-                    .find(|l| l.id == id)
-                    .map(|l| l.name.clone())
-                    .or_else(|| host.state_of(id).spawn.map(|s| s.name))
-                    .filter(|n| !n.is_empty())
-                    .unwrap_or_else(|| "-".into())
-            };
-            let h = self.winfo_many(0, &ids, step, opts.reply)?;
-            let c = self.winfo_many(1, &ids, step, opts.reply)?;
-            let tr = |t: &protocol::Tagged| {
-                t.get("at")
-                    .and_then(|a| protocol::parse_transform(a).ok().flatten())
-            };
-            let lost = self.players[1].app.world_stats().lost;
-            let mut bad = Vec::new();
-            let mut drift = Vec::new();
-            let mut enemies = Vec::new();
-            let (mut same, mut skipped, mut placed) = (0usize, 0usize, 0usize);
-            let (mut worst_prop, mut worst_door) = (0.0f32, 0.0f32);
-            for id in &ids {
-                let class = host.class_of(*id).unwrap_or("-").to_string();
-                if hlamp_net::enemies::is_enemy(&class) {
-                    enemies.push(*id);
-                    continue;
-                }
-                if CLIENT_REMOVES.contains(&class.as_str()) {
-                    skipped += 1;
-                    continue;
-                }
-                let (a, b) = (&h[id], &c[id]);
-                let want = host.state_of(*id).flags;
-                let known: u16 = b.get("known").and_then(|k| k.parse().ok()).unwrap_or(0);
-                // Gone in the client's game by its own logic (the host never
-                // said so; the client app saw it go and logged it as local
-                // drift, [`WorldStats::lost`]): what the
-                // desync repair (HM-40) is for. Not the snapshot's doing:
-                // listed apart, so a joiner's game is still compared whole.
-                if b.get("valid") == Some("0")
-                    && a.get("valid") == Some("1")
-                    && want & flags::REMOVED == 0
-                    && lost.contains(id)
-                {
-                    drift.push(format!("{class} {} ({id})", name_of(*id)));
-                    continue;
-                }
-                let mut diff = Vec::new();
-                for k in ["valid", "door", "count", "solved", "on"] {
-                    if a.get(k) != b.get(k) {
-                        diff.push(format!(
-                            "{k} {} (host) / {} (client)",
-                            a.get(k).unwrap_or("?"),
-                            b.get(k).unwrap_or("?")
-                        ));
-                    }
-                }
-                if a.get("puz") != Some("-") {
-                    let prog = |t: &protocol::Tagged| t.get("prog").and_then(|p| p.parse::<u32>().ok());
-                    if let (Some(x), Some(y)) = (prog(a), prog(b)) {
-                        if x.abs_diff(y) > 10 {
-                            diff.push(format!("turned {x} (host) / {y} (client)"));
-                        }
-                    }
-                }
-                // Something the host made and lost before the client came
-                // (a breakable's pieces) is never made there: nothing known.
-                let never_here = want & flags::REMOVED != 0
-                    && host.state_of(*id).spawn.is_some()
-                    && b.get("valid") == Some("0")
-                    && b.get("class") == Some("-");
-                if known != want && !never_here {
-                    diff.push(format!("the client knows flags {known}, the host's state has {want}"));
-                }
-                let prop = class.starts_with("prop_physics");
-                let door = class.starts_with("prop_door_rotating")
-                    || class.starts_with("func_door")
-                    || class == "func_movelinear";
-                if (prop || door) && a.get("valid") == Some("1") && b.get("valid") == Some("1") {
-                    if let (Some(x), Some(y)) = (tr(a), tr(b)) {
-                        let d = apart(&x, &y);
-                        placed += 1;
-                        let limit = if Some(*id) == play.pushed {
-                            SAME_REST
-                        } else {
-                            LATE_SAME
-                        };
-                        if prop {
-                            worst_prop = worst_prop.max(d);
-                        } else {
-                            worst_door = worst_door.max(d);
-                        }
-                        if d > limit {
-                            diff.push(format!(
-                                "{d:.2} apart (host {:?}, client {:?})",
-                                x.pos, y.pos
-                            ));
-                        }
-                    }
-                }
-                if diff.is_empty() {
-                    same += 1;
-                } else {
-                    bad.push(format!("{class} {} ({id}): {}", name_of(*id), diff.join(", ")));
-                }
-            }
-
-            // Enemies: alive in the host's game, drawn by a puppet where it
-            // stands; dead there, gone here.
-            let (mut alive, mut dead, mut worst_npc) = (0usize, 0usize, 0.0f32);
-            let dist = |a: &[f32; 3], b: &[f32; 3]| {
-                ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
-            };
-            for id in &enemies {
-                let a = self.npc_info(0, *id, step, opts)?;
-                let b = self.npc_info(1, *id, step, opts)?;
-                let class = host.class_of(*id).unwrap_or("-").to_string();
-                if !a.valid {
-                    dead += 1;
-                    if b.valid || b.pup {
-                        bad.push(format!(
-                            "{class} {} ({id}): dead in the host's game, still there in the client's ({b:?})",
-                            name_of(*id)
-                        ));
-                    }
-                    continue;
-                }
-                alive += 1;
-                match (a.at, b.pupat) {
-                    (Some(x), Some(y)) if b.valid => {
-                        let mut d = dist(&x.pos, &y.pos);
-                        if d > LATE_NPC_STILL {
-                            // Walking? Then the puppet is a little behind.
-                            self.run(step, Duration::from_millis(500))?;
-                            let a2 = self.npc_info(0, *id, step, opts)?;
-                            let b2 = self.npc_info(1, *id, step, opts)?;
-                            let walked = a2.at.map_or(0.0, |p| dist(&p.pos, &x.pos));
-                            d = match (a2.at, b2.pupat) {
-                                (Some(p), Some(q)) => dist(&p.pos, &q.pos),
-                                _ => f32::INFINITY,
-                            };
-                            let limit = if walked > 1.0 { LATE_NPC_MOVING } else { LATE_NPC_STILL };
-                            if d > limit {
-                                bad.push(format!(
-                                    "{class} {} ({id}): its puppet is {d:.1} units from the host's enemy",
-                                    name_of(*id)
-                                ));
-                            }
-                        }
-                        worst_npc = worst_npc.max(d);
-                    }
-                    _ => bad.push(format!(
-                        "{class} {} ({id}): alive in the host's game, no puppet in the client's ({b:?})",
-                        name_of(*id)
-                    )),
-                }
-            }
-
+            let Compared {
+                ids,
+                mut bad,
+                drift,
+                same,
+                skipped,
+                placed,
+                worst_prop,
+                worst_door,
+                alive,
+                dead,
+                worst_npc,
+            } = self.compare_world(step, opts, play.pushed)?;
             // What the wheel opened: the roller door at the same height.
             let mut roller = String::new();
             for (name, eff) in PUZZLE_EFFECTS {
@@ -3066,7 +3157,11 @@ impl Rig<'_> {
                 format!(
                     "; {} removed by the client's own game after it joined (local drift, logged by its app, not from the snapshot): {}",
                     drift.len(),
-                    drift.join(", ")
+                    drift
+                        .iter()
+                        .map(|(class, name, id)| format!("{class} {name} ({id})"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 )
             };
             return Ok(format!(
@@ -3075,7 +3170,7 @@ impl Rig<'_> {
                 m.matched,
                 m.client_left,
                 m.host_left,
-                ids.len() - drift.len(),
+                ids - drift.len(),
                 worst_door,
                 worst_prop,
             ));
@@ -3731,6 +3826,462 @@ impl Rig<'_> {
         Ok(format!("{first}; {second}; {third}"))
     }
 
+    /// A route's soft failure (HM-36): a game that closed ends the run; any
+    /// other failure (a player that couldn't be put somewhere, a puzzle the
+    /// host never had solved) becomes one of the step's problems and the
+    /// route goes on.
+    fn soft(&mut self, r: Result<(), Failure>, problems: &mut Vec<String>) -> Result<(), Failure> {
+        match r {
+            Ok(()) => Ok(()),
+            Err(f) if !(self.alive)() => Err(f),
+            Err(f) => {
+                problems.push(f.reason);
+                Ok(())
+            }
+        }
+    }
+
+    /// Puts game `i`'s player at `at` (its feet) for a route, trying a few
+    /// spots around it when one doesn't take (a wall, a drop).
+    fn route_put(&mut self, i: usize, at: [f32; 3], opts: &Options) -> Result<(), Failure> {
+        let step = "chapter";
+        let mut last = None;
+        for (dx, dy) in [(0.0f32, 0.0f32), (40.0, 0.0), (-40.0, 0.0), (0.0, 40.0), (0.0, -40.0)] {
+            let p = [at[0] + dx, at[1] + dy, at[2] + LIFT];
+            match self.put(i, step, p, opts) {
+                Ok(()) => {
+                    let z = self.players[i].pose.map(|q| q.pose.head.pos[2]).unwrap_or(f32::MIN);
+                    if z >= p[2] + EYE_HEIGHT - 160.0 {
+                        return Ok(());
+                    }
+                    last = Some(fail(
+                        step,
+                        format!(
+                            "the {} player fell from {:.0} {:.0} {:.0} (head at z {z:.0})",
+                            self.players[i].label, p[0], p[1], p[2]
+                        ),
+                    ));
+                }
+                Err(f) if !(self.alive)() => return Err(f),
+                Err(f) => last = Some(f),
+            }
+        }
+        Err(last.expect("tried every spot"))
+    }
+
+    /// Moves the bots' patterns to the host player's head.
+    fn bots_follow(&mut self) {
+        if let Some(head) = self.players[0].pose.map(|p| p.pose.head.pos) {
+            for b in &mut self.bots {
+                b.set_anchor(head);
+            }
+        }
+    }
+
+    /// Solves the shared puzzles named `pattern` in `who`'s game, as its
+    /// player (HM-33's console steps), or with `press` presses the shared
+    /// buttons of that name (HM-30), and waits for the host's state. The
+    /// player is put next to each one first when it is more than 200 units
+    /// away (the host checks a client's request against its player's place).
+    fn route_solve(
+        &mut self,
+        who: Who,
+        pattern: &str,
+        press: bool,
+        opts: &Options,
+        problems: &mut Vec<String>,
+    ) -> Result<Vec<String>, Failure> {
+        let step = "chapter";
+        let s = who.index();
+        // The map's entities, and what the host's game made (a template's
+        // wheel, spawned when the map loads after a level change).
+        let world = self.players[0].app.world();
+        let list: Vec<hlamp_net::world::Listed> = world
+            .list()
+            .iter()
+            .cloned()
+            .chain(world.entries().iter().filter_map(|(id, e)| {
+                e.state.spawn.as_ref().map(|sp| hlamp_net::world::Listed {
+                    id: *id,
+                    class: sp.class.clone(),
+                    name: sp.name.clone(),
+                    pos: [0; 3],
+                })
+            }))
+            .filter(|l| {
+                let kind = if press {
+                    hlamp_check::world::press_output(&l.class)
+                } else {
+                    hlamp_check::world::puzzle_kind(&l.class)
+                };
+                kind.is_some() && route::name_matches(pattern, &l.name)
+            })
+            .collect();
+        if list.is_empty() {
+            let what = if press { "button" } else { "puzzle" };
+            problems.push(format!("no shared {what} named {pattern} in this map"));
+            return Ok(Vec::new());
+        }
+        let state = |r: &Rig, id: u32| {
+            r.players[0]
+                .app
+                .world()
+                .get(id)
+                .map(|e| e.state.clone())
+                .unwrap_or_default()
+        };
+        let mut done = Vec::new();
+        for l in list {
+            let id = l.id;
+            let kind = if press {
+                "press"
+            } else {
+                hlamp_check::world::puzzle_kind(&l.class).unwrap_or("-")
+            };
+            // Wire paths are checked within 2,048 units of the player.
+            if kind != "path" {
+                if let Some(at) = self.players[0].app.world().place_of(id) {
+                    let far = self.players[s].pose.map_or(f32::INFINITY, |p| {
+                        let h = p.pose.head.pos;
+                        ((h[0] - at[0]).powi(2) + (h[1] - at[1]).powi(2)).sqrt()
+                    });
+                    if far > 200.0 {
+                        let r = self.route_put(s, [at[0] + 40.0, at[1], at[2]], opts);
+                        self.soft(r, problems)?;
+                    }
+                }
+            }
+            let fire = |r: &mut Rig, cmd: String| r.players[s].app.command(&cmd);
+            let r = match kind {
+                "press" => {
+                    let out = hlamp_check::world::press_output(&l.class).unwrap_or("OnIn");
+                    let count0 = state(self, id).count;
+                    fire(self, format!("hlamp_wtest {id} {out} player"));
+                    self.until(
+                        step,
+                        opts.reply,
+                        &|r| format!("the host never counted a press of {}: {:?}", l.name, state(r, id)),
+                        &|r| state(r, id).count != count0,
+                    )
+                }
+                "path" => {
+                    if state(self, id).has(flags::ON) {
+                        continue;
+                    }
+                    fire(self, format!("hlamp_wtest {id} OnPowerOn player"));
+                    self.until(
+                        step,
+                        opts.reply,
+                        &|r| format!("the host never had wire path {} powered: {:?}", l.name, state(r, id)),
+                        &|r| state(r, id).has(flags::ON),
+                    )
+                }
+                "handle" => {
+                    if state(self, id).has(flags::SOLVED) {
+                        continue;
+                    }
+                    fire(self, format!("hlamp_wturn {id} 0.5 player"));
+                    self.run(step, Duration::from_secs(2))?;
+                    for v in ["0.95", "1"] {
+                        fire(self, format!("hlamp_wturn {id} {v} player"));
+                        self.run(step, Duration::from_millis(400))?;
+                    }
+                    fire(self, format!("hlamp_wtest {id} OnCompletionA player"));
+                    self.until(
+                        step,
+                        opts.reply,
+                        &|r| format!("the host's {} was never done: {:?}", l.name, state(r, id)),
+                        &|r| state(r, id).has(flags::SOLVED),
+                    )
+                }
+                _ => {
+                    if state(self, id).has(flags::SOLVED) {
+                        continue;
+                    }
+                    let out = if kind == "console" { "OnCompleted" } else { "OnHackSuccess" };
+                    fire(self, format!("hlamp_wtest {id} {out} player"));
+                    self.until(
+                        step,
+                        opts.reply,
+                        &|r| format!("the host never had {} {} solved: {:?}", l.class, l.name, state(r, id)),
+                        &|r| state(r, id).has(flags::SOLVED),
+                    )
+                }
+            };
+            let before = problems.len();
+            self.soft(r, problems)?;
+            if problems.len() == before {
+                done.push(format!("{} ({id})", l.name));
+            }
+        }
+        Ok(done)
+    }
+
+    /// The chapter run (HM-36, [`Options::chapter`]): both games and the
+    /// bots go through the route step by step; after each step the two
+    /// games' shared worlds are compared (map, map generation, avatars,
+    /// every shared entity, enemies). Differences don't stop the run: every
+    /// step is reported, and the run fails at the end if any step had one.
+    fn chapter(&mut self, route: &Route, opts: &Options) -> Result<String, Failure> {
+        let step = "chapter";
+        let t0 = Instant::now();
+        let mut map = route.map.clone();
+        let mut differ: Vec<(String, Vec<String>)> = Vec::new();
+        // Gone in the client's game by its own logic, by class and name:
+        // the steps it was first seen in, and how many.
+        let mut drift: BTreeMap<String, (String, usize)> = BTreeMap::new();
+        let mut seen_drift: std::collections::BTreeSet<(u32, u32)> = Default::default();
+        let (mut compared, mut worst_prop, mut worst_door, mut worst_npc) = (0usize, 0.0f32, 0.0f32, 0.0f32);
+        let mut changes = Vec::new();
+        self.until(
+            step,
+            opts.reply,
+            &|r| {
+                format!(
+                    "the world is not ready in both games: host {:?}, client {:?}",
+                    r.players[0].app.world_stats(),
+                    r.players[1].app.world_stats()
+                )
+            },
+            &|r| r.players.iter().all(|p| p.app.world_stats().ready) && r.players[1].app.world().is_listed(),
+        )?;
+
+        for (n, st) in route.steps.iter().enumerate() {
+            let ts = Instant::now();
+            let label = format!("step {}/{} \"{}\" (line {})", n + 1, route.steps.len(), st.name, st.line);
+            self.say(&format!("{label}: in {map}"));
+            let mut problems: Vec<String> = Vec::new();
+            let mut did: Vec<String> = Vec::new();
+            let before = self.players[1].app.world_stats();
+            let host_before = self.players[0].app.world_stats();
+            for a in &st.actions {
+                match a {
+                    Action::Go(at) => {
+                        for i in 0..2 {
+                            let r = self.route_put(i, *at, opts);
+                            self.soft(r, &mut problems)?;
+                        }
+                        self.bots_follow();
+                    }
+                    Action::Put(w, at) => {
+                        let r = self.route_put(w.index(), *at, opts);
+                        self.soft(r, &mut problems)?;
+                        if *w == Who::Host {
+                            self.bots_follow();
+                        }
+                    }
+                    Action::Fire(w, target, input, param) => {
+                        let cmd = match param {
+                            Some(p) => format!("ent_fire {target} {input} {p}"),
+                            None => format!("ent_fire {target} {input}"),
+                        };
+                        self.players[w.index()].app.command(&cmd);
+                        self.run(step, Duration::from_millis(500))?;
+                        did.push(format!("{w}: {cmd}"));
+                    }
+                    Action::Solve(w, name) => {
+                        let solved = self.route_solve(*w, name, false, opts, &mut problems)?;
+                        if !solved.is_empty() {
+                            did.push(format!("{w} solved {}", solved.join(", ")));
+                        }
+                    }
+                    Action::Press(w, name) => {
+                        let pressed = self.route_solve(*w, name, true, opts, &mut problems)?;
+                        if !pressed.is_empty() {
+                            did.push(format!("{w} pressed {}", pressed.join(", ")));
+                        }
+                    }
+                    Action::Cmd(w, cmd) => {
+                        self.players[w.index()].app.command(cmd);
+                        self.run(step, Duration::from_millis(500))?;
+                    }
+                    Action::Wait(s) => self.run(step, Duration::from_secs_f32(*s))?,
+                    Action::Change(next, at, trigger) => {
+                        let gen0 = self.players[0].app.world().gen();
+                        let tc = Instant::now();
+                        match trigger {
+                            Some(t) => {
+                                let r = self.route_put(0, *at, opts);
+                                self.soft(r, &mut problems)?;
+                                self.players[0].app.command(&format!("ent_fire {t} ChangeLevel"));
+                            }
+                            None => self.players[0].app.command(&format!(
+                                "{} {:.2} {:.2} {:.2}",
+                                opts.setpos, at[0], at[1], at[2]
+                            )),
+                        }
+                        self.until(
+                            step,
+                            opts.load,
+                            &|r| {
+                                let s: Vec<String> = r
+                                    .players
+                                    .iter()
+                                    .map(|p| format!("the {} is {:?}", p.label, p.app.state()))
+                                    .collect();
+                                format!("{label}: the games did not both go to {next}: {}", s.join(", "))
+                            },
+                            &|r| r.players.iter().all(|p| p.running(next)),
+                        )?;
+                        self.until(
+                            step,
+                            opts.load,
+                            &|r| {
+                                format!(
+                                    "{label}: the world did not come back in {next}: host {:?}, client {:?}",
+                                    r.players[0].app.world_stats().ready,
+                                    r.players[1].app.world_stats().ready
+                                )
+                            },
+                            &|r| {
+                                r.players.iter().all(|p| p.app.world_stats().ready)
+                                    && r.players[1].app.world().is_listed()
+                                    && r.players[1].app.world().gen() == r.players[0].app.world().gen()
+                            },
+                        )?;
+                        let gen1 = self.players[0].app.world().gen();
+                        if gen1 <= gen0 {
+                            problems.push(format!("the host's map generation stayed {gen0} after the level change"));
+                        }
+                        map = next.clone();
+                        self.run(step, opts.join_after)?;
+                        self.bots_follow();
+                        let r = self.until_drawn(step, opts.reply);
+                        self.soft(r, &mut problems)?;
+                        let took = tc.elapsed().as_secs_f32();
+                        changes.push(format!("{next} in {took:.0}s"));
+                        did.push(format!("level change to {next} ({took:.0}s, map generation {gen0} -> {gen1})"));
+                    }
+                }
+            }
+
+            // Let what the step started settle, then compare.
+            self.run(step, Duration::from_secs(2))?;
+            let r = self.until_still(step, opts.reply);
+            self.soft(r, &mut problems)?;
+            for p in &self.players {
+                if !p.running(&map) {
+                    problems.push(format!("the {} is {:?}, not running {map}", p.label, p.app.state()));
+                }
+            }
+            if problems.iter().any(|p| p.contains("not running")) {
+                differ.push((label.clone(), problems));
+                return Err(fail(step, format!("{label}: a game left the route: {:?}", differ.last())));
+            }
+            let (g0, g1) = (self.players[0].app.world().gen(), self.players[1].app.world().gen());
+            if g0 != g1 {
+                problems.push(format!("map generation {g0} in the host's world, {g1} in the client's"));
+            }
+            let r = self.until_drawn(step, opts.reply);
+            self.soft(r, &mut problems)?;
+            let mut tries = 0;
+            let mut c;
+            let mut avatars;
+            loop {
+                tries += 1;
+                avatars = match self.check_drawn(step, opts.reply) {
+                    Ok(_) => None,
+                    Err(f) if !(self.alive)() => return Err(f),
+                    Err(f) => Some(format!("avatars: {}", f.reason)),
+                };
+                c = self.compare_world(step, opts, None)?;
+                if (c.bad.is_empty() && avatars.is_none()) || tries >= 3 {
+                    break;
+                }
+                self.say(&format!(
+                    "{label}: {} differ, looking again in 3 s (first: {})",
+                    c.bad.len() + avatars.iter().count(),
+                    avatars.as_ref().or(c.bad.first()).cloned().unwrap_or_default()
+                ));
+                self.run(step, Duration::from_secs(3))?;
+            }
+            problems.extend(avatars);
+            problems.extend(c.bad.iter().cloned());
+            compared = compared.max(c.ids);
+            worst_prop = worst_prop.max(c.worst_prop);
+            worst_door = worst_door.max(c.worst_door);
+            worst_npc = worst_npc.max(c.worst_npc);
+            let mut new_drift = Vec::new();
+            for (class, name, id) in &c.drift {
+                if seen_drift.insert((g0, *id)) {
+                    let e = drift.entry(format!("{class} {name}")).or_insert((st.name.clone(), 0));
+                    e.1 += 1;
+                    new_drift.push(format!("{class} {name} ({id})"));
+                }
+            }
+            let after = self.players[1].app.world_stats();
+            let host_after = self.players[0].app.world_stats();
+            // HM-41's repairs in the client's game during the step: changes
+            // its own game made that were put back to the host's state.
+            let repairs = format!(
+                "client: {} drift put back, {} restored, {} requests; host: {} applied, {} refused",
+                after.drift.saturating_sub(before.drift),
+                after.restored.saturating_sub(before.restored),
+                after.requests.saturating_sub(before.requests),
+                host_after.applied.saturating_sub(host_before.applied),
+                host_after.refused.saturating_sub(host_before.refused),
+            );
+            let line = format!(
+                "{label}: {}{} {} shared entities compared ({} same, {} removed in a client by design, {} doors and props placed, {} living and {} dead enemies), {} differ{}; {repairs}; {:.0}s",
+                if did.is_empty() { String::new() } else { format!("{}; ", did.join("; ")) },
+                map,
+                c.ids,
+                c.same,
+                c.skipped,
+                c.placed,
+                c.alive,
+                c.dead,
+                problems.len(),
+                if new_drift.is_empty() {
+                    String::new()
+                } else {
+                    format!("; gone in the client's game by its own logic: {}", new_drift.join(", "))
+                },
+                ts.elapsed().as_secs_f32()
+            );
+            self.say(&line);
+            if !problems.is_empty() {
+                for p in problems.iter().take(20) {
+                    self.say(&format!("  differs: {p}"));
+                }
+                differ.push((label, problems));
+            }
+        }
+
+        let mins = t0.elapsed().as_secs_f32() / 60.0;
+        let drifted = if drift.is_empty() {
+            "nothing gone in the client's game by its own logic".to_string()
+        } else {
+            let groups: Vec<String> = drift
+                .iter()
+                .map(|(k, (first, count))| format!("{k} x{count} (first at \"{first}\")"))
+                .collect();
+            format!(
+                "gone in the client's game by its own logic (local drift, not repaired until HM-40): {}",
+                groups.join(", ")
+            )
+        };
+        let summary = format!(
+            "chapter run: {} steps through {} in {mins:.1} min (level changes: {}), up to {compared} shared entities compared after each step, doors within {worst_door:.2} and props within {worst_prop:.2} units, enemies' puppets within {worst_npc:.2}; {} step(s) with differences; {drifted}",
+            route.steps.len(),
+            route.maps().join(" -> "),
+            if changes.is_empty() { "none".to_string() } else { changes.join(", ") },
+            differ.len(),
+        );
+        self.say(&summary);
+        if differ.is_empty() {
+            return Ok(summary);
+        }
+        let mut lines = Vec::new();
+        for (label, p) in &differ {
+            let mut p = p.clone();
+            let n = p.len();
+            p.truncate(6);
+            lines.push(format!("{label}: {n}: {}", p.join("; ")));
+        }
+        Err(fail(step, format!("{summary}. Differences: {}", lines.join(" | "))))
+    }
+
     fn check_drawn(
         &mut self,
         step: &'static str,
@@ -4008,7 +4559,26 @@ pub fn run<'a>(
         }
         None => None,
     };
-    let mut world = if opts.world {
+    let mut world = if let Some(route) = &opts.chapter {
+        // HM-36: four players (two games, two bots) through the route.
+        if !opts.world {
+            return Err(fail("chapter", "the chapter run needs --world"));
+        }
+        for k in 1..=opts.bots {
+            let name = format!("bot_{k}");
+            let t = LocalClient::connect_with(rig.host_addr, opts.net.for_end(10 + k as u64))
+                .map_err(|e| fail("bots join", format!("{name} can't reach the host: {e}")))?;
+            rig.bots.push(Bot::new(t, &name, None));
+        }
+        if opts.bots > 0 {
+            rig.say(&format!("{} bots joining the host", opts.bots));
+            rig.until_drawn("bots join", opts.reply)?;
+            rig.run("bots join", Duration::from_secs(1))?;
+            rig.say(&format!("{} players: two games and {} bots", opts.bots + 2, opts.bots));
+        }
+        let c = rig.chapter(route, opts)?;
+        Some(c)
+    } else if opts.world {
         let w = rig.check_world(opts)?;
         rig.say(&w);
         let a = rig.check_authority(opts)?;
@@ -4069,7 +4639,8 @@ pub fn run<'a>(
     // 4. Both players move; each game's avatar of the other follows.
     let mut shortest = f32::INFINITY;
     let mut moves = 0;
-    for n in 0..opts.moves {
+    let planned = if opts.chapter.is_some() { 0 } else { opts.moves };
+    for n in 0..planned {
         let (s, wp, _) = rig.move_players(n, opts)?;
         shortest = shortest.min(s);
         worst_player = worst_player.max(wp);
@@ -4078,7 +4649,14 @@ pub fn run<'a>(
 
     // 5. Bots join the host: both games draw every other player.
     let mut worst_bot = 0.0f32;
-    if opts.bots > 0 {
+    if opts.chapter.is_some() && !rig.bots.is_empty() {
+        for b in &mut rig.bots {
+            b.leave();
+        }
+        let gone = std::mem::take(&mut rig.bots);
+        rig.until_drawn("bots leave", opts.reply)?;
+        rig.say(&format!("the {} bots left", gone.len()));
+    } else if opts.bots > 0 {
         for k in 1..=opts.bots {
             let name = format!("bot_{k}");
             let t = LocalClient::connect_with(rig.host_addr, opts.net.for_end(10 + k as u64))

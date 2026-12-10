@@ -21,6 +21,7 @@ const USAGE: &str = "\
 usage: hlamp-bot join [ADDR] [options]
        hlamp-bot check [options]
        hlamp-bot pair [options]
+       hlamp-bot chapter [options]
 
 hlamp-bot join: fake players join the session at ADDR (default 127.0.0.1:27100,
 where `hlamp host` listens) over the local transport. Each one moves its head
@@ -117,6 +118,18 @@ problem. Both games are closed and the addon taken out afterwards.
   --keep-addon     leave the addon in the game's addon folder afterwards
   --net NET        run the session over a simulated network (see NET below)
 
+hlamp-bot chapter: the chapter run (HM-36). Starts two games as pair does,
+in the route's first map, with --world and 2 bots (four players), then drives
+everyone through the route: players moved with setpos, doors, puzzles and the
+rest by console, every level change to the end. After each step it compares
+the two games' map, avatars and every shared entity (doors, buttons, props,
+puzzles, enemies) and prints what differs; entities the client's own game
+removed are listed apart, grouped by name. PASS only if no step differed.
+Takes pair's --bots, --setpos, --game-dir, --addon, --port, --show, --quiet,
+--keep-addon and --net, and:
+  --route FILE     the route to drive (default: hlamp/bot/routes/chapter2.route;
+                   the format is in hlamp/bot/src/route.rs)
+
 NET: off (the default), good (30 ms +/- 5, 0.5% loss), bad (80 ms +/- 30 one
 way, 5% of unreliable packets lost, 5% reordered, 2% duplicated; reliable ones
 only late), or settings such as latency=80,jitter=30,loss=5,reorder=5,dup=2
@@ -130,7 +143,8 @@ fn main() -> ExitCode {
     match argv.first().map(String::as_str) {
         Some("join") => join(&argv[1..]),
         Some("check") => check(&argv[1..]),
-        Some("pair") => pair(&argv[1..]),
+        Some("pair") => pair(&argv[1..], false),
+        Some("chapter") => pair(&argv[1..], true),
         Some("-h" | "--help") => {
             print!("{USAGE}");
             ExitCode::SUCCESS
@@ -435,7 +449,7 @@ fn check(argv: &[String]) -> ExitCode {
     }
 }
 
-fn pair(argv: &[String]) -> ExitCode {
+fn pair(argv: &[String], chapter: bool) -> ExitCode {
     let mut game_dir = std::env::var_os("HLAMP_GAME_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(game::DEFAULT_GAME_DIR));
@@ -444,6 +458,7 @@ fn pair(argv: &[String]) -> ExitCode {
     let mut port: u16 = 29000;
     let mut mode: Option<Mode> = None;
     let mut keep_addon = false;
+    let mut route_file: Option<PathBuf> = None;
     let mut it = argv.iter().cloned();
     while let Some(arg) = it.next() {
         let r: Result<(), String> = (|| {
@@ -454,6 +469,12 @@ fn pair(argv: &[String]) -> ExitCode {
             }
             let mut value = |name: &str| it.next().ok_or(format!("{name} needs a value"));
             match arg.as_str() {
+                "--moves" | "--map" | "--world" | "--doors" | "--props" | "--enemies"
+                | "--levels" | "--late" | "--puzzles"
+                    if chapter =>
+                {
+                    return Err(format!("{arg} is for hlamp-bot pair, not chapter"))
+                }
                 "--moves" => {
                     opts.moves = value("--moves")?
                         .parse()
@@ -492,6 +513,7 @@ fn pair(argv: &[String]) -> ExitCode {
                 }
                 "--keep-addon" => keep_addon = true,
                 "--net" => opts.net = Conditions::parse(&value("--net")?)?,
+                "--route" if chapter => route_file = Some(value("--route")?.into()),
                 a => return Err(format!("unknown option {a}")),
             }
             Ok(())
@@ -499,6 +521,25 @@ fn pair(argv: &[String]) -> ExitCode {
         if let Err(e) = r {
             return usage_error(&e);
         }
+    }
+    if chapter {
+        let path = route_file.unwrap_or_else(hlamp_bot::route::default_route_path);
+        let route = match std::fs::read_to_string(&path)
+            .map_err(|e| format!("could not read the route {}: {e}", path.display()))
+            .and_then(|t| hlamp_bot::route::Route::parse(&t))
+        {
+            Ok(r) => r,
+            Err(e) => return usage_error(&e),
+        };
+        say(&format!(
+            "route {}: {} steps through {}",
+            path.display(),
+            route.steps.len(),
+            route.maps().join(" -> ")
+        ));
+        opts.map = route.map.clone();
+        opts.world = true;
+        opts.chapter = Some(route);
     }
     if opts.map.is_empty() || opts.map.contains(char::is_whitespace) || opts.map.contains(';') {
         return usage_error("--map takes one map name");
