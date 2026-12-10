@@ -61,9 +61,9 @@ pub struct Options {
     /// For each answer: bots joining, a dump.
     pub reply: Duration,
     /// How long to wait after the addon starts before the first bots join.
-    /// Avatars added in the first moments after the addon starts print
-    /// "requested is still pending and is not loaded" for the headset model
-    /// (HM-22), which fails the check; 2 seconds is enough.
+    /// 0 by default: the addon itself holds avatars added in its first
+    /// second until its models have loaded (HM-22), as a real client adds
+    /// every avatar right after the addon starts.
     pub join_after: Duration,
 }
 
@@ -74,7 +74,7 @@ impl Default for Options {
             stages: vec![1, 9],
             load: Duration::from_secs(300),
             reply: Duration::from_secs(15),
-            join_after: Duration::from_secs(2),
+            join_after: Duration::ZERO,
         }
     }
 }

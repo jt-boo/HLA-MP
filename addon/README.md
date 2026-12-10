@@ -75,7 +75,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | --- | --- |
 | `hlamp_ping <id>` | Prints `PONG`. Used by `hlamp-check` to prove the addon is loaded and answering. |
 | `hlamp_rate <n>` | `POSE` lines a second, 0 to 90 (0 stops them; default 30, HM-12's rate). Prints `RATE`. |
-| `hlamp_add <slot> <name>` | Draws another player in slot 0-15: a headset prop, left and right glove props and a name tag above the head, all non-solid, parked far outside the map until the first pose. Replaces what was in the slot. Prints `SLOT`. |
+| `hlamp_add <slot> <name>` | Draws another player in slot 0-15: a headset prop, left and right glove props and a name tag above the head, all non-solid, parked far outside the map until the first pose. Replaces what was in the slot. Prints `SLOT`. In the first second after the script starts (while its models finish loading) the avatar waits: poses sent for it are kept, and it is spawned, and `SLOT` printed, when that second is over. |
 | `hlamp_remove <slot>` | Removes a slot's avatar. Prints `SLOT`. |
 | `hlamp_pose <slot> <head> <left> <right> [<slot> ...]` | Sets the newest pose of one or more slots; prints nothing when all is well. `<head>` is six numbers (`x y z pitch yaw roll`), each hand six numbers or `-` for no hand (a player without VR; that glove is parked out of sight). A full slot is 19 arguments, so one command takes up to 3 slots (the console keeps only 510 characters and 62 arguments of one command, `docs/research/hla-modding.md`). For more players, send several `hlamp_pose` commands joined with `;` in one console packet (`protocol::pose_commands` in Rust builds them). Slots with no avatar are ignored. |
 | `hlamp_dump` | Prints an `AVATAR` line per avatar, then `DUMP`. For checks. |
@@ -90,7 +90,11 @@ Angles take the short way round. A part's first pose, or a jump of more than
 `models/props/choreo_office/headset_prop.vmdl`,
 `models/hands/alyx_glove_left.vmdl` and `..._right.vmdl` (still in the game).
 The script precaches them (`Precache`), so they load in maps that don't use
-them; `hlamp-check` fails if the game says a model `is not loaded`.
+them; `hlamp-check` fails if the game says a model `is not loaded`. The
+precached models finish loading a moment after the script starts: a prop
+spawned with one in the first frames can print "requested is still pending
+and is not loaded", so `hlamp_add` holds avatars added in the script's first
+second (HM-22).
 
 **Running the script twice** keeps the avatars (they live in the global
 `HLAMP`) and only the newest copy's think runs, so poses aren't printed

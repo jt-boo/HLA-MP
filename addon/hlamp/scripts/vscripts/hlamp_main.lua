@@ -40,6 +40,13 @@ local MAX_SLOT = 15
 local SMOOTH_HALF = 0.02
 local SNAP = 256
 
+-- The models precached below finish loading a moment after the script
+-- starts: a prop spawned with one in the first frames can print "requested
+-- is still pending and is not loaded" (HM-22). So avatars added in the first
+-- HOLD seconds (game time) after the script starts wait, and are spawned
+-- (and answered) by the think once HOLD has passed.
+local HOLD = 1.0
+
 function Precache(context)
     PrecacheModel(MODEL_HEAD, context)
     PrecacheModel(MODEL_LEFT, context)
@@ -179,6 +186,8 @@ S.rate = S.rate or 30         -- POSE lines a second, 0 = off
 S.seq = S.seq or 0            -- POSE line counter
 S.nextPose = 0
 S.lastThink = nil
+S.waiting = S.waiting or {}   -- slot -> {name, target}: added during the hold
+S.holdUntil = Time() + HOLD
 
 -- Avatars whose props are gone (the map changed) are forgotten.
 for slot, av in pairs(S.slots) do
@@ -245,6 +254,37 @@ end
 
 local function partsOk(av)
     return valid(av.head) and valid(av.left) and valid(av.right) and valid(av.tag)
+end
+
+-- Spawns a slot's avatar (replacing what was there), gives it `target` as
+-- its newest pose and answers SLOT added|broken.
+local function spawnSlot(slot, name, target)
+    if S.slots[slot] ~= nil then
+        removeAvatar(S.slots[slot])
+        S.slots[slot] = nil
+    end
+    local av = addAvatar(slot, name)
+    av.target = target
+    S.slots[slot] = av
+    emit("SLOT", {
+        { "slot", slot },
+        { "state", partsOk(av) and "added" or "broken" },
+        { "name", name },
+    })
+end
+
+-- Spawns the avatars that waited for the hold to end, in slot order.
+local function spawnWaiting()
+    local slots = {}
+    for slot, _ in pairs(S.waiting) do
+        table.insert(slots, slot)
+    end
+    table.sort(slots)
+    for _, slot in ipairs(slots) do
+        local w = S.waiting[slot]
+        S.waiting[slot] = nil
+        spawnSlot(slot, w.name, w.target)
+    end
 end
 
 local function slotNumber(text)
@@ -350,6 +390,12 @@ local function think()
         dt = now - S.lastThink
     end
     S.lastThink = now
+    if next(S.waiting) ~= nil and now >= S.holdUntil then
+        local okW, errW = pcall(spawnWaiting)
+        if not okW then
+            emit("ERROR", { { "where", "add" }, { "what", errW } })
+        end
+    end
     local ok, err = pcall(smooth, dt)
     if not ok then
         emit("ERROR", { { "where", "smooth" }, { "what", err } })
@@ -389,7 +435,9 @@ Convars:RegisterCommand("hlamp_rate", function(_, n)
 end, "HLA-MP: set how many POSE lines a second (0 = off)", 0)
 
 -- hlamp_add <slot> <name>: draws another player in a slot (replacing what was
--- there). Answers SLOT slot=<n> state=added|bad name=<name>.
+-- there). Answers SLOT slot=<n> state=added|broken|bad name=<name>. In the
+-- first HOLD seconds after the script starts the avatar waits (poses sent
+-- for it are kept) and is spawned and answered when the hold ends.
 Convars:RegisterCommand("hlamp_add", function(_, slotText, name)
     local slot = slotNumber(slotText)
     if slot == nil then
@@ -397,17 +445,16 @@ Convars:RegisterCommand("hlamp_add", function(_, slotText, name)
         return
     end
     name = name or ("player" .. slot)
-    if S.slots[slot] ~= nil then
-        removeAvatar(S.slots[slot])
-        S.slots[slot] = nil
+    if Time() < S.holdUntil then
+        if S.slots[slot] ~= nil then
+            removeAvatar(S.slots[slot])
+            S.slots[slot] = nil
+        end
+        S.waiting[slot] = { name = name, target = nil }
+        return
     end
-    local av = addAvatar(slot, name)
-    S.slots[slot] = av
-    emit("SLOT", {
-        { "slot", slot },
-        { "state", partsOk(av) and "added" or "broken" },
-        { "name", name },
-    })
+    S.waiting[slot] = nil
+    spawnSlot(slot, name, nil)
 end, "HLA-MP: add another player's avatar in a slot", 0)
 
 -- hlamp_remove <slot>: removes a slot's avatar. Answers SLOT slot=<n>
@@ -416,6 +463,11 @@ Convars:RegisterCommand("hlamp_remove", function(_, slotText)
     local slot = slotNumber(slotText)
     if slot == nil then
         emit("SLOT", { { "slot", slotText or "" }, { "state", "bad" } })
+        return
+    end
+    if S.waiting[slot] ~= nil then
+        S.waiting[slot] = nil
+        emit("SLOT", { { "slot", slot }, { "state", "removed" } })
         return
     end
     local av = S.slots[slot]
@@ -475,7 +527,7 @@ Convars:RegisterCommand("hlamp_pose", function(_, ...)
             emit("POSE_BAD", { { "at", i }, { "args", #args } })
             return
         end
-        local av = S.slots[slot]
+        local av = S.slots[slot] or S.waiting[slot]
         if av ~= nil then
             av.target = { head = head, left = left, right = right }
         end

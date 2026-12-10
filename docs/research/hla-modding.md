@@ -281,7 +281,9 @@ with such a model are removed by the game. Even a model the script
 precaches can be "requested is still pending and is not loaded" when a prop
 is spawned with it in the first moments after the script starts (seen once
 in five HM-17 runs, avatars added within milliseconds of `HELLO`; never
-after 2 seconds).
+after 2 seconds). The addon now holds avatars added in its first second and
+spawns them when it is over (HM-22); six checks adding avatars at once all
+came out clean.
 
 ```
 move prop_dynamic props=30 rounds=1000 angles=no  per_round(30 props)=0.0256ms

@@ -38,7 +38,7 @@ all), checks every avatar follows its bot and every bot receives the host
 player's pose, prints the console command rate, then PASS or FAIL. Exit code 0 on PASS, 1 on FAIL, 2 for a setup problem.
   --bots A,B,...   bots in the session at each stage, growing (default 1,9)
   --join-after S   seconds to wait after the addon starts before the first
-                   bots join (default 2)
+                   bots join (default 0)
   --map NAME       the map to load (default: a1_intro_world)
   --game-dir DIR   the game folder (default: $HLAMP_GAME_DIR, or Steam's
                    default install folder)

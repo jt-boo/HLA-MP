@@ -455,9 +455,8 @@ At the end the bots leave and the dump must be empty. It prints PASS or
 FAIL with each stage's numbers; exit code 0, 1, or 2 for a setup problem.
 Other options: `--map`, `--game-dir`, `--addon`, `--port`, `--attach`,
 `--keep-addon`, and `--join-after S` (wait S seconds after the addon starts
-before the first bots join, default 2: avatars added in the first moments
-sometimes print "requested is still pending and is not loaded" for the
-headset model, HM-22).
+before the first bots join, default 0: the addon holds avatars added in its
+first second until its models have loaded, HM-22).
 
 What it measured (HM-17, release build, about 35 seconds a run, six runs):
 avatars followed their bots within 0.12 to 0.18 units and stood within 0.01
