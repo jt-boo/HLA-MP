@@ -396,6 +396,9 @@ fn a_restate_goes_to_the_asking_client_only() {
             break;
         }
     }
+    // HM-40: without making an entry the host doesn't have.
+    assert!(sim.clients[1].world().get(5).is_none());
+    assert!(sim.converged(), "{}", sim.describe());
 }
 
 /// HM-32: a hit by the host's enemy goes to the hurt player's game only,
@@ -834,4 +837,92 @@ fn a_late_joiner_gets_the_host_s_world() {
         sim.pump();
     }
     assert_eq!(sim.clients[0].world(), &before);
+}
+
+/// HM-40: the host's digest reaches every client (after the states it
+/// covers, so a converged client's own digest equals it); a client's reply
+/// naming an entity its game shows otherwise comes back as a desync event,
+/// and the host's repair sends that client the entity's state as a restate
+/// and its bucket's states again, under a bad network.
+#[test]
+fn a_digest_finds_a_desync_and_the_repair_comes_back() {
+    use hlamp_net::digest;
+    let mut sim = Sim::new(Conditions::bad(40));
+    sim.host.set_list(list(40, "a"));
+    sim.join();
+    sim.join();
+    let open = EntState {
+        flags: flags::OPEN,
+        ..EntState::default()
+    };
+    sim.host.set_state(3, open.clone());
+    sim.host.set_state(35, open.clone());
+    sim.until("converged", |s| s.converged());
+    sim.host.send_digest();
+    let mut digests: Vec<Option<Vec<u64>>> = vec![None, None];
+    let end = Instant::now() + Duration::from_secs(10);
+    while digests.iter().any(|d| d.is_none()) {
+        assert!(Instant::now() < end, "the digest never came");
+        sim.host.pump(Duration::from_millis(1));
+        for (i, c) in sim.clients.iter_mut().enumerate() {
+            for e in c.pump(Duration::ZERO) {
+                if let ClientEvent::Digest(b) = e {
+                    digests[i] = Some(b);
+                }
+            }
+        }
+    }
+    for (i, d) in digests.iter().enumerate() {
+        let mine = digest::digest(sim.clients[i].world());
+        assert!(digest::differing(d.as_ref().unwrap(), &mine).is_empty(), "client {i}");
+    }
+    // Client 1's game shows door 3 shut although the host has it open.
+    let differs = [3u32].into_iter().collect();
+    let theirs = digest::digest_with(sim.clients[1].world(), &differs);
+    let buckets = digest::differing(digests[1].as_ref().unwrap(), &theirs);
+    assert_eq!(buckets, vec![digest::bucket_of(3) as u8]);
+    sim.clients[1].send_digest_reply(buckets.clone(), vec![3]);
+    let slot = sim.clients[1].slot().unwrap();
+    let end = Instant::now() + Duration::from_secs(10);
+    let (got_buckets, got_ids) = loop {
+        assert!(Instant::now() < end, "the reply never came");
+        let mut found = None;
+        for e in sim.host.pump(Duration::from_millis(1)) {
+            if let HostEvent::Desync {
+                slot: s,
+                buckets,
+                ids,
+            } = e
+            {
+                assert_eq!(s, slot);
+                found = Some((buckets, ids));
+            }
+        }
+        for c in &mut sim.clients {
+            c.pump(Duration::ZERO);
+        }
+        if let Some(f) = found {
+            break f;
+        }
+    };
+    assert_eq!((got_buckets.clone(), got_ids.clone()), (buckets, vec![3]));
+    // Bucket 3 holds 3 and 35: both sent again (versioned), 3 also restated.
+    assert_eq!(sim.host.repair_to(slot, &got_buckets, &got_ids), Some(3));
+    assert_eq!(sim.host.repair_to(9, &got_buckets, &got_ids), None);
+    let end = Instant::now() + Duration::from_secs(10);
+    let mut restated = Vec::new();
+    while restated.is_empty() {
+        assert!(Instant::now() < end, "the repair never came");
+        sim.host.pump(Duration::from_millis(1));
+        for (i, c) in sim.clients.iter_mut().enumerate() {
+            for e in c.pump(Duration::ZERO) {
+                if let ClientEvent::Restate { id, state } = e {
+                    assert_eq!(i, 1, "only the asking client is repaired");
+                    restated.push((id, state));
+                }
+            }
+        }
+    }
+    assert_eq!(restated, vec![(3, open)]);
+    assert!(sim.converged(), "{}", sim.describe());
 }

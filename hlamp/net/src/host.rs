@@ -27,6 +27,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::{Duration, Instant};
 
+use crate::digest::{self, DIGEST_EVERY};
 use crate::msg::{
     clip_name, hello_protocol, Message, Pose, LIST_PART, MAX_MOTION, MAX_PLAYERS, PROTOCOL,
 };
@@ -82,6 +83,14 @@ pub enum HostEvent {
         tick: u32,
         list: Vec<Moving>,
     },
+    /// A client's game differs from the host's world (HM-40): its digest
+    /// differs in `buckets`, and its game shows `ids` otherwise than their
+    /// state. Answered by [`Host::repair_to`].
+    Desync {
+        slot: u8,
+        buckets: Vec<u8>,
+        ids: Vec<u32>,
+    },
 }
 
 struct Slot {
@@ -120,6 +129,10 @@ pub struct Host<T: Transport> {
     stale_motion: u64,
     /// Requests dropped because they were for another map generation.
     stale_requests: u64,
+    /// When the next digest goes out (HM-40).
+    next_digest: Instant,
+    /// Digests sent (HM-40).
+    digests: u64,
 }
 
 /// Whether `new` comes after `old`, allowing for wrap-around.
@@ -158,7 +171,14 @@ impl<T: Transport> Host<T> {
             owner_seq: [None; MAX_PLAYERS],
             stale_motion: 0,
             stale_requests: 0,
+            next_digest: Instant::now() + DIGEST_EVERY,
+            digests: 0,
         }
+    }
+
+    /// Digests sent so far (HM-40).
+    pub fn digests_sent(&self) -> u64 {
+        self.digests
     }
 
     pub fn transport(&mut self) -> &mut T {
@@ -404,6 +424,48 @@ impl<T: Transport> Host<T> {
         true
     }
 
+    /// A client's game differs from the host's world (HM-40): sends it the
+    /// state of every entity in `buckets` again (through the snapshot path,
+    /// so a state it missed is made good and nothing it has newer is taken
+    /// back) and each of `ids` as a restate, which its game is put back to
+    /// even when the version isn't newer. Returns how many states went, or
+    /// `None` when no client has that slot.
+    pub fn repair_to(&mut self, slot: u8, buckets: &[u8], ids: &[u32]) -> Option<usize> {
+        let only = digest::ids_in(&self.world, buckets);
+        let ok = only.is_empty() || self.snapshot_to(slot, Some(&only));
+        if !ok {
+            return None;
+        }
+        for id in ids {
+            if !self.restate(slot, *id) {
+                return None;
+            }
+        }
+        Some(only.len() + ids.len())
+    }
+
+    /// Sends everyone the digest of the host's world (HM-40), reliable so
+    /// it comes after every state it covers. Done by [`Host::pump`] every
+    /// [`DIGEST_EVERY`]; public for tests.
+    pub fn send_digest(&mut self) {
+        let msg = Message::Digest {
+            gen: self.world.gen(),
+            buckets: digest::digest(&self.world),
+        };
+        self.broadcast(None, &msg, Reliability::Reliable);
+        self.digests += 1;
+    }
+
+    fn digest_round(&mut self, now: Instant) {
+        if now < self.next_digest {
+            return;
+        }
+        self.next_digest = now + DIGEST_EVERY;
+        if !self.peers.is_empty() && self.world.is_listed() {
+            self.send_digest();
+        }
+    }
+
     /// Everyone in the session, the host included: (slot, name, latest pose).
     pub fn players(&self) -> Vec<(u8, &str, Option<Pose>)> {
         self.slots
@@ -465,7 +527,9 @@ impl<T: Transport> Host<T> {
                 TransportEvent::Disconnected(peer) => self.leave(peer, &mut out),
             }
         }
-        self.ping_round(Instant::now());
+        let now = Instant::now();
+        self.ping_round(now);
+        self.digest_round(now);
         out
     }
 
@@ -577,6 +641,11 @@ impl<T: Transport> Host<T> {
             Ok(Message::Match { gen, report }) => {
                 if gen == self.world.gen() {
                     out.push(HostEvent::Match { slot, report });
+                }
+            }
+            Ok(Message::DigestReply { gen, buckets, ids }) => {
+                if gen == self.world.gen() {
+                    out.push(HostEvent::Desync { slot, buckets, ids });
                 }
             }
             Ok(Message::OwnerMotion { gen, seq, list }) => {

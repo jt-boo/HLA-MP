@@ -81,6 +81,9 @@ pub enum ClientEvent {
         landmark: String,
         at: QTransform,
     },
+    /// The host's digest of its world for our map generation (HM-40),
+    /// once its list is complete here.
+    Digest(Vec<u64>),
     /// The host turned us away; it closes the connection next.
     Refused(String),
     /// The connection to the host is gone.
@@ -177,6 +180,19 @@ impl<T: Transport> Client<T> {
         let msg = Message::Match {
             gen: self.world.gen(),
             report,
+        };
+        let _ = self
+            .transport
+            .send(HOST_PEER, &msg.encode(), Reliability::Reliable);
+    }
+
+    /// Answers the host's digest (HM-40): the buckets where ours differs,
+    /// and the entities our game shows otherwise than their state.
+    pub fn send_digest_reply(&mut self, buckets: Vec<u8>, ids: Vec<u32>) {
+        let msg = Message::DigestReply {
+            gen: self.world.gen(),
+            buckets,
+            ids,
         };
         let _ = self
             .transport
@@ -368,8 +384,16 @@ impl<T: Transport> Client<T> {
                 state,
             } => {
                 // Taken like any state when newer; either way the entity is
-                // put back to the newest state we have.
-                if self.world.apply(gen, id, ver, state) == Applied::WrongGen {
+                // put back to the newest state we have. Version 0 is an
+                // entity the host never changed: nothing to take (HM-40: an
+                // entry here that the host lacks would make our digest
+                // differ for ever).
+                let a = if ver == 0 && gen == self.world.gen() {
+                    Applied::Stale
+                } else {
+                    self.world.apply(gen, id, ver, state)
+                };
+                if a == Applied::WrongGen {
                     self.counted(Applied::WrongGen);
                 } else {
                     out.push(ClientEvent::Restate {
@@ -412,7 +436,13 @@ impl<T: Transport> Client<T> {
                 );
             }
             Message::Pings { list } => self.pings = list.into_iter().collect(),
+            Message::Digest { gen, buckets } => {
+                if gen == self.world.gen() && self.world.is_listed() {
+                    out.push(ClientEvent::Digest(buckets));
+                }
+            }
             Message::Hello { .. }
+            | Message::DigestReply { .. }
             | Message::Bye
             | Message::Pong { .. }
             | Message::Request { .. }

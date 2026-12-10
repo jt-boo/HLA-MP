@@ -96,6 +96,11 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 WNPCSPAWNED ok=<0\|1> i=<index\|->` | Answer to `hlamp_wnpcspawn`. |
 | `HLAMP 3 WSPAWN n=<n> i=<index> class=<class> name=<name\|-> model=<model\|-> at=<t>` | Host only, looked for once a second: a shared entity made after the map loaded. The app answers `hlamp_wid <n> <id>`. |
 | `HLAMP 3 WSPAWNED id=<id> ok=<0\|1>` | Answer to `hlamp_wspawn`. |
+| `HLAMP 3 WOBS id=<id> ok=<0\|1> door=<-\|m\|0\|1> solved=<-\|0\|1> on=<-\|0\|1> prog=<n\|-> count=<n\|-> at=<t\|none>` | HM-40, answer to `hlamp_wobs`: how a shared entity looks in this game now, read from the game: there or gone, a door on its way (`m`), shut or open, a puzzle solved or powered, a handle's turn in thousandths, a button's presses, where a prop is (only one the host's game simulates, not held). |
+| `HLAMP 3 WUNKNOWN i=<index> class=<class> name=<name\|-> model=<model\|-> by=<player\|world>` | HM-40, during `hlamp_wobs` (a client): an entity of a shared class this game made that has no id (made by a script here), reported once. `by=player` when it is our player's own (held, worn, its owner or parent our player). |
+| `HLAMP 3 WOBSEND count=<lines> unknown=<n>` | End of a `hlamp_wobs` pass. |
+| `HLAMP 3 WREVIVED id=<id> ok=<0\|1>` | Answer to `hlamp_wrevive`. |
+| `HLAMP 3 WDESYNC id=<id> what=<what> ok=<0\|1>` | Answer to `hlamp_wdesync` (checks). |
 | `HLAMP 3 WINFO id=<id> valid=<0\|1> known=<flags> hp=<n\|-> class=<class> door=<state\|-> at=<t\|none> count=<n\|-> opens=<n\|-> mode=<m\|-> frozen=<0\|1> rest=<t\|none> fixes=<n\|-> moving=<0\|1> held=<0\|1> puz=<kind\|-> solved=<0\|1> on=<0\|1> prog=<n\|-> stopped=<0\|1> seq=<name\|->` | Answer to `hlamp_winfo`. For checks. `door` is a door's own state as its outputs said (`closed`, `opening`, `open`, `closing`, `+locked` when a player found it locked), `at` where the entity is, `count` the host's presses a button was given (a client) or `0` (the host), `opens` how many times the door started opening; for a prop (HM-31) its `mode` (`mine`, `host`, `player`), whether we froze it, the rest it has, how many times it was put back there, whether this game is sending it as moving and whether our player holds it; for a puzzle (HM-33) its kind (`hack`, `console`, `path`, `handle`), whether this game's puzzle is solved or powered, a handle's turn in thousandths and whether a hacking plug's trigger was taken away here; `seq` the model's animation. |
 | `HLAMP 3 WPUZZLES hacks=<n> consoles=<n> paths=<n> handles=<n> per_player=<n>` | HM-33: the puzzles set up when the addon became ready; `per_player` hacking plugs next to a crafting station, left alone. |
 | `HLAMP 3 WPROG id=<id> value=<0-1000> by=<player\|world>` | HM-33: a wheel or handle in this game turned (by at least 10 thousandths), not by a replay. The host: every change. A client: a request when `by=player`. |
@@ -146,6 +151,11 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_whook <id> <output>` | Reports the entity's output as `WEVENT` (`RedirectOutput`). The door, button and puzzle tickets hook what they share. |
 | `hlamp_wtest <id> <output> player\|world` | For checks: fires the entity's output in this game with the local player (or nothing) as its activator, as a player's press or the map's own logic would (`hlamp-bot pair --world`). |
 | `hlamp_winfo <id>` | Prints `WINFO`. For checks. |
+| `hlamp_wobs [all]` | HM-40: prints `WOBS` for each shared entity whose look changed since the last pass (every one with `all`), on a client `WUNKNOWN` for each new entity of a shared class without an id, then `WOBSEND`. |
+| `hlamp_wrevive <id> [x y z pitch yaw roll]` | HM-40: this game lost shared entity `id` that the host's still has: makes it again (the class, model and name it had here; an enemy as a sleeping copy) at that transform, or where it last was, with the id. Prints `WREVIVED`. |
+| `hlamp_wpark <id> <x y z pitch yaw roll>` | HM-40: a prop that is somewhere else here than the host's rest is frozen there (parked) until the host moves it or our player comes near, so a prop the host's game holds up (a nailed board) doesn't fall again here. |
+| `hlamp_wkill <index>` | HM-40: removes an entity this game made that the host's world doesn't have (never one with an id). |
+| `hlamp_wdesync <id> open\|close\|move <dx dy dz>\|remove`, `hlamp_wdesync 0 spawn <class> <model\|-> <x y z>` | For checks (`hlamp-bot pair --desync`): changes a shared entity in this game behind the sync's back (no report, no put-back of the addon's own: a door's look is hidden from its reports, a moved prop is parked where it was moved), or makes an entity without an id. Prints `WDESYNC`. |
 | `hlamp_wturn <id> <0..1> player\|world` | For checks without VR (`hlamp-bot pair --puzzles`, HM-33): turns a wheel or handle as a hand would (`SetCompletionValue`, then its `Position` output with that value, which moves what it drives). |
 | `hlamp_wnamed <name>` | Prints `WNAMED` for the first entity of that name, listed or not (what a puzzle opened). For checks. |
 | `hlamp_entdump` | A developer command: prints an `ENT` line for every entity in the map, then `ENTDONE`. Used by the `entdump` research tool (`cargo run -p hlamp-check --example entdump`) and `tools/entcompare.py` to find entity ids every game agrees on (`docs/research/chapter.md`). A map has 1,000 to 1,400 entities, so the answer is long. |
@@ -303,6 +313,17 @@ addon's part of them.
   (in a client, or on the host for a client's solve) has its trigger
   (`<plug>_trigger`) disabled and removed, so it can't be hacked again. A
   plug within 256 units of a crafting station is per player: not hooked.
+- **The desync repair (HM-40).** When the host's digest comes (every 2 s),
+  a client's app asks `hlamp_wobs`: the addon reads every shared entity
+  back from the game and prints the ones whose look changed, and reports
+  entities of a shared class the game made by itself. The app compares the
+  looks with the host's state (`app/src/desync.rs`) and has what differs
+  put back: `hlamp_wset ... force` (which now also removes an entity the
+  host has gone that this game kept), `hlamp_wpark` for a prop off its
+  rest, `hlamp_wrevive` then `hlamp_wset` for an entity this game lost (the
+  addon keeps each entity's model and name from load for this), and
+  `hlamp_wkill` for an enemy or physics object a script made here. A door
+  still on its way is looked at again 0.8 s later.
 - **Flags** in `hlamp_wset` and `WINFO` are the session's
   (`hlamp_net::world::flags`, `WF_*` in the script; a test keeps them equal):
   1 removed, 2 open, 4 locked, 8 fired, 16 solved, 32 broken, 64 on, 128

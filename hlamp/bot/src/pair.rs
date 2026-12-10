@@ -78,6 +78,15 @@
 //! the host's stands and the dead ones gone, and the roller door the wheel
 //! opens at the same height.
 //!
+//! With [`Options::desync`] (HM-40; with [`Options::world`], on a map with
+//! doors and props such as `a2_quarantine_entrance`): a prop is knocked to a
+//! rest in the host's game; then in the client's game, behind the sync's
+//! back (`hlamp_wdesync`: nothing reported, no put-back of the addon's own),
+//! a shut door is opened, that prop moved 40 units, another prop removed and
+//! a headcrab made. Within [`DESYNC_WITHIN`] the desync repair must have put
+//! each back (the door shut, the prop at the host's rest, the lost prop made
+//! again) and removed the headcrab, and the client's app must count them.
+//!
 //! The game takes one console client at a time and the app is it, so the
 //! check reads each game through its app ([`App::tap_console`]).
 
@@ -96,6 +105,10 @@ use hlamp_net::{Conditions, Transport, World};
 use crate::bot::Bot;
 use crate::route::{self, Action, Route, Who};
 use crate::scenario::{best_match, FOLLOW_TOLERANCE, FOLLOW_WINDOW};
+
+/// How soon the desync repair must have put a client's game back (HM-40):
+/// a digest every 2 s, the look, the reply and the repair.
+pub const DESYNC_WITHIN: Duration = Duration::from_secs(5);
 
 /// How high the eyes are above the player's origin, which `setpos` sets.
 /// A move puts the origin this far below the eyes plus [`LIFT`], so the
@@ -160,6 +173,9 @@ pub struct Options {
     /// an enemy and makes a zombie; once the second game has joined, every
     /// shared entity must be the same in both games.
     pub late: bool,
+    /// Check the desync repair (`--desync`, HM-40; with [`Options::world`],
+    /// on a map with doors and props): see [`DESYNC_WITHIN`].
+    pub desync: bool,
     /// Drive both games and the bots through a chapter from a route
     /// (`hlamp-bot chapter`, HM-36), comparing the shared worlds after every
     /// step. Needs [`Options::world`]; the run starts in the route's map.
@@ -218,6 +234,7 @@ impl Default for Options {
             puzzles: None,
             levels: false,
             late: false,
+            desync: false,
             chapter: None,
         }
     }
@@ -447,6 +464,26 @@ const LATE_NPC_MOVING: f32 = 96.0;
 /// The larger of the distance (units) and how far the two orientations
 /// are turned apart (degrees, from their axes: near pitch 90 a game may give
 /// the same turn as another yaw and roll).
+/// An entity as the host's world names it: `class name` (`-` for none).
+fn entity_label(world: &World, id: u32) -> String {
+    let class = world.class_of(id).unwrap_or("-").to_string();
+    let name = world
+        .list()
+        .iter()
+        .find(|l| l.id == id)
+        .map(|l| l.name.clone())
+        .or_else(|| world.state_of(id).spawn.map(|s| s.name))
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "-".into());
+    format!("{class} {name}")
+}
+
+/// A door's state in `hlamp_winfo` (`closed`, `open+locked`, ...) without
+/// the lock (HM-40's check compares open or shut).
+fn door_word(d: &str) -> &str {
+    d.split('+').next().unwrap_or(d)
+}
+
 fn apart(a: &hlamp_net::Transform, b: &hlamp_net::Transform) -> f32 {
     let d = ((a.pos[0] - b.pos[0]).powi(2)
         + (a.pos[1] - b.pos[1]).powi(2)
@@ -2856,6 +2893,187 @@ impl Rig<'_> {
         Ok(play)
     }
 
+    /// Where the client's copy of the host's world differs from the host's
+    /// (versions and states), for a failure message.
+    fn world_copies_differ(&self) -> String {
+        let h = self.players[0].app.world();
+        let c = self.players[1].app.world();
+        let mut out = Vec::new();
+        let ids: std::collections::BTreeSet<u32> =
+            h.entries().keys().chain(c.entries().keys()).copied().collect();
+        for id in ids {
+            let (a, b) = (h.get(id), c.get(id));
+            if a != b {
+                out.push(format!("{id}: host {a:?}, client {b:?}"));
+            }
+        }
+        if out.is_empty() {
+            "the client's copy of the host's world is the host's".to_string()
+        } else {
+            let n = out.len();
+            out.truncate(6);
+            format!("{n} entities differ in the client's copy of the host's world: {}", out.join(" | "))
+        }
+    }
+
+    /// The desync repair (HM-40, [`Options::desync`]).
+    fn check_desync(&mut self, opts: &Options) -> Result<String, Failure> {
+        let step = "desync";
+        let state = |r: &Rig, id: u32| r.players[0].app.world().state_of(id);
+        self.until(
+            step,
+            opts.reply,
+            &|_| "the world is not ready in both games".to_string(),
+            &|r| r.players.iter().all(|p| p.app.world_stats().ready) && r.players[1].app.world().is_listed(),
+        )?;
+        let list = self.players[0].app.world().list().to_vec();
+        let props: Vec<u32> = list
+            .iter()
+            .filter(|l| l.class.starts_with("prop_physics"))
+            .map(|l| l.id)
+            .collect();
+        let info = self.winfo_many(1, &props, step, opts.reply)?;
+        let hinfo = self.winfo_many(0, &props, step, opts.reply)?;
+        let whole = |t: &protocol::Tagged| t.get("hp").and_then(|h| h.parse::<i32>().ok()).map_or(true, |h| h <= 0);
+        let live: Vec<u32> = props
+            .iter()
+            .copied()
+            .filter(|id| {
+                info[id].get("valid") == Some("1")
+                    && info[id].get("mode") == Some("host")
+                    && hinfo[id].get("valid") == Some("1")
+                    && whole(&info[id])
+            })
+            .collect();
+        // 1. A prop knocked to a rest in the host's game: the host's state
+        // says where it rests.
+        let mut pushed = None;
+        for id in live.iter().copied().take(6) {
+            let epoch = state(self, id).epoch;
+            self.players[0].app.command(&format!("hlamp_wpush {id} 0 0 220"));
+            let rested = self.until(step, Duration::from_secs(30), &|_| String::new(), &|r| {
+                let s = state(r, id);
+                s.owner == hlamp_net::world::NO_OWNER && s.rest.is_some() && s.epoch.wrapping_sub(epoch) as i16 > 0
+            });
+            if rested.is_ok() {
+                pushed = Some(id);
+                break;
+            }
+        }
+        let moved = pushed.ok_or_else(|| fail(step, "no prop came to rest in the host's world"))?;
+        let lost = live
+            .iter()
+            .copied()
+            .find(|id| *id != moved)
+            .ok_or_else(|| fail(step, "no second prop to lose"))?;
+        // 2. A door shut and settled in both games.
+        let doors: Vec<u32> = list
+            .iter()
+            .filter(|l| hlamp_check::world::is_door(&l.class))
+            .map(|l| l.id)
+            .filter(|id| {
+                let s = state(self, *id);
+                !s.has(flags::OPEN) && !s.has(flags::MOVING) && !s.has(flags::LOCKED)
+            })
+            .collect();
+        let dinfo = self.winfo_many(1, &doors, step, opts.reply)?;
+        let door = doors
+            .iter()
+            .copied()
+            .find(|id| dinfo[id].get("valid") == Some("1") && dinfo[id].get("door").is_some_and(|d| d.starts_with("closed")))
+            .ok_or_else(|| fail(step, "no shut door in the client's game"))?;
+        // Past the grace after the rest was written to the client's game.
+        self.run(step, Duration::from_secs(4))?;
+        let rest = state(self, moved).rest.expect("rested").to_transform();
+        let before = self.players[1].app.world_stats().clone();
+        let host_before = self.players[0].app.world_stats().clone();
+        // 3. Behind the sync's back, in the client's game.
+        let at = rest.pos;
+        self.players[1].app.command(&format!(
+            "hlamp_wdesync {door} open;hlamp_wdesync {moved} move 40 0 0;hlamp_wdesync {lost} remove;hlamp_wdesync 0 spawn npc_headcrab - {} {} {}",
+            at[0], at[1], at[2] + 48.0
+        ));
+        let t0 = Instant::now();
+        self.run(step, Duration::from_millis(300))?;
+        let c = self.winfo_many(1, &[door, moved, lost], step, opts.reply)?;
+        if c[&lost].get("valid") != Some("0") || !c[&door].get("door").is_some_and(|d| d.starts_with("open")) {
+            return Err(fail(
+                step,
+                format!(
+                    "hlamp_wdesync didn't change the client's game: door {:?}, lost prop valid {:?}",
+                    c[&door].get("door"),
+                    c[&lost].get("valid")
+                ),
+            ));
+        }
+        // 4. Within DESYNC_WITHIN, all put back.
+        let mut last;
+        let took = loop {
+            let c = self.winfo_many(1, &[door, moved, lost], step, opts.reply)?;
+            let h = self.winfo_many(0, &[door], step, opts.reply)?;
+            let s = self.players[1].app.world_stats().clone();
+            let place = c[&moved]
+                .get("at")
+                .and_then(|a| protocol::parse_transform(a).ok().flatten())
+                .map(|t| apart(&t, &rest));
+            let door_ok = c[&door].get("door").map(door_word) == h[&door].get("door").map(door_word)
+                && c[&door].get("door").is_some_and(|d| d.starts_with("closed"));
+            let ok = door_ok
+                && place.is_some_and(|d| d <= 1.0)
+                && c[&lost].get("valid") == Some("1")
+                && s.unknown_removed > before.unknown_removed;
+            last = format!(
+                "door {door}: client {:?}, host {:?}; prop {moved}: {} from the host's rest; prop {lost} there: {:?}; unknown removed {}; repaired {}",
+                c[&door].get("door"),
+                h[&door].get("door"),
+                place.map_or("nowhere".to_string(), |d| format!("{d:.2} units")),
+                c[&lost].get("valid"),
+                s.unknown_removed - before.unknown_removed,
+                s.repaired - before.repaired
+            );
+            if ok {
+                break t0.elapsed();
+            }
+            if t0.elapsed() > DESYNC_WITHIN + Duration::from_secs(10) {
+                return Err(fail(
+                    step,
+                    format!("the client's game was not put back: {last}; {}", self.world_copies_differ()),
+                ));
+            }
+            self.run(step, Duration::from_millis(250))?;
+        };
+        // The client's copy of the host's world must be the host's (a
+        // digest that keeps differing means a state never arrives).
+        self.run(step, Duration::from_secs(5))?;
+        let copies = self.world_copies_differ();
+        if !copies.ends_with("is the host's") {
+            return Err(fail(step, copies));
+        }
+        let s = self.players[1].app.world_stats().clone();
+        let host_after = self.players[0].app.world_stats().clone();
+        for id in [door, moved, lost] {
+            if !s.repairs.contains_key(&id) {
+                return Err(fail(step, format!("entity {id} came back, but not by the repair ({last})")));
+            }
+        }
+        if took > DESYNC_WITHIN {
+            return Err(fail(
+                step,
+                format!("the repair took {:.1} s, more than {} s ({last})", took.as_secs_f32(), DESYNC_WITHIN.as_secs()),
+            ));
+        }
+        Ok(format!(
+            "desync repair: a door opened, a prop moved 40 units, one removed and a headcrab made in the client's game behind the sync's back were all put back within {:.1} s ({} found, {} repaired, {} made again, {} unknown removed; the host answered {} digest replies with {} states)",
+            took.as_secs_f32(),
+            s.desyncs - before.desyncs,
+            s.repaired - before.repaired,
+            s.revived - before.revived,
+            s.unknown_removed - before.unknown_removed,
+            host_after.repair_asks - host_before.repair_asks,
+            host_after.repair_sent - host_before.repair_sent,
+        ))
+    }
+
     /// Compares every shared entity of the two games once (HM-35, HM-36):
     /// there or gone, a door's state and place, presses, a puzzle's state, a
     /// prop's place, the flags the client has from the host, and every
@@ -4031,6 +4249,10 @@ impl Rig<'_> {
         // the steps it was first seen in, and how many.
         let mut drift: BTreeMap<String, (String, usize)> = BTreeMap::new();
         let mut seen_drift: std::collections::BTreeSet<(u32, u32)> = Default::default();
+        // HM-40: what the desync repair put back in the client's game, and
+        // what it removed there, by class and name: (first step, how many).
+        let mut repaired: BTreeMap<String, (String, u32)> = BTreeMap::new();
+        let mut unknown: BTreeMap<String, (String, u32)> = BTreeMap::new();
         let (mut compared, mut worst_prop, mut worst_door, mut worst_npc) = (0usize, 0.0f32, 0.0f32, 0.0f32);
         let mut changes = Vec::new();
         self.until(
@@ -4053,6 +4275,7 @@ impl Rig<'_> {
             let mut problems: Vec<String> = Vec::new();
             let mut did: Vec<String> = Vec::new();
             let before = self.players[1].app.world_stats();
+            let gen_before = self.players[1].app.world().gen();
             let host_before = self.players[0].app.world_stats();
             for a in &st.actions {
                 match a {
@@ -4221,6 +4444,42 @@ impl Rig<'_> {
                 host_after.applied.saturating_sub(host_before.applied),
                 host_after.refused.saturating_sub(host_before.refused),
             );
+            // HM-40's repairs during the step, grouped by class and name.
+            let host_world = self.players[0].app.world().clone();
+            let mut new_repairs = Vec::new();
+            for (id, n) in &after.repairs {
+                let was = if self.players[1].app.world().gen() == gen_before {
+                    before.repairs.get(id).copied().unwrap_or(0)
+                } else {
+                    0 // a new map: the counts started again
+                };
+                let more = n.saturating_sub(was).min(hlamp_net::digest::REPAIR_TRIES);
+                if more > 0 {
+                    let k = entity_label(&host_world, *id);
+                    let e = repaired.entry(k.clone()).or_insert((st.name.clone(), 0));
+                    e.1 += more;
+                    new_repairs.push(format!("{k} ({id})"));
+                }
+            }
+            for (k, n) in &after.unknown {
+                let more = n.saturating_sub(before.unknown.get(k).copied().unwrap_or(0));
+                if more > 0 {
+                    let e = unknown.entry(k.clone()).or_insert((st.name.clone(), 0));
+                    e.1 += more;
+                }
+            }
+            let repairs = format!(
+                "{repairs}; desync repair: {} found, {} repaired, {} made again, {} made by the client's game removed{}",
+                after.desyncs.saturating_sub(before.desyncs),
+                after.repaired.saturating_sub(before.repaired),
+                after.revived.saturating_sub(before.revived),
+                after.unknown_removed.saturating_sub(before.unknown_removed),
+                if new_repairs.is_empty() {
+                    String::new()
+                } else {
+                    format!(" (repaired: {})", new_repairs.join(", "))
+                }
+            );
             let line = format!(
                 "{label}: {}{} {} shared entities compared ({} same, {} removed in a client by design, {} doors and props placed, {} living and {} dead enemies), {} differ{}; {repairs}; {:.0}s",
                 if did.is_empty() { String::new() } else { format!("{}; ", did.join("; ")) },
@@ -4257,12 +4516,28 @@ impl Rig<'_> {
                 .map(|(k, (first, count))| format!("{k} x{count} (first at \"{first}\")"))
                 .collect();
             format!(
-                "gone in the client's game by its own logic (local drift, not repaired until HM-40): {}",
+                "gone in the client's game by its own logic (local drift; the desync repair makes props and enemies again): {}",
                 groups.join(", ")
             )
         };
+        let group = |m: &BTreeMap<String, (String, u32)>| {
+            m.iter()
+                .map(|(k, (first, count))| format!("{k} x{count} (first at \"{first}\")"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let repaired = if repaired.is_empty() {
+            "nothing repaired by the desync repair".to_string()
+        } else {
+            format!("repaired by the desync repair (HM-40), by name: {}", group(&repaired))
+        };
+        let made = if unknown.is_empty() {
+            String::new()
+        } else {
+            format!("; made by the client's game by itself (removed or kept as its own): {}", group(&unknown))
+        };
         let summary = format!(
-            "chapter run: {} steps through {} in {mins:.1} min (level changes: {}), up to {compared} shared entities compared after each step, doors within {worst_door:.2} and props within {worst_prop:.2} units, enemies' puppets within {worst_npc:.2}; {} step(s) with differences; {drifted}",
+            "chapter run: {} steps through {} in {mins:.1} min (level changes: {}), up to {compared} shared entities compared after each step, doors within {worst_door:.2} and props within {worst_prop:.2} units, enemies' puppets within {worst_npc:.2}; {} step(s) with differences; {drifted}; {repaired}{made}",
             route.steps.len(),
             route.maps().join(" -> "),
             if changes.is_empty() { "none".to_string() } else { changes.join(", ") },
@@ -4615,6 +4890,14 @@ pub fn run<'a>(
         world = Some(match world {
             Some(w) => format!("{w}; {z}"),
             None => z,
+        });
+    }
+    if opts.desync {
+        let d = rig.check_desync(opts)?;
+        rig.say(&d);
+        world = Some(match world {
+            Some(w) => format!("{w}; {d}"),
+            None => d,
         });
     }
     if opts.doors {

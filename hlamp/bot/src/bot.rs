@@ -209,6 +209,7 @@ impl<T: Transport> Bot<T> {
                 | ClientEvent::WorldListed
                 | ClientEvent::State { .. }
                 | ClientEvent::Restate { .. }
+                | ClientEvent::Digest(_)
                 | ClientEvent::Motion { .. }
                 | ClientEvent::Checkpoint(_)
                 | ClientEvent::Hurt { .. }

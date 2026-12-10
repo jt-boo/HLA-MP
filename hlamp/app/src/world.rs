@@ -29,6 +29,13 @@
 //!   fits its class, it isn't already in that state, and the asking player
 //!   is within reach. A refused request is logged with the reason, and the
 //!   asking client is sent the host's state for that entity again.
+//! - **The desync repair (HM-40).** When the host's digest comes, a client
+//!   asks its addon how every shared entity looks in its game
+//!   (`hlamp_wobs`), compares the looks with the host's state
+//!   ([`crate::desync`]) and answers with the buckets that differ and the
+//!   entities to put back; the host's answer (a restate each) puts its game
+//!   back, making a lost prop or enemy again. What its game made by itself
+//!   is removed when it is an enemy or a physics object (`WUNKNOWN`).
 //! - **Enemies (HM-32).** The host's addon reports where its enemies are and
 //!   what they are doing (`WNPC`); they go out in the motion batches. A
 //!   client plays them back 100 ms behind (`hlamp_wnpc`) for its puppets. A
@@ -42,6 +49,9 @@ use std::time::Instant;
 
 use hlamp_check::protocol::Tagged;
 use hlamp_check::world::{self as wl, Cause, Mode, NpcSample, Report, Sample, Went};
+
+use crate::desync::{self, Obs};
+use hlamp_net::digest::{self, REPAIR_TRIES};
 use hlamp_net::enemies;
 use hlamp_net::matching::{match_entities, Local};
 use hlamp_net::props::{self, frame, Budget, Clock, Playback, DELAY_MS, PER_BEAT};
@@ -106,6 +116,36 @@ pub struct WorldStats {
     /// Host: hits by our enemies on other players, sent to their games;
     /// client: hits on our player from the host's enemies, applied.
     pub hurts: u64,
+    // ---- the desync repair (HM-40) ----
+    /// Client: the host's digests checked against our game.
+    pub digests: u64,
+    /// Client: entities our game showed otherwise than the host's state,
+    /// each time it was found (field and both values are logged).
+    pub desyncs: u64,
+    /// Client: buckets our digest differed in (a missed state counts here
+    /// even when our game shows what our copy of the world says).
+    pub desync_buckets: u64,
+    /// Client: entities put back to the host's state by the repair, and
+    /// how often each one was (for HM-36's chapter run).
+    pub repaired: u64,
+    pub repairs: BTreeMap<u32, u32>,
+    /// Client: entities left as they are in this map (lost and can't be
+    /// made again, or still different after the most repairs).
+    pub given_up: BTreeSet<u32>,
+    /// Client: entities our game had lost that it made again (HM-44's kind).
+    pub revived: u64,
+    /// Client: entities found different that can't be put back here (a
+    /// lost door or logic can't be made again, or tried too often).
+    pub unrepaired: u64,
+    /// Client: entities our game made that the host's world doesn't have:
+    /// removed (enemies, physics objects), and kept (pieces, ragdolls,
+    /// items, our player's own), by `class name`.
+    pub unknown_removed: u64,
+    pub unknown_kept: u64,
+    pub unknown: BTreeMap<String, u32>,
+    /// Host: clients' digest replies answered, and states sent again.
+    pub repair_asks: u64,
+    pub repair_sent: u64,
 }
 
 /// Local drift lines logged in full per map; after that one line in
@@ -363,6 +403,45 @@ pub struct WorldLink {
     npc_follow: BTreeMap<u32, Playback>,
     /// Client: what was last written per enemy (place and animation).
     npc_shown: BTreeMap<u32, (Transform, u16)>,
+    // ---- the desync repair (HM-40) ----
+    /// Client: when (our clock, ms) each entity's state was last written to
+    /// our game: a look within [`REPAIR_GRACE_MS`] may be mid-change.
+    written_ms: BTreeMap<u32, f64>,
+    /// Client: how each entity looked in our game at the last `WOBS`.
+    obs: BTreeMap<u32, Obs>,
+    /// Client: a look pass asked of our addon and not finished: when.
+    obs_asked: Option<f64>,
+    obs_passes: u64,
+    /// Client: the buckets where the host's digest differs from our copy
+    /// of its world (states we missed), waiting for the look pass.
+    ver_diff: Vec<u8>,
+    /// Client: entities we asked the host to repair, and what differed.
+    repairing: BTreeMap<u32, String>,
+    /// Client: when to look again before the next digest (a door was on
+    /// its way at the last look).
+    again_at: Option<f64>,
+}
+
+/// How soon a look is taken again when a door was still on its way.
+pub const RECHECK_MS: f64 = 800.0;
+
+/// After a state is written to our game, its look isn't compared for this
+/// long (a door still swinging, a prop being placed).
+pub const REPAIR_GRACE_MS: f64 = 3000.0;
+/// A look pass with no `WOBSEND` after this long is given up.
+pub const OBS_TIMEOUT_MS: f64 = 6000.0;
+/// Every this many look passes the addon prints every entity, not only the
+/// ones that changed (a lost line can't leave a stale look for long).
+pub const OBS_ALL_EVERY: u64 = 15;
+/// Repair lines logged in full per map; after that one in [`DRIFT_EVERY`].
+pub const REPAIR_LOGGED: u64 = 40;
+
+/// What a look pass found (HM-40): the reply for the host, if anything
+/// differs, and lines for the log.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Found {
+    pub reply: Option<(Vec<u8>, Vec<u32>)>,
+    pub say: Vec<String>,
 }
 
 impl WorldLink {
@@ -414,6 +493,17 @@ impl WorldLink {
         self.stats.npc_written = keep.npc_written;
         self.stats.hits = keep.hits;
         self.stats.hurts = keep.hurts;
+        self.stats.digests = keep.digests;
+        self.stats.desyncs = keep.desyncs;
+        self.stats.desync_buckets = keep.desync_buckets;
+        self.stats.repaired = keep.repaired;
+        self.stats.revived = keep.revived;
+        self.stats.unrepaired = keep.unrepaired;
+        self.stats.unknown_removed = keep.unknown_removed;
+        self.stats.unknown_kept = keep.unknown_kept;
+        self.stats.unknown = keep.unknown;
+        self.stats.repair_asks = keep.repair_asks;
+        self.stats.repair_sent = keep.repair_sent;
         self.map = Some(map.to_string());
         wl::list_command(self.host)
     }
@@ -426,6 +516,21 @@ impl WorldLink {
         self.ids.clear();
         self.written.clear();
         self.forget_props();
+        self.forget_desync();
+    }
+
+    fn forget_desync(&mut self) {
+        self.written_ms.clear();
+        self.obs.clear();
+        self.obs_asked = None;
+        self.obs_passes = 0;
+        self.ver_diff.clear();
+        self.repairing.clear();
+        self.again_at = None;
+        // Per map: what was repaired in the old one is HM-36's to read
+        // before the level change; ids of the new map start afresh.
+        self.stats.repairs.clear();
+        self.stats.given_up.clear();
     }
 
     fn forget_props(&mut self) {
@@ -561,6 +666,8 @@ impl WorldLink {
         }
         cmds.push(wl::set_command(id, state));
         self.written.insert(id, ver);
+        let now = self.now_ms();
+        self.written_ms.insert(id, now);
         self.stats.written += 1;
         cmds
     }
@@ -1155,6 +1262,268 @@ impl WorldLink {
         Vec::new()
     }
 
+    // ---- the desync repair (HM-40) ----
+
+    /// Client: the host's digest of its world came. Notes the buckets where
+    /// it differs from our copy of the host's world (states we missed: the
+    /// digest is reliable and ordered, so every state it covers is here)
+    /// and returns the command that asks our addon how every shared entity
+    /// looks now, unless a look pass is still going.
+    pub fn host_digest(&mut self, world: &World, host: &[u64]) -> Option<String> {
+        if self.host || !self.stats.ready {
+            return None;
+        }
+        let now = self.now_ms();
+        if self.obs_asked.is_some_and(|t| now - t < OBS_TIMEOUT_MS) {
+            return None;
+        }
+        self.stats.digests += 1;
+        self.ver_diff = digest::differing(host, &digest::digest(world));
+        self.again_at = None;
+        Some(self.start_look(now))
+    }
+
+    fn start_look(&mut self, now: f64) -> String {
+        self.obs_asked = Some(now);
+        self.obs_passes += 1;
+        wl::obs_command(self.obs_passes % OBS_ALL_EVERY == 1)
+    }
+
+    /// Client: the command for a look taken again before the next digest
+    /// (a door was on its way at the last one), once it is due.
+    pub fn recheck(&mut self) -> Option<String> {
+        let now = self.now_ms();
+        if self.host || !self.stats.ready || self.obs_asked.is_some() {
+            return None;
+        }
+        match self.again_at {
+            Some(t) if now >= t => {
+                self.again_at = None;
+                self.ver_diff.clear();
+                Some(self.start_look(now))
+            }
+            _ => None,
+        }
+    }
+
+    /// Client: a `WOBS` line, how one entity looks in our game now.
+    pub fn obs_line(&mut self, t: &Tagged) -> Result<(), String> {
+        let (id, o) = Obs::from_tagged(t)?;
+        self.obs.insert(id, o);
+        Ok(())
+    }
+
+    fn name_of(world: &World, id: u32) -> String {
+        world
+            .list()
+            .iter()
+            .find(|l| l.id == id)
+            .map(|l| l.name.clone())
+            .or_else(|| world.get(id).and_then(|e| e.state.spawn.as_ref()).map(|s| s.name.clone()))
+            .filter(|n| !n.is_empty() && n != "-")
+            .unwrap_or_else(|| "-".to_string())
+    }
+
+    /// Client: `WOBSEND`, the look pass is done. Every entity our game
+    /// shows otherwise than its state in our copy of the host's world
+    /// (outside [`REPAIR_GRACE_MS`] of a write, and not tried
+    /// [`REPAIR_TRIES`] times already) is logged with the field and both
+    /// values, and makes its bucket differ; the reply names those buckets,
+    /// the ones with states we missed, and the entities to put back.
+    pub fn obs_done(&mut self, world: &World) -> Found {
+        let mut found = Found::default();
+        if self.host || !self.stats.ready || self.obs_asked.take().is_none() {
+            return found;
+        }
+        let now = self.now_ms();
+        let mut bad = BTreeSet::new();
+        let ids: Vec<u32> = self.ids.iter().copied().collect();
+        for id in ids {
+            let Some(o) = self.obs.get(&id) else {
+                continue;
+            };
+            if self
+                .written_ms
+                .get(&id)
+                .is_some_and(|t| now - t < REPAIR_GRACE_MS)
+            {
+                continue;
+            }
+            let class = world.class_of(id).unwrap_or("?").to_string();
+            let state = world.state_of(id);
+            // Moving: a sample under the state's epoch (a rest bumps the
+            // epoch, so samples from before it don't count).
+            let moving = world
+                .motion()
+                .get(&id)
+                .is_some_and(|(_, m)| m.epoch == state.epoch);
+            let diffs = desync::compare(&class, &state, moving, o);
+            if diffs.is_empty() {
+                if desync::unsettled(&class, &state, o) {
+                    self.again_at = Some(now + RECHECK_MS);
+                }
+                continue;
+            }
+            if self.stats.given_up.contains(&id) {
+                continue;
+            }
+            let tries = self.stats.repairs.get(&id).copied().unwrap_or(0);
+            // Lost here and can't be made again (logic, a door): the host
+            // is asked nothing. Either way it is logged once and left.
+            let lost = !o.there && !desync::revivable(&class);
+            if lost || tries >= REPAIR_TRIES {
+                self.stats.given_up.insert(id);
+                self.stats.unrepaired += 1;
+                let why = if tries < REPAIR_TRIES {
+                    "can't be made again here".to_string()
+                } else {
+                    format!("still differs after {REPAIR_TRIES} repairs")
+                };
+                found.say.push(format!(
+                    "desync: entity {id} ({class} {}) {why} ({}); left as it is in this map",
+                    Self::name_of(world, id),
+                    desync::describe(&diffs)
+                ));
+                continue;
+            }
+            let what = desync::describe(&diffs);
+            self.stats.desyncs += 1;
+            if self.stats.desyncs <= REPAIR_LOGGED || self.stats.desyncs % DRIFT_EVERY == 0 {
+                found.say.push(format!(
+                    "desync #{}: entity {id} ({class} {}) differs from the host's state: {what}; asking the host for it",
+                    self.stats.desyncs,
+                    Self::name_of(world, id)
+                ));
+            }
+            self.repairing.insert(id, what);
+            bad.insert(id);
+        }
+        let mut buckets: BTreeSet<u8> = std::mem::take(&mut self.ver_diff).into_iter().collect();
+        let missed = buckets.len();
+        buckets.extend(bad.iter().map(|id| digest::bucket_of(*id) as u8));
+        if buckets.is_empty() {
+            return found;
+        }
+        if missed > 0 {
+            found.say.push(format!(
+                "desync: our copy of the host's world differs from its digest in {missed} bucket(s) (a state we missed); asking for them again"
+            ));
+        }
+        self.stats.desync_buckets += buckets.len() as u64;
+        let mut ids: Vec<u32> = bad.into_iter().collect();
+        ids.truncate(hlamp_net::msg::MAX_REPAIR_IDS);
+        found.reply = Some((buckets.into_iter().collect(), ids));
+        found
+    }
+
+    /// Host: a client's digest reply was answered with `n` states.
+    pub fn host_repaired(&mut self, n: usize) {
+        self.stats.repair_asks += 1;
+        self.stats.repair_sent += n as u64;
+    }
+
+    /// Client: whether we asked the host to repair this entity.
+    pub fn is_repairing(&self, id: u32) -> bool {
+        self.repairing.contains_key(&id)
+    }
+
+    /// Client: the host's answer to our repair request for an entity: its
+    /// newest state. Our game is put back to it whatever it shows: a door
+    /// opened or shut again, a prop placed at its rest, an entity the host
+    /// has gone removed (`force`), and one our game lost made again from
+    /// what the addon knew of it at load (class, model, name) at the host's
+    /// rest, then given the state. Returns the commands and a log line.
+    pub fn repair(&mut self, world: &World, id: u32, state: &EntState) -> (Vec<String>, String) {
+        let what = self.repairing.remove(&id).unwrap_or_default();
+        let class = world.class_of(id).unwrap_or("?").to_string();
+        let name = Self::name_of(world, id);
+        if !self.stats.ready || !self.ids.contains(&id) {
+            return (Vec::new(), format!("repair of entity {id} ({class} {name}) dropped: not in our game"));
+        }
+        *self.stats.repairs.entry(id).or_insert(0) += 1;
+        let now = self.now_ms();
+        self.written_ms.insert(id, now);
+        let gone_here = self.obs.get(&id).is_some_and(|o| !o.there);
+        let mut cmds = Vec::new();
+        let mut how = "put back";
+        if !state.has(flags::REMOVED) && !state.has(flags::BROKEN) && gone_here {
+            if !desync::revivable(&class) {
+                self.stats.unrepaired += 1;
+                return (
+                    cmds,
+                    format!("desync: entity {id} ({class} {name}) is gone from our game and can't be made again here ({what})"),
+                );
+            }
+            let at = state
+                .rest
+                .or_else(|| world.motion().get(&id).map(|(_, m)| m.at))
+                .or_else(|| state.spawn.as_ref().map(|s| s.at));
+            cmds.push(wl::revive_command(id, at.as_ref()));
+            self.stats.revived += 1;
+            self.stats.lost.remove(&id);
+            how = "made again";
+        }
+        cmds.push(wl::restore_command(id, state));
+        if self.is_prop(world, id) && !state.has(flags::REMOVED) {
+            match (&state.rest, state.owner, self.me) {
+                // Resting where the host's game has it: kept there frozen
+                // (our game's physics may not hold it there: a nailed board).
+                (Some(rest), NO_OWNER, Some(me)) => {
+                    self.modes.insert(id, (mode_for(state, me), Some(*rest)));
+                    cmds.push(wl::park_command(id, rest));
+                }
+                _ => {
+                    self.modes.remove(&id);
+                    cmds.extend(self.prop_state(id, state));
+                }
+            }
+        }
+        self.stats.repaired += 1;
+        self.stats.restored += 1;
+        let n = self.stats.repaired;
+        let say = if n <= REPAIR_LOGGED || n % DRIFT_EVERY == 0 {
+            format!("repaired entity {id} ({class} {name}): {how} to the host's state ({what})")
+        } else {
+            String::new()
+        };
+        (cmds, say)
+    }
+
+    /// Client: a `WUNKNOWN` line: our game made an entity of a shared class
+    /// that has no id (nothing the host's world has). Enemies and physics
+    /// objects are removed (only the host's game makes shared ones); pieces,
+    /// ragdolls, items, our player's own things and other classes stay.
+    /// Returns the command, if any, and a log line.
+    pub fn unknown(&mut self, t: &Tagged) -> (Option<String>, Option<String>) {
+        let class = t.get("class").unwrap_or("?").to_string();
+        let name = t.get("name").unwrap_or("-").to_string();
+        let model = t.get("model").unwrap_or("-").to_string();
+        let index: Option<u32> = t.get("i").and_then(|i| i.parse().ok());
+        let ours = t.get("by") == Some("player");
+        *self.stats.unknown.entry(format!("{class} {name}")).or_insert(0) += 1;
+        if ours || !digest::unknown_goes(&class, &model) {
+            self.stats.unknown_kept += 1;
+            let n = self.stats.unknown_kept;
+            let say = (n <= DRIFT_LOGGED).then(|| {
+                format!(
+                    "our game made {class} {name} ({model}) that the host's world doesn't have; kept: {}",
+                    if ours { "our player's own" } else { "each game's own" }
+                )
+            });
+            return (None, say);
+        }
+        let Some(i) = index else {
+            return (None, None);
+        };
+        self.stats.unknown_removed += 1;
+        (
+            Some(wl::kill_command(i)),
+            Some(format!(
+                "desync: our game made {class} {name} ({model}) by itself, which the host's world doesn't have; removed (only the host's game makes shared things)"
+            )),
+        )
+    }
+
     /// Client: puts an entity back to the host's `state` in our game (after
     /// local drift, or when the host refused our request). Every part is
     /// re-applied, since our game may differ from what it last recorded.
@@ -1294,7 +1663,7 @@ impl WorldLink {
         let n = self.stats.drift;
         let say = if n <= DRIFT_LOGGED || n % DRIFT_EVERY == 0 {
             let back = if cmds.is_empty() {
-                "can't be put back here (the desync repair, HM-40, will)"
+                "can't be put back here (the desync repair, HM-40, makes it again if it can)"
             } else {
                 "put back to the host's state"
             };
@@ -1453,6 +1822,205 @@ mod tests {
             l(4, "npc_zombie"),
         ]);
         w
+    }
+
+    /// A client link that is ready, with ids 1 to 4 in its game and
+    /// nothing written lately.
+    fn ready_client() -> WorldLink {
+        let mut link = WorldLink::new(false);
+        link.stats.ready = true;
+        link.ids = (1..=4).collect();
+        link.set_slot(1);
+        link
+    }
+
+    fn look(link: &mut WorldLink, line: &str) {
+        link.obs_line(&tagged(&format!("HLAMP 3 WOBS {line}"))).unwrap();
+    }
+
+    #[test]
+    fn a_changed_field_is_found_and_repaired() {
+        let mut host = host_world();
+        // The host's door 1 is shut; prop 2 rests at 100,0,0.
+        host.set(
+            2,
+            EntState {
+                rest: Some(QTransform {
+                    pos: quantise_pos([100.0, 0.0, 0.0]),
+                    ang: [0, 0, 0],
+                }),
+                ..EntState::default()
+            },
+        );
+        let mut client = World::new();
+        client.enter(host.gen(), "m");
+        client.take_list_part(host.gen(), 0, 1, host.list().to_vec());
+        for (id, e) in host.entries() {
+            client.apply(host.gen(), *id, e.ver, e.state.clone());
+        }
+        let mut link = ready_client();
+        let host_digest = digest::digest(&host);
+        // Our game agrees: nothing to ask.
+        assert_eq!(link.host_digest(&client, &host_digest).as_deref(), Some("hlamp_wobs all"));
+        look(&mut link, "id=1 ok=1 door=0");
+        look(&mut link, "id=2 ok=1 at=100.00,0.00,0.00,0.00,0.00,0.00");
+        look(&mut link, "id=3 ok=1");
+        let found = link.obs_done(&client);
+        assert_eq!(found.reply, None, "{:?}", found.say);
+        // Behind the sync's back our door opened and the prop moved.
+        assert!(link.host_digest(&client, &host_digest).is_some());
+        look(&mut link, "id=1 ok=1 door=1");
+        look(&mut link, "id=2 ok=1 at=130.00,0.00,0.00,0.00,0.00,0.00");
+        let found = link.obs_done(&client);
+        let (buckets, ids) = found.reply.expect("a reply");
+        assert_eq!(ids, vec![1, 2]);
+        assert_eq!(
+            buckets,
+            vec![digest::bucket_of(1) as u8, digest::bucket_of(2) as u8]
+        );
+        assert!(found.say.iter().any(|l| l.contains("door host's shut, ours open")), "{:?}", found.say);
+        assert!(found.say.iter().any(|l| l.contains("entity 2 (prop_physics") && l.contains("place")));
+        assert_eq!(link.stats().desyncs, 2);
+        // The host's answer puts them back.
+        assert!(link.is_repairing(1));
+        let (cmds, say) = link.repair(&client, 1, &client.state_of(1));
+        assert_eq!(cmds, vec!["hlamp_wset 1 0 - 0 - force".to_string()]);
+        assert!(say.contains("repaired entity 1"), "{say}");
+        let (cmds, _) = link.repair(&client, 2, &client.state_of(2));
+        assert!(cmds[0].ends_with("force"), "{cmds:?}");
+        assert_eq!(cmds[1], "hlamp_wpark 2 100 0 0 0 0 0", "{cmds:?}");
+        assert_eq!(link.stats().repaired, 2);
+        assert!(!link.is_repairing(1));
+        // Just repaired: not compared again at once (the door is swinging).
+        assert!(link.host_digest(&client, &host_digest).is_some());
+        look(&mut link, "id=1 ok=1 door=m");
+        assert_eq!(link.obs_done(&client).reply, None);
+    }
+
+    #[test]
+    fn a_door_on_its_way_is_looked_at_again_soon() {
+        let host = host_world();
+        let mut client = World::new();
+        client.enter(host.gen(), "m");
+        client.take_list_part(host.gen(), 0, 1, host.list().to_vec());
+        let mut link = ready_client();
+        assert!(link.host_digest(&client, &digest::digest(&host)).is_some());
+        look(&mut link, "id=1 ok=1 door=m");
+        assert_eq!(link.obs_done(&client).reply, None);
+        assert!(link.again_at.is_some());
+        assert_eq!(link.recheck(), None, "not due yet");
+        link.again_at = Some(0.0);
+        assert_eq!(link.recheck().as_deref(), Some("hlamp_wobs"));
+        assert_eq!(link.recheck(), None, "one look at a time");
+        look(&mut link, "id=1 ok=1 door=1");
+        let found = link.obs_done(&client);
+        assert_eq!(found.reply, Some((vec![digest::bucket_of(1) as u8], vec![1])));
+    }
+
+    #[test]
+    fn a_state_we_missed_is_asked_for_again() {
+        let mut host = host_world();
+        host.set(3, EntState { flags: flags::FIRED, ..EntState::default() });
+        let mut client = World::new();
+        client.enter(host.gen(), "m");
+        client.take_list_part(host.gen(), 0, 1, host.list().to_vec());
+        let mut link = ready_client();
+        assert!(link.host_digest(&client, &digest::digest(&host)).is_some());
+        let found = link.obs_done(&client);
+        assert_eq!(found.reply, Some((vec![digest::bucket_of(3) as u8], vec![])));
+    }
+
+    #[test]
+    fn a_lost_entity_is_made_again_and_one_the_host_lost_is_removed() {
+        let mut host = host_world();
+        host.set(4, EntState { flags: flags::REMOVED, ..EntState::default() });
+        let mut client = World::new();
+        client.enter(host.gen(), "m");
+        client.take_list_part(host.gen(), 0, 1, host.list().to_vec());
+        for (id, e) in host.entries() {
+            client.apply(host.gen(), *id, e.ver, e.state.clone());
+        }
+        let mut link = ready_client();
+        link.stats.lost.insert(2);
+        assert!(link.host_digest(&client, &digest::digest(&host)).is_some());
+        look(&mut link, "id=2 ok=0");
+        look(&mut link, "id=4 ok=1");
+        look(&mut link, "id=1 ok=0");
+        let found = link.obs_done(&client);
+        // The lost door can't be made again: not asked for, logged once.
+        assert_eq!(found.reply.unwrap().1, vec![2, 4]);
+        assert!(found.say.iter().any(|l| l.contains("entity 1 (prop_door_rotating -) can't be made again here")), "{:?}", found.say);
+        let (cmds, say) = link.repair(&client, 2, &client.state_of(2));
+        assert_eq!(cmds[0], "hlamp_wrevive 2");
+        assert!(say.contains("made again"), "{say}");
+        assert!(!link.stats().lost.contains(&2));
+        assert_eq!(link.stats().revived, 1);
+        let (cmds, _) = link.repair(&client, 4, &client.state_of(4));
+        assert_eq!(cmds, vec!["hlamp_wset 4 1 - 0 - force".to_string()]);
+        // Had the host answered for it anyway: logged, nothing sent.
+        link.repairing.insert(1, String::new());
+        let (cmds, say) = link.repair(&client, 1, &client.state_of(1));
+        assert!(cmds.is_empty() && say.contains("can't be made again"), "{say}");
+        // And not looked at again.
+        assert!(link.host_digest(&client, &digest::digest(&host)).is_some());
+        let found = link.obs_done(&client);
+        assert!(found.say.is_empty(), "{:?}", found.say);
+    }
+
+    #[test]
+    fn an_entity_that_wont_stay_is_left_after_three_repairs() {
+        let host = host_world();
+        let mut client = World::new();
+        client.enter(host.gen(), "m");
+        client.take_list_part(host.gen(), 0, 1, host.list().to_vec());
+        let mut link = ready_client();
+        for round in 0..5 {
+            assert!(link.host_digest(&client, &digest::digest(&host)).is_some());
+            look(&mut link, "id=1 ok=1 door=1");
+            link.written_ms.clear(); // as if the grace had passed
+            let found = link.obs_done(&client);
+            if round < 3 {
+                assert_eq!(found.reply.unwrap().1, vec![1]);
+                link.repair(&client, 1, &EntState::default());
+            } else {
+                assert_eq!(found.reply, None);
+                assert_eq!(found.say.len(), usize::from(round == 3), "{:?}", found.say);
+            }
+        }
+        assert_eq!(link.stats().unrepaired, 1);
+    }
+
+    #[test]
+    fn unknown_enemies_and_props_go_pieces_and_ours_stay() {
+        let mut link = ready_client();
+        let line = |rest: &str| tagged(&format!("HLAMP 3 WUNKNOWN {rest}"));
+        let (cmd, say) = link.unknown(&line("i=345 class=npc_zombie name=- model=models/zombie.vmdl by=world"));
+        assert_eq!(cmd.as_deref(), Some("hlamp_wkill 345"));
+        assert!(say.unwrap().contains("removed"));
+        let (cmd, _) = link.unknown(&line("i=346 class=prop_physics name=- model=models/props/board/piece_01.vmdl by=world"));
+        assert_eq!(cmd, None);
+        let (cmd, _) = link.unknown(&line("i=347 class=prop_physics name=- model=models/props/bucket.vmdl by=player"));
+        assert_eq!(cmd, None);
+        let (cmd, _) = link.unknown(&line("i=348 class=prop_dynamic name=hack model=models/holo.vmdl by=world"));
+        assert_eq!(cmd, None);
+        assert_eq!((link.stats().unknown_removed, link.stats().unknown_kept), (1, 3));
+        assert_eq!(link.stats().unknown["npc_zombie -"], 1);
+    }
+
+    #[test]
+    fn the_host_and_a_link_not_ready_never_look() {
+        let host = host_world();
+        let mut h = WorldLink::new(true);
+        h.stats.ready = true;
+        assert_eq!(h.host_digest(&host, &digest::digest(&host)), None);
+        let mut c = WorldLink::new(false);
+        assert_eq!(c.host_digest(&host, &digest::digest(&host)), None);
+        // One pass at a time.
+        let mut c = ready_client();
+        assert!(c.host_digest(&host, &digest::digest(&host)).is_some());
+        assert_eq!(c.host_digest(&host, &digest::digest(&host)), None);
+        c.obs_done(&host);
+        assert_eq!(c.host_digest(&host, &digest::digest(&host)).as_deref(), Some("hlamp_wobs"));
     }
 
     #[test]

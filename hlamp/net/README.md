@@ -101,6 +101,8 @@ UTF-8 (at most 255).
 | 19 | `OwnerMotion` | client to host | gen u32, seq u32, count u8, then count x moving: the props the client's game simulates (HM-31) |
 | 20 | `Hurt` | host to one client | gen u32, id u32, amount i32: the host's enemy hit that client's player (HM-32) |
 | 21 | `LevelChange` | host to everyone | gen u32 (the map being left), map string, landmark string, qtransform (where the host's player stood): the host's game began a level change; clients follow it at once (HM-34) |
+| 22 | `Digest` | host to everyone | gen u32, count u8, then count x u64: the digest of the host's world, one hash per bucket (HM-40) |
+| 23 | `DigestReply` | client to host | gen u32, count u8, then count x bucket u8, then count u16 and count x id u32 (at most 200): the buckets where the client's digest differs, and the entities its game shows otherwise (HM-40) |
 
 All are reliable except `Pose` (reliable only for the poses sent with a
 `Welcome`), `Ping`, `Pong`, `Pings`, `Motion` (reliable only for the
@@ -117,13 +119,14 @@ yaw and roll as three u16 (degrees times 65536/360; read back in
 (-180, 180], about 0.0055 degrees a step). A pose with both hands is 61
 bytes; head only (no VR) is 25.
 
-`PROTOCOL` is 9 (2 added the pings; 3 the world messages and `gen` in
+`PROTOCOL` is 10 (2 added the pings; 3 the world messages and `gen` in
 `Welcome` and `Map`; 4 `Restate`; 5 `ver` in `Request` and `count` in an
 entity state; 6 physics props: `epoch` and `hold` in a state, the epoch and
 velocity in `Motion`, `OwnerMotion`, and the claim, rest and hold requests;
 7 enemies: an animation code in each moving entry, and `Hurt`; 8 puzzles:
 the `Progress` request, a wheel or handle turned to so many thousandths;
-9 level changes: `LevelChange`).
+9 level changes: `LevelChange`; 10 the desync digest: `Digest` and
+`DigestReply`).
 Change it whenever any message's encoding changes.
 
 ## The world (protocol 3, HM-29)
@@ -133,8 +136,7 @@ The rules behind it are in `docs/projects/P-1.md`, "Replication rules".
 - **One structure.** The host's `World` holds the map generation (`gen`),
   the load-time list of shared entities and every entity's version and
   state; a client's `Client::world()` is its copy of the host's. The routing
-  reads it, and so does the snapshot (HM-35); the desync digest (HM-40)
-  will.
+  reads it, and so do the snapshot (HM-35) and the desync digest (HM-40).
 - **Map generations.** `Host::new_map` (every map load, level change or
   reload) bumps `gen`, empties the world and sends `Map`; `Host::set_list`
   sends the host game's list in parts of 200 (`WorldList`). Every world
@@ -222,6 +224,37 @@ turn is its `count` in thousandths; a client's turn of one is a
 (HM-30) is its flags (closed: none; open: 2; opening: 2 + 128; closing:
 128; locked adds 4) and, once it has settled, `rest`: where it stopped. A
 qtransform is 18 bytes: position 3 x i32, angles 3 x i16.
+
+## The desync digest (protocol 10, HM-40)
+
+Games drift even with the host in charge: a lost or late message, map logic
+that ran in one game, a prop nudged by physics, something a script made or
+removed. So every 2 s (`digest::DIGEST_EVERY`) `Host::pump` sends everyone
+the digest of its world (`Digest`, reliable, so it comes after every state
+it covers): 32 hashes (`digest::BUCKETS`), each the sum of
+`digest::entity_hash(id, ver, state)` (FNV-1a over the id, version and whole
+state) of the entities whose id falls in that bucket (`id % 32`). A client
+gets it as `ClientEvent::Digest` once the host's list is complete there.
+
+The client's app works out its own: `digest::digest_with(world, differs)`
+over its copy of the host's world, where each entity its game shows
+otherwise than that state (the app reads the game back through the addon)
+adds a different hash. It answers with `Client::send_digest_reply(buckets,
+ids)`: the buckets that differ and the entities it found different. The
+host gets `HostEvent::Desync` and answers with `Host::repair_to(slot,
+buckets, ids)`: every state in those buckets again through the snapshot path
+(`snapshot_to` with `digest::ids_in`, versioned, so a missed state is made
+good and nothing newer is taken back) and each named entity as a `Restate`,
+which the client's game is put back to even when the version is not newer.
+A `Restate` of version 0 (an entity the host never changed) makes no entry
+in the client's copy, so the copies stay equal.
+
+`digest::unknown_goes(class, model)` says which entities a client's game
+made by itself (with no id) are removed there: enemies and physics objects,
+except break pieces and gibs; ragdolls, items, the player's own things and
+other classes stay. `digest::REPAIR_TRIES` (3) is the most repairs of one
+entity in a map. What the client's app compares and how it repairs is in
+`app/src/desync.rs` and `app/src/world.rs`.
 
 ## Level changes (protocol 9, HM-34)
 

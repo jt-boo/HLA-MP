@@ -17,7 +17,7 @@ use crate::world::{
 
 /// Session protocol version. A host refuses a hello carrying any other one.
 /// Bump it whenever the encoding of any message changes.
-pub const PROTOCOL: u16 = 9;
+pub const PROTOCOL: u16 = 10;
 
 /// Slots 0..MAX_PLAYERS. Slot 0 is always the host's own player.
 pub const MAX_PLAYERS: usize = 16;
@@ -46,6 +46,8 @@ const T_WRESTATE: u8 = 18;
 const T_WOWNMOTION: u8 = 19;
 const T_WHURT: u8 = 20;
 const T_LEVEL: u8 = 21;
+const T_WDIGEST: u8 = 22;
+const T_WDIGESTREPLY: u8 = 23;
 
 /// Most entities in one motion message, so it stays one unreliable packet
 /// under Steam's 1,200-byte limit (32 bytes each: id, epoch, transform,
@@ -55,6 +57,10 @@ pub const MAX_MOTION: usize = 32;
 /// Most entities in one part of the load-time list (each at most about 150
 /// bytes, so a part stays well under the transports' limits).
 pub const LIST_PART: usize = 200;
+
+/// Most entities one digest reply names (HM-40): 4 bytes each, so a reply
+/// stays well under the transports' limits.
+pub const MAX_REPAIR_IDS: usize = 200;
 
 /// A position (game units) and angles (degrees: pitch, yaw, roll).
 ///
@@ -207,6 +213,19 @@ pub enum Message {
         map: String,
         landmark: String,
         at: QTransform,
+    },
+    /// Host to everyone (reliable, so it comes after every state it
+    /// covers, HM-40): the digest of the host's world for `gen`, one hash
+    /// per bucket ([`crate::digest`]).
+    Digest { gen: u32, buckets: Vec<u64> },
+    /// Client to host (reliable, HM-40): the buckets where the client's
+    /// digest differs from the host's, and the entities its game shows
+    /// otherwise than the host's state. The host sends that client every
+    /// state in those buckets again, and each named entity as a restate.
+    DigestReply {
+        gen: u32,
+        buckets: Vec<u8>,
+        ids: Vec<u32>,
     },
 }
 
@@ -695,6 +714,29 @@ impl Message {
                 w.u32(*id);
                 w.i32(*amount);
             }
+            Message::Digest { gen, buckets } => {
+                w.u8(T_WDIGEST);
+                w.u32(*gen);
+                let b = &buckets[..buckets.len().min(255)];
+                w.u8(b.len() as u8);
+                for h in b {
+                    w.0.extend_from_slice(&h.to_le_bytes());
+                }
+            }
+            Message::DigestReply { gen, buckets, ids } => {
+                w.u8(T_WDIGESTREPLY);
+                w.u32(*gen);
+                let b = &buckets[..buckets.len().min(255)];
+                w.u8(b.len() as u8);
+                for x in b {
+                    w.u8(*x);
+                }
+                let ids = &ids[..ids.len().min(MAX_REPAIR_IDS)];
+                w.u16(ids.len() as u16);
+                for id in ids {
+                    w.u32(*id);
+                }
+            }
         }
         w.0
     }
@@ -875,6 +917,32 @@ impl Message {
                 landmark: r.str()?,
                 at: r.qt()?,
             },
+            T_WDIGEST => {
+                let gen = r.u32()?;
+                let n = r.u8()? as usize;
+                let mut buckets = Vec::with_capacity(n);
+                for _ in 0..n {
+                    let b = r.take(8)?;
+                    let mut a = [0u8; 8];
+                    a.copy_from_slice(b);
+                    buckets.push(u64::from_le_bytes(a));
+                }
+                Message::Digest { gen, buckets }
+            }
+            T_WDIGESTREPLY => {
+                let gen = r.u32()?;
+                let n = r.u8()? as usize;
+                let mut buckets = Vec::with_capacity(n);
+                for _ in 0..n {
+                    buckets.push(r.u8()?);
+                }
+                let n = r.u16()? as usize;
+                let mut ids = Vec::with_capacity(n.min(MAX_REPAIR_IDS));
+                for _ in 0..n {
+                    ids.push(r.u32()?);
+                }
+                Message::DigestReply { gen, buckets, ids }
+            }
             t => return Err(DecodeError::UnknownTag(t)),
         };
         if !r.0.is_empty() {
@@ -1115,6 +1183,17 @@ mod tests {
                 gen: 2,
                 id: 77,
                 amount: -5,
+            },
+            Message::Digest {
+                gen: 2,
+                buckets: (0..32u64)
+                    .map(|i| i.wrapping_mul(0x9e37_79b9_7f4a_7c15))
+                    .collect(),
+            },
+            Message::DigestReply {
+                gen: 2,
+                buckets: vec![0, 5, 31],
+                ids: vec![5, 37, 1_000_031],
             },
         ]
     }

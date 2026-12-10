@@ -74,6 +74,18 @@ console on a free local port. A run takes a few seconds and ends with every
   bye, peer ids not reused, strangers and stray messages ignored, lost
   unreliable packets, failed sessions), plus a full session (three players
   join, a pose is relayed, one leaves, the host goes away) over it.
+- The desync repair (HM-40): `net/src/digest.rs` (equal worlds give equal
+  digests in any order; a changed field, a missed version or an entity a
+  game shows otherwise marks exactly its bucket; what a client's game made
+  by itself goes or stays), `net/tests/world.rs` (the digest reaches every
+  client after the states it covers, a reply comes back to the host, and
+  the repair reaches the asking client only, under a bad network),
+  `app/src/desync.rs` (reading `WOBS` lines; doors, props, puzzles, buttons
+  and enemies compared with their slack) and `app/src/world.rs` (a changed
+  field found and repaired, a missed state asked for again, a lost prop
+  made again and an entity the host has gone removed, a door on its way
+  looked at again, three repairs at most, unknown entities removed or
+  kept).
 
 Also worth running before a commit:
 
@@ -438,6 +450,21 @@ What it does, over and over:
   when it differs from the host's state, so nothing echoes. The log says how
   many entities were listed and matched, and the host logs each client's
   match summary.
+- finds and repairs desyncs (HM-40, `app/src/desync.rs`): every 2 s the
+  host sends a digest of its world; a client's app then asks its addon how
+  every shared entity looks in its game (`hlamp_wobs`), compares that with
+  the host's state, and asks the host for the buckets that differ. The host
+  sends those states again and each named entity as a restate, and the
+  client puts its game back: a door opened or shut, a prop parked at the
+  host's rest, an entity the host has gone removed, a prop or enemy its game
+  lost made again. Enemies and physics objects its game made by itself are
+  removed (break pieces, ragdolls, items and its player's own things stay).
+  Each is logged with the entity, the field and both values (`desync #n:
+  ...`, `repaired entity ...`), and counted in the app's world stats
+  (`desyncs`, `repaired`, `revived`, `unknown_removed`, `unrepaired`; on the
+  host `repair_asks`, `repair_sent`). One entity is repaired at most 3 times
+  a map; one its game can't make again (logic, a door) is logged once and
+  left.
 - follows level changes, checkpoints and respawns (HM-34,
   `app/src/levels.rs`; the rules are in `docs/projects/P-1.md`, "Level
   changes, checkpoints and respawn"): when the host's game changes level
@@ -735,6 +762,18 @@ wheel opens must be at the same height. Classes a client removes at load
 client's own game removed after it joined (local drift its app logged, not
 the snapshot's doing; HM-44) are listed apart in the PASS line.
 
+**`--desync`** (HM-40; with `--world`, on a map with doors and props such
+as `a2_quarantine_entrance`) checks the desync repair. A prop is knocked to
+a rest in the host's game (`hlamp_wpush`), so the host's world says where it
+rests. Then, in the client's game and behind the sync's back
+(`hlamp_wdesync`: the addon reports nothing and puts nothing back by
+itself), a shut door is opened, that prop is moved 40 units, another prop is
+removed and a headcrab is made. Within 5 s the client's game must be back:
+the door shut as in the host's game, the prop within 1 unit of the host's
+rest, the removed prop made again, the headcrab removed, each counted in the
+client app's repairs; after 5 s more the client's copy of the host's world
+must equal the host's (no state left missing).
+
 **`hlamp-bot chapter`** (HM-36) is the chapter run: two games and two bots
 (four players) driven through a whole chapter from a route file, with the
 shared worlds compared after every step. It starts the games as `pair`
@@ -763,13 +802,16 @@ the flags the client has, every living enemy drawn by a puppet where the
 host's stands); what differs is looked at again twice, 3 s apart, before it
 counts. Each step prints one line: what it did, how many entities were
 compared and how many differ, the client's repairs during the step (drift
-put back and states restored, HM-41) and the requests the host applied or
-refused. Entities the client's own game removed (local drift its app logged,
-what HM-40's repair is for) are listed apart, and grouped by class and name
-at the end, so a group like HM-44's boards shows up by itself. A difference
-doesn't stop the run; it ends with a summary and PASS only if no step had
-one. The desync digest (HM-40) is not built yet, so the run compares the
-games directly rather than reporting digests. Takes `pair`'s `--bots`,
+put back and states restored, HM-41), the desync repair's work (HM-40:
+found, repaired, made again, and entities the client's game made by itself
+that were removed, with the repaired ones named) and the requests the host
+applied or refused. Entities the client's own game removed (local drift its
+app logged) are listed apart, and at the end every entity the desync repair
+put back and everything the client's game made by itself are grouped by
+class and name too, so a group like HM-44's boards shows up by itself. A
+difference doesn't stop the run; it ends with a summary and PASS only if no
+step had one. The run still compares the games directly (`hlamp_winfo`)
+rather than trusting the digests, which it checks. Takes `pair`'s `--bots`,
 `--setpos`, `--game-dir`, `--addon`, `--port`, `--show`, `--quiet`,
 `--keep-addon` and `--net`.
 

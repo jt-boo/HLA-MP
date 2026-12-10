@@ -376,6 +376,43 @@ pub fn restore_command(id: u32, state: &EntState) -> String {
     format!("{} force", set_args(id, state))
 }
 
+/// `hlamp_wobs [all]` (HM-40): the addon answers one `WOBS` line for each
+/// shared entity whose look changed since the last time (every one with
+/// `all`), a `WUNKNOWN` line for each entity of a shared class its game
+/// made that has no id, then `WOBSEND`.
+pub fn obs_command(all: bool) -> String {
+    if all {
+        "hlamp_wobs all".to_string()
+    } else {
+        "hlamp_wobs".to_string()
+    }
+}
+
+/// `hlamp_wrevive <id> [x y z pitch yaw roll]` (HM-40): our game lost a
+/// shared entity the host's still has; the addon makes it again (the class,
+/// model and name it had at load) at this transform (or where it last was)
+/// and gives it the host's id. Answers `WREVIVED id=<id> ok=<0|1>`.
+pub fn revive_command(id: u32, at: Option<&QTransform>) -> String {
+    match at {
+        Some(t) => format!("hlamp_wrevive {id} {}", transform_args(t)),
+        None => format!("hlamp_wrevive {id}"),
+    }
+}
+
+/// `hlamp_wpark <id> <x y z pitch yaw roll>` (HM-40): a prop our game has
+/// somewhere else than the host's rest is put there frozen, until the host
+/// moves it or our player comes near (a prop the host's game holds up, such
+/// as a nailed board, would otherwise fall again here).
+pub fn park_command(id: u32, rest: &QTransform) -> String {
+    format!("hlamp_wpark {id} {}", transform_args(rest))
+}
+
+/// `hlamp_wkill <index>` (HM-40): removes an entity our game made that the
+/// host's world doesn't have, by its entity index from `WUNKNOWN`.
+pub fn kill_command(index: u32) -> String {
+    format!("hlamp_wkill {index}")
+}
+
 /// Doors (HM-30): shared as state (open, closed, moving, locked, where they
 /// stopped), never by replaying their outputs.
 pub fn is_door(class: &str) -> bool {

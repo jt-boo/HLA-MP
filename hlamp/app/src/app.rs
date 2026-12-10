@@ -675,6 +675,38 @@ impl<T: Transport> App<T> {
                     "{n} physics props shared: whoever holds one moves it ({ev} game events watched)"
                 ));
             }
+            "WOBS" => {
+                if let Err(e) = self.world.obs_line(&t) {
+                    self.warn_once(format!("unreadable WOBS line: {e}"));
+                }
+            }
+            "WUNKNOWN" => {
+                let (cmd, say) = self.world.unknown(&t);
+                if let Some(line) = say {
+                    self.say(&line);
+                }
+                if let Some(cmd) = cmd {
+                    self.send(&cmd);
+                }
+            }
+            "WOBSEND" => {
+                let Session::Client(c) = &mut self.session else {
+                    return;
+                };
+                let found = self.world.obs_done(c.world());
+                if let Some((buckets, ids)) = found.reply {
+                    c.send_digest_reply(buckets, ids);
+                }
+                for line in found.say {
+                    self.say(&line);
+                }
+            }
+            "WREVIVED" if t.get("ok") == Some("0") => {
+                let id = t.get("id").unwrap_or("?").to_string();
+                self.say(&format!(
+                    "desync: could not make entity {id} again in our game"
+                ));
+            }
             "WSPAWNED" if t.get("ok") == Some("0") => {
                 let id = t.get("id").unwrap_or("?").to_string();
                 self.warn_once(format!("could not make the host's entity {id} here"));
@@ -1150,6 +1182,30 @@ impl<T: Transport> App<T> {
                     ));
                 }
             }
+            HostEvent::Desync { slot, buckets, ids } => {
+                let Session::Host(h) = &mut self.session else {
+                    return;
+                };
+                if let Some(n) = h.repair_to(slot, &buckets, &ids) {
+                    self.world.host_repaired(n);
+                    let named = if ids.is_empty() {
+                        String::new()
+                    } else {
+                        let shown: Vec<String> =
+                            ids.iter().take(8).map(|id| id.to_string()).collect();
+                        format!(
+                            "; its game shows {} entities otherwise ({}{})",
+                            ids.len(),
+                            shown.join(", "),
+                            if ids.len() > 8 { ", ..." } else { "" }
+                        )
+                    };
+                    self.say(&format!(
+                        "slot {slot}'s world differs from ours in {} bucket(s){named}: sent it {n} states again",
+                        buckets.len()
+                    ));
+                }
+            }
             HostEvent::Match { slot, report } => {
                 let mut line = format!(
                     "slot {slot} matched {} entities; {} of theirs and {} of ours left over, {} ties",
@@ -1216,8 +1272,28 @@ impl<T: Transport> App<T> {
                 let Session::Client(c) = &self.session else {
                     return;
                 };
+                if self.world.is_repairing(id) {
+                    // The host's answer to our desync repair (HM-40).
+                    let (cmds, say) = self.world.repair(c.world(), id, &state);
+                    if !say.is_empty() {
+                        self.say(&say);
+                    }
+                    self.send_all(&cmds);
+                    return;
+                }
                 let cmds = self.world.restated(c.world(), id, &state);
                 self.send_all(&cmds);
+            }
+            ClientEvent::Digest(buckets) => {
+                let Session::Client(c) = &self.session else {
+                    return;
+                };
+                if !matches!(self.state, GameState::Running(_)) || !self.in_host_map() {
+                    return;
+                }
+                if let Some(cmd) = self.world.host_digest(c.world(), &buckets) {
+                    self.send(&cmd);
+                }
             }
             ClientEvent::Motion { tick, list } => {
                 if let Session::Client(c) = &self.session {
@@ -1380,6 +1456,12 @@ impl<T: Transport> App<T> {
             }
         }
 
+        // HM-40: a look taken again before the next digest.
+        if matches!(self.session, Session::Client(_)) && self.in_host_map() {
+            if let Some(cmd) = self.world.recheck() {
+                self.send(&cmd);
+            }
+        }
         if matches!(self.state, GameState::Running(_))
             && (!self.dirty.is_empty() || self.world.has_props())
             && now >= self.next_flush

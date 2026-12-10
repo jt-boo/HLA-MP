@@ -7,6 +7,8 @@
 //! - [`world`]: the shared world between the addon and the session (HM-29):
 //!   lists and ids at map load, reports in, host states out, echoes
 //!   stopped.
+//! - [`desync`]: what our game really shows against the host's state, for
+//!   the desync repair (HM-40).
 //! - [`levels`]: level changes led by the host, checkpoints at the host's
 //!   autosaves, and players brought back instead of dying (HM-34).
 //! - [`setup`]: finding the game through Steam's library folders, installing
@@ -21,6 +23,7 @@
 
 pub mod app;
 pub mod cli;
+pub mod desync;
 pub mod launcher;
 pub mod levels;
 pub mod setup;

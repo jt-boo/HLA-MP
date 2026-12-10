@@ -105,6 +105,12 @@ problem. Both games are closed and the addon taken out afterwards.
                    breaks a breakable, kills an enemy and makes a zombie;
                    once the second game joins, every shared entity must be
                    the same in both games and every living enemy drawn
+  --desync         desync repair (HM-40; with --world, on a map with doors
+                   and props such as a2_quarantine_entrance): in the
+                   client's game a door is opened, a prop moved and one
+                   removed behind the sync's back and a headcrab made by
+                   console; within 5 s the repair puts each back (the lost
+                   prop made again) and removes the headcrab
   --bots N         bots that join afterwards (0 to 13, default 2)
   --map NAME       the map to load (default: a1_intro_world)
   --setpos CMD     the command that moves a player, before X Y Z
@@ -470,7 +476,7 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
             let mut value = |name: &str| it.next().ok_or(format!("{name} needs a value"));
             match arg.as_str() {
                 "--moves" | "--map" | "--world" | "--doors" | "--props" | "--enemies"
-                | "--levels" | "--late" | "--puzzles"
+                | "--levels" | "--late" | "--puzzles" | "--desync"
                     if chapter =>
                 {
                     return Err(format!("{arg} is for hlamp-bot pair, not chapter"))
@@ -494,6 +500,7 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
                 "--enemies" => opts.enemies = true,
                 "--levels" => opts.levels = true,
                 "--late" => opts.late = true,
+                "--desync" => opts.desync = true,
                 "--puzzles" => {
                     opts.puzzles = Some(match value("--puzzles")?.as_str() {
                         "client" => pair::Solver::Client,

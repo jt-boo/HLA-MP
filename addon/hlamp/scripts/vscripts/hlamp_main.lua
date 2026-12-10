@@ -799,6 +799,9 @@ local function freshWorld(role)
         byId = {},      -- id -> entity
         idOf = {},      -- entity -> id
         classOf = {},   -- id -> class
+        modelOf = {},   -- id -> model at load or spawn (HM-40: made again if lost)
+        nameOf = {},    -- id -> name at load or spawn
+        obsSent = {},   -- id -> the look last printed by hlamp_wobs (HM-40)
         known = {},     -- id -> {flags, hp}: the last state the host gave
         hp = {},        -- id -> last health seen
         pos = {},       -- id -> last transform reported or placed
@@ -887,6 +890,10 @@ local function assign(w, e, id)
     w.idOf[e] = id
     w.seen[e] = true
     w.classOf[id] = e:GetClassname()
+    local okM, model = pcall(function() return e:GetModelName() end)
+    w.modelOf[id] = (okM and model ~= nil and model ~= "") and model or nil
+    local okN, name = pcall(function() return e:GetName() end)
+    w.nameOf[id] = (okN and name ~= nil and name ~= "") and name or nil
     w.hp[id] = health(e)
     w.pos[id] = transformOf(e)
     -- A prop parented to something (a roller door's physbox) moves with
@@ -1687,7 +1694,9 @@ Convars:RegisterCommand("hlamp_wset", function(_, idText, flagsText, hpText, cou
     end
     w.replaying = true
     local ok, err = pcall(function()
-        if has(flags, WF_REMOVED) and not has(old.flags, WF_REMOVED) then
+        -- With force (HM-40's repair) an entity the host has gone is removed
+        -- even if this game was told so before and kept it.
+        if has(flags, WF_REMOVED) and (force or not has(old.flags, WF_REMOVED)) then
             w.gone[id] = true
             w.byId[id] = nil
             if w.npc[id] ~= nil then
@@ -1769,17 +1778,14 @@ Convars:RegisterCommand("hlamp_wmove", function(_, idText, x, y, z, p, yw, r, vx
     w.pos[id] = t
 end, "HLA-MP: place an entity where the host has it", 0)
 
--- hlamp_wspawn <id> <class> <model|-> <x y z pitch yaw roll> <name|->: makes
--- an entity the host's game made. Answers WSPAWNED id=<id> ok=<0|1>.
-Convars:RegisterCommand("hlamp_wspawn", function(_, idText, class, model, x, y, z, p, yw, r, name)
-    local w = W()
-    local id = tonumber(idText)
-    if id == nil or class == nil then
-        return
-    end
+-- Makes entity `id` of `class` here (the host's spawn, or HM-40's repair of
+-- one this game lost): its model and name when known, at transform t. A
+-- client's copy of an enemy sleeps, hidden, drawn by a puppet (HM-32).
+-- Returns the entity, or nil.
+local function spawnAs(w, id, class, model, t, name)
     local kv = {
-        origin = string.format("%s %s %s", x or 0, y or 0, z or 0),
-        angles = string.format("%s %s %s", p or 0, yw or 0, r or 0),
+        origin = string.format("%s %s %s", t[1] or 0, t[2] or 0, t[3] or 0),
+        angles = string.format("%s %s %s", t[4] or 0, t[5] or 0, t[6] or 0),
     }
     if model ~= nil and model ~= "-" then
         kv.model = model
@@ -1788,7 +1794,6 @@ Convars:RegisterCommand("hlamp_wspawn", function(_, idText, class, model, x, y, 
         kv.targetname = name
     end
     if w.role == "client" and S.kindOf ~= nil and S.kindOf(class) ~= nil then
-        -- The host's enemy (HM-32): asleep and hidden here, drawn by a puppet.
         kv.sleepstate = "3"
         kv.rendermode = "10"
     end
@@ -1798,8 +1803,23 @@ Convars:RegisterCommand("hlamp_wspawn", function(_, idText, class, model, x, y, 
     if ok and valid(e) then
         assign(w, e, id)
         w.known[id] = { flags = 0 }
+        return e
     end
-    emit("WSPAWNED", { { "id", id }, { "ok", (ok and valid(e)) and 1 or 0 } })
+    return nil
+end
+
+-- hlamp_wspawn <id> <class> <model|-> <x y z pitch yaw roll> <name|->: makes
+-- an entity the host's game made. Answers WSPAWNED id=<id> ok=<0|1>.
+Convars:RegisterCommand("hlamp_wspawn", function(_, idText, class, model, x, y, z, p, yw, r, name)
+    local w = W()
+    local id = tonumber(idText)
+    if id == nil or class == nil then
+        return
+    end
+    local t = { tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0,
+        tonumber(p) or 0, tonumber(yw) or 0, tonumber(r) or 0 }
+    local e = spawnAs(w, id, class, model, t, name)
+    emit("WSPAWNED", { { "id", id }, { "ok", valid(e) and 1 or 0 } })
 end, "HLA-MP: make an entity the host's game made", 0)
 
 -- hlamp_wdo <id> remove | fire <output> [slot] | damage <n> | progress
@@ -1925,6 +1945,189 @@ Convars:RegisterCommand("hlamp_winfo", function(_, idText)
         end)() or "-", 64 },
     })
 end, "HLA-MP: print what the addon knows of an entity", 0)
+
+---------------------------------------------------------------------------
+-- The desync repair (HM-40; docs/projects/P-1.md, "Finding and repairing
+-- desyncs"). When the host's digest comes, a client's app asks how every
+-- shared entity looks in this game now, read from the game, not from what
+-- the host said: there or gone, a door open, shut or on its way, a puzzle,
+-- a wheel's turn, a button's presses, where a prop rests. The app holds each
+-- look against the host's state and has what differs put back.
+
+-- One entity's look, as the WOBS fields.
+local function obsOf(w, id)
+    local e = w.byId[id]
+    if not valid(e) then
+        return { { "id", id }, { "ok", 0 } }
+    end
+    local d = w.door[id]
+    local door = "-"
+    if d ~= nil then
+        if (d.still or 0) < DOOR_STILL then
+            door = "m"
+        else
+            door = ((d.away or 0) > DOOR_AWAY) and "1" or "0"
+        end
+    end
+    local pz = w.puz and w.puz[id]
+    local pr = w.prop and w.prop[id]
+    local at = "none"
+    if pr ~= nil and pr.mode == "host" and not pr.held and not pr.riding then
+        at = fmt(transformOf(e))
+    end
+    return {
+        { "id", id },
+        { "ok", 1 },
+        { "door", door },
+        { "solved", pz and (pz.solved and 1 or 0) or "-" },
+        { "on", pz and (pz.on and 1 or 0) or "-" },
+        { "prog", (pz and pz.kind == "handle") and math.floor((pz.prog or 0) * 1000 + 0.5) or "-" },
+        { "count", w.press[id] and (w.count[id] or 0) or "-" },
+        { "at", at },
+    }
+end
+
+local function obsText(fields)
+    local parts = {}
+    for _, f in ipairs(fields) do
+        table.insert(parts, tostring(f[2]))
+    end
+    return table.concat(parts, " ")
+end
+
+-- hlamp_wobs [all]: one WOBS line per shared entity whose look changed
+-- since the last pass (every one with `all`), one WUNKNOWN line per entity
+-- of a shared class this game made that has no id (made by a script here;
+-- each is reported once), then WOBSEND count=<lines> unknown=<n>.
+Convars:RegisterCommand("hlamp_wobs", function(_, all)
+    local w = W()
+    if not w.ready then
+        return
+    end
+    local lines, unknown = 0, 0
+    for id, _ in pairs(w.classOf) do
+        local fields = obsOf(w, id)
+        local text = obsText(fields)
+        if all == "all" or w.obsSent[id] ~= text then
+            w.obsSent[id] = text
+            emit("WOBS", fields)
+            lines = lines + 1
+        end
+    end
+    if w.role == "client" then
+        local e = Entities:First()
+        while e ~= nil do
+            if not w.seen[e] then
+                w.seen[e] = true
+                if listable(e) and w.idOf[e] == nil then
+                    unknown = unknown + 1
+                    local name = e:GetName()
+                    local model = e:GetModelName()
+                    emit("WUNKNOWN", {
+                        { "i", e:GetEntityIndex() },
+                        { "class", e:GetClassname() },
+                        { "name", (name ~= nil and name ~= "") and name or "-", 128 },
+                        { "model", (model ~= nil and model ~= "") and model or "-", 160 },
+                        { "by", (S.byPlayer ~= nil and S.byPlayer(e)) and "player" or "world" },
+                    })
+                end
+            end
+            e = Entities:Next(e)
+        end
+    end
+    emit("WOBSEND", { { "count", lines }, { "unknown", unknown } })
+end, "HLA-MP: how the shared entities look in this game (desync repair)", 0)
+
+-- hlamp_wrevive <id> [x y z pitch yaw roll]: this game lost shared entity
+-- id that the host's still has; make it again (class, model and name it had
+-- here) at that transform, or where it last was, with the host's id.
+-- Answers WREVIVED id=<id> ok=<0|1>.
+Convars:RegisterCommand("hlamp_wrevive", function(_, idText, x, y, z, p, yw, r)
+    local w = W()
+    local id = tonumber(idText)
+    if id == nil then
+        return
+    end
+    if valid(w.byId[id]) then
+        emit("WREVIVED", { { "id", id }, { "ok", 1 }, { "why", "there" } })
+        return
+    end
+    local class = w.classOf[id]
+    local t = { tonumber(x), tonumber(y), tonumber(z), tonumber(p), tonumber(yw), tonumber(r) }
+    if t[6] == nil then
+        t = w.pos[id]
+    end
+    if class == nil or t == nil then
+        emit("WREVIVED", { { "id", id }, { "ok", 0 }, { "why", "unknown" } })
+        return
+    end
+    local e = spawnAs(w, id, class, w.modelOf[id], t, w.nameOf[id])
+    if valid(e) then
+        w.gone[id] = nil
+        w.obsSent[id] = nil
+    end
+    emit("WREVIVED", { { "id", id }, { "ok", valid(e) and 1 or 0 }, { "class", class } })
+end, "HLA-MP: make a shared entity this game lost again", 0)
+
+-- hlamp_wkill <index>: removes an entity this game made that the host's
+-- world doesn't have (from WUNKNOWN). Never one with an id.
+Convars:RegisterCommand("hlamp_wkill", function(_, indexText)
+    local w = W()
+    local i = tonumber(indexText)
+    local e = i and EntIndexToHScript(i)
+    if valid(e) and w.idOf[e] == nil then
+        UTIL_Remove(e)
+    end
+end, "HLA-MP: remove an entity the host's world doesn't have", 0)
+
+-- hlamp_wdesync <id> open | close | move <dx dy dz> | remove: changes a
+-- shared entity in this game behind the sync's back, for HM-40's check:
+-- the addon keeps quiet about it (no report, no put-back of its own), so
+-- only the desync repair can bring it back. hlamp_wdesync 0 spawn <class>
+-- <model> <x y z>: makes an entity of a shared class without an id.
+Convars:RegisterCommand("hlamp_wdesync", function(_, idText, what, a, b, c, d, f)
+    local w = W()
+    local id = tonumber(idText)
+    if what == "spawn" then
+        local ok, e = pcall(SpawnEntityFromTableSynchronous, a or "prop_physics", {
+            model = (b ~= nil and b ~= "-") and b or nil,
+            origin = string.format("%s %s %s", c or 0, d or 0, f or 0),
+        })
+        emit("WDESYNC", { { "id", 0 }, { "what", "spawn" }, { "ok", (ok and valid(e)) and 1 or 0 },
+            { "i", (ok and valid(e)) and e:GetEntityIndex() or "-" } })
+        return
+    end
+    local e = w.byId[id]
+    if not valid(e) then
+        emit("WDESYNC", { { "id", id or "-" }, { "what", what or "-" }, { "ok", 0 } })
+        return
+    end
+    local done = 1
+    if (what == "open" or what == "close") and w.door[id] ~= nil then
+        w.door[id].grace = Time() + 1e6 -- unseen by doorLook's reports
+        fire(e, "Unlock")
+        fire(e, what == "open" and "Open" or "Close")
+    elseif what == "move" then
+        local t = transformOf(e)
+        t = { t[1] + (tonumber(a) or 0), t[2] + (tonumber(b) or 0), t[3] + (tonumber(c) or 0), t[4], t[5], t[6] }
+        local pr = w.prop and w.prop[id]
+        if pr ~= nil then
+            -- Kept there, as if its own rest: propsLook leaves it.
+            S.setMotion(e, false)
+            pr.rest, pr.frozen, pr.parked, pr.fixes = t, true, true, REST_FIXES
+        end
+        e:SetAbsOrigin(Vector(t[1], t[2], t[3]))
+        e:SetAngles(t[4], t[5], t[6])
+        w.pos[id] = t
+    elseif what == "remove" then
+        w.gone[id] = true -- not reported: lost without a word
+        w.byId[id] = nil
+        UTIL_Remove(e)
+    else
+        done = 0
+    end
+    emit("WDESYNC", { { "id", id }, { "what", what or "-" }, { "ok", done } })
+end, "HLA-MP: change an entity here behind the sync's back (checks only)", 0)
 
 ---------------------------------------------------------------------------
 -- Who caused it (HM-41). The local player's things: the player, its HMD
@@ -2186,6 +2389,7 @@ local function setMotion(e, on)
         fire(e, on and "EnableMotion" or "DisableMotion")
     end
 end
+S.setMotion = setMotion
 
 -- Angles first, then the origin (HM-28: a prop released at its resting
 -- angles settles without a jump).
@@ -2699,6 +2903,35 @@ Convars:RegisterCommand("hlamp_wown", function(_, idText, mode, ...)
         emit("ERROR", { { "where", "wown" }, { "what", err } })
     end
 end, "HLA-MP: who simulates a prop, and where it rests", 0)
+
+-- hlamp_wpark <id> <x y z pitch yaw roll>: HM-40's repair of a prop that
+-- is somewhere else here than at the host's rest: frozen at the rest (as a
+-- prop that won't stay at the host's rest in this game is, propsLook) until
+-- the host moves it or our player comes near, so a prop the host's game
+-- holds up (a board nailed in place) doesn't fall again here.
+Convars:RegisterCommand("hlamp_wpark", function(_, idText, ...)
+    local w = W()
+    local id = tonumber(idText)
+    local p = w.prop and w.prop[id]
+    local e = w.byId[id]
+    local rest = sixNumbers({ ... }, 1)
+    if p == nil or not valid(e) or rest == nil or p.mode == "mine" then
+        return
+    end
+    w.replaying = true
+    pcall(function()
+        if p.riding then
+            unride(e, p)
+        end
+        setMotion(e, false)
+        setAt(e, rest)
+    end)
+    w.replaying = false
+    p.rest, p.frozen, p.parked, p.moving, p.held = rest, true, true, false, false
+    p.enableAt = nil
+    p.fixes, p.placedAt = REST_FIXES, Time()
+    w.pos[id] = rest
+end, "HLA-MP: keep a prop frozen at the host's rest (desync repair)", 0)
 
 -- hlamp_wride <id> <slot> <hand> <x y z pitch yaw roll> | <id> -: a prop
 -- held by another player rides that player's avatar hand (0 left, 1
