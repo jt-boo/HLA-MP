@@ -146,6 +146,49 @@ pub fn already_running() -> bool {
         .unwrap_or(false)
 }
 
+/// The script that closes a running copy's instance lock, in this repo.
+pub fn instance_lock_script() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("tools")
+        .join("close_instance_lock.py")
+}
+
+/// Lets a second copy of the game start: closes the instance lock
+/// (`hlvr_singleton_mutex`) inside the running copy `pid`, with
+/// `tools/close_instance_lock.py` (`docs/research/testing-without-vr.md`,
+/// "Two copies on one machine"). The game creates the lock early in its
+/// start, so this tries every half second until `timeout`. Python is `python`
+/// on the PATH, or `HLAMP_PYTHON`.
+pub fn close_instance_lock(pid: u32, timeout: Duration) -> io::Result<()> {
+    let python = std::env::var_os("HLAMP_PYTHON").unwrap_or_else(|| "python".into());
+    let script = instance_lock_script();
+    let end = Instant::now() + timeout;
+    loop {
+        let out = Command::new(&python)
+            .arg(&script)
+            .arg(pid.to_string())
+            .output()
+            .map_err(|e| io::Error::new(e.kind(), format!("could not run python: {e}")))?;
+        if out.status.success() {
+            return Ok(());
+        }
+        if Instant::now() >= end {
+            let said = String::from_utf8_lossy(&out.stdout).to_string()
+                + &String::from_utf8_lossy(&out.stderr);
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!(
+                    "the instance lock of process {pid} was not closed: {}",
+                    said.trim()
+                ),
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
 /// Joins arguments into one Windows command line, quoting as the C runtime
 /// expects (only arguments with spaces, tabs or quotes need it).
 pub fn command_line(exe: &Path, args: &[String]) -> String {

@@ -1,0 +1,776 @@
+//! The two-game check (HM-18): two real copies of the game on one PC, each
+//! with its own `hlamp` app, one hosting and one joining over the local
+//! transport. Each game must draw the other player where that player is.
+//!
+//! Without a headset the players can't move by themselves, so the check
+//! moves them with `setpos` over each game's console. The addon reports a
+//! player without VR as its eyes (`POSE` lines, no hands), so after a move,
+//! once both players stand still, the other game's dump must show that
+//! player's avatar head where its own game's `POSE` line says the eyes are
+//! (the HM-15 tolerances: [`check::POS_TOLERANCE`], [`check::ANG_TOLERANCE`]).
+//!
+//! Steps:
+//! 1. the host app gets the addon running in the map in the first game;
+//!    [`Options::join_after`] later the caller's `start_client` starts the
+//!    second game (closing the first one's instance lock) and its app,
+//!    which joins the session (one map load at a time);
+//! 2. the client app gets the addon running in the host's map;
+//! 3. each game draws the other player, at the place that player is;
+//! 4. [`Options::moves`] times, both players are moved (`setpos`) and each
+//!    game's avatar of the other must follow;
+//! 5. with [`Options::bots`] bots joined (2 by default), both games draw 3
+//!    others: the bots following their patterns, the other player where it
+//!    stands; the players move once more;
+//! 6. the bots leave (each game draws 1 other again), then the client leaves
+//!    (the host game draws none).
+//!
+//! The game takes one console client at a time and the app is it, so the
+//! check reads each game through its app ([`App::tap_console`]).
+
+use std::collections::BTreeMap;
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use hlamp_app::{App, ConsoleStats, ConsoleTap, GameState};
+use hlamp_check::check::{self, Failure, AVATAR_FAIL_ON};
+use hlamp_check::protocol::{self, Avatar, LocalPose};
+use hlamp_net::local::{LocalClient, LocalHost};
+use hlamp_net::Transport;
+
+use crate::bot::Bot;
+use crate::scenario::{best_match, FOLLOW_TOLERANCE, FOLLOW_WINDOW};
+
+/// How high the eyes are above the player's origin, which `setpos` sets.
+/// A move puts the origin this far below the eyes plus [`LIFT`], so the
+/// player drops onto the floor instead of into it.
+pub const EYE_HEIGHT: f32 = 64.0;
+pub const LIFT: f32 = 4.0;
+
+/// A player counts as standing still once its `POSE` has not changed (by
+/// more than [`check::part_error`] 0.05 units / 0.2 degrees) for this long.
+pub const STILL_FOR: Duration = Duration::from_millis(500);
+
+/// How many times a dump is taken again because the other player moved
+/// meanwhile (in watch mode the tester's mouse can turn a player).
+pub const MOVED_TRIES: usize = 5;
+
+/// How the check runs.
+#[derive(Clone, Debug)]
+pub struct Options {
+    /// The map the host loads with the addon (the client follows).
+    pub map: String,
+    /// Moves of both players before the bots join.
+    pub moves: usize,
+    /// How far (game units) each move takes a player: the host along x, the
+    /// client along y, back and forth.
+    pub step: f32,
+    /// Bots that join the host's session after the moves (0: none).
+    pub bots: usize,
+    /// Until both apps have the addon running in the map (game starts
+    /// included).
+    pub load: Duration,
+    /// For each answer: a dump, avatars appearing, players standing still.
+    pub reply: Duration,
+    /// How long the host's addon runs before the second game starts, and
+    /// both addons before avatars are checked (HM-22: models still loading
+    /// in the first moments after the addon starts).
+    pub join_after: Duration,
+    /// The command that moves a player, followed by ` X Y Z`. `setpos` is
+    /// a cheat: without `sv_cheats 1` the game ignores it without a word.
+    pub setpos: String,
+}
+
+impl Default for Options {
+    fn default() -> Options {
+        Options {
+            map: "a1_intro_world".into(),
+            moves: 3,
+            step: 32.0,
+            bots: 2,
+            load: Duration::from_secs(300),
+            reply: Duration::from_secs(15),
+            join_after: Duration::from_secs(2),
+            setpos: "sv_cheats 1;setpos".into(),
+        }
+    }
+}
+
+/// What the check saw.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Report {
+    /// Moves of both players (with bots or not).
+    pub moves: usize,
+    /// The shortest distance a move took a player.
+    pub shortest_move: f32,
+    /// The largest distance of a player's avatar (in the other game) from
+    /// where that player stood.
+    pub worst_player: f32,
+    /// Bots that joined, and the largest distance of a bot's avatar (in
+    /// either game) from its pattern.
+    pub bots: usize,
+    pub worst_bot: f32,
+    /// Lines from the games saying they dropped commands (fails the check).
+    pub dropped: u64,
+}
+
+impl Report {
+    pub fn describe(&self) -> String {
+        let mut s = format!(
+            "two games: each drew the other player within {:.2} units after {} moves \
+             (each at least {:.0} units)",
+            self.worst_player, self.moves, self.shortest_move
+        );
+        if self.bots > 0 {
+            s.push_str(&format!(
+                "; with {} bots both drew {} others, bots within {:.2} units of their patterns",
+                self.bots,
+                self.bots + 1,
+                self.worst_bot
+            ));
+        }
+        s.push_str(&format!("; {} commands dropped", self.dropped));
+        s
+    }
+}
+
+/// What the check needs from an app, whichever side of the session it is.
+pub trait Side {
+    fn step(&mut self, wait: Duration);
+    fn command(&mut self, cmd: &str);
+    fn state(&self) -> &GameState;
+    fn avatars(&self) -> &BTreeMap<u8, String>;
+    fn slot(&self) -> Option<u8>;
+    fn stats(&self) -> ConsoleStats;
+    fn tap_console(&mut self, tap: ConsoleTap);
+    fn shutdown(&mut self);
+}
+
+impl<T: Transport> Side for App<T> {
+    fn step(&mut self, wait: Duration) {
+        App::step(self, wait)
+    }
+    fn command(&mut self, cmd: &str) {
+        App::command(self, cmd)
+    }
+    fn state(&self) -> &GameState {
+        App::state(self)
+    }
+    fn avatars(&self) -> &BTreeMap<u8, String> {
+        App::avatars(self)
+    }
+    fn slot(&self) -> Option<u8> {
+        App::slot(self)
+    }
+    fn stats(&self) -> ConsoleStats {
+        App::stats(self)
+    }
+    fn tap_console(&mut self, tap: ConsoleTap) {
+        App::tap_console(self, tap)
+    }
+    fn shutdown(&mut self) {
+        App::shutdown(self)
+    }
+}
+
+fn fail(step: &'static str, reason: impl Into<String>) -> Failure {
+    Failure {
+        step,
+        reason: reason.into(),
+    }
+}
+
+/// One game and its app.
+struct Player<'a> {
+    label: &'static str,
+    app: &'a mut dyn Side,
+    lines: Arc<Mutex<Vec<String>>>,
+    /// The newest `POSE` line, and when it last changed.
+    pose: Option<LocalPose>,
+    changed: Instant,
+    /// Tagged lines other than `POSE`, for [`Rig::dump`].
+    inbox: Vec<String>,
+    /// The game's other lines since the last move, quoted when it fails.
+    said: Vec<String>,
+}
+
+impl<'a> Player<'a> {
+    fn new(label: &'static str, app: &'a mut dyn Side) -> Player<'a> {
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let tap = lines.clone();
+        app.tap_console(Box::new(move |l: &str| {
+            tap.lock().unwrap().push(l.to_string())
+        }));
+        Player {
+            label,
+            app,
+            lines,
+            pose: None,
+            changed: Instant::now(),
+            inbox: Vec::new(),
+            said: Vec::new(),
+        }
+    }
+
+    fn running(&self, map: &str) -> bool {
+        *self.app.state() == GameState::Running(map.to_string())
+    }
+}
+
+struct Rig<'a> {
+    players: Vec<Player<'a>>,
+    host_addr: SocketAddr,
+    bots: Vec<Bot<LocalClient>>,
+    progress: &'a mut dyn FnMut(&str),
+    alive: &'a mut dyn FnMut() -> bool,
+}
+
+impl Rig<'_> {
+    fn say(&mut self, text: &str) {
+        (self.progress)(text)
+    }
+
+    /// One round: every app and bot, and the games' output. Fails on a Lua
+    /// error, a model that isn't loaded, a bot that lost the host, or a game
+    /// closing.
+    fn once(&mut self, step: &'static str) -> Result<(), Failure> {
+        let now = Instant::now();
+        for p in &mut self.players {
+            p.app.step(Duration::from_millis(1));
+            let lines = std::mem::take(&mut *p.lines.lock().unwrap());
+            for line in lines {
+                if AVATAR_FAIL_ON
+                    .iter()
+                    .filter(|f| !f.starts_with("Command"))
+                    .any(|f| line.contains(f))
+                {
+                    return Err(fail(step, format!("the {} said: {}", p.label, line.trim())));
+                }
+                let Some(t) = protocol::parse(&line) else {
+                    if p.said.len() < 20 && !line.trim().is_empty() {
+                        p.said.push(line.trim().to_string());
+                    }
+                    continue;
+                };
+                if t.is("POSE") {
+                    let lp = LocalPose::from_tagged(&t).map_err(|e| fail(step, e))?;
+                    let moved = p.pose.map_or(true, |old| {
+                        check::part_error(Some(&old.pose.head), Some(&lp.pose.head))
+                            .map_or(true, |(d, a)| d > 0.05 || a > 0.2)
+                    });
+                    if moved {
+                        p.changed = now;
+                    }
+                    p.pose = Some(lp);
+                } else {
+                    p.inbox.push(line);
+                }
+            }
+        }
+        let mut said = Vec::new();
+        for b in &mut self.bots {
+            said.extend(b.step(Duration::ZERO, now));
+            if let Some(why) = b.ended() {
+                return Err(fail(step, format!("{}: {why}", b.name())));
+            }
+        }
+        for line in said {
+            self.say(&line);
+        }
+        if !(self.alive)() {
+            return Err(fail(step, "a game closed"));
+        }
+        Ok(())
+    }
+
+    fn run(&mut self, step: &'static str, time: Duration) -> Result<(), Failure> {
+        let until = Instant::now() + time;
+        loop {
+            self.once(step)?;
+            if Instant::now() >= until {
+                return Ok(());
+            }
+        }
+    }
+
+    fn until(
+        &mut self,
+        step: &'static str,
+        timeout: Duration,
+        why: &dyn Fn(&Rig) -> String,
+        done: &dyn Fn(&Rig) -> bool,
+    ) -> Result<(), Failure> {
+        let until = Instant::now() + timeout;
+        while !done(self) {
+            if Instant::now() >= until {
+                return Err(fail(step, why(self)));
+            }
+            self.once(step)?;
+        }
+        Ok(())
+    }
+
+    /// The slots each game should draw: every other player.
+    fn expected(&self, i: usize) -> Vec<u8> {
+        let mut want: Vec<u8> = (0..self.players.len())
+            .filter(|j| *j != i)
+            .filter_map(|j| self.players[j].app.slot())
+            .chain(self.bots.iter().filter_map(|b| b.slot()))
+            .collect();
+        want.sort_unstable();
+        want
+    }
+
+    fn drawn(&self, i: usize) -> Vec<u8> {
+        self.players[i].app.avatars().keys().copied().collect()
+    }
+
+    /// Waits until each app draws exactly the other players.
+    fn until_drawn(&mut self, step: &'static str, timeout: Duration) -> Result<(), Failure> {
+        self.until(
+            step,
+            timeout,
+            &|r| {
+                let parts: Vec<String> = (0..r.players.len())
+                    .map(|i| {
+                        format!(
+                            "the {} draws slots {:?}, expected {:?}",
+                            r.players[i].label,
+                            r.drawn(i),
+                            r.expected(i)
+                        )
+                    })
+                    .collect();
+                parts.join("; ")
+            },
+            &|r| {
+                r.players.iter().all(|p| p.app.slot().is_some())
+                    && r.bots.iter().all(|b| b.is_playing() && b.slot().is_some())
+                    && (0..r.players.len()).all(|i| r.drawn(i) == r.expected(i))
+            },
+        )
+    }
+
+    /// Waits until both players' `POSE` lines have stood still for
+    /// [`STILL_FOR`].
+    fn until_still(&mut self, step: &'static str, timeout: Duration) -> Result<(), Failure> {
+        self.until(
+            step,
+            timeout,
+            &|r| {
+                let moving: Vec<&str> = r
+                    .players
+                    .iter()
+                    .filter(|p| p.pose.is_none() || p.changed.elapsed() < STILL_FOR)
+                    .map(|p| p.label)
+                    .collect();
+                format!("the players in {moving:?} did not stand still (or printed no POSE)")
+            },
+            &|r| {
+                r.players
+                    .iter()
+                    .all(|p| p.pose.is_some() && p.changed.elapsed() >= STILL_FOR)
+            },
+        )
+    }
+
+    /// Sends `hlamp_dump` to game `i` and reads its answer. Returns the
+    /// avatars, when it was sent and when the answer was read.
+    fn dump(
+        &mut self,
+        i: usize,
+        step: &'static str,
+        timeout: Duration,
+    ) -> Result<(Vec<Avatar>, Instant, Instant), Failure> {
+        self.players[i].inbox.clear();
+        let sent = Instant::now();
+        self.players[i].app.command("hlamp_dump");
+        let until = sent + timeout;
+        let mut avatars = Vec::new();
+        loop {
+            self.once(step)?;
+            for line in std::mem::take(&mut self.players[i].inbox) {
+                let Some(t) = protocol::parse(&line) else {
+                    continue;
+                };
+                if t.is("AVATAR") {
+                    avatars.push(Avatar::from_tagged(&t).map_err(|e| fail(step, e))?);
+                } else if t.is("DUMP") {
+                    let count: usize = t
+                        .get("count")
+                        .and_then(|c| c.parse().ok())
+                        .unwrap_or(usize::MAX);
+                    if count != avatars.len() {
+                        return Err(fail(
+                            step,
+                            format!(
+                                "the {} says {count} avatars but {} AVATAR lines came",
+                                self.players[i].label,
+                                avatars.len()
+                            ),
+                        ));
+                    }
+                    return Ok((avatars, sent, Instant::now()));
+                }
+            }
+            if Instant::now() >= until {
+                return Err(fail(
+                    step,
+                    format!("no answer to hlamp_dump from the {}", self.players[i].label),
+                ));
+            }
+        }
+    }
+
+    /// Dumps both games; each must draw exactly the other players, the
+    /// other real player where its `POSE` says it stands, and each bot near
+    /// its pattern. Returns (worst player distance, worst bot distance).
+    fn check_drawn(
+        &mut self,
+        step: &'static str,
+        timeout: Duration,
+    ) -> Result<(f32, f32), Failure> {
+        let (mut worst_player, mut worst_bot) = (0.0f32, 0.0f32);
+        let mut i = 0;
+        let mut tries = 0;
+        while i < self.players.len() {
+            // The other players' avatars must have settled where they stand.
+            if self
+                .players
+                .iter()
+                .enumerate()
+                .any(|(j, p)| j != i && p.changed.elapsed() < STILL_FOR + check::SETTLE)
+            {
+                self.until_still(step, timeout)?;
+                self.run(step, check::SETTLE)?;
+            }
+            let (avatars, sent, got) = self.dump(i, step, timeout)?;
+            let label = self.players[i].label;
+            // In watch mode a player can turn (mouse over the window): then
+            // the avatar is still on its way, so wait and dump again.
+            let moved = self
+                .players
+                .iter()
+                .enumerate()
+                .find(|(j, p)| *j != i && p.changed > sent - check::SETTLE)
+                .map(|(_, p)| p.label);
+            if let Some(who) = moved {
+                tries += 1;
+                if tries > MOVED_TRIES {
+                    return Err(fail(
+                        step,
+                        format!("the {who} player kept moving during {MOVED_TRIES} dumps"),
+                    ));
+                }
+                self.say(&format!(
+                    "the {who} player moved during the {label} dump; checking again once it stands still"
+                ));
+                continue;
+            }
+            let mut slots: Vec<u8> = avatars.iter().map(|a| a.slot).collect();
+            slots.sort_unstable();
+            if slots != self.expected(i) {
+                return Err(fail(
+                    step,
+                    format!(
+                        "the {label} dump has slots {slots:?}, expected {:?}",
+                        self.expected(i)
+                    ),
+                ));
+            }
+            if let Some(a) = avatars.iter().find(|a| !a.ok) {
+                return Err(fail(
+                    step,
+                    format!("in the {label}, slot {} lost some of its props", a.slot),
+                ));
+            }
+            for j in (0..self.players.len()).filter(|j| *j != i) {
+                let other = &self.players[j];
+                let slot = other.app.slot().expect("checked by the caller");
+                let want = other
+                    .pose
+                    .ok_or_else(|| fail(step, format!("the {} printed no POSE", other.label)))?;
+                let a = avatars
+                    .iter()
+                    .find(|a| a.slot == slot)
+                    .expect("slots match");
+                let d = check::compare(&want.pose, a).map_err(|e| {
+                    fail(
+                        step,
+                        format!("the {label} draws the {} player off: {e}", other.label),
+                    )
+                })?;
+                worst_player = worst_player.max(d);
+            }
+            for b in &self.bots {
+                let slot = b.slot().expect("joined");
+                let a = avatars
+                    .iter()
+                    .find(|a| a.slot == slot)
+                    .expect("slots match");
+                let pose = hlamp_net::Pose {
+                    seq: 0,
+                    head: a.head.ok_or_else(|| {
+                        fail(step, format!("in the {label}, slot {slot} has no pose yet"))
+                    })?,
+                    left: a.left,
+                    right: a.right,
+                };
+                let (best, _) = best_match(b, &pose, sent - FOLLOW_WINDOW, got);
+                if best > FOLLOW_TOLERANCE {
+                    return Err(fail(
+                        step,
+                        format!(
+                            "in the {label}, slot {slot} ({}) is {best:.2} units from its bot's \
+                             pattern at best (head drawn at {})",
+                            b.name(),
+                            protocol::format_transform(a.head.as_ref())
+                        ),
+                    ));
+                }
+                worst_bot = worst_bot.max(best);
+            }
+            i += 1;
+        }
+        Ok((worst_player, worst_bot))
+    }
+
+    /// Moves both players (`setpos`), waits until they stand still and the
+    /// avatars settle, and checks both games. Returns (shortest move,
+    /// worst player distance, worst bot distance).
+    fn move_players(&mut self, n: usize, opts: &Options) -> Result<(f32, f32, f32), Failure> {
+        let step = "move";
+        let sign = if n % 2 == 0 { 1.0 } else { -1.0 };
+        let before: Vec<LocalPose> = self
+            .players
+            .iter()
+            .map(|p| p.pose.expect("still before a move"))
+            .collect();
+        for (i, p) in self.players.iter_mut().enumerate() {
+            p.said.clear();
+            let eye = before[i].pose.head.pos;
+            let (dx, dy) = if i == 0 {
+                (sign * opts.step, 0.0)
+            } else {
+                (0.0, sign * opts.step)
+            };
+            p.app.command(&format!(
+                "{} {:.2} {:.2} {:.2}",
+                opts.setpos,
+                eye[0] + dx,
+                eye[1] + dy,
+                eye[2] - EYE_HEIGHT + LIFT
+            ));
+        }
+        self.run(step, Duration::from_millis(300))?;
+        self.until_still(step, opts.reply)?;
+        let mut shortest = f32::INFINITY;
+        for (i, p) in self.players.iter().enumerate() {
+            let now = p.pose.expect("still").pose.head.pos;
+            let d = (0..3)
+                .map(|k| (now[k] - before[i].pose.head.pos[k]).powi(2))
+                .sum::<f32>()
+                .sqrt();
+            if d < opts.step / 2.0 {
+                return Err(fail(
+                    step,
+                    format!(
+                        "`{}` moved the {} player only {d:.2} units (asked for {:.0}); \
+                         the game said: {:?}",
+                        opts.setpos, p.label, opts.step, p.said
+                    ),
+                ));
+            }
+            shortest = shortest.min(d);
+        }
+        self.run(step, check::SETTLE)?;
+        let (wp, wb) = self.check_drawn(step, opts.reply)?;
+        let heads: Vec<String> = self
+            .players
+            .iter()
+            .map(|p| {
+                format!(
+                    "{} at {}",
+                    p.label,
+                    protocol::format_transform(p.pose.map(|lp| lp.pose.head).as_ref())
+                )
+            })
+            .collect();
+        self.say(&format!(
+            "move {}: {}; each game draws the other player within {wp:.2} units",
+            n + 1,
+            heads.join(", ")
+        ));
+        Ok((shortest, wp, wb))
+    }
+}
+
+/// Runs the check. `host` is the host's app (its console on the first game,
+/// hosting on `host_addr`). Once that game runs the addon in the map,
+/// `start_client` is called to start the second game and return its app,
+/// joined to `host_addr`; it is kept in `client` so the caller can close
+/// that game afterwards. `progress` gets a line per step; `alive` says
+/// whether both games still run.
+#[allow(clippy::too_many_arguments)]
+pub fn run<'a>(
+    host: &'a mut App<LocalHost>,
+    host_addr: SocketAddr,
+    client: &'a mut Option<App<LocalClient>>,
+    start_client: &mut dyn FnMut() -> Result<App<LocalClient>, String>,
+    opts: &Options,
+    progress: &'a mut dyn FnMut(&str),
+    alive: &'a mut dyn FnMut() -> bool,
+) -> Result<Report, Failure> {
+    let mut rig = Rig {
+        players: vec![Player::new("host game", host)],
+        host_addr,
+        bots: Vec::new(),
+        progress,
+        alive,
+    };
+
+    // 1. The host's game runs the addon in the map, then the second game
+    // and its app start. One map load at a time, and the host adds the
+    // client's avatar well after its addon started (HM-22).
+    let map = opts.map.clone();
+    rig.until(
+        "load the map",
+        opts.load,
+        &|r| {
+            format!(
+                "the host app did not get the addon running in {} (it is {:?})",
+                map,
+                r.players[0].app.state()
+            )
+        },
+        &|r| r.players[0].running(&map),
+    )?;
+    rig.run("load the map", opts.join_after)?;
+    rig.say(&format!(
+        "the host game runs the addon in {}; starting the second game",
+        opts.map
+    ));
+    let app = start_client().map_err(|e| fail("start the games", e))?;
+    let app: &'a mut App<LocalClient> = client.insert(app);
+    rig.players.push(Player::new("client game", app));
+
+    // 2. The second game loads the host's map with the addon.
+    rig.until(
+        "load the map",
+        opts.load,
+        &|r| {
+            let s: Vec<String> = r
+                .players
+                .iter()
+                .map(|p| format!("the {} is {:?}", p.label, p.app.state()))
+                .collect();
+            format!(
+                "the addon is not running in {} in both games: {}",
+                map,
+                s.join(", ")
+            )
+        },
+        &|r| r.players.iter().all(|p| p.running(&map)),
+    )?;
+    let slot = rig.players[1].app.slot().unwrap_or(0);
+    rig.say(&format!(
+        "both games run the addon in {}; the client has slot {slot}",
+        opts.map
+    ));
+    rig.run("load the map", opts.join_after)?;
+
+    // 3. Each game draws the other player where it stands.
+    rig.until_drawn("see each other", opts.reply)?;
+    rig.until_still("see each other", opts.reply)?;
+    rig.run("see each other", check::SETTLE)?;
+    let (mut worst_player, _) = rig.check_drawn("see each other", opts.reply)?;
+    rig.say(&format!(
+        "each game draws the other player where it stands (within {worst_player:.2} units)"
+    ));
+
+    // 4. Both players move; each game's avatar of the other follows.
+    let mut shortest = f32::INFINITY;
+    let mut moves = 0;
+    for n in 0..opts.moves {
+        let (s, wp, _) = rig.move_players(n, opts)?;
+        shortest = shortest.min(s);
+        worst_player = worst_player.max(wp);
+        moves += 1;
+    }
+
+    // 5. Bots join the host: both games draw every other player.
+    let mut worst_bot = 0.0f32;
+    if opts.bots > 0 {
+        for k in 1..=opts.bots {
+            let name = format!("bot_{k}");
+            let t = LocalClient::connect(rig.host_addr)
+                .map_err(|e| fail("bots join", format!("{name} can't reach the host: {e}")))?;
+            rig.bots.push(Bot::new(t, &name, None));
+        }
+        rig.say(&format!("{} bots joining the host", opts.bots));
+        rig.until_drawn("bots join", opts.reply)?;
+        rig.run("bots join", Duration::from_secs(1))?;
+        for _ in 0..2 {
+            let (wp, wb) = rig.check_drawn("bots join", opts.reply)?;
+            worst_player = worst_player.max(wp);
+            worst_bot = worst_bot.max(wb);
+            rig.run("bots join", Duration::from_secs(1))?;
+        }
+        rig.say(&format!(
+            "both games draw {} others: the bots within {worst_bot:.2} units of their patterns",
+            opts.bots + 1
+        ));
+        let (s, wp, wb) = rig.move_players(moves, opts)?;
+        shortest = shortest.min(s);
+        worst_player = worst_player.max(wp);
+        worst_bot = worst_bot.max(wb);
+        moves += 1;
+
+        for b in &mut rig.bots {
+            b.leave();
+        }
+        let gone = std::mem::take(&mut rig.bots);
+        rig.until_drawn("bots leave", opts.reply)?;
+        rig.run("bots leave", Duration::from_millis(300))?;
+        rig.check_drawn("bots leave", opts.reply)?;
+        rig.say(&format!(
+            "the {} bots left; each game draws only the other player",
+            gone.len()
+        ));
+    }
+
+    // 6. The client leaves; the host game draws nobody.
+    rig.players[1].app.shutdown();
+    rig.until(
+        "client leaves",
+        opts.reply,
+        &|r| format!("the host app still draws slots {:?}", r.drawn(0)),
+        &|r| r.players[0].app.avatars().is_empty(),
+    )?;
+    rig.run("client leaves", Duration::from_millis(300))?;
+    let (left, _, _) = rig.dump(0, "client leaves", opts.reply)?;
+    if !left.is_empty() {
+        let slots: Vec<u8> = left.iter().map(|a| a.slot).collect();
+        return Err(fail(
+            "client leaves",
+            format!("after the client left the host game still draws slots {slots:?}"),
+        ));
+    }
+    rig.say("the client left and the host game draws nobody");
+
+    let dropped: u64 = rig.players.iter().map(|p| p.app.stats().dropped).sum();
+    if dropped > 0 {
+        return Err(fail(
+            "console",
+            format!("the games dropped commands {dropped} time(s)"),
+        ));
+    }
+    Ok(Report {
+        moves,
+        shortest_move: if shortest.is_finite() { shortest } else { 0.0 },
+        worst_player,
+        bots: opts.bots,
+        worst_bot,
+        dropped,
+    })
+}

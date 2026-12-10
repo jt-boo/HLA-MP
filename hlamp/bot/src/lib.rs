@@ -8,10 +8,13 @@
 //! - [`scenario`]: the one-game check: the `hlamp` app hosts for a real game,
 //!   bots join in stages (up to 10 players) and the addon's dump must show
 //!   every avatar following its bot.
+//! - [`pair`]: the two-game check: two real copies of the game on one PC,
+//!   host and client, each drawing the other player (and bots).
 //!
 //! See `hlamp/README.md`, "Bots".
 
 pub mod bot;
+pub mod pair;
 pub mod pattern;
 pub mod scenario;
 

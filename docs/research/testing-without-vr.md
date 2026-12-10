@@ -95,7 +95,13 @@ Player <name> has joined the game
 - **Same Steam account in both copies:** Steam let both initialise as the same
   user. Whether two copies can then join each other's game (and whether Steam
   networking between two copies of the same account works) is not answered
-  here; that is for the networking tickets. For a real two-account test
+  here; that is for the networking tickets. **Answered later:** over the
+  local transport, yes (HM-18, `hlamp-bot pair`: each copy draws the other
+  player). Over Steam, one account can't connect two processes (HM-14).
+- **Moving a player without VR:** `setpos X Y Z` (sets the origin; the eyes
+  are 64 units above it) is a cheat command. Without `sv_cheats 1` the game
+  ignores it and prints nothing; with `sv_cheats 1;setpos X Y Z` it works
+  (HM-18). For a real two-account test
   (milestone gates) a second Steam account that owns the game would be needed
   (for example a friend's, as the plan already says). No account was created
   or used.

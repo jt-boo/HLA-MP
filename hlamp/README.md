@@ -12,7 +12,7 @@ It is a cargo workspace. So far it has:
 | `net` (`hlamp-net`) | The players' session: the session protocol (hello with versions, slots for up to 16 players, poses, join and leave, map), the `Transport` trait the session talks to, a local transport over loopback sockets for many players on one PC, and the host that relays poses. No Steam code. See `net/README.md`. |
 | `steam` (`hlamp-steam`) | The session over Steam: a `Transport` over Steam Networking Messages (relays, no port forwarding), friends-only lobbies with the session version and host in their data, short join codes, Steam invites, and `hlamp-steam-try` to try it under a real account. The Steam parts are behind the cargo feature `steam`, so `cargo test` needs no Steam. See `steam/README.md`. |
 | `app` (`hlamp`) | The app players run (no window yet): it connects the local game's console to a session, sends this player's head and hands, draws everyone else as avatars, and makes a joining player's game load the host's map with the addon. See "Running the app" below. |
-| `bot` (`hlamp-bot`) | Fake players: `hlamp-bot join` adds 1 to 15 bots to a session, each moving its head and hands in a scripted pattern (circle, wave, walk); `hlamp-bot check` starts one quiet game, hosts for it with the app, adds bots up to 10 players and checks every avatar follows its bot. See "Bots" below. |
+| `bot` (`hlamp-bot`) | Fake players: `hlamp-bot join` adds 1 to 15 bots to a session, each moving its head and hands in a scripted pattern (circle, wave, walk); `hlamp-bot check` starts one game, hosts for it with the app, adds bots up to 10 players and checks every avatar follows its bot; `hlamp-bot pair` starts two copies of the game, one hosting and one joining, and checks each draws the other player. See "Bots" below. |
 
 ## Setting up
 
@@ -319,6 +319,7 @@ tested with one game and one Steam account.
 ```
 cargo run --release -p hlamp-bot -- join 127.0.0.1:27100 --count 3
 cargo run --release -p hlamp-bot -- check
+cargo run --release -p hlamp-bot -- pair
 ```
 
 **`hlamp-bot join [ADDR]`** connects bots to a session (default
@@ -342,9 +343,10 @@ all under 80 units a second:
   bob and swinging hands (side steps, because turning on the spot would
   swing the hands faster than an avatar can follow).
 
-**`hlamp-bot check`** is the one-game check. It starts the game quietly (no
-window, no sound, never the keyboard focus, as `hlamp-check` in quiet mode,
-whatever mode is saved; `--show` shows it), copies the addon in, hosts a
+**`hlamp-bot check`** is the one-game check. It starts the game in the
+saved mode, as `hlamp-check` does (quiet: no window, no sound, never the
+keyboard focus; watch: a window; `--show` and `--quiet` pick for one run),
+copies the addon in, hosts a
 session for it with the `hlamp` app (which loads the map with the addon),
 then for each stage (default `--bots 1,9`: 2 players, then 10):
 1. the bots join; each gets a slot, the app draws its avatar, and each must
@@ -371,8 +373,53 @@ units of their last pose; with 10 players the app wrote about 65 `hlamp_pose`
 commands a second in 22 packets a second, and the game dropped none. The
 app writes 22 updates a second rather than 30 (HM-23).
 
+**`hlamp-bot pair`** is the two-game check: two real copies of the game on
+one PC see each other. It copies the addon in once (both copies share it)
+and starts the host's game in the saved mode (watch mode puts the two
+windows side by side, sound from the first only). The host's `hlamp` app
+loads the map with the addon; 2 seconds after the addon starts, the tool
+closes the first game's instance lock (`tools/close_instance_lock.py`, so
+Python must be on the PATH, or named by `HLAMP_PYTHON`) and starts the
+second game on the next VConsole port, with a second app that joins the
+host's session over the local transport. One map load at a time, and the
+host adds the client's avatar well after its addon started (HM-22). Then:
+1. the client app loads the host's map with the addon;
+2. each game must draw the other player where it stands: without a headset
+   the addon reports a player as its eyes and no hands, so the other game's
+   `hlamp_dump` must show that avatar's head at the eyes the player's own
+   `POSE` line gives (0.5 units, 1 degree, once both stand still);
+3. three times, both players are moved 32 units with `setpos` over their own
+   consoles (the host along x, the client along y, back and forth), and each
+   game's avatar of the other must follow. `setpos` is a cheat: without
+   `sv_cheats 1` the game ignores it without a word, so the command sent is
+   `sv_cheats 1;setpos X Y Z` (`--setpos CMD` changes the part before X Y Z);
+4. 2 bots join the host (`--bots N`, 0 for none): both games must draw 3
+   others, the bots within 4 units of their patterns and the other player
+   where it stands; the players move once more;
+5. the bots leave (each game draws 1 other again), then the client leaves
+   (the host game draws nobody).
+
+If a player turns during a dump (in watch mode the tester's mouse can reach
+the windows), the dump is taken again once it stands still, up to 5 times.
+Both games are then closed, the addon taken out, and the tool checks that no
+copy of the game is left and the addon folder is gone. It prints PASS or
+FAIL; exit code 0, 1, or 2 for a setup problem. Other options: `--moves N`
+(default 3), `--map`, `--game-dir`, `--addon`, `--port N` (the host's; the
+client's is N+1), `--show`, `--quiet`, `--keep-addon`.
+
+What it measured (HM-18, release build, about 56 seconds a run, one run
+quiet and one in watch mode): each game drew the other player within 0.00
+units after 4 moves of 32 units, both games drew the 2 bots within 0.13 to
+0.25 units of their patterns, and neither game dropped a command:
+
+```
+PASS: two games: each drew the other player within 0.00 units after 4 moves (each at least 32 units); with 2 bots both drew 3 others, bots within 0.25 units of their patterns; 0 commands dropped; both games closed and the addon removed (56s in all)
+```
+
 `cargo test -p hlamp-bot` covers the patterns, bots in a session (poses,
-the host player's pose, freezing) and the check itself against a fake game.
+the host player's pose, freezing), and both checks against fake games
+(`bot/tests/common`: a fake console that plays the addon and takes
+`setpos`).
 
 ## License
 
