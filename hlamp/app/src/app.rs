@@ -86,6 +86,23 @@ impl Config {
     }
 }
 
+/// What the app has written to the game's console, and what the game
+/// dropped, since the app started (or since [`App::reset_stats`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ConsoleStats {
+    /// Console packets sent (one per write; a pose update is one packet).
+    pub packets: u64,
+    /// Commands in them (a packet carries several, joined with `;`).
+    pub commands: u64,
+    /// Lines from the game saying it dropped commands ("Command buffer
+    /// full", "Command too long").
+    pub dropped: u64,
+}
+
+/// Called with every console line the game prints while the app runs (not
+/// the buffered ones from before it connected).
+pub type ConsoleTap = Box<dyn FnMut(&str) + Send>;
+
 /// What the app knows about the local game.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GameState {
@@ -139,6 +156,8 @@ pub struct App<T: Transport> {
     last_drop_report: Option<Instant>,
     ended: Option<String>,
     log: Box<dyn FnMut(&str) + Send>,
+    stats: ConsoleStats,
+    tap: Option<ConsoleTap>,
 }
 
 impl<T: Transport> App<T> {
@@ -181,6 +200,8 @@ impl<T: Transport> App<T> {
             last_drop_report: None,
             ended: None,
             log,
+            stats: ConsoleStats::default(),
+            tap: None,
         };
         let addr = app.cfg.console.addr;
         app.say(&format!("waiting for the game's console at {addr}"));
@@ -211,6 +232,29 @@ impl<T: Transport> App<T> {
             Session::Host(_) => self.cfg.map.clone(),
             Session::Client(c) => c.map().filter(|m| !m.is_empty()).map(str::to_string),
         }
+    }
+
+    /// What the app wrote to the game's console and what the game dropped.
+    pub fn stats(&self) -> ConsoleStats {
+        self.stats
+    }
+
+    /// Starts counting [`App::stats`] from zero.
+    pub fn reset_stats(&mut self) {
+        self.stats = ConsoleStats::default();
+    }
+
+    /// Sees every console line the game prints from now on (checks use it
+    /// to read the addon's answers, since the game takes one console client
+    /// at a time and the app is it).
+    pub fn tap_console(&mut self, tap: ConsoleTap) {
+        self.tap = Some(tap);
+    }
+
+    /// Sends a command (or several joined with `;`) to the game's console,
+    /// as one packet. Dropped while the console isn't connected.
+    pub fn command(&mut self, cmd: &str) {
+        self.send(cmd);
     }
 
     /// Runs until `stop` is set or the session ends, and says why it stopped.
@@ -265,7 +309,12 @@ impl<T: Transport> App<T> {
 
     fn send(&mut self, cmd: &str) {
         match self.game.send_command(cmd) {
-            Ok(()) | Err(vconsole::SendError::NotConnected) => {}
+            Ok(()) => {
+                self.stats.packets += 1;
+                self.stats.commands +=
+                    cmd.split(';').filter(|c| !c.trim().is_empty()).count() as u64;
+            }
+            Err(vconsole::SendError::NotConnected) => {}
             Err(e) => self.say(&format!("could not send to the game: {e}")),
         }
     }
@@ -297,6 +346,11 @@ impl<T: Transport> App<T> {
     }
 
     fn on_line(&mut self, text: &str, buffered: bool, now: Instant) {
+        if !buffered {
+            if let Some(tap) = self.tap.as_mut() {
+                tap(text);
+            }
+        }
         if text.contains(JOINED) {
             // A map finished loading (the main menu is a map too).
             self.menu_seen = true;
@@ -325,6 +379,9 @@ impl<T: Transport> App<T> {
             return;
         }
         if DROPPED.iter().any(|d| text.contains(d)) {
+            if !buffered {
+                self.stats.dropped += 1;
+            }
             let quiet = self
                 .last_drop_report
                 .is_some_and(|t| now.duration_since(t) < Duration::from_secs(5));

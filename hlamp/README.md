@@ -12,6 +12,7 @@ It is a cargo workspace. So far it has:
 | `net` (`hlamp-net`) | The players' session: the session protocol (hello with versions, slots for up to 16 players, poses, join and leave, map), the `Transport` trait the session talks to, a local transport over loopback sockets for many players on one PC, and the host that relays poses. No Steam code. See `net/README.md`. |
 | `steam` (`hlamp-steam`) | The session over Steam: a `Transport` over Steam Networking Messages (relays, no port forwarding), friends-only lobbies with the session version and host in their data, short join codes, Steam invites, and `hlamp-steam-try` to try it under a real account. The Steam parts are behind the cargo feature `steam`, so `cargo test` needs no Steam. See `steam/README.md`. |
 | `app` (`hlamp`) | The app players run (no window yet): it connects the local game's console to a session, sends this player's head and hands, draws everyone else as avatars, and makes a joining player's game load the host's map with the addon. See "Running the app" below. |
+| `bot` (`hlamp-bot`) | Fake players: `hlamp-bot join` adds 1 to 15 bots to a session, each moving its head and hands in a scripted pattern (circle, wave, walk); `hlamp-bot check` starts one quiet game, hosts for it with the app, adds bots up to 10 players and checks every avatar follows its bot. See "Bots" below. |
 
 ## Setting up
 
@@ -304,6 +305,74 @@ What it does, over and over:
 game console, in one session over the local transport: poses crossing
 between the games, join and leave, the client loading and following the
 host's map, console drops and game restarts.
+
+For checks, `App::tap_console` sees every line the game prints and
+`App::command` sends a command through the app (the game takes one console
+client at a time, and the app is it); `App::stats` counts the console packets
+and commands the app wrote and the drops the game reported.
+
+## Bots (`hlamp-bot`)
+
+Fake players, so syncing players (and later physics and puzzles) can be
+tested with one game and one Steam account.
+
+```
+cargo run --release -p hlamp-bot -- join 127.0.0.1:27100 --count 3
+cargo run --release -p hlamp-bot -- check
+```
+
+**`hlamp-bot join [ADDR]`** connects bots to a session (default
+127.0.0.1:27100, where `hlamp host` listens) over the local transport. Each
+bot waits for the host player's pose and plays its pattern in front of it
+(slot by slot in two rows, 70 units apart, so ten players don't overlap),
+sending its head and both hands 30 times a second. Every 5 seconds each bot
+prints how many poses it received from every other player and where the
+host player's head is. Options: `--count N` (1 to 15), `--pattern
+circle|wave|walk` (default: by slot: circle, wave, walk, circle, ...),
+`--name PREFIX`, `--at X,Y,Z` (play in front of this point instead of the
+host player), `--seconds S` (leave after S seconds).
+
+The patterns (`bot/src/pattern.rs`) are functions of time, 4 seconds a loop,
+all under 80 units a second:
+- **circle**: the head goes round a 30-unit circle, facing the way it moves,
+  hands in front;
+- **wave**: the head stands still facing the host; the right hand waves
+  above the shoulder, the left hangs down;
+- **walk**: side steps 35 units either way facing the host, with a small
+  bob and swinging hands (side steps, because turning on the spot would
+  swing the hands faster than an avatar can follow).
+
+**`hlamp-bot check`** is the one-game check. It starts the game quietly (no
+window, no sound, never the keyboard focus, as `hlamp-check` in quiet mode,
+whatever mode is saved; `--show` shows it), copies the addon in, hosts a
+session for it with the `hlamp` app (which loads the map with the addon),
+then for each stage (default `--bots 1,9`: 2 players, then 10):
+1. the bots join; each gets a slot, the app draws its avatar, and each must
+   receive the host player's pose: the same head as the game's `POSE` line;
+2. three times a second apart, `hlamp_dump` must show every avatar's head
+   and hands within 4 units of where its bot's pattern was at some moment
+   in the second before (the avatar trails its bot a little);
+3. the app's console writes are counted, and the game must not drop any;
+4. the bots stand still; after 0.6 s every avatar must be at its bot's last
+   pose (0.5 units, 1 degree, as `hlamp-check`);
+5. every bot must have poses from every other player.
+
+At the end the bots leave and the dump must be empty. It prints PASS or
+FAIL with each stage's numbers; exit code 0, 1, or 2 for a setup problem.
+Other options: `--map`, `--game-dir`, `--addon`, `--port`, `--attach`,
+`--keep-addon`, and `--join-after S` (wait S seconds after the addon starts
+before the first bots join, default 2: avatars added in the first moments
+sometimes print "requested is still pending and is not loaded" for the
+headset model, HM-22).
+
+What it measured (HM-17, release build, about 35 seconds a run, six runs):
+avatars followed their bots within 0.12 to 0.18 units and stood within 0.01
+units of their last pose; with 10 players the app wrote about 65 `hlamp_pose`
+commands a second in 22 packets a second, and the game dropped none. The
+app writes 22 updates a second rather than 30 (HM-23).
+
+`cargo test -p hlamp-bot` covers the patterns, bots in a session (poses,
+the host player's pose, freezing) and the check itself against a fake game.
 
 ## License
 

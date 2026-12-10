@@ -1,0 +1,22 @@
+[package]
+name = "hlamp-bot"
+description = "Fake players for HLA-MP: join a session with scripted head and hand motion, and a one-game check with up to 10 players"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "hlamp_bot"
+
+[[bin]]
+name = "hlamp-bot"
+path = "src/main.rs"
+
+[dependencies]
+hlamp-net = { path = "../net" }
+hlamp-check = { path = "../check" }
+hlamp = { path = "../app" }
+
+[dev-dependencies]
+fake-console = { path = "../fake-console" }

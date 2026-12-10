@@ -11,4 +11,4 @@
 pub mod app;
 pub mod cli;
 
-pub use app::{App, Config, GameState, Session, ADDON_VERSION};
+pub use app::{App, Config, ConsoleStats, ConsoleTap, GameState, Session, ADDON_VERSION};

@@ -277,7 +277,11 @@ per 30 props (about 0.03 ms with `SetAngles` too), for `prop_dynamic` and
 `prop_physics` alike. Moving 30 props every frame is a rounding error. The
 models must already be loaded in the map: props spawned with a model the
 map doesn't use print `requested is not loaded` errors, and physics props
-with such a model are removed by the game.
+with such a model are removed by the game. Even a model the script
+precaches can be "requested is still pending and is not loaded" when a prop
+is spawned with it in the first moments after the script starts (seen once
+in five HM-17 runs, avatars added within milliseconds of `HELLO`; never
+after 2 seconds).
 
 ```
 move prop_dynamic props=30 rounds=1000 angles=no  per_round(30 props)=0.0256ms
