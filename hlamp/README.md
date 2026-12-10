@@ -7,7 +7,7 @@ It is a cargo workspace. So far it has:
 | --- | --- |
 | `vconsole` | The link to the game's developer console (VConsole, TCP 127.0.0.1:29000). `codec` frames packets (`CMND` out, `PRNT` in, every other kind passed through); `client` is a threaded client that reconnects on its own and turns console output into events. |
 | `fake-console` | A fake game console for tests: a TCP server that speaks the same protocol, sends game-like startup packets and buffered output, replays scripted lines, answers commands and records every command it gets. |
-| `check` (`hlamp-check`) | The scripted in-game check: copies the addon (`addon/hlamp`) into the game, starts the game without VR and without disturbing whoever is using the PC, loads a map with the addon, pings it over VConsole and prints PASS or FAIL. See "Running the in-game check" below. |
+| `check` (`hlamp-check`) | The scripted in-game check: copies the addon (`addon/hlamp`) into the game, starts the game without VR and without disturbing whoever is using the PC, loads a map with the addon, pings it over VConsole, checks the player's pose line and other players' avatars, and prints PASS or FAIL. Its `protocol` module reads the addon's lines (`POSE`, `AVATAR`, ...) and writes the `hlamp_pose`, `hlamp_add` and `hlamp_remove` commands. See "Running the in-game check" below. |
 | `bench` (`hlamp-bench`) | Measures what the game's console carries: commands per second, bursts, line length, arguments, lines printed per think, and the cost of moving props. See "Measuring the console" below. |
 | `net` (`hlamp-net`) | The players' session: the session protocol (hello with versions, slots for up to 16 players, poses, join and leave, map), the `Transport` trait the session talks to, a local transport over loopback sockets for many players on one PC, and the host that relays poses. No Steam code. See `net/README.md`. |
 | `steam` (`hlamp-steam`) | The session over Steam: a `Transport` over Steam Networking Messages (relays, no port forwarding), friends-only lobbies with the session version and host in their data, short join codes, Steam invites, and `hlamp-steam-try` to try it under a real account. The Steam parts are behind the cargo feature `steam`, so `cargo test` needs no Steam. See `steam/README.md`. |
@@ -51,7 +51,9 @@ console on a free local port. A run takes a few seconds and ends with every
   - reconnecting after the game drops the connection or sends bad data;
   - waiting for the game to start, and closing cleanly.
 - The example in `fake-console/src/lib.rs` runs as a doc test.
-- `check/src/` (unit tests): the addon's tagged lines (`protocol.rs`),
+- `check/src/` (unit tests): the addon's tagged lines and pose commands
+  (`protocol.rs`: POSE and AVATAR lines, broken ones refused, pose commands
+  for 10 players within the console's 510-character and 62-argument limits),
   copying the addon in and out of a game folder (`addon.rs`), the game's
   launch options and command line, and starting and ending a process on the
   hidden desktop (`game.rs`); and that the Lua addon and the Rust side agree
@@ -60,7 +62,9 @@ console on a free local port. A run takes a few seconds and ends with every
   check against a fake console playing the game, passing, and failing at the
   right step when the addon isn't mounted, no PONG comes, the addon speaks
   another protocol, the PONG names another map, the game has exited, or the
-  main menu never comes.
+  main menu never comes; and the avatar check passing, and failing when
+  avatars don't move, jump instead of gliding, stay after removal, a model
+  isn't loaded, or hands are reported without VR.
 - `steam/src/` (unit tests) and `steam/tests/session.rs`: join codes (round
   trips, forgiving reading, bad codes), the lobby data a joiner checks
   (missing, other version, no host), the App ID setting, and the Steam
@@ -106,21 +110,40 @@ cargo run --release -p hlamp-check
 ```
 
 or build once (`cargo build --release -p hlamp-check`) and run
-`target\release\hlamp-check.exe`. It takes about 15 to 30 seconds and prints:
+`target\release\hlamp-check.exe`. It takes about 25 to 30 seconds and prints:
 
 ```
 hlamp-check: addon copied to <game folder>\game\hlvr_addons\hlamp
-hlamp-check: started the game (quiet: no window, no sound), process 23092
+hlamp-check: started the game (quiet: no window, no sound), process 28548
 hlamp-check: connected to the game's console
 hlamp-check: main menu is up
 hlamp-check: addon enabled
 hlamp-check: map a1_intro_world loaded with the addon
-hlamp-check: addon 0.1.0 said hello
-hlamp-check: pong 806545 from a1_intro_world in 30 ms
+hlamp-check: addon 0.2.0 said hello
+hlamp-check: pong 979780 from a1_intro_world in 34 ms
+hlamp-check: local pose line: head at -256.31,1984.00,-1833.93,0.00,90.00,0.00 (no VR, no hands)
+hlamp-check: added avatars in slots 0 and 2
+hlamp-check: sent 15 pose updates to both
+hlamp-check: both avatars are where they were sent (within 0.00 units)
+hlamp-check: a 100-unit step glides: 0.00 units in the first frame, there after 600 ms
+hlamp-check: removed slot 2; slot 0 is still there
 hlamp-check: closed the game
 hlamp-check: addon removed from the game folder
-PASS: addon 0.1.0 answered ping 806545 on a1_intro_world in 30 ms (24s in all)
+PASS: addon 0.2.0 answered ping 979780 on a1_intro_world in 34 ms; pose line seen, 2 avatars moved by 15 updates and found within 0.00 units, one removed (25s in all)
 ```
+
+After the ping it checks poses and avatars in the same game (HM-15; skip
+with `--ping-only`): a `POSE` line of the player must come, without VR and
+without hands; two avatars are added (slot 0 with hands, slot 2 without, as
+for a player not in VR), moved by 15 updates at 30 a second (each one packet
+of `hlamp_pose` commands joined with `;`, built by `protocol::pose_commands`),
+and `hlamp_dump` must find them at their last pose within 0.5 units and 1
+degree; a 100-unit step sent in the same packet as a dump must not have
+arrived yet (the avatar glides) and must have after 600 ms; then slot 2 is
+removed and the next dump has only slot 0. A model the map hasn't loaded
+(`is not loaded`), a dropped command (`Command too long`, `Command buffer
+full`), a Lua error or the addon's own `ERROR`/`POSE_BAD` lines fail the
+step they appear in.
 
 The last line starts with `PASS` (exit code 0) or `FAIL: <step>: <why>`
 (exit code 1; 2 for a setup problem such as the game already running). The

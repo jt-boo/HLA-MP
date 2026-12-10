@@ -9,9 +9,42 @@
 -- <protocol> is HLAMP_PROTOCOL below; the desktop side refuses lines from a
 -- protocol it doesn't know. Values never contain spaces or "=" (see clean()).
 -- The format is described in addon/README.md.
+--
+-- What it does:
+-- - reports the local player's head and hands as POSE lines, 30 a second by
+--   default (HM-12's rate);
+-- - draws other players as avatars in numbered slots (a headset, two gloves
+--   and a name tag), moved by hlamp_pose and smoothed between updates;
+-- - answers hlamp_ping and hlamp_dump for checks.
 
-HLAMP_VERSION = "0.1.0"
-HLAMP_PROTOCOL = 1
+HLAMP_VERSION = "0.2.0"
+HLAMP_PROTOCOL = 2
+
+-- Models of an avatar. KCOM used the same ones (docs/research/kcom.md);
+-- they are precached below, so they load even in maps that don't use them.
+local MODEL_HEAD = "models/props/choreo_office/headset_prop.vmdl"
+local MODEL_LEFT = "models/hands/alyx_glove_left.vmdl"
+local MODEL_RIGHT = "models/hands/alyx_glove_right.vmdl"
+
+-- Where hidden parts wait: far outside any map's playable space.
+local PARK = Vector(16128, 16128, 16128)
+
+-- Slots are numbered 0 to MAX_SLOT (the session allows 16 players).
+local MAX_SLOT = 15
+
+-- How the avatars follow pose updates: each frame a part moves part of the
+-- way to its newest pose, halving the distance left every SMOOTH_HALF
+-- seconds, so it glides between updates (30 a second), settles in about a
+-- tenth of a second and never overshoots. A jump longer than SNAP units (a
+-- teleport) is taken at once, as is a part's first pose.
+local SMOOTH_HALF = 0.02
+local SNAP = 256
+
+function Precache(context)
+    PrecacheModel(MODEL_HEAD, context)
+    PrecacheModel(MODEL_LEFT, context)
+    PrecacheModel(MODEL_RIGHT, context)
+end
 
 -- Makes a value safe for a tagged line: no spaces, no "=", no line breaks,
 -- at most 64 characters.
@@ -45,15 +78,443 @@ local function mapName()
     return "unknown"
 end
 
+-- An angle in (-180, 180].
+local function wrap(a)
+    a = a % 360
+    if a > 180 then
+        a = a - 360
+    end
+    return a
+end
+
+-- A transform is {x, y, z, pitch, yaw, roll}; written as six numbers with
+-- two decimals, joined with commas.
+local function fmt(t)
+    if t == nil then
+        return "none"
+    end
+    return string.format("%.2f,%.2f,%.2f,%.2f,%.2f,%.2f",
+        t[1], t[2], t[3], wrap(t[4]), wrap(t[5]), wrap(t[6]))
+end
+
+local function valid(e)
+    return e ~= nil and IsValidEntity(e)
+end
+
+-- The transform of an entity, or nil.
+local function transformOf(e)
+    if not valid(e) then
+        return nil
+    end
+    local p = e:GetAbsOrigin()
+    local a = e:GetAnglesAsVector()
+    return { p.x, p.y, p.z, a.x, a.y, a.z }
+end
+
+---------------------------------------------------------------------------
+-- The local player's pose
+
+-- The glove model drawn for a VR controller, if the game made one; else the
+-- controller itself.
+local function handEntity(controller)
+    if not valid(controller) then
+        return nil
+    end
+    local ok, children = pcall(function() return controller:GetChildren() end)
+    if ok and children then
+        for _, child in ipairs(children) do
+            if child:GetClassname() == "hlvr_prop_renderable_glove" then
+                return child
+            end
+        end
+    end
+    return controller
+end
+
+-- Returns head, left, right (transforms; hands nil without VR) and whether
+-- VR is on, or nil when there is no player yet. Never errors: a missing VR
+-- part only means that part is reported as none.
+local function localPose()
+    local player = Entities:GetLocalPlayer()
+    if not valid(player) then
+        return nil
+    end
+    local okAvatar, avatar = pcall(function() return player:GetHMDAvatar() end)
+    if okAvatar and valid(avatar) then
+        local head = transformOf(avatar)
+        local left, right
+        local okL, l = pcall(function() return avatar:GetVRHand(0) end)
+        if okL then
+            left = transformOf(handEntity(l))
+        end
+        local okR, r = pcall(function() return avatar:GetVRHand(1) end)
+        if okR then
+            right = transformOf(handEntity(r))
+        end
+        if head ~= nil then
+            return head, left, right, true
+        end
+    end
+    -- Without VR: the eyes, no hands.
+    local okE, eye = pcall(function() return player:EyePosition() end)
+    local okA, ang = pcall(function() return player:EyeAngles() end)
+    if not okE or eye == nil then
+        return nil
+    end
+    local head = { eye.x, eye.y, eye.z, 0, 0, 0 }
+    if okA and ang ~= nil then
+        head[4], head[5], head[6] = ang.x, ang.y, ang.z
+    end
+    return head, nil, nil, false
+end
+
+---------------------------------------------------------------------------
+-- State. It lives in a global, so a second ent_create (a new script scope)
+-- keeps the same avatars; only the newest script's think runs.
+
+HLAMP = HLAMP or {}
+local S = HLAMP
+S.slots = S.slots or {}       -- slot number -> avatar
+S.rate = S.rate or 30         -- POSE lines a second, 0 = off
+S.seq = S.seq or 0            -- POSE line counter
+S.nextPose = 0
+S.lastThink = nil
+
+-- Avatars whose props are gone (the map changed) are forgotten.
+for slot, av in pairs(S.slots) do
+    if not (valid(av.head) and valid(av.left) and valid(av.right) and valid(av.tag)) then
+        for _, e in ipairs({ av.head, av.left, av.right, av.tag }) do
+            if valid(e) then
+                UTIL_Remove(e)
+            end
+        end
+        S.slots[slot] = nil
+    end
+end
+
+local function park(e)
+    if valid(e) then
+        e:SetAbsOrigin(PARK)
+    end
+end
+
+local function spawnProp(model, name)
+    return SpawnEntityFromTableSynchronous("prop_dynamic", {
+        origin = "16128 16128 16128",
+        targetname = name,
+        model = model,
+        solid = "0",
+        disableshadows = "1",
+    })
+end
+
+local function removeAvatar(av)
+    for _, e in ipairs({ av.head, av.left, av.right, av.tag }) do
+        if valid(e) then
+            UTIL_Remove(e)
+        end
+    end
+end
+
+-- An avatar's parts: head, left, right; `target` and `current` hold the
+-- newest pose and the drawn one ({head=t, left=t|nil, right=t|nil}).
+local function addAvatar(slot, name)
+    local av = {
+        name = name,
+        head = spawnProp(MODEL_HEAD, "hlamp_head_" .. slot),
+        left = spawnProp(MODEL_LEFT, "hlamp_left_" .. slot),
+        right = spawnProp(MODEL_RIGHT, "hlamp_right_" .. slot),
+        tag = SpawnEntityFromTableSynchronous("point_worldtext", {
+            origin = "16128 16128 16128",
+            targetname = "hlamp_tag_" .. slot,
+            message = name,
+            font_size = "100",
+            world_units_per_pixel = "0.05",
+            fullbright = "1",
+            color = "255 255 255 255",
+            justify_horizontal = "1",
+            justify_vertical = "1",
+            reorient_mode = "1",
+            enabled = "1",
+        }),
+        target = nil,
+        current = nil,
+    }
+    return av
+end
+
+local function partsOk(av)
+    return valid(av.head) and valid(av.left) and valid(av.right) and valid(av.tag)
+end
+
+local function slotNumber(text)
+    local n = tonumber(text)
+    if n == nil or n ~= math.floor(n) or n < 0 or n > MAX_SLOT then
+        return nil
+    end
+    return n
+end
+
+---------------------------------------------------------------------------
+-- Moving avatars
+
+local function place(e, t)
+    if not valid(e) then
+        return
+    end
+    if t == nil then
+        e:SetAbsOrigin(PARK)
+        return
+    end
+    e:SetAbsOrigin(Vector(t[1], t[2], t[3]))
+    e:SetAbsAngles(t[4], t[5], t[6])
+end
+
+local function draw(av)
+    local c = av.current
+    if c == nil then
+        return
+    end
+    place(av.head, c.head)
+    place(av.left, c.left)
+    place(av.right, c.right)
+    if valid(av.tag) then
+        av.tag:SetAbsOrigin(Vector(c.head[1], c.head[2], c.head[3] + 14))
+    end
+end
+
+-- Moves `cur` towards `want` by share `k`; returns the new transform.
+local function approach(cur, want, k)
+    if want == nil then
+        return nil
+    end
+    if cur == nil then
+        return { want[1], want[2], want[3], want[4], want[5], want[6] }
+    end
+    local dx, dy, dz = want[1] - cur[1], want[2] - cur[2], want[3] - cur[3]
+    if dx * dx + dy * dy + dz * dz > SNAP * SNAP then
+        k = 1
+    end
+    local out = {}
+    for i = 1, 3 do
+        out[i] = cur[i] + (want[i] - cur[i]) * k
+    end
+    for i = 4, 6 do
+        out[i] = cur[i] + wrap(want[i] - cur[i]) * k
+    end
+    return out
+end
+
+local function smooth(dt)
+    -- Half the remaining distance every SMOOTH_HALF seconds.
+    local k = 1 - 0.5 ^ (dt / SMOOTH_HALF)
+    for _, av in pairs(S.slots) do
+        local t = av.target
+        if t ~= nil then
+            local c = av.current or {}
+            av.current = {
+                head = approach(c.head, t.head, k),
+                left = approach(c.left, t.left, k),
+                right = approach(c.right, t.right, k),
+            }
+            draw(av)
+        end
+    end
+end
+
+---------------------------------------------------------------------------
+-- The think: smoothing every frame, a POSE line at the set rate.
+
+local function reportPose()
+    local head, left, right, vr = localPose()
+    if head == nil then
+        return
+    end
+    S.seq = S.seq + 1
+    emit("POSE", {
+        { "seq", S.seq },
+        { "vr", vr and 1 or 0 },
+        { "head", fmt(head) },
+        { "left", fmt(left) },
+        { "right", fmt(right) },
+    })
+end
+
+local function think()
+    if S.owner ~= thisEntity then
+        return nil -- a newer copy of the script took over
+    end
+    local now = Time()
+    local dt = 0
+    if S.lastThink ~= nil then
+        dt = now - S.lastThink
+    end
+    S.lastThink = now
+    local ok, err = pcall(smooth, dt)
+    if not ok then
+        emit("ERROR", { { "where", "smooth" }, { "what", err } })
+    end
+    if S.rate > 0 and now >= S.nextPose then
+        S.nextPose = now + 1 / S.rate
+        local okP, errP = pcall(reportPose)
+        if not okP then
+            emit("ERROR", { { "where", "pose" }, { "what", errP } })
+        end
+    end
+    return 0
+end
+
+S.owner = thisEntity
+thisEntity:SetContextThink("hlamp_think", think, 0)
+
+---------------------------------------------------------------------------
 -- Console commands. Running this script again (a new map, a second
 -- ent_create) replaces them: the game prints "RegisterCommand replacing
--- command already registered", which is harmless. (A global "already done"
--- flag doesn't work: each logic_script runs in its own scope.)
+-- command already registered", which is harmless.
 
--- hlamp_ping <id>: answers "HLAMP 1 PONG id=<id> map=<map>". The desktop side
+-- hlamp_ping <id>: answers "HLAMP 2 PONG id=<id> map=<map>". The desktop side
 -- uses it to check the addon is running and answering.
 Convars:RegisterCommand("hlamp_ping", function(_, id)
     emit("PONG", { { "id", id or "" }, { "map", mapName() } })
 end, "HLA-MP: answer with a tagged PONG line", 0)
+
+-- hlamp_rate <n>: POSE lines a second (0 stops them). Answers RATE.
+Convars:RegisterCommand("hlamp_rate", function(_, n)
+    local r = tonumber(n)
+    if r ~= nil and r >= 0 and r <= 90 then
+        S.rate = r
+        S.nextPose = 0
+    end
+    emit("RATE", { { "rate", S.rate } })
+end, "HLA-MP: set how many POSE lines a second (0 = off)", 0)
+
+-- hlamp_add <slot> <name>: draws another player in a slot (replacing what was
+-- there). Answers SLOT slot=<n> state=added|bad name=<name>.
+Convars:RegisterCommand("hlamp_add", function(_, slotText, name)
+    local slot = slotNumber(slotText)
+    if slot == nil then
+        emit("SLOT", { { "slot", slotText or "" }, { "state", "bad" } })
+        return
+    end
+    name = name or ("player" .. slot)
+    if S.slots[slot] ~= nil then
+        removeAvatar(S.slots[slot])
+        S.slots[slot] = nil
+    end
+    local av = addAvatar(slot, name)
+    S.slots[slot] = av
+    emit("SLOT", {
+        { "slot", slot },
+        { "state", partsOk(av) and "added" or "broken" },
+        { "name", name },
+    })
+end, "HLA-MP: add another player's avatar in a slot", 0)
+
+-- hlamp_remove <slot>: removes a slot's avatar. Answers SLOT slot=<n>
+-- state=removed|missing|bad.
+Convars:RegisterCommand("hlamp_remove", function(_, slotText)
+    local slot = slotNumber(slotText)
+    if slot == nil then
+        emit("SLOT", { { "slot", slotText or "" }, { "state", "bad" } })
+        return
+    end
+    local av = S.slots[slot]
+    if av == nil then
+        emit("SLOT", { { "slot", slot }, { "state", "missing" } })
+        return
+    end
+    removeAvatar(av)
+    S.slots[slot] = nil
+    emit("SLOT", { { "slot", slot }, { "state", "removed" } })
+end, "HLA-MP: remove another player's avatar", 0)
+
+-- Reads six numbers from args starting at i; returns the transform and the
+-- next index, or nil.
+local function readTransform(args, i)
+    local t = {}
+    for j = 0, 5 do
+        local v = tonumber(args[i + j])
+        if v == nil then
+            return nil, i
+        end
+        t[j + 1] = v
+    end
+    return t, i + 6
+end
+
+-- A hand is six numbers, or "-" for no hand (no VR).
+local function readHand(args, i)
+    if args[i] == "-" then
+        return nil, i + 1, true
+    end
+    local t, nexti = readTransform(args, i)
+    return t, nexti, t ~= nil
+end
+
+-- hlamp_pose <slot> <head: x y z pitch yaw roll> <left: 6 numbers or ->
+--            <right: 6 numbers or -> [<slot> ... more players]
+-- Sets the newest pose of one or more slots; the avatars glide there. Silent
+-- when all is well; a broken group prints POSE_BAD and the rest of the
+-- command is skipped. A slot with no avatar is ignored.
+Convars:RegisterCommand("hlamp_pose", function(_, ...)
+    local args = { ... }
+    local i = 1
+    while i <= #args do
+        local slot = slotNumber(args[i])
+        local head, left, right, ok
+        if slot ~= nil then
+            head, i = readTransform(args, i + 1)
+            if head ~= nil then
+                left, i, ok = readHand(args, i)
+                if ok then
+                    right, i, ok = readHand(args, i)
+                end
+            end
+        end
+        if slot == nil or head == nil or not ok then
+            emit("POSE_BAD", { { "at", i }, { "args", #args } })
+            return
+        end
+        local av = S.slots[slot]
+        if av ~= nil then
+            av.target = { head = head, left = left, right = right }
+        end
+    end
+end, "HLA-MP: set other players' poses", 0)
+
+-- hlamp_dump: prints one AVATAR line per slot with where its parts are drawn
+-- now, then DUMP count=<n>.
+Convars:RegisterCommand("hlamp_dump", function()
+    local count = 0
+    local slots = {}
+    for slot, _ in pairs(S.slots) do
+        table.insert(slots, slot)
+    end
+    table.sort(slots)
+    for _, slot in ipairs(slots) do
+        local av = S.slots[slot]
+        local c = av.current
+        local head, left, right = nil, nil, nil
+        if c ~= nil then
+            head = transformOf(av.head)
+            if c.left ~= nil then
+                left = transformOf(av.left)
+            end
+            if c.right ~= nil then
+                right = transformOf(av.right)
+            end
+        end
+        emit("AVATAR", {
+            { "slot", slot },
+            { "name", av.name },
+            { "ok", partsOk(av) and 1 or 0 },
+            { "head", fmt(head) },
+            { "left", fmt(left) },
+            { "right", fmt(right) },
+        })
+        count = count + 1
+    end
+    emit("DUMP", { { "count", count } })
+end, "HLA-MP: print where every avatar is", 0)
 
 emit("HELLO", { { "version", HLAMP_VERSION }, { "map", mapName() } })

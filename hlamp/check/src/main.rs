@@ -1,5 +1,6 @@
 //! `hlamp-check`: starts the game without VR, loads the HLA-MP addon in a
-//! map, pings it over VConsole and prints PASS or FAIL. Exit code 0 on PASS,
+//! map, pings it over VConsole, checks the local pose line and other players'
+//! avatars, and prints PASS or FAIL. Exit code 0 on PASS,
 //! 1 on FAIL, 2 for a usage or setup problem. See `hlamp/README.md`.
 
 use std::net::SocketAddr;
@@ -16,7 +17,9 @@ usage: hlamp-check [options]
        hlamp-check mode [watch | quiet]
 
 Starts Half-Life: Alyx without VR, loads the HLA-MP addon in a map, pings it
-over VConsole, prints PASS or FAIL and closes the game again. The game runs
+over VConsole, then checks the player's pose line and other players' avatars
+(add two, move them, read where they are, remove one), prints PASS or FAIL
+and closes the game again. The game runs
 quietly (no window, no sound) unless watch mode is on.
 
 `hlamp-check mode watch` turns watch mode on for every later run, of this
@@ -37,6 +40,7 @@ options:
   --attach         use a game that is already running with -vconsole
                    (on --port) instead of starting one; it is left running
   --keep-addon     leave the addon in the game's addon folder afterwards
+  --ping-only      stop after the ping (skip the pose and avatar check)
   -h, --help       show this
 ";
 
@@ -49,6 +53,7 @@ struct Args {
     copy: Copy,
     attach: bool,
     keep_addon: bool,
+    ping_only: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -63,6 +68,7 @@ fn parse_args() -> Result<Args, String> {
         copy: Copy::default(),
         attach: false,
         keep_addon: false,
+        ping_only: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -81,6 +87,7 @@ fn parse_args() -> Result<Args, String> {
             }
             "--attach" => a.attach = true,
             "--keep-addon" => a.keep_addon = true,
+            "--ping-only" => a.ping_only = true,
             "-h" | "--help" => {
                 print!("{USAGE}");
                 std::process::exit(0);
@@ -208,14 +215,24 @@ fn main() -> ExitCode {
         % 1_000_000)
         .to_string();
 
+    let timeouts = check::Timeouts::default();
     let result = check::run(
         &client,
         &args.map,
         &ping_id,
-        &check::Timeouts::default(),
+        &timeouts,
         &mut |line| say(line),
         &mut || game.as_mut().map(|g| g.alive()).unwrap_or(true),
     );
+    let avatars = match &result {
+        Ok(_) if !args.ping_only => Some(check::avatars(
+            &client,
+            &timeouts,
+            &mut |line| say(line),
+            &mut || game.as_mut().map(|g| g.alive()).unwrap_or(true),
+        )),
+        _ => None,
+    };
 
     // Close what we started, pass or fail.
     if let Some(mut g) = game.take() {
@@ -242,10 +259,21 @@ fn main() -> ExitCode {
     }
 
     let total = started.elapsed().as_secs();
-    match result {
-        Ok(r) => {
+    match (result, avatars) {
+        (Ok(_), Some(Err(f))) => {
+            println!("FAIL: {f} ({total}s in all)");
+            ExitCode::from(1)
+        }
+        (Ok(r), avatars) => {
+            let extra = match avatars {
+                Some(Ok(a)) => format!(
+                    "; pose line seen, 2 avatars moved by {} updates and found within {:.2} units, one removed",
+                    a.updates, a.worst_error
+                ),
+                _ => String::new(),
+            };
             println!(
-                "PASS: addon {} answered ping {} on {} in {} ms ({total}s in all)",
+                "PASS: addon {} answered ping {} on {} in {} ms{extra} ({total}s in all)",
                 r.addon_version,
                 r.ping_id,
                 r.map,
@@ -253,7 +281,7 @@ fn main() -> ExitCode {
             );
             ExitCode::SUCCESS
         }
-        Err(f) => {
+        (Err(f), _) => {
             println!("FAIL: {f} ({total}s in all)");
             ExitCode::from(1)
         }

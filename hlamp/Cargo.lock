@@ -28,6 +28,7 @@ name = "hlamp-check"
 version = "0.1.0"
 dependencies = [
  "fake-console",
+ "hlamp-net",
  "vconsole",
 ]
 
