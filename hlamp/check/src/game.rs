@@ -39,6 +39,13 @@ pub fn exe(game_dir: &Path) -> PathBuf {
         .join("hlvr.exe")
 }
 
+/// The console commands a watch run starts the game with, so it ignores the
+/// tester's mouse and keyboard while staying a normal window they can bring to
+/// the front (HM-24). `mouse_disableinput` and `cl_mouseenable` are not saved
+/// by the game; `unbindall` is, which is why watch runs save the key binding
+/// files ([`save_key_settings`]).
+pub const WATCH_NO_INPUT: [&str; 3] = ["mouse_disableinput 1", "cl_mouseenable 0", "unbindall"];
+
 /// How to start the game.
 #[derive(Clone, Debug)]
 pub struct Launch {
@@ -74,6 +81,13 @@ impl Launch {
                 }
                 if !sound {
                     args.push("-nosound".into());
+                }
+                // The game ignores the tester's mouse and keyboard (HM-24),
+                // even with its window in front: no mouse input, and no key
+                // bound to anything (the player's own binding files are put
+                // back when the last copy closes).
+                for cmd in WATCH_NO_INPUT {
+                    args.push(format!("+{cmd}"));
                 }
             }
         }
@@ -126,6 +140,69 @@ pub fn restore_video_settings(game_dir: &Path) -> io::Result<bool> {
     }
     std::fs::copy(&backup, &file)?;
     std::fs::remove_file(&backup)?;
+    Ok(true)
+}
+
+/// Whether `name` is one of the game's key binding files
+/// (`user_keys_*.vcfg` in `game\hlvr\cfg`).
+fn is_key_settings(name: &str) -> bool {
+    name.starts_with("user_keys") && name.ends_with(".vcfg")
+}
+
+/// Where a watch run keeps the player's own key binding files until the last
+/// copy closes: watch mode unbinds every key in the game (so the tester's
+/// typing can't move a player), and the game saves that. Left behind only if
+/// a tool is killed; the next watch run then restores them.
+pub fn key_settings_backup(game_dir: &Path) -> PathBuf {
+    video_settings(game_dir).with_file_name("hlamp-saved-keys")
+}
+
+/// Saves the player's key binding files before a watch run unbinds the
+/// keys, unless a saved copy is there already (as for `video.txt`).
+pub fn save_key_settings(game_dir: &Path) -> io::Result<()> {
+    let backup = key_settings_backup(game_dir);
+    let Some(cfg) = backup.parent() else {
+        return Ok(());
+    };
+    if backup.exists() || !cfg.is_dir() {
+        return Ok(());
+    }
+    // Copied to a side folder first, so a cut-short save is never taken
+    // for the player's own files.
+    let partial = backup.with_file_name("hlamp-saved-keys.partial");
+    let _ = std::fs::remove_dir_all(&partial);
+    std::fs::create_dir_all(&partial)?;
+    for entry in std::fs::read_dir(cfg)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if is_key_settings(&name.to_string_lossy()) && entry.path().is_file() {
+            std::fs::copy(entry.path(), partial.join(&name))?;
+        }
+    }
+    std::fs::rename(&partial, &backup)
+}
+
+/// Puts the saved key binding files back (and removes any the run added),
+/// then the saved copy, unless a copy of the game is still running.
+pub fn restore_key_settings(game_dir: &Path) -> io::Result<bool> {
+    let backup = key_settings_backup(game_dir);
+    let Some(cfg) = backup.parent() else {
+        return Ok(false);
+    };
+    if !backup.is_dir() || already_running() {
+        return Ok(false);
+    }
+    for entry in std::fs::read_dir(cfg)? {
+        let entry = entry?;
+        if is_key_settings(&entry.file_name().to_string_lossy()) && entry.path().is_file() {
+            std::fs::remove_file(entry.path())?;
+        }
+    }
+    for entry in std::fs::read_dir(&backup)? {
+        let entry = entry?;
+        std::fs::copy(entry.path(), cfg.join(entry.file_name()))?;
+    }
+    std::fs::remove_dir_all(&backup)?;
     Ok(true)
 }
 
@@ -231,7 +308,8 @@ pub fn command_line(exe: &Path, args: &[String]) -> String {
 pub struct Game {
     #[cfg(windows)]
     proc: Option<win::Process>,
-    /// Set in watch mode: the game folder whose `video.txt` to put back.
+    /// Set in watch mode: the game folder whose `video.txt` and key binding
+    /// files to put back.
     restore_video: Option<PathBuf>,
 }
 
@@ -249,11 +327,14 @@ impl Game {
             let mut restore_video = None;
             if let View::Watch { .. } = launch.view {
                 save_video_settings(game_dir)?;
+                save_key_settings(game_dir)?;
                 restore_video = Some(game_dir.to_path_buf());
             }
             let cmdline = command_line(&exe, &launch.args());
             let desktop = launch.view.is_quiet().then_some(DESKTOP);
-            let proc = win::Process::start(&exe, &cmdline, exe.parent().unwrap(), desktop)?;
+            // A watch window opens without taking the focus.
+            let show = (!launch.view.is_quiet()).then_some(win::SW_SHOWNOACTIVATE);
+            let proc = win::Process::start(&exe, &cmdline, exe.parent().unwrap(), desktop, show)?;
             if let View::Watch {
                 window: Some(rect), ..
             } = launch.view
@@ -314,6 +395,7 @@ impl Game {
         }
         if let Some(dir) = self.restore_video.take() {
             let _ = restore_video_settings(&dir);
+            let _ = restore_key_settings(&dir);
         }
     }
 }
@@ -372,6 +454,10 @@ mod win {
     }
 
     const STARTF_USESTDHANDLES: u32 = 0x0000_0100;
+    const STARTF_USESHOWWINDOW: u32 = 0x0000_0001;
+    /// The first `ShowWindow` of a watch-mode game shows its window without
+    /// activating it, so it doesn't take the focus as it starts.
+    pub const SW_SHOWNOACTIVATE: u16 = 4;
     const DETACHED_PROCESS: u32 = 0x0000_0008;
     const GENERIC_ALL: u32 = 0x1000_0000;
     const WAIT_TIMEOUT: u32 = 0x0000_0102;
@@ -393,6 +479,7 @@ mod win {
         fn WaitForSingleObject(handle: Handle, millis: u32) -> u32;
         fn TerminateProcess(handle: Handle, exit_code: u32) -> i32;
         fn CloseHandle(handle: Handle) -> i32;
+        fn GetCurrentThreadId() -> u32;
     }
 
     #[link(name = "user32")]
@@ -413,6 +500,10 @@ mod win {
         fn IsWindowVisible(window: Handle) -> i32;
         fn GetWindow(window: Handle, cmd: u32) -> Handle;
         fn GetWindowRect(window: Handle, rect: *mut WinRect) -> i32;
+        fn GetForegroundWindow() -> Handle;
+        fn SetForegroundWindow(window: Handle) -> i32;
+        fn AttachThreadInput(attach: u32, to: u32, on: i32) -> i32;
+        fn ShowWindowAsync(window: Handle, cmd: i32) -> i32;
         fn SetWindowPos(
             window: Handle,
             after: Handle,
@@ -543,23 +634,75 @@ mod win {
         true
     }
 
+    /// How long after the game's window appears it may not keep the focus:
+    /// the game brings itself to the front as it starts (a watch run saw
+    /// each copy do it 1 to 4 s after it started, HM-24). Later the windows
+    /// are left alone, so the tester can bring them to the front.
+    const START_FOCUS_GUARD: Duration = Duration::from_secs(15);
+
     /// Waits for the game's window (up to 3 minutes), moves it to `rect`,
     /// and keeps it there for 30 s after it first appears, as the game may
-    /// move or resize it again while it starts. It never takes the focus.
+    /// move or resize it again while it starts. Until [`START_FOCUS_GUARD`]
+    /// has passed, if the game takes the focus it is given back to the
+    /// window that had it.
     pub fn keep_window_at(pid: u32, rect: Rect) {
         unsafe { SetProcessDPIAware() };
         let start = Instant::now();
         let mut found: Option<Instant> = None;
+        let mut before = unsafe { GetForegroundWindow() };
         while start.elapsed() < Duration::from_secs(180) {
             if place_window(pid, rect) && found.is_none() {
                 found = Some(Instant::now());
             }
+            if found.map_or(true, |t| t.elapsed() < START_FOCUS_GUARD) {
+                let fg = unsafe { GetForegroundWindow() };
+                if !fg.is_null() && pid_of(fg) == pid {
+                    if !before.is_null() && pid_of(before) != pid {
+                        give_focus_back(fg, before);
+                    }
+                } else if !fg.is_null() {
+                    before = fg;
+                }
+            }
             if found.is_some_and(|t| t.elapsed() > Duration::from_secs(30)) {
                 return;
             }
-            std::thread::sleep(Duration::from_millis(500));
+            std::thread::sleep(Duration::from_millis(100));
         }
     }
+
+    fn pid_of(window: Handle) -> u32 {
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(window, &mut pid) };
+        pid
+    }
+
+    /// Brings `to` back to the front after the game's window `from` took
+    /// the focus. Windows refuses a plain `SetForegroundWindow` from a
+    /// process that isn't in front, so this thread shares the game window's
+    /// input state for the call, and minimizes and re-shows the game's
+    /// window if that is refused too.
+    fn give_focus_back(from: Handle, to: Handle) {
+        unsafe {
+            let theirs = GetWindowThreadProcessId(from, null_mut());
+            let ours = GetCurrentThreadId();
+            let attached = theirs != 0 && AttachThreadInput(ours, theirs, 1) != 0;
+            SetForegroundWindow(to);
+            if attached {
+                AttachThreadInput(ours, theirs, 0);
+            }
+            if GetForegroundWindow() == from {
+                // Refused anyway: minimizing the game's window makes Windows
+                // activate the window below it, and showing it again
+                // without activating it leaves the focus there.
+                ShowWindowAsync(from, SW_MINIMIZE);
+                ShowWindowAsync(from, SW_SHOWNOACTIVATE_CMD);
+            }
+        }
+    }
+
+    const SW_MINIMIZE: i32 = 6;
+    const SW_SHOWNOACTIVATE_CMD: i32 = SW_SHOWNOACTIVATE as i32;
 
     fn wide(s: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
         s.as_ref().encode_wide().chain(Some(0)).collect()
@@ -574,12 +717,14 @@ mod win {
     impl Process {
         /// Starts `exe` with `command_line` (which starts with the exe),
         /// with no standard input or output, on `desktop` (created if
-        /// needed; `None` = this desktop).
+        /// needed; `None` = this desktop), and with `show` as the first
+        /// show command of its window (`None`: the program's own).
         pub fn start(
             exe: &Path,
             command_line: &str,
             dir: &Path,
             desktop: Option<&str>,
+            show: Option<u16>,
         ) -> io::Result<Process> {
             let mut desktop_name = desktop.map(wide);
             let desktop_handle = match &desktop_name {
@@ -615,8 +760,13 @@ mod win {
                 fill_attribute: 0,
                 // No standard handles: the game writes start-up lines (with
                 // the Steam ID in them) there. The check reads VConsole.
-                flags: STARTF_USESTDHANDLES,
-                show_window: 0,
+                flags: STARTF_USESTDHANDLES
+                    | if show.is_some() {
+                        STARTF_USESHOWWINDOW
+                    } else {
+                        0
+                    },
+                show_window: show.unwrap_or(0),
                 cb_reserved2: 0,
                 reserved2: null_mut(),
                 std_input: null_mut(),
@@ -715,7 +865,11 @@ mod tests {
         .args();
         assert!(a.contains(&"29001".to_string()));
         assert!(!a.iter().any(|s| s == "-nowindow" || s == "-nosound"));
-        assert!(!a.iter().any(|s| s.starts_with('+')), "no +map: {a:?}");
+        assert!(
+            !a.iter()
+                .any(|s| s.starts_with("+map") || s.starts_with("+addon_play")),
+            "no +map: {a:?}"
+        );
     }
 
     #[test]
@@ -737,6 +891,54 @@ mod tests {
         assert!(line.contains("-windowed -w 960 -h 540"), "{line}");
         assert!(a.iter().any(|s| s == "-nosound"));
         assert!(!a.iter().any(|s| s == "-nowindow"));
+        // The game ignores the tester's mouse and keyboard (HM-24).
+        assert!(
+            line.contains("+mouse_disableinput 1 +cl_mouseenable 0 +unbindall"),
+            "{line}"
+        );
+    }
+
+    #[test]
+    fn quiet_launch_leaves_input_and_keys_alone() {
+        let line = Launch {
+            port: 29000,
+            view: View::Quiet,
+        }
+        .args()
+        .join(" ");
+        assert!(!line.contains("unbindall"), "{line}");
+        assert!(!line.contains("mouse"), "{line}");
+    }
+
+    #[test]
+    fn key_settings_are_saved_once_and_put_back() {
+        if already_running() {
+            return; // restoring waits for the game to close
+        }
+        let dir = std::env::temp_dir().join(format!("hlamp-keys-test-{}", std::process::id()));
+        let cfg = video_settings(&dir).parent().unwrap().to_path_buf();
+        std::fs::create_dir_all(&cfg).unwrap();
+        let own = cfg.join("user_keys_0_slot0.vcfg");
+        let other = cfg.join("machine.vcfg");
+        std::fs::write(&own, "player's own").unwrap();
+        std::fs::write(&other, "not a key file").unwrap();
+        save_key_settings(&dir).unwrap();
+        std::fs::write(&own, "unbound by copy 1").unwrap();
+        // A second copy must not save the changed file over the player's own.
+        save_key_settings(&dir).unwrap();
+        let added = cfg.join("user_keys_1_slot0.vcfg");
+        std::fs::write(&added, "made by the run").unwrap();
+        std::fs::write(&other, "changed").unwrap();
+        assert!(restore_key_settings(&dir).unwrap());
+        assert_eq!(std::fs::read_to_string(&own).unwrap(), "player's own");
+        assert!(!added.exists(), "a key file the run made is removed");
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), "changed");
+        assert!(!key_settings_backup(&dir).exists());
+        assert!(
+            !restore_key_settings(&dir).unwrap(),
+            "nothing left to restore"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -803,7 +1005,8 @@ mod tests {
             .join("System32")
             .join("ping.exe");
         let cmd = command_line(&exe, &["-n".into(), "30".into(), "127.0.0.1".into()]);
-        let p = win::Process::start(&exe, &cmd, exe.parent().unwrap(), Some(DESKTOP)).unwrap();
+        let p =
+            win::Process::start(&exe, &cmd, exe.parent().unwrap(), Some(DESKTOP), None).unwrap();
         assert!(p.id > 0);
         assert!(p.running());
         p.kill_and_close();
@@ -822,7 +1025,8 @@ mod tests {
         std::thread::spawn(move || {
             win::use_desktop(DESKTOP).unwrap();
             let cmd = command_line(&exe, &[]);
-            let p = win::Process::start(&exe, &cmd, exe.parent().unwrap(), Some(DESKTOP)).unwrap();
+            let p = win::Process::start(&exe, &cmd, exe.parent().unwrap(), Some(DESKTOP), None)
+                .unwrap();
             let want = Rect {
                 x: 123,
                 y: 77,

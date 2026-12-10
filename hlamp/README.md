@@ -197,7 +197,21 @@ In watch mode:
   addon may be left behind; the next run replaces it;
 - the game saves the window size in its `game\hlvr\cfg\video.txt`, so a
   watch run keeps the player's own copy (`video.txt.hlamp-saved`) and puts it
-  back when the last copy closes.
+  back when the last copy closes;
+- the game ignores the tester's mouse and keyboard, so a test that moves
+  players isn't disturbed while the tester uses the PC (HM-24). The windows
+  are still normal windows the tester can click or pick from the taskbar.
+  The game brings itself to the front as it starts; for 15 s after its
+  window appears, the tool gives the focus back to the window that had it
+  (asking Windows, and if Windows refuses, minimizing the game's window and
+  showing it again without activating it). In a test run each copy held the
+  focus for about 4 s as it started, then let go. The game is started with `+mouse_disableinput 1 +cl_mouseenable 0`
+  (no mouse look or clicks) and `+unbindall` (no key does anything). The
+  game saves `unbindall` in its key files (`game\hlvr\cfg\user_keys*.vcfg`),
+  so a watch run keeps the player's own (in `cfg\hlamp-saved-keys`) and puts
+  them back when the last copy closes, as with `video.txt`. Not blocked: a
+  gamepad (its bindings stay), and probably Escape and the console key,
+  which the engine handles itself.
 
 The layout and the switch are in `check/src/view.rs`.
 
@@ -494,8 +508,9 @@ host adds the client's avatar well after its addon started (HM-22). Then:
 5. the bots leave (each game draws 1 other again), then the client leaves
    (the host game draws nobody).
 
-If a player turns during a dump (in watch mode the tester's mouse can reach
-the windows), the dump is taken again once it stands still, up to 5 times.
+If a player turns during a dump, the dump is taken again once it stands
+still, up to 5 times. (Watch mode games ignore the tester's mouse and keyboard
+since HM-24, so this should now be rare.)
 Both games are then closed, the addon taken out, and the tool checks that no
 copy of the game is left and the addon folder is gone. It prints PASS or
 FAIL; exit code 0, 1, or 2 for a setup problem. Other options: `--moves N`
