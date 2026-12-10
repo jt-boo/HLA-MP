@@ -178,13 +178,129 @@ From KCOM's writer (`KiwisCoOpMod/VConsole.cs`, `WriteCommand`) and reader
 - **"Command buffer full"**: the full message in `engine2.dll` is
   `WARNING: Command buffer full... ignoring!`. So when commands arrive faster
   than the engine runs them, the extra ones are **dropped**, not queued. [game]
-  The buffer size and rate are unknown. KCOM hid these lines rather than slow
-  down (`VConsole.cs`, `MessageAvailable`). [KCOM] Our app needs batching and
-  a send rate it measures. [untested]
+  KCOM hid these lines rather than slow down (`VConsole.cs`,
+  `MessageAvailable`). [KCOM] **Measured (HM-12):** the buffer holds about
+  1,024 commands between two frames; see "Console throughput" below.
 - **Another channel, untested**: `engine2.dll` has `-netconport` and
   `-netconpassword` (`Unable to open netconsole on port %d`), a plain-text
   network console. It might be simpler than the binary protocol; not tried.
   [game]
+
+### Console throughput
+
+Measured by `hlamp-bench` (HM-12, `hlamp/README.md`, "Measuring the
+console"): the game started quietly with `-novr`, `a1_intro_world` loaded
+with the addon, and `hlamp_bench.lua` counting what arrives. The tool was run
+twice; both runs gave the same limits, and the rows below are from them
+(trimmed to the columns that matter). [tested]
+
+**1. The limit is per frame, not per second.** The engine queues console
+commands and runs the queue once a frame; the queue holds about **1,024
+commands**. Anything beyond that in one frame is dropped with
+`WARNING: Command buffer full... ignoring!` (one warning per dropped
+command, or per dropped packet when commands are joined). A steady rate is
+not the problem: 5,000 commands a second, one per packet, all arrived.
+
+```
+single     rate=1000/s  sent=2000   received=2000   dropped=0
+single     rate=5000/s  sent=10000  received=10000  dropped=0
+single     rate=max     sent=10000  received=2050   dropped=7950  full_warnings=7951
+burst1000  rate=max     sent=1000   received=1000   dropped=0
+burst1500  rate=max     sent=1500   received=1025   dropped=475
+burst3000  rate=max     sent=3000   received=1025   dropped=1975
+```
+
+("max" sends as fast as the socket takes them, about 250,000 a second, so
+the whole lot lands in one or two frames: 1,025 or 2,050 arrive. Run 1 had
+two bursts, 2,500 and 4,000, where a frame boundary fell inside the burst
+and 1,662 and 3,010 arrived.)
+
+**2. Joining commands with `;` in one packet costs nothing extra.** Each part
+still counts against the 1,024, but 100 commands joined in one packet, 100
+packets a second (10,000 commands a second, lines of about 1,300
+characters), all arrived:
+
+```
+joined50   rate=100/s per_packet=50  sent=10000 received=10000 dropped=0
+joined100  rate=100/s per_packet=100 sent=20000 received=20000 dropped=0
+joined10   rate=max   per_packet=10  sent=20000 received=1025  dropped=18975
+```
+
+**3. One command is at most 510 characters and 62 arguments.** A single
+command (the part between `;`) of 511 characters or more is dropped whole,
+with `WARNING: Command too long... ignoring!` (not "buffer full", and
+nothing reaches Lua). Past 62 arguments the rest are cut off silently; the
+command still runs with the first 62. A packet joined with `;` may be far
+longer (1,728 characters worked), as long as every command in it is short
+enough.
+
+```
+len payload=494  line=510  arrived=494  whole
+len payload=495  line=511  arrived=none NO ANSWER   (Command too long)
+args sent=62  arrived=62  all
+args sent=63  arrived=62  CUT
+```
+
+**4. Many players' poses in one command does not fit; one command per player
+does.** A pose here is 19 numbers (the slot, then position and angles for the
+head and each hand), two decimals, about 170 characters. As separate
+arguments or packed in one argument with commas, 3 players fit in one
+command (504 characters); 4 players (660) and 10 (1,548) are dropped every
+time, at every rate. One command per player, all joined with `;` in one
+packet, arrived complete at every steady rate tried, every value intact:
+
+```
+packed3p     rate=90/s  sent=180  received=180  values=10260 bad_values=0
+packed4p     rate=90/s  sent=180  received=0    dropped=180   (Command too long)
+joinpose10p  rate=30/s  per_packet=10 sent=600   received=600   bad_values=0
+joinpose10p  rate=90/s  per_packet=10 sent=1800  received=1800  bad_values=0
+joinpose10p  rate=180/s per_packet=10 sent=3600  received=3600  bad_values=0
+```
+
+Packing with commas and separate arguments cost the same; packing only
+helps with the 62-argument cap (one pose of 19 numbers is under it either
+way).
+
+**5. The addon can print far more than we need.** A think function that
+returns 0 ran 90 times per second of game time, and printing up to 200 lines
+per think (18,000 lines a second) reached our client with none lost. (The
+quiet game drew about 40 frames a second; thinks still ran at 90.)
+
+```
+print per_think=1    thinks=90  printed=90     received=90     lost=0
+print per_think=200  thinks=90  printed=18000  received=18000  lost=0
+```
+
+**6. Moving props is cheap.** `SetAbsOrigin` on 30 props, done 1,000 times
+in one command and timed against an empty command, costs about **0.025 ms**
+per 30 props (about 0.03 ms with `SetAngles` too), for `prop_dynamic` and
+`prop_physics` alike. Moving 30 props every frame is a rounding error. The
+models must already be loaded in the map: props spawned with a model the
+map doesn't use print `requested is not loaded` errors, and physics props
+with such a model are removed by the game.
+
+```
+move prop_dynamic props=30 rounds=1000 angles=no  per_round(30 props)=0.0256ms
+move prop_dynamic props=30 rounds=1000 angles=yes per_round(30 props)=0.0300ms
+move prop_physics props=30 rounds=1000 angles=no  per_round(30 props)=0.0230ms
+```
+
+**Recommendation for m2.**
+- **Line format:** one registered addon command per player per update (for
+  example `hlamp_pose <slot> <18 numbers>`, numbers with two decimals),
+  well under 510 characters and 62 arguments. All the commands for one
+  update are joined with `;` into a single `CMND` packet.
+- **Pose rate: 30 updates a second**, with the addon smoothing between
+  them. 90 a second (the game's think rate) for 10 players also worked
+  without a drop and can be tried if 30 looks jerky; the cost is the same
+  per command either way.
+- **Budget:** keep every packet well under the 1,024-command frame queue,
+  for example at most 200 commands per packet, and never send faster than
+  the game can run them (no "send as fast as possible" bursts). If
+  `Command buffer full` or `Command too long` ever appears, the app should
+  report it, not hide it as KCOM did.
+- The return channel (the addon printing state for our app to read) has
+  plenty of room: printing every frame is fine.
 
 ## 3. Launch options
 
@@ -272,7 +388,9 @@ From `client.dll` help text: [game]
   copies run on one machine, but only after closing the first copy's
   instance lock (`-allowmultiple` alone is not enough).
 - How many VConsole clients may connect, and how fast can commands go before
-  "Command buffer full"?
+  "Command buffer full"? **Answered:** one client by default (HM-4); about
+  1,024 commands per frame, with no limit found on a steady rate (HM-12,
+  "Console throughput").
 - What is `addon_init`, and does `-vscript_allow_local_disk_access` give Lua
   a file channel?
 - What changed in game updates since 2022 (needs the patch notes).

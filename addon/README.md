@@ -8,6 +8,7 @@ VConsole. See `docs/projects/P-1.md` for the plan.
 ```
 addon/hlamp/addoninfo.txt                     name and version
 addon/hlamp/scripts/vscripts/hlamp_main.lua   the script
+addon/hlamp/scripts/vscripts/hlamp_bench.lua  a measuring script, only for hlamp-bench
 ```
 
 ## Loading it
@@ -57,6 +58,20 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | Command | Does |
 | --- | --- |
 | `hlamp_ping <id>` | Prints `HLAMP 1 PONG id=<id> map=<map>`. Used by `hlamp-check` to prove the addon is loaded and answering. |
+
+## The measuring script (`hlamp_bench.lua`)
+
+Not part of normal play: `hlamp-bench` (HM-12) starts it with
+`ent_create logic_script {targetname hlamp_bench vscripts hlamp_bench}` to
+measure the console. It prints `HLAMP 1 BREADY` and registers `hlamp_b_*`
+commands: `hlamp_b <seq>` (count one command), `hlamp_b_poses` and
+`hlamp_b_packed` (count pose numbers sent as separate arguments or packed with
+commas in one), `hlamp_b_len` and `hlamp_b_args` (report how much of a long
+line or how many arguments arrived), `hlamp_b_print` (print numbered `TICK`
+lines from a think function), `hlamp_b_spawn` and `hlamp_b_move` (spawn props
+and move them), `hlamp_b_reset` and `hlamp_b_report` (zero and print the
+counters as a `BENCH` line). The results are in
+`docs/research/hla-modding.md`, "Console throughput".
 
 ## License
 

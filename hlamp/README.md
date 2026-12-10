@@ -8,6 +8,7 @@ It is a cargo workspace. So far it has:
 | `vconsole` | The link to the game's developer console (VConsole, TCP 127.0.0.1:29000). `codec` frames packets (`CMND` out, `PRNT` in, every other kind passed through); `client` is a threaded client that reconnects on its own and turns console output into events. |
 | `fake-console` | A fake game console for tests: a TCP server that speaks the same protocol, sends game-like startup packets and buffered output, replays scripted lines, answers commands and records every command it gets. |
 | `check` (`hlamp-check`) | The scripted in-game check: copies the addon (`addon/hlamp`) into the game, starts the game without VR and without disturbing whoever is using the PC, loads a map with the addon, pings it over VConsole and prints PASS or FAIL. See "Running the in-game check" below. |
+| `bench` (`hlamp-bench`) | Measures what the game's console carries: commands per second, bursts, line length, arguments, lines printed per think, and the cost of moving props. See "Measuring the console" below. |
 | `net` (`hlamp-net`) | The players' session: the session protocol (hello with versions, slots for up to 16 players, poses, join and leave, map), the `Transport` trait the session talks to, a local transport over loopback sockets for many players on one PC, and the host that relays poses. No Steam code. See `net/README.md`. |
 
 ## Setting up
@@ -207,6 +208,26 @@ that DLL next to it. The last line is `PASS` or `FAIL`. Results are in
 `docs/research/steam-networking.md` ("Probe results (HM-7)"). Its output
 includes a line from the Steam API with the account's Steam ID: don't paste
 that anywhere public.
+
+## Measuring the console (`bench`)
+
+`hlamp-bench` measured, for HM-12, how much the game's console carries before
+it drops commands, so the pose rate and line format are based on numbers. It
+starts the game the same quiet way as `hlamp-check` (always quiet: no window,
+no sound, no focus; it ignores watch mode), loads `a1_intro_world` with the
+addon, starts the measuring script `hlamp_bench.lua` from the addon
+(`addon/README.md`) and prints one row per measurement, then closes the game
+and removes the addon. A run takes about 3-4 minutes.
+
+```
+cargo run --release -p hlamp-bench > bench.txt
+cargo run --release -p hlamp-bench -- --attach   # a game already running with -vconsole
+```
+
+Options: `--game-dir DIR`, `--port N`, `--map MAP`, `--seconds N` (how long
+each rate step sends, default 2). The last line is `DONE` or `FAIL`. The
+numbers and what they mean are in `docs/research/hla-modding.md`, "Console
+throughput".
 
 ## License
 

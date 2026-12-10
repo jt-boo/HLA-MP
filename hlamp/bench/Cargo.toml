@@ -1,0 +1,18 @@
+[package]
+name = "hlamp-bench"
+description = "Measures how many console commands Half-Life: Alyx takes over VConsole, how fast the addon can print, and what moving props costs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "hlamp_bench"
+
+[[bin]]
+name = "hlamp-bench"
+path = "src/main.rs"
+
+[dependencies]
+vconsole = { path = "../vconsole" }
+hlamp-check = { path = "../check" }
