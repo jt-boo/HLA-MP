@@ -9,7 +9,7 @@ use hlamp_net::{
     Action, Client, ClientEvent, Conditions, EntState, Host, HostEvent, Listed, QTransform,
 };
 
-const ADDON: &str = "0.4.0";
+const ADDON: &str = "0.5.0";
 
 struct Rng(u64);
 
@@ -241,6 +241,7 @@ fn a_request_comes_back_as_the_host_s_result() {
         vec![HostEvent::Request {
             slot: 1,
             id: 4,
+            ver: 0,
             action: Action::Remove
         }]
     );

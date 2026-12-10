@@ -84,7 +84,12 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 WMOVE list=<id>:<t>\|<id>:<t>...` | Host only, 10 times a second: moving props (`prop_physics`, `func_physbox`, `item_`) that moved more than 0.5 units or 1 degree, up to 8 a line. |
 | `HLAMP 3 WSPAWN n=<n> i=<index> class=<class> name=<name\|-> model=<model\|-> at=<t>` | Host only, looked for once a second: a shared entity made after the map loaded. The app answers `hlamp_wid <n> <id>`. |
 | `HLAMP 3 WSPAWNED id=<id> ok=<0\|1>` | Answer to `hlamp_wspawn`. |
-| `HLAMP 3 WINFO id=<id> valid=<0\|1> known=<flags> hp=<n\|-> class=<class>` | Answer to `hlamp_winfo`. For checks. |
+| `HLAMP 3 WINFO id=<id> valid=<0\|1> known=<flags> hp=<n\|-> class=<class> door=<state\|-> at=<t\|none> count=<n\|-> opens=<n\|->` | Answer to `hlamp_winfo`. For checks. `door` is a door's own state as its outputs said (`closed`, `opening`, `open`, `closing`, `+locked` when a player found it locked), `at` where the entity is, `count` the host's presses a button was given (a client) or `0` (the host), `opens` how many times the door started opening. |
+| `HLAMP 3 WKINDS doors=<n> buttons=<n> triggers=<n>` | HM-30: the addon set up this many doors, buttons and touch triggers once ready. |
+| `HLAMP 3 WDOOR id=<id> flags=<f> at=<t\|none> by=<player\|world>` | HM-30: a door's state as this game sees it (flags 2 open, 4 locked, 128 moving; `at` where it stopped, `none` while it moves). The host: every change. A client: only a settled door that is open where the host's is closed or the other way, not while a replayed `Open` or `Close` still moves it; once per host state. |
+| `HLAMP 3 WBACK id=<id> why=no_answer` | HM-30, a client: the host never followed our player's door push (2.5 s), so our door went back to the host's state. |
+| `HLAMP 3 WPRESS id=<id> ok=<0\|1> [why=same_press]` | HM-30, the host: a client's press was done (`ok=1`), or dropped because the host's button was pressed within 0.3 s of it (the same press). |
+| `HLAMP 3 WTOUCH id=<id> out=<OnStartTouch\|OnEndTouch> ok=<0\|1> [why=outside\|disabled]` | HM-30, the host: a client's touch was fired, or not: that player's avatar wasn't inside the trigger, or the host's trigger is disabled (no answer to `TouchTest`). |
 
 ## Console commands
 
@@ -100,10 +105,10 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_wids <n>_<id>,<n>_<id>,...` | A client's ids, from the app's matching. Not `n:id`: the console splits arguments at `:`. At most about 480 characters a command; the app sends several. |
 | `hlamp_wready` | A client's ids are all given: report from now on. Prints `WREADY`. |
 | `hlamp_wid <n> <id>` | The host's app gives an entity reported by `WSPAWN` its id. |
-| `hlamp_wset <id> <flags> <hp\|-> [force]` | The host's state of an entity, replayed in a client's game: removed, broken (`Break`), open (`Open`/`Close`), locked (`Lock`/`Unlock`), health (`SetHealth`). It becomes the entity's known state, so its effects are never reported back. With `force` (HM-41: local drift, or a refused request) open/closed and locked/unlocked are fired again even when the known state already says so, since the game may differ from it. |
+| `hlamp_wset <id> <flags> <hp\|-> <count> <x y z pitch yaw roll\|-> [force]` | The host's state of an entity, replayed in a client's game: removed, broken (`Break`), open (`Open`/`Close`), locked (`Lock`/`Unlock`), health (`SetHealth`). It becomes the entity's known state, so its effects are never reported back. With `force` (HM-41: local drift, or a refused request) open/closed and locked/unlocked are fired again even when the known state already says so, since the game may differ from it. HM-30: a door is applied as in "Doors, buttons and triggers" below, the transform being where the host's door stopped; `count` is a button's presses, each new one replayed once. |
 | `hlamp_wmove <id> <x y z pitch yaw roll>` | Places an entity where the host has it (`SetAbsOrigin`, `SetAngles`). |
 | `hlamp_wspawn <id> <class> <model\|-> <x y z pitch yaw roll> <name\|->` | Makes an entity the host's game made (`SpawnEntityFromTableSynchronous`) and gives it the id. Prints `WSPAWNED`. |
-| `hlamp_wdo <id> remove\|fire <output>\|damage <n>` | On the host: applies a client's request in the host's own game. Not a replay, so what changes is reported and goes to everyone. |
+| `hlamp_wdo <id> remove\|fire <output> [slot]\|damage <n>` | On the host: applies a client's request in the host's own game. Not a replay, so what changes is reported and goes to everyone. HM-30: a door's `OnOpen`/`OnClose` is done with `Open`/`Close`; a trigger's `OnStartTouch`/`OnEndTouch` is checked first (the avatar of `slot` inside, the trigger enabled) and answered with `WTOUCH`; a button's press waits 0.3 s and is answered with `WPRESS`; anything else fires the output with the host's player as its activator. |
 | `hlamp_whook <id> <output>` | Reports the entity's output as `WEVENT` (`RedirectOutput`). The door, button and puzzle tickets hook what they share. |
 | `hlamp_wtest <id> <output> player\|world` | For checks: fires the entity's output in this game with the local player (or nothing) as its activator, as a player's press or the map's own logic would (`hlamp-bot pair --world`). |
 | `hlamp_winfo <id>` | Prints `WINFO`. For checks. |
@@ -170,9 +175,39 @@ addon's part of them.
   client's app sends the host a request only for `by=player`; the rest is
   local drift, put back with `hlamp_wset ... force`. The damage hooks and
   event listeners are set up on a client when it becomes ready (`WCAUSE`).
+- **Doors, buttons and triggers (HM-30).** Set up when the addon becomes
+  ready (`WKINDS`); the evidence and the table of what is shared how are in
+  `docs/research/chapter.md`.
+  - *Doors* (`prop_door_rotating*`, `func_door*`) are STATE, read every look
+    from where the door is against where it stood closed: moving (more than
+    0.5 degrees or units since the last look, two still looks to settle),
+    which way, open (settled more than 3 from closed), where it stopped.
+    Their outputs (`OnOpen`, `OnFullyOpen`, `OnClose`, `OnFullyClosed`,
+    `OnLockedUse`) only tell the addon the door's own state (`door=` in
+    `WINFO`) and that a player found it locked. A client applies the host's
+    state so it converges from any start: open or opening is `Unlock` and
+    `Open`, closed or closing `Close`, locked `Lock`, each fired only when
+    the door isn't already that way (or with `force`); once both have
+    settled, its door is put where the host's stopped (`SetAbsOrigin`,
+    `SetAngles`) when more than 2 off. A difference it didn't make itself
+    (not in the 3 s a replayed `Open` or `Close` moves it) is reported once
+    (`WDOOR`), `by=player` when the player is within 128 units or the door's
+    output had the player as activator.
+  - *Buttons* (`func_physical_button` `OnIn`, `func_button` `OnPressed`): a
+    press is reported (`WEVENT`) and the host counts it; a client replays
+    each new count step once with `FireOutput`, minus the presses its own
+    player made (which already ran there). Its output in the 0.2 s after a
+    replay is not reported.
+  - *Touch triggers* (`trigger_once`, `trigger_multiple`): the host hooks
+    `OnStartTouch`, `OnTrigger` and `OnEndTouch` (`WEVENT`). A client's are
+    disabled; every look it tests whether its player's feet or eyes are in
+    one (`TransformPointWorldToEntity`, `GetBoundingMins`/`Maxs`) and
+    reports `OnStartTouch` when the player walks in (and `OnEndTouch` when
+    it leaves a `trigger_multiple`), always `by=player`.
 - **Flags** in `hlamp_wset` and `WINFO` are the session's
   (`hlamp_net::world::flags`, `WF_*` in the script; a test keeps them equal):
-  1 removed, 2 open, 4 locked, 8 fired, 16 solved, 32 broken, 64 on.
+  1 removed, 2 open, 4 locked, 8 fired, 16 solved, 32 broken, 64 on, 128
+  moving.
 
 ## The measuring script (`hlamp_bench.lua`)
 

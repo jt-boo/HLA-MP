@@ -51,6 +51,9 @@ pub mod flags {
     pub const BROKEN: u16 = 32;
     /// A button is pressed, a switch is on.
     pub const ON: u16 = 64;
+    /// A door is on its way (HM-30): with [`OPEN`] opening, without it
+    /// closing. A settled door has it clear and its `rest` set.
+    pub const MOVING: u16 = 128;
 }
 
 /// A transform in fixed point: position in 1/32 units, angles (pitch, yaw,
@@ -140,6 +143,9 @@ pub struct EntState {
     pub rest: Option<QTransform>,
     /// Set for entities the host's game made after the map loaded.
     pub spawn: Option<Spawn>,
+    /// How many times the host's game pressed it (a button, HM-30). Each
+    /// step is replayed once in every other game; 0 for everything else.
+    pub count: u32,
 }
 
 impl Default for EntState {
@@ -150,6 +156,7 @@ impl Default for EntState {
             health: None,
             rest: None,
             spawn: None,
+            count: 0,
         }
     }
 }

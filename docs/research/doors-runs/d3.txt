@@ -1,0 +1,46 @@
+map a2_quarantine_entrance
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd ent_create logic_script {targetname hlamp_puzzles vscripts hlamp_puzzles}
+expect 10 HLPHELLO
+cmd god
+cmd notarget
+cmd hlp_hook toner_trigger OnTrigger OnStartTouch OnEndTouch OnTouching OnNotTouching
+cmd hlp_hook trigger_console_backtrack OnTrigger OnStartTouch OnEndTouch OnTouching OnNotTouching
+cmd hlp_hook visbox_trigger OnTrigger OnStartTouch OnEndTouch OnTouching OnNotTouching
+cmd hle_try trigger_console_backtrack GetBoundingMins
+cmd hle_try trigger_console_backtrack GetBoundingMaxs
+cmd hle_fire toner_trigger TouchTest
+cmd hle_fire trigger_console_backtrack TouchTest
+wait 1
+cmd hle_fire trigger_console_backtrack StartTouch
+cmd hle_fire trigger_console_backtrack Trigger
+wait 1
+cmd script print("HLAMP 1 D3 trig=" .. tostring(pcall(function() Entities:FindByName(nil, "trigger_console_backtrack"):Trigger() end)))
+wait 1
+cmd setpos -2008 2240 40
+wait 1
+cmd script local t=Entities:FindByName(nil,"trigger_console_backtrack"); print("HLAMP 1 D3 touching_disabled=" .. tostring(pcall(function() return t:IsTouching(Entities:GetLocalPlayer()) end)) .. " " .. tostring(t:IsTouching(Entities:GetLocalPlayer())))
+cmd hle_fire trigger_console_backtrack TouchTest
+wait 1
+cmd hle_fire trigger_console_backtrack Enable
+wait 1
+cmd script local t=Entities:FindByName(nil,"trigger_console_backtrack"); print("HLAMP 1 D3 touching_enabled=" .. tostring(t and t:IsTouching(Entities:GetLocalPlayer())))
+wait 1
+cmd setpos -1378 2478 -20
+wait 1
+cmd hle_fire visbox_trigger Disable
+cmd setpos 0 0 0
+wait 1
+cmd hle_fire visbox_trigger TouchTest
+wait 1
+cmd script local t=Entities:FindByName(nil,"visbox_trigger"); print("HLAMP 1 D3 visbox_disabled_trigger=" .. tostring(pcall(function() t:Trigger() end)))
+wait 1
+cmd hle_fire visbox_trigger Enable
+wait 0.5
+cmd hle_fire visbox_trigger TouchTest
+wait 1
+cmd script local t=Entities:FindByName(nil,"visbox_trigger"); print("HLAMP 1 D3 visbox_enabled_trigger=" .. tostring(pcall(function() t:Trigger() end)))
+wait 1
+cmd hle_info visbox_trigger

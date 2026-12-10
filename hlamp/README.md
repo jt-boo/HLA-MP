@@ -563,13 +563,34 @@ the entity back. Last the client player is moved next to the prop
 (`setpos`) and fires it again: the host's game must do it (the entity is
 marked fired in the host's world); then the player is moved back.
 
+**`--doors`** (HM-30; a map with doors, buttons and triggers: `--map
+a2_hideout`) adds, after that (or after step 3 without `--world`):
+
+1. The client player is put next to a button both games have and presses it
+   (`hlamp_wtest <id> OnIn player`): the host's world must count exactly one
+   press, its game must have done one request, and the client's addon must
+   count 1 (`hlamp_winfo ... count=1`).
+2. Both games press another button at the same moment: both must count 1
+   (the host's app refuses the client's press as made against an older
+   state, or its addon drops it as the same press).
+3. The client player is put next to a closed, named door and opens it
+   (`ent_fire <name> Open` in its game): the host's world must end with it
+   open and settled, from exactly one request, and the client's door must
+   have started opening once (its own `Open`; the host's open state does
+   nothing to a door already open).
+4. The client player is put inside `trigger_once`s the host hasn't fired,
+   one by one, until one fires in the host's game (a trigger disabled there
+   doesn't): exactly one request applied, and the trigger is gone from both.
+5. Every door and button must end the same in both games: the same door
+   state, angles within 3 degrees, the same press count.
+
 If a player turns during a dump, the dump is taken again once it stands
 still, up to 5 times. (Watch mode games ignore the tester's mouse and keyboard
 since HM-24, so this should now be rare.)
 Both games are then closed, the addon taken out, and the tool checks that no
 copy of the game is left and the addon folder is gone. It prints PASS or
 FAIL; exit code 0, 1, or 2 for a setup problem. Other options: `--moves N`
-(default 3), `--world`, `--map`, `--game-dir`, `--addon`, `--port N` (the host's; the
+(default 3), `--world`, `--doors`, `--map`, `--game-dir`, `--addon`, `--port N` (the host's; the
 client's is N+1), `--show`, `--quiet`, `--keep-addon`, `--net NET`.
 
 **A bad network (`--net`).** Both checks run over a perfect loopback by
@@ -596,6 +617,19 @@ units, bots within 0.21 units), 0 commands dropped, about a minute a run:
 ```
 PASS: two games: each drew the other player within 0.00 units after 4 moves (each at least 32 units); with 2 bots both drew 3 others, bots within 0.10 units of their patterns; world: 526 listed, 526 matched; entity 103 removed in the host game was removed in the client game, nothing came back (0 echo(es) stopped by the client app); 0 commands dropped; both games closed and the addon removed (59s in all)
 ```
+
+What it measured (HM-30, release build, quiet): `pair --world --doors --map
+a2_hideout` passed three times (once with `--net bad`), 77 to 91 s a run:
+the client's press of `8271_winch_buttons_a` was one request, done once,
+count 1 in both games; `8271_winch_buttons_b` pressed in both games at once
+counted 1 in both (twice the host's app refused the client's press as made
+against version 0, once its addon dropped it as the same press); the
+client's `ent_fire coup_gate Open` was one request, the host's game opened
+its door and the client's door started opening once; the client player put
+into a `trigger_once` (684, `trigger_headcrab_toss`) fired it in the host's
+game, one request, gone from both; all 18 doors and buttons ended the same.
+A `pair --world --map a2_quarantine_entrance --net bad --bots 2` run checked
+the HM-29 and HM-41 steps still pass with doors and triggers watched.
 
 What it measured (HM-41, release build, quiet, one run each): `pair --world`
 in `a1_intro_world` and `pair --world --map a2_quarantine_entrance --net

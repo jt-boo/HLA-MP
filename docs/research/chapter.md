@@ -231,6 +231,116 @@ Seen in the level change run, at every one of the three changes:
   joined the game` and starts the addon again, as it does after any map
   load; avatars must be added again (`addon/README.md`).
 
+## Doors, buttons and triggers (HM-30)
+
+How HLA-MP shares them, what the game showed, and which outputs are shared
+how. Measured on 2026-12-10 in quiet games without VR, with the research
+probes (`hlamp_enemies.lua`, `hlamp_puzzles.lua`); the run scripts are in
+`docs/research/doors-runs/` (`d1` to `d3`, run with the `entdump` tool as
+in `docs/research/puzzles-and-physics.md`). The wiring comes from the maps'
+entity lumps (`tools/entlump.py`).
+
+**What the chapter has.** Doors: `prop_door_rotating_physics` (the padlock
+doors, `@intro_door`, the portaloo door, `headcrab_door`, `coup_gate`) and
+one `func_door_rotating` (`rotator_door`, `a2_hideout`). Buttons: the 16
+`func_physical_button` winch buttons of `a2_hideout` (`OnIn` wired to the
+puzzle's counters); no `func_button`. Touch triggers: 16 to 31
+`trigger_once` and 13 to 28 `trigger_multiple` a map (`OnTrigger`,
+`OnStartTouch`, some `OnEndTouch`). The map's logic sends doors only
+`Open`, `Close`, `OpenAwayFrom`, `Lock`, `Unlock` and `DisableLatch`; doors
+fire hardly any wired outputs (`coup_gate`'s `_OnOpen`, once).
+
+**What the game showed.**
+
+| Question | Answer | Run |
+| --- | --- | --- |
+| Can a script read a door's state? | No. A door has only the methods every entity has (no `IsLocked`, no door state); `GetCycle` reads 0. Its state is read from where it is: the closed door stood at yaw 90, `Open` swung it to -20 in about 1.1 s | d1 |
+| Outputs | `Open` fires `OnOpen` (twice, the same frame) then `OnFullyOpen` when it stops; `Close` fires `OnClose` then `OnFullyClosed`. A locked door fires `OnLockedUse` on `Use` and nothing on `Open` | d1, d2 |
+| `Open` on an open door, `Close` on a closed one | Nothing at all: no output, no movement. The same with `Open` on a locked door | d1 |
+| Reversing | `Close` while it opens turns it back and it ends closed (`OnFullyClosed`) | d2 |
+| Setting the angle | `SetAngles` puts a door at any angle at once and it stays (even a locked one). It doesn't change the door's own idea of open or closed: `Close` on a door set to 50 degrees did nothing (it thought it was closed), while `Close` after an `Open` brought it back from wherever it had been set. `SetRotationDistance` and `MoveToRotationDistance` did nothing | d2 |
+| Lock state at map start | From the map: the padlock doors and `headcrab_door` have spawnflag 2048 ("starts locked"); a script can't read spawnflags | lump |
+| Trigger boxes | `GetBoundingMins`/`Maxs` give a trigger's box around its origin (`toner_trigger` 184 x 16 x 128); `TransformPointWorldToEntity` turns a point into its frame | d1 |
+| A trigger_once fired | `OnStartTouch` then `OnTrigger`, activator the player; then it is gone | d1, d3 |
+| Is a trigger enabled? | Not readable, but `TouchTest` tells: an enabled trigger answers `OnTouching` or `OnNotTouching`, a disabled one says nothing (`toner_trigger` answered, the start-disabled `trigger_console_backtrack` didn't until `Enable`, and `visbox_trigger` stopped answering after `Disable`) | d3 |
+
+**How they are shared.**
+
+- **Doors: STATE.** Every look (10 a second) the addon reads where each door
+  is against where it stood closed: moving (it turned more than 0.5 degrees
+  since the last look) and which way, open (settled more than 3 degrees from
+  closed), and where it stopped. The host sends `{closed, open, opening,
+  closing}` plus locked and the resting place, versioned like every state
+  (`WDOOR`, flags `OPEN`, `MOVING`, `LOCKED`, and `rest`). A client applies
+  it with inputs that end the same from any start: open or opening is
+  `Unlock` then `Open`, closed or closing is `Close`, locked adds `Lock`; an
+  `Open` or `Close` is fired only when the door isn't already that way (and
+  the game ignores it anyway). Once both doors have settled, the client's is
+  put where the host's stopped (`SetAngles`), which also fixes a door that
+  swung the other way (`OpenAwayFrom`) or was pushed only part way. Locked
+  can't be read, so the host's game counts a door as locked when a player
+  found it locked (`OnLockedUse`) and unlocked once it opens; every game
+  starts with the map's own locks, and what unlocks a door (a padlock shot
+  off) reaches the clients as that entity's state.
+- **A player's door push: a request.** In a client's game the door moves
+  (its player pushed or used it); once it settles open while the host's is
+  closed (or the other way), the addon reports it `by=player` when the
+  player is within 128 units or the door's own output had the player as
+  activator, and the app asks the host to open (or close) it. The host's
+  addon does it with `Open` or `Close`: a door locked in the host's game
+  stays shut, and a client whose push the host never followed puts its door
+  back after 2.5 s (`WBACK`).
+- **Buttons: a press count.** A press (`OnIn` of a `func_physical_button`,
+  `OnPressed` of a `func_button`) is counted in the host's state, and each
+  new press is replayed once in every client (`FireOutput`), so the map's
+  wiring (the winch puzzle's counters and lights) runs the same steps
+  everywhere, as HM-28 found. A press a client's own player made is not
+  replayed on top of itself.
+- **Two presses at once are one press.** A request carries the version of
+  the host's state the client had; the host refuses a press or a door push
+  made against an older one (its own player got there first). A client's
+  press that reaches the host's game first waits 0.3 s, and is dropped if
+  the host's button is pressed meanwhile.
+- **Triggers: the host's only.** A client's `trigger_once` and
+  `trigger_multiple` are disabled at map load (rule 4). The client's addon
+  tests every look whether its player's feet or eyes are inside one of them
+  and asks the host when the player walks in (and out of a
+  `trigger_multiple`). The host's addon checks that player's avatar is
+  inside (16 units to spare), then `TouchTest`: only if its own trigger is
+  enabled does it fire `OnStartTouch` and `OnTrigger` (with its own player
+  as the activator) and, for a `trigger_once`, remove it. The trigger's
+  outputs run only in the host's game; what they change in shared entities
+  comes to everyone as state, and a fired `trigger_once` is gone from every
+  game.
+
+**Which outputs are shared how.**
+
+| Kind | Outputs | Shared as |
+| --- | --- | --- |
+| Doors | `OnOpen`, `OnFullyOpen`, `OnClose`, `OnFullyClosed`, `OnLockedUse` | **State** (open, closed, moving, locked, resting place). The outputs are read to know the door's own state, never replayed; a door's wired outputs (`coup_gate`'s `_OnOpen`) run in each game when its `Open` does |
+| Buttons | `OnIn`, `OnPressed` | **State**: a press count, each new press replayed once |
+| Touch triggers | `OnStartTouch`, `OnTrigger`, `OnEndTouch` | **Host-only logic.** Fired only in the host's game, by its players and by clients' requests; a `trigger_once` fired is gone everywhere |
+| What triggers and buttons drive | relays, counters, `logic_*`, `math_*` | **Host-only logic**, except the outputs a client's replayed press or door input runs in its own game; their effects on shared entities come as state |
+| Cosmetic effects | sounds (`snd_event_point`, `StartSound`), particles, hints, speech, vis boxes | **Left local**: each game plays what its own inputs and outputs run. A sound or hint that only a trigger starts plays only in the host's game (see below) |
+| Changelevel and autosave triggers | `trigger_changelevel`, `trigger_autosave` | **Skipped here**: disabled on clients (rule 4); level changes and checkpoints are HM-34 |
+| Other triggers | `trigger_look` (14 to 23 a map), `trigger_detect_bullet_fire`, `trigger_player_out_of_ammo`, `trigger_xen_flora_intercept`, `trigger_resource_analyzer`, `trigger_traversal_tp_interrupt` | **Left local for now**: still running in every game (a look or a shot is per player). Their outputs that change shared entities become local drift and are put back; whether some (`trigger_look` scenes) should be host-only is left for the chapter run (HM-36) |
+| Wheels, handles, `func_movelinear` | `OnCompletion*`, `Position` | **Skipped here**: puzzles (HM-33); `func_movelinear` also moves the train (`@traincar_movelinear`) |
+
+**Known limits.**
+
+- A sound, hint or music cue started only by a trigger plays only in the
+  host's game (the music trigger near the gate, the radio lines). Whether
+  to replay those cosmetic outputs in clients is a question for the gate.
+- A door the host's map locks or unlocks without a player trying it is
+  shared only through what caused it; a door locked in one game and not
+  the other is put right when a player tries it.
+- A client's press whose host request is refused (too far) has already run
+  its own game's wiring once, and that game's counters stay a step ahead
+  until the desync repair (HM-40) puts them right.
+- Physics doors pushed by hand in VR, and whether their outputs fire then,
+  can't be tried without a headset: the door is read from its angle either
+  way, but this is a gate check.
+
 ## Not measured here
 
 - What loading a save (a death, or "load checkpoint") does to the addon and

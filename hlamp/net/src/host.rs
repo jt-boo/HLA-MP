@@ -61,6 +61,8 @@ pub enum HostEvent {
     Request {
         slot: u8,
         id: u32,
+        /// The version of our state the client had when its player acted.
+        ver: u32,
         action: Action,
     },
     /// A client matched its entities to the host's list.
@@ -494,9 +496,19 @@ impl<T: Transport> Host<T> {
                 });
             }
             Ok(Message::Bye) => self.leave(peer, out),
-            Ok(Message::Request { gen, id, action }) => {
+            Ok(Message::Request {
+                gen,
+                id,
+                ver,
+                action,
+            }) => {
                 if gen == self.world.gen() {
-                    out.push(HostEvent::Request { slot, id, action });
+                    out.push(HostEvent::Request {
+                        slot,
+                        id,
+                        ver,
+                        action,
+                    });
                 } else {
                     self.stale_requests += 1;
                 }

@@ -15,7 +15,7 @@ use crate::world::{Action, Checkpoint, EntState, Listed, MatchReport, QTransform
 
 /// Session protocol version. A host refuses a hello carrying any other one.
 /// Bump it whenever the encoding of any message changes.
-pub const PROTOCOL: u16 = 4;
+pub const PROTOCOL: u16 = 5;
 
 /// Slots 0..MAX_PLAYERS. Slot 0 is always the host's own player.
 pub const MAX_PLAYERS: usize = 16;
@@ -151,8 +151,16 @@ pub enum Message {
         tick: u32,
         list: Vec<(u32, QTransform)>,
     },
-    /// Client to host (reliable): please do this to an entity.
-    Request { gen: u32, id: u32, action: Action },
+    /// Client to host (reliable): please do this to an entity. `ver` is the
+    /// version of the host's state the client had for it when its player
+    /// acted (0: none), so the host can tell a press made against a state
+    /// it has since changed (HM-30: two players pressing at once).
+    Request {
+        gen: u32,
+        id: u32,
+        ver: u32,
+        action: Action,
+    },
     /// Client to host (reliable): how matching the host's list went.
     Match { gen: u32, report: MatchReport },
     /// Host to everyone (reliable): the newest checkpoint.
@@ -273,7 +281,8 @@ impl W {
         self.u8(s.owner);
         let has = (s.health.is_some() as u8)
             | ((s.rest.is_some() as u8) << 1)
-            | ((s.spawn.is_some() as u8) << 2);
+            | ((s.spawn.is_some() as u8) << 2)
+            | (((s.count != 0) as u8) << 3);
         self.u8(has);
         if let Some(h) = s.health {
             self.i32(h);
@@ -287,6 +296,9 @@ impl W {
             self.str(&sp.model);
             self.qt(&sp.at);
             self.str(&sp.template);
+        }
+        if s.count != 0 {
+            self.u32(s.count);
         }
     }
 }
@@ -363,12 +375,14 @@ impl<'a> R<'a> {
         } else {
             None
         };
+        let count = if has & 8 != 0 { self.u32()? } else { 0 };
         Ok(EntState {
             flags,
             owner,
             health,
             rest,
             spawn,
+            count,
         })
     }
 }
@@ -497,10 +511,16 @@ impl Message {
                     w.qt(t);
                 }
             }
-            Message::Request { gen, id, action } => {
+            Message::Request {
+                gen,
+                id,
+                ver,
+                action,
+            } => {
                 w.u8(T_WREQUEST);
                 w.u32(*gen);
                 w.u32(*id);
+                w.u32(*ver);
                 match action {
                     Action::Remove => w.u8(0),
                     Action::Event(out) => {
@@ -660,13 +680,19 @@ impl Message {
             T_WREQUEST => {
                 let gen = r.u32()?;
                 let id = r.u32()?;
+                let ver = r.u32()?;
                 let action = match r.u8()? {
                     0 => Action::Remove,
                     1 => Action::Event(r.str()?),
                     2 => Action::Damage(r.i32()?),
                     t => return Err(DecodeError::UnknownTag(t)),
                 };
-                Message::Request { gen, id, action }
+                Message::Request {
+                    gen,
+                    id,
+                    ver,
+                    action,
+                }
             }
             T_WMATCH => {
                 let gen = r.u32()?;
@@ -789,6 +815,7 @@ mod tests {
                 at: qt(-40),
                 template: "template_room_headcrab".into(),
             }),
+            count: 7,
         };
         vec![
             Message::WorldList {
@@ -830,16 +857,19 @@ mod tests {
             Message::Request {
                 gen: 2,
                 id: 5,
+                ver: 0,
                 action: Action::Remove,
             },
             Message::Request {
                 gen: 2,
                 id: 5,
+                ver: 3,
                 action: Action::Event("OnPressed".into()),
             },
             Message::Request {
                 gen: 2,
                 id: 5,
+                ver: u32::MAX,
                 action: Action::Damage(25),
             },
             Message::Match {
@@ -966,7 +996,7 @@ mod tests {
                 "{m:?}"
             );
         }
-        let bad_action = [T_WREQUEST, 0, 0, 0, 0, 0, 0, 0, 0, 9];
+        let bad_action = [T_WREQUEST, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9];
         assert_eq!(
             Message::decode(&bad_action),
             Err(DecodeError::UnknownTag(9))

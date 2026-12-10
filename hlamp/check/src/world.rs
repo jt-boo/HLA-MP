@@ -11,7 +11,7 @@
 //! `hlamp_wready`; the addon answers `WREADY`.
 
 use hlamp_net::matching::Local;
-use hlamp_net::world::{flags, QTransform};
+use hlamp_net::world::{flags, EntState, QTransform};
 use hlamp_net::{Action, Transform};
 
 use crate::protocol::{parse_transform, Tagged};
@@ -133,6 +133,16 @@ pub enum Report {
     /// `WEVENT id=<id> out=<output> by=<player|world>`: it fired a hooked
     /// output (pressed, used, touched, solved).
     Event(u32, String, Cause),
+    /// `WDOOR id=<id> flags=<f> at=<t|none> by=<player|world>` (HM-30): a
+    /// door's state as this game sees it: open, moving and locked bits, and
+    /// where it stopped once settled (`none` while it moves). On the host
+    /// every change; on a client only when it differs from the host's.
+    Door {
+        id: u32,
+        flags: u16,
+        at: Option<Transform>,
+        by: Cause,
+    },
     /// `WMOVE list=<id>:<x,y,z,p,y,r>|...`: where moving entities are (the
     /// host only).
     Move(Vec<(u32, Transform)>),
@@ -158,6 +168,12 @@ impl Report {
                 field(t, "out")?.to_string(),
                 Cause::from_tagged(t),
             ),
+            "WDOOR" => Report::Door {
+                id: num(t, "id")?,
+                flags: num(t, "flags")?,
+                at: parse_transform(field(t, "at")?)?,
+                by: Cause::from_tagged(t),
+            },
             "WMOVE" => {
                 let mut list = Vec::new();
                 for part in field(t, "list")?.split('|').filter(|p| !p.is_empty()) {
@@ -223,19 +239,61 @@ fn health_arg(hp: Option<i32>) -> String {
     hp.map_or("-".to_string(), |h| h.to_string())
 }
 
-/// `hlamp_wset <id> <flags> <hp|->`: the host's state for an entity, applied
-/// in a client's game as a replay (the addon records it and doesn't report
-/// it back).
-pub fn set_command(id: u32, flags: u16, health: Option<i32>) -> String {
-    format!("hlamp_wset {id} {flags} {}", health_arg(health))
+fn set_args(id: u32, s: &EntState) -> String {
+    let rest = s.rest.as_ref().map_or("-".to_string(), transform_args);
+    format!(
+        "hlamp_wset {id} {} {} {} {rest}",
+        s.flags,
+        health_arg(s.health),
+        s.count
+    )
 }
 
-/// `hlamp_wset <id> <flags> <hp|-> force`: puts an entity back to the host's
-/// state after local drift or a refused request (HM-41). Unlike a plain
-/// set, the addon re-applies every part (open or closed, locked or not,
-/// health), since the game may differ from the state it last recorded.
-pub fn restore_command(id: u32, flags: u16, health: Option<i32>) -> String {
-    format!("hlamp_wset {id} {flags} {} force", health_arg(health))
+/// `hlamp_wset <id> <flags> <hp|-> <count> <x y z pitch yaw roll|->`: the
+/// host's state for an entity, applied in a client's game as a replay (the
+/// addon records it and doesn't report it back). `count` is a button's
+/// presses (each new one is replayed once); the transform is where a door
+/// stopped (HM-30).
+pub fn set_command(id: u32, state: &EntState) -> String {
+    set_args(id, state)
+}
+
+/// The same with `force`: puts an entity back to the host's state after
+/// local drift or a refused request (HM-41). Unlike a plain set, the addon
+/// re-applies every part (open or closed, locked or not, health, where a
+/// door stands), since the game may differ from the state it last recorded.
+pub fn restore_command(id: u32, state: &EntState) -> String {
+    format!("{} force", set_args(id, state))
+}
+
+/// Doors (HM-30): shared as state (open, closed, moving, locked, where they
+/// stopped), never by replaying their outputs.
+pub fn is_door(class: &str) -> bool {
+    class.starts_with("prop_door_rotating") || class.starts_with("func_door")
+}
+
+/// The output a press of a button of this class fires (HM-30), if it is
+/// one: a press is shared as a count, each new press replayed once.
+pub fn press_output(class: &str) -> Option<&'static str> {
+    if class.starts_with("func_physical_button") {
+        Some("OnIn")
+    } else if class.starts_with("func_button") {
+        Some("OnPressed")
+    } else {
+        None
+    }
+}
+
+/// Triggers a player's touch fires (HM-30). On a client they are disabled
+/// (rule 4); the addon tests whether its player is inside and asks the host.
+pub fn is_touch_trigger(class: &str) -> bool {
+    class == "trigger_once" || class == "trigger_multiple"
+}
+
+/// Outputs that are something a player did (a press, a touch) rather than a
+/// state: a client's report of one is never an echo of the host's state.
+pub fn is_action(out: &str) -> bool {
+    matches!(out, "OnIn" | "OnPressed" | "OnStartTouch" | "OnEndTouch")
 }
 
 /// A number with no more digits than it needs (fixed-point values are
@@ -304,13 +362,18 @@ pub fn spawned_id_command(n: u32, id: u32) -> String {
     format!("hlamp_wid {n} {id}")
 }
 
-/// `hlamp_wdo <id> remove | fire <output> | damage <n>`: the host's app
-/// applies a client's request to its own game. Not a replay: the result is
-/// reported like any change, and goes to everyone.
-pub fn do_command(id: u32, action: &Action) -> String {
+/// `hlamp_wdo <id> remove | fire <output> [slot] | damage <n>`: the host's
+/// app applies a client's request to its own game. Not a replay: the result
+/// is reported like any change, and goes to everyone. `slot` is the asking
+/// player's: for a touch the addon checks that player's avatar is inside
+/// the trigger (HM-30).
+pub fn do_command(id: u32, action: &Action, slot: Option<u8>) -> String {
     match action {
         Action::Remove => format!("hlamp_wdo {id} remove"),
-        Action::Event(out) => format!("hlamp_wdo {id} fire {}", word(out)),
+        Action::Event(out) => match slot {
+            Some(s) => format!("hlamp_wdo {id} fire {} {s}", word(out)),
+            None => format!("hlamp_wdo {id} fire {}", word(out)),
+        },
         Action::Damage(n) => format!("hlamp_wdo {id} damage {n}"),
     }
 }
@@ -323,14 +386,13 @@ pub fn info_command(id: u32) -> String {
 
 /// What a player's output means for the entity's shared state: the flags it
 /// sets and clears. Outputs not named here change no flag (they still go to
-/// the host as a request on a client).
+/// the host as a request on a client). A button's press (`OnIn`,
+/// `OnPressed`) is counted, not a flag (HM-30): a button pops back out.
 pub fn output_flags(out: &str) -> (u16, u16) {
     match out {
         "OnOpen" | "OnFullyOpen" => (flags::OPEN, 0),
         "OnClose" | "OnFullyClosed" => (0, flags::OPEN),
         "OnLockedUse" => (flags::LOCKED, 0),
-        "OnPressed" | "OnIn" => (flags::ON, 0),
-        "OnOut" => (0, flags::ON),
         "OnBreak" => (flags::BROKEN, 0),
         "OnHackSuccess" | "OnCompleted" | "OnPowerOn" | "OnSolved" => (flags::SOLVED, 0),
         "OnTrigger" | "OnStartTouch" | "OnUser1" => (flags::FIRED, 0),
@@ -380,6 +442,22 @@ mod tests {
             r("HLAMP 3 WEVENT id=9 out=OnPressed"),
             Some(Report::Event(9, "OnPressed".into(), Cause::World))
         );
+        assert_eq!(
+            r("HLAMP 3 WDOOR id=5 flags=130 at=none by=player"),
+            Some(Report::Door {
+                id: 5,
+                flags: 130,
+                at: None,
+                by: Cause::Player
+            })
+        );
+        match r("HLAMP 3 WDOOR id=5 flags=2 at=1.00,2.00,3.00,0.00,-20.00,0.00").unwrap() {
+            Report::Door { at: Some(t), by, .. } => {
+                assert_eq!(t.ang[1], -20.0);
+                assert_eq!(by, Cause::World);
+            }
+            other => panic!("{other:?}"),
+        }
         match r("HLAMP 3 WMOVE list=1:1.00,2.00,3.00,0.00,90.00,0.00|2:0,0,0,0,0,0").unwrap() {
             Report::Move(l) => {
                 assert_eq!(l.len(), 2);
@@ -444,18 +522,54 @@ mod tests {
 
     #[test]
     fn commands_are_single_words_where_needed() {
-        assert_eq!(set_command(3, 5, None), "hlamp_wset 3 5 -");
-        assert_eq!(set_command(3, 0, Some(-2)), "hlamp_wset 3 0 -2");
-        assert_eq!(restore_command(3, 2, Some(40)), "hlamp_wset 3 2 40 force");
-        assert_eq!(do_command(3, &Action::Remove), "hlamp_wdo 3 remove");
+        let st = |flags: u16, health: Option<i32>| EntState {
+            flags,
+            health,
+            ..EntState::default()
+        };
+        assert_eq!(set_command(3, &st(5, None)), "hlamp_wset 3 5 - 0 -");
+        assert_eq!(set_command(3, &st(0, Some(-2))), "hlamp_wset 3 0 -2 0 -");
         assert_eq!(
-            do_command(3, &Action::Event("On Pressed;quit".into())),
+            restore_command(3, &st(2, Some(40))),
+            "hlamp_wset 3 2 40 0 - force"
+        );
+        let door = EntState {
+            flags: flags::OPEN,
+            count: 4,
+            rest: Some(QTransform {
+                pos: [32, 64, -16],
+                ang: [0, 9000, 0],
+            }),
+            ..EntState::default()
+        };
+        assert_eq!(set_command(7, &door), "hlamp_wset 7 2 - 4 1 2 -0.5 0 90 0");
+        assert_eq!(do_command(3, &Action::Remove, None), "hlamp_wdo 3 remove");
+        assert_eq!(
+            do_command(3, &Action::Event("On Pressed;quit".into()), None),
             "hlamp_wdo 3 fire On_Pressed_quit"
+        );
+        assert_eq!(
+            do_command(3, &Action::Event("OnStartTouch".into()), Some(2)),
+            "hlamp_wdo 3 fire OnStartTouch 2"
         );
         assert_eq!(
             spawn_command(9, "npc_headcrab", "", &QTransform::default(), "a b"),
             "hlamp_wspawn 9 npc_headcrab - 0 0 0 0 0 0 a_b"
         );
+    }
+
+    #[test]
+    fn kinds_of_entity() {
+        assert!(is_door("prop_door_rotating_physics"));
+        assert!(is_door("func_door_rotating"));
+        assert!(!is_door("func_movelinear"));
+        assert_eq!(press_output("func_physical_button"), Some("OnIn"));
+        assert_eq!(press_output("func_button"), Some("OnPressed"));
+        assert_eq!(press_output("prop_animinteractable"), None);
+        assert!(is_touch_trigger("trigger_once"));
+        assert!(!is_touch_trigger("trigger_look"));
+        assert!(is_action("OnStartTouch") && !is_action("OnOpen"));
+        assert_eq!(output_flags("OnIn"), (0, 0));
     }
 
     /// The addon's flag numbers are the session's.
@@ -473,6 +587,7 @@ mod tests {
             ("SOLVED", flags::SOLVED),
             ("BROKEN", flags::BROKEN),
             ("ON", flags::ON),
+            ("MOVING", flags::MOVING),
         ] {
             let want = format!("WF_{name} = {v}\n");
             assert!(

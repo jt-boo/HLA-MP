@@ -1,0 +1,67 @@
+map a2_quarantine_entrance
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd ent_create logic_script {targetname hlamp_puzzles vscripts hlamp_puzzles}
+expect 10 HLPHELLO
+cmd god
+cmd notarget
+cmd hle_methods 18981_padlock_door
+cmd hle_methods toner_trigger
+cmd hle_class prop_door_rotating_physics
+cmd hlp_hook class=prop_door_rotating_physics OnOpen OnFullyOpen OnClose OnFullyClosed OnLockedUse OnUnlocked OnBlockedOpening OnBlockedClosing _OnOpen OnUnblockedOpening
+cmd hlp_hook toner_trigger OnTrigger OnStartTouch OnEndTouch
+cmd hle_info 18981_padlock_door
+cmd hle_try 18981_padlock_door IsLocked
+cmd hle_try 18981_padlock_door GetDoorState
+cmd hle_try 18981_padlock_door IsOpen
+cmd hle_try 18981_padlock_door GetCycle
+cmd hle_try toner_trigger GetBoundingMins
+cmd hle_try toner_trigger GetBoundingMaxs
+cmd hle_try toner_trigger GetAbsOrigin
+cmd hle_try toner_trigger IsTouching
+cmd hle_fire 18981_padlock_door Open
+wait 2
+cmd hle_info 18981_padlock_door
+cmd hle_fire 18981_padlock_door Unlock
+wait 0.5
+cmd hle_fire 18981_padlock_door Open
+wait 0.3
+cmd hle_info 18981_padlock_door
+wait 2
+cmd hle_info 18981_padlock_door
+cmd hle_fire 18981_padlock_door Open
+wait 1
+cmd hle_info 18981_padlock_door
+cmd hle_fire 18981_padlock_door Close
+wait 0.3
+cmd hle_info 18981_padlock_door
+wait 2.5
+cmd hle_info 18981_padlock_door
+cmd hle_fire 18981_padlock_door Close
+wait 1
+cmd hle_info 18981_padlock_door
+cmd hle_fire 18981_padlock_door Lock
+wait 0.5
+cmd hle_fire 18981_padlock_door Open
+wait 2
+cmd hle_info 18981_padlock_door
+cmd hle_fire 18981_padlock_door Unlock
+cmd hle_fire @intro_door Open
+wait 0.3
+cmd hle_info @intro_door
+cmd hle_fire @intro_door Close
+wait 0.3
+cmd hle_info @intro_door
+cmd hle_fire @intro_door Open
+wait 3
+cmd hle_info @intro_door
+cmd hle_fire 4075_portaloo_door OpenAwayFrom !player
+wait 3
+cmd hle_info 4075_portaloo_door
+cmd setpos -1036 1216 112
+wait 1
+cmd setpos -1036 1216 112
+wait 1
+cmd hle_info toner_trigger
+wait 1

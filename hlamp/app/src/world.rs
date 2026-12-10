@@ -86,6 +86,11 @@ pub const DRIFT_EVERY: u64 = 100;
 pub const REACH_USE: f32 = 256.0;
 pub const REACH_THROW: f32 = 1024.0;
 pub const REACH_SHOT: f32 = 4096.0;
+/// A touch on a trigger (HM-30): triggers can be big (a trigger 1,024 units
+/// long has its middle far from where a player walks in), so the app's
+/// check is loose; the host's addon checks that the asking player's avatar
+/// is inside the trigger before it fires anything.
+pub const REACH_TOUCH: f32 = 4096.0;
 
 /// Classes a player can make go away (break, pick up for good).
 const REMOVABLE: &[&str] = &[
@@ -130,6 +135,7 @@ pub fn action_fits(class: &str, action: &Action) -> Result<(), String> {
 /// The reach for a kind of request (see [`REACH_USE`]).
 pub fn reach(action: &Action) -> f32 {
     match action {
+        Action::Event(out) if out == "OnStartTouch" || out == "OnEndTouch" => REACH_TOUCH,
         Action::Event(_) => REACH_USE,
         Action::Remove => REACH_THROW,
         Action::Damage(_) => REACH_SHOT,
@@ -182,6 +188,30 @@ pub fn check_request(
                 "the player is {d:.0} units from the {class} (reach {r:.0})"
             ));
         }
+    }
+    Ok(())
+}
+
+/// Whether a request was made against a state the host has since changed
+/// (HM-30), for presses and door pushes: the asking client had version
+/// `ver` of the entity's state, the host has a newer one. Two players
+/// pressing the same button, or pushing the same door, at about the same
+/// time is then one action: the host keeps the first and the second client
+/// gets the host's state. Touches, removals and damage are not checked this
+/// way: two players can each touch a trigger, and damage adds up.
+pub fn check_stale(world: &World, id: u32, ver: u32, action: &Action) -> Result<(), String> {
+    let Action::Event(out) = action else {
+        return Ok(());
+    };
+    let Some(class) = world.class_of(id) else {
+        return Ok(());
+    };
+    let pushed = wl::is_door(class) || wl::press_output(class) == Some(out.as_str());
+    let have = world.get(id).map_or(0, |e| e.ver);
+    if pushed && have > ver {
+        return Err(format!(
+            "the {class} changed since the player acted (they had version {ver}, the host has {have}): one action, done once"
+        ));
     }
     Ok(())
 }
@@ -380,7 +410,7 @@ impl WorldLink {
                 _ => return Vec::new(),
             }
         }
-        cmds.push(wl::set_command(id, state.flags, state.health));
+        cmds.push(wl::set_command(id, state));
         self.written.insert(id, ver);
         self.stats.written += 1;
         cmds
@@ -443,6 +473,25 @@ impl WorldLink {
                 let (set, clear) = wl::output_flags(&out);
                 let mut s = world_state(id);
                 s.flags = (s.flags | set) & !clear;
+                if out == "OnIn" || out == "OnPressed" {
+                    // A press: counted, so every game replays it once.
+                    s.count = s.count.wrapping_add(1);
+                }
+                changed(self, id, s);
+            }
+            Report::Door {
+                id, flags: f, at, ..
+            } => {
+                // The host's game is the truth: its open, moving and locked
+                // bits replace ours, and where it stopped once settled.
+                let mask = flags::OPEN | flags::MOVING | flags::LOCKED;
+                let mut s = world_state(id);
+                s.flags = (s.flags & !mask) | (f & mask);
+                s.rest = if f & flags::MOVING == 0 {
+                    at.as_ref().map(QTransform::from_transform)
+                } else {
+                    None
+                };
                 changed(self, id, s);
             }
             Report::Move(list) => {
@@ -484,7 +533,7 @@ impl WorldLink {
             return Vec::new();
         }
         self.stats.restored += 1;
-        vec![wl::restore_command(id, state.flags, state.health)]
+        vec![wl::restore_command(id, state)]
     }
 
     /// Client: a report from our own game. An echo of the host's state is
@@ -520,10 +569,27 @@ impl WorldLink {
                 // Health the host never shared: nothing to compare or ask.
                 None => None,
             },
+            Report::Door { id, flags: f, by, .. } => {
+                // A door our player pushed, or our game moved by itself:
+                // only open or closed is asked for (the host's game decides
+                // the rest).
+                let open = f & flags::OPEN != 0;
+                if open == host(id).has(flags::OPEN) {
+                    None
+                } else {
+                    let out = if open { "OnOpen" } else { "OnClose" };
+                    let what = format!("door {}", if open { "opened" } else { "closed" });
+                    Some((id, Some(Action::Event(out.into())), what, by))
+                }
+            }
             Report::Event(id, out, by) => {
                 let s = host(id);
                 let (set, clear) = wl::output_flags(&out);
-                if set | clear != 0 && (s.flags | set) & !clear == s.flags {
+                if wl::is_action(&out) {
+                    // A press or a touch is something the player did now,
+                    // never an echo of a state.
+                    Some((id, Some(Action::Event(out.clone())), out, by))
+                } else if set | clear != 0 && (s.flags | set) & !clear == s.flags {
                     None // what the host's state already says
                 } else {
                     Some((id, Some(Action::Event(out.clone())), out, by))
@@ -576,17 +642,22 @@ impl WorldLink {
     /// Host: a client's request, checked ([`check_request`]) against the
     /// host's `world`, with `player` where the asking player's head is.
     /// Returns the command for our game, or why it was refused.
+    #[allow(clippy::too_many_arguments)]
     pub fn host_request(
         &mut self,
         world: &World,
         id: u32,
+        ver: u32,
         action: &Action,
         player: Option<[f32; 3]>,
+        slot: u8,
     ) -> Result<String, String> {
-        match check_request(world, id, action, player) {
+        match check_request(world, id, action, player)
+            .and_then(|()| check_stale(world, id, ver, action))
+        {
             Ok(()) => {
                 self.stats.applied += 1;
-                Ok(wl::do_command(id, action))
+                Ok(wl::do_command(id, action, Some(slot)))
             }
             Err(why) => {
                 self.stats.refused += 1;
@@ -762,10 +833,114 @@ mod tests {
     fn host_request_counts_applied_and_refused() {
         let w = host_world();
         let mut link = WorldLink::new(true);
-        let ok = link.host_request(&w, 1, &Action::Event("OnOpen".into()), Some([0.0; 3]));
-        assert_eq!(ok, Ok("hlamp_wdo 1 fire OnOpen".to_string()));
-        assert!(link.host_request(&w, 1, &Action::Remove, Some([0.0; 3])).is_err());
+        let ok = link.host_request(&w, 1, 9, &Action::Event("OnOpen".into()), Some([0.0; 3]), 2);
+        assert_eq!(ok, Ok("hlamp_wdo 1 fire OnOpen 2".to_string()));
+        assert!(link.host_request(&w, 1, 9, &Action::Remove, Some([0.0; 3]), 2).is_err());
         assert_eq!((link.stats().applied, link.stats().refused), (1, 1));
+    }
+
+    /// HM-30: a press or a door push made against an older state than the
+    /// host's is the same action done twice; the host keeps the first.
+    #[test]
+    fn a_press_against_an_older_state_is_refused() {
+        let mut w = host_world();
+        w.set_list(vec![
+            hlamp_net::Listed {
+                id: 1,
+                class: "prop_door_rotating_physics".into(),
+                name: String::new(),
+                pos: [0; 3],
+            },
+            hlamp_net::Listed {
+                id: 5,
+                class: "func_physical_button".into(),
+                name: String::new(),
+                pos: [0; 3],
+            },
+            hlamp_net::Listed {
+                id: 6,
+                class: "trigger_multiple".into(),
+                name: String::new(),
+                pos: [0; 3],
+            },
+        ]);
+        let ev = |o: &str| Action::Event(o.into());
+        // Nothing pressed yet: version 0 on both sides is fine.
+        assert_eq!(check_stale(&w, 5, 0, &ev("OnIn")), Ok(()));
+        // The host's own player pressed it (version 1); a client's press
+        // made while it still had version 0 is the same press.
+        w.set(5, EntState { count: 1, ..EntState::default() });
+        let e = check_stale(&w, 5, 0, &ev("OnIn")).unwrap_err();
+        assert!(e.contains("done once"), "{e}");
+        assert_eq!(check_stale(&w, 5, 1, &ev("OnIn")), Ok(()));
+        // The same for a door.
+        w.set(1, EntState { flags: flags::OPEN | flags::MOVING, ..EntState::default() });
+        assert!(check_stale(&w, 1, 0, &ev("OnClose")).is_err());
+        // Touches and damage are never merged.
+        w.set(6, EntState { flags: flags::FIRED, ..EntState::default() });
+        assert_eq!(check_stale(&w, 6, 0, &ev("OnStartTouch")), Ok(()));
+        assert_eq!(check_stale(&w, 5, 0, &Action::Damage(3)), Ok(()));
+        // Through host_request: refused, counted, nothing for the game.
+        let mut link = WorldLink::new(true);
+        assert!(link
+            .host_request(&w, 5, 0, &ev("OnIn"), Some([0.0; 3]), 1)
+            .is_err());
+        assert_eq!(
+            link.host_request(&w, 5, 1, &ev("OnIn"), Some([0.0; 3]), 1),
+            Ok("hlamp_wdo 5 fire OnIn 1".to_string())
+        );
+        // A touch is checked loosely here (the addon checks the avatar is
+        // inside the trigger).
+        assert!(check_request(&w, 6, &ev("OnStartTouch"), Some([3000.0, 0.0, 0.0])).is_ok());
+    }
+
+    /// HM-30: the host's game reports doors as state and presses as counts.
+    #[test]
+    fn host_doors_and_presses_become_state() {
+        let mut link = WorldLink::new(true);
+        let mut states: BTreeMap<u32, EntState> = BTreeMap::new();
+        let report = |link: &mut WorldLink, r: Report, states: &mut BTreeMap<u32, EntState>| {
+            let snapshot = states.clone();
+            link.host_report(
+                r,
+                |id| snapshot.get(&id).cloned().unwrap_or_default(),
+                |id, s| {
+                    if states.get(&id) == Some(&s) {
+                        None
+                    } else {
+                        states.insert(id, s);
+                        Some(1)
+                    }
+                },
+                |_| {},
+                |_, _| 0,
+            );
+        };
+        let at = hlamp_net::Transform {
+            pos: [1.0, 2.0, 3.0],
+            ang: [0.0, -20.0, 0.0],
+        };
+        let door = |flags: u16, at: Option<hlamp_net::Transform>| Report::Door {
+            id: 1,
+            flags,
+            at,
+            by: Cause::Player,
+        };
+        report(&mut link, door(flags::OPEN | flags::MOVING, None), &mut states);
+        assert_eq!(states[&1].flags, flags::OPEN | flags::MOVING);
+        assert_eq!(states[&1].rest, None);
+        report(&mut link, door(flags::OPEN, Some(at)), &mut states);
+        assert_eq!(states[&1].flags, flags::OPEN);
+        assert_eq!(states[&1].rest, Some(QTransform::from_transform(&at)));
+        // The same again changes nothing.
+        report(&mut link, door(flags::OPEN, Some(at)), &mut states);
+        assert_eq!(link.stats().changes, 2);
+        // Each press is counted.
+        for _ in 0..2 {
+            report(&mut link, Report::Event(5, "OnIn".into(), Cause::Player), &mut states);
+        }
+        assert_eq!(states[&5].count, 2);
+        assert_eq!(states[&5].flags, 0);
     }
 
     #[test]

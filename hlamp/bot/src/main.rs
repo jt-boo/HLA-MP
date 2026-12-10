@@ -66,6 +66,11 @@ problem. Both games are closed and the addon taken out afterwards.
                    match the map's shared entities, an entity removed in the
                    host's game is removed in the client's, and nothing comes
                    back to the host
+  --doors          also check doors, buttons and triggers (HM-30; use a map
+                   with all three: --map a2_hideout): presses, a press in
+                   both games at once, a door opened and a trigger touched by
+                   the client's player, and every door and button the same
+                   in both games at the end
   --bots N         bots that join afterwards (0 to 13, default 2)
   --map NAME       the map to load (default: a1_intro_world)
   --setpos CMD     the command that moves a player, before X Y Z
@@ -430,6 +435,7 @@ fn pair(argv: &[String]) -> ExitCode {
                 }
                 "--map" => opts.map = value("--map")?,
                 "--world" => opts.world = true,
+                "--doors" => opts.doors = true,
                 "--setpos" => opts.setpos = value("--setpos")?,
                 "--game-dir" => game_dir = value("--game-dir")?.into(),
                 "--addon" => addon_dir = value("--addon")?.into(),

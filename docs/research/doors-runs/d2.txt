@@ -1,0 +1,53 @@
+map a2_quarantine_entrance
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd ent_create logic_script {targetname hlamp_puzzles vscripts hlamp_puzzles}
+expect 10 HLPHELLO
+cmd god
+cmd notarget
+cmd hlp_hook class=prop_door_rotating_physics OnOpen OnFullyOpen OnClose OnFullyClosed OnLockedUse
+cmd hle_info 4075_portaloo_door
+cmd hle_try 4075_portaloo_door SetAngles 0 50 0
+wait 0.2
+cmd hle_info 4075_portaloo_door
+wait 2
+cmd hle_info 4075_portaloo_door
+cmd hle_fire 4075_portaloo_door Close
+wait 2
+cmd hle_info 4075_portaloo_door
+cmd hle_fire 4075_portaloo_door MoveToRotationDistance 45
+wait 2
+cmd hle_info 4075_portaloo_door
+cmd hle_fire 4075_portaloo_door SetRotationDistance 30
+wait 2
+cmd hle_info 4075_portaloo_door
+cmd hle_fire 4075_portaloo_door Close
+wait 2
+cmd hle_info 4075_portaloo_door
+cmd hle_fire 4075_portaloo_door Open
+wait 0.4
+cmd hle_info 4075_portaloo_door
+cmd hle_fire 4075_portaloo_door Close
+wait 0.2
+cmd hle_info 4075_portaloo_door
+wait 2
+cmd hle_info 4075_portaloo_door
+cmd hle_fire 4075_portaloo_door OpenAwayFrom !player
+wait 2
+cmd hle_info 4075_portaloo_door
+cmd hle_try 4075_portaloo_door SetAngles 0 -40 0
+wait 1
+cmd hle_info 4075_portaloo_door
+cmd hle_fire 4075_portaloo_door Close
+wait 2
+cmd hle_info 4075_portaloo_door
+cmd hle_info 18981_padlock_door
+cmd hle_try 18981_padlock_door SetAngles 0 40 0
+wait 1
+cmd hle_info 18981_padlock_door
+cmd hle_fire 18981_padlock_door Close
+wait 2
+cmd hle_info 18981_padlock_door
+cmd hle_fire 18981_padlock_door Use
+wait 1

@@ -21,7 +21,7 @@
 --   reports what happens to them and takes world commands by id (the
 --   "shared world" section below).
 
-HLAMP_VERSION = "0.4.0"
+HLAMP_VERSION = "0.5.0"
 HLAMP_PROTOCOL = 3
 
 -- Models of an avatar. KCOM used the same ones (docs/research/kcom.md);
@@ -659,6 +659,16 @@ end, "HLA-MP: print every entity (index, class, name, model, origin, angles, par
 -- this game (hlamp_wset, hlamp_wmove) is never reported back, even when its
 -- effects come frames later; `replaying` also covers what fires at once.
 --
+-- Doors, buttons and triggers (HM-30): a door is shared as STATE (WDOOR:
+-- open, closed, opening, closing, locked, where it stopped), read from its
+-- place every look and applied in a client's game with inputs that give the
+-- same result from any start (Open/Close, Lock/Unlock, then the host's
+-- angles). A button's press is counted, and each new press of the host's is
+-- replayed once. A client's triggers are disabled (rule 4): the addon tests
+-- whether its player is inside one and asks the host, whose addon checks
+-- that player's avatar is inside and that its own trigger is enabled
+-- (TouchTest) before it fires it.
+--
 -- Each WGONE, WHP and WEVENT says who caused it (HM-41): by=player when this
 -- game's own player did (the output's activator, or the attacker, is the
 -- player, a hand or weapon of theirs, or an object they hold or threw in
@@ -674,6 +684,7 @@ local WF_FIRED = 8
 local WF_SOLVED = 16
 local WF_BROKEN = 32
 local WF_ON = 64
+local WF_MOVING = 128
 
 -- Classes HLA-MP shares (by prefix): props, doors, buttons, breakables,
 -- triggers and logic, NPCs and their makers, items, puzzle entities. Only
@@ -712,6 +723,25 @@ local GRAB_RANGE = 80   -- units from a hand to the object it picked up
 -- Outputs that say who hurt or broke an entity (the activator is the
 -- attacker); hooked on a client's entities that have health.
 local DAMAGE_OUTPUTS = { "OnTakeDamage", "OnDamaged", "OnHealthChanged", "OnBreak" }
+
+-- HM-30. Doors (by prefix), the press output of each kind of button, and
+-- the triggers a player's touch fires (docs/research/chapter.md, "Doors,
+-- buttons and triggers").
+local DOORS = { "prop_door_rotating", "func_door" }
+local PRESS = { { "func_physical_button", "OnIn" }, { "func_button", "OnPressed" } }
+local TOUCH = { trigger_once = true, trigger_multiple = true }
+local DOOR_OUTPUTS = { "OnOpen", "OnFullyOpen", "OnClose", "OnFullyClosed", "OnLockedUse" }
+local DOOR_STEP = 0.5   -- degrees or units a door turns in one look to count as moving
+local DOOR_AWAY = 3.0   -- degrees or units from closed that count as open
+local DOOR_STILL = 2    -- looks without moving before a door has settled
+local DOOR_GRACE = 3.0  -- seconds a replayed Open or Close moves the door (not reported)
+local DOOR_NEAR = 128   -- a player this close to a door counts as the one who moved it
+local DOOR_PLACE = 2.0  -- degrees or units off the host's resting place before it is placed
+local DOOR_ANSWER = 2.5 -- seconds a client waits for the host to answer its door push
+local PRESS_ECHO = 0.2  -- seconds after a replayed press in which its output is ours
+local PRESS_MERGE = 0.3 -- seconds: a client's press this close to another press is the same one
+local TOUCH_WAIT = 1.0  -- seconds the host waits for its trigger to answer TouchTest
+local TOUCH_ROOM = 16   -- units around a trigger an avatar may be and still touch it
 
 local function has(flags, bit)
     return math.floor((flags or 0) / bit) % 2 == 1
@@ -756,6 +786,17 @@ local function freshWorld(role)
         replaying = false,
         cause = {},     -- id -> Time() the local player last hit, held or threw it
         held = {},      -- id -> true while the local player holds it
+        -- HM-30
+        door = {},      -- id -> door tracking (see doorLook)
+        press = {},     -- id -> the output a press of this button fires
+        count = {},     -- id -> the host's press count last applied
+        pending = {},   -- id -> presses of ours the host hasn't counted yet (client)
+        pressedAt = {}, -- id -> Time() a press was last replayed here
+        lastPress = {}, -- id -> Time() the host's button was last pressed
+        pressWait = {}, -- id -> {out, due, asked}: a client's press, held a moment (host)
+        touch = {},     -- id -> {inside = bool}: a client's own triggers
+        touchWait = {}, -- id -> {out, untilT}: the host waits for TouchTest
+        outs = 0,       -- hooks made by hookOut
     }
 end
 
@@ -806,6 +847,12 @@ end
 
 local function ready(w)
     w.ready = true
+    if S.setupKinds ~= nil then
+        local ok, err = pcall(S.setupKinds, w)
+        if not ok then
+            emit("ERROR", { { "where", "kinds" }, { "what", err } })
+        end
+    end
     if w.role == "client" and S.watchCauses ~= nil then
         local ok, err = pcall(S.watchCauses, w)
         if not ok then
@@ -904,17 +951,397 @@ Convars:RegisterCommand("hlamp_wid", function(_, n, id)
     end
 end, "HLA-MP: give a spawned entity its id", 0)
 
--- hlamp_wset <id> <flags> <hp|-> [force]: the host's state for an entity,
--- replayed here. It becomes the entity's known state, so it is not reported
--- back. With `force` (HM-41: local drift, or a refused request) every part
--- is applied again, since the game may differ from the state last recorded.
-Convars:RegisterCommand("hlamp_wset", function(_, idText, flagsText, hpText, forceText)
+---------------------------------------------------------------------------
+-- Doors, buttons and triggers (HM-30)
+
+local function pressOutput(class)
+    for _, p in ipairs(PRESS) do
+        if string.sub(class, 1, #p[1]) == p[1] then
+            return p[2]
+        end
+    end
+    return nil
+end
+
+-- How far apart two transforms are: the larger of the distance and the
+-- biggest angle difference (doors turn or slide).
+local function apart(a, b)
+    if a == nil or b == nil then
+        return 0
+    end
+    local d = math.sqrt((a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 + (a[3] - b[3]) ^ 2)
+    for k = 4, 6 do
+        d = math.max(d, math.abs(wrap(a[k] - b[k])))
+    end
+    return d
+end
+
+-- Hooks output `out` of entity e (id) to fn(params), on its own name so
+-- hooks never replace each other.
+local function hookOut(w, e, out, fn)
+    w.outs = w.outs + 1
+    local fname = "HLAMP_K" .. w.outs
+    local scope = e:GetOrCreatePrivateScriptScope()
+    scope[fname] = function(params)
+        local ok, err = pcall(fn, params)
+        if not ok then
+            emit("ERROR", { { "where", "kinds" }, { "what", err } })
+        end
+    end
+    pcall(function() e:RedirectOutput(out, fname, e) end)
+end
+
+local function by(params, id)
+    local act = params and params.activator
+    return (S.byPlayer(act) or S.causedBy(id)) and "player" or "world"
+end
+
+-- Whether point p is inside trigger e (its box, turned with it), with
+-- `room` units to spare.
+local function within(e, p, room)
+    local ok, inside = pcall(function()
+        local l = e:TransformPointWorldToEntity(p)
+        local lo, hi = e:GetBoundingMins(), e:GetBoundingMaxs()
+        return l.x >= lo.x - room and l.x <= hi.x + room
+            and l.y >= lo.y - room and l.y <= hi.y + room
+            and l.z >= lo.z - room and l.z <= hi.z + room
+    end)
+    return ok and inside
+end
+
+-- The local player's feet and eyes.
+local function playerPoints()
+    local p = Entities:GetLocalPlayer()
+    if not valid(p) then
+        return {}
+    end
+    return { p:GetAbsOrigin() + Vector(0, 0, 8), p:EyePosition() }
+end
+
+-- Whether the local player is near door e (eyes or a hand).
+local function nearDoor(e)
+    local okC, c = pcall(function() return e:GetCenter() end)
+    if not okC then
+        return false
+    end
+    local spots = playerPoints()
+    local p = Entities:GetLocalPlayer()
+    local okA, avatar = pcall(function() return p:GetHMDAvatar() end)
+    if okA and valid(avatar) then
+        for i = 0, 1 do
+            local okH, hand = pcall(function() return avatar:GetVRHand(i) end)
+            if okH and valid(hand) then
+                table.insert(spots, hand:GetAbsOrigin())
+            end
+        end
+    end
+    for _, at in ipairs(spots) do
+        if (at - c):Length() <= DOOR_NEAR then
+            return true
+        end
+    end
+    return false
+end
+
+-- A door's own outputs say what its internal state is (whether an Open or
+-- Close would do anything) and whether a player found it locked.
+local function doorOutput(w, id, out, params)
+    local d = w.door[id]
+    if d == nil then
+        return
+    end
+    if out == "OnOpen" then
+        -- The game fires OnOpen twice for one Open (docs/research/chapter.md).
+        if d.inner ~= "opening" then
+            d.opens = (d.opens or 0) + 1
+        end
+        d.inner, d.locked = "opening", false
+    elseif out == "OnFullyOpen" then
+        d.inner, d.locked = "open", false
+    elseif out == "OnClose" then
+        d.inner = "closing"
+    elseif out == "OnFullyClosed" then
+        d.inner = "closed"
+        d.base = transformOf(w.byId[id]) or d.base
+    elseif out == "OnLockedUse" then
+        d.locked = true
+    end
+    if not w.replaying and by(params, id) == "player" then
+        d.cause = Time()
+    end
+end
+
+-- Host: a press of one of its buttons (its own player's, or a client's
+-- request) is reported and counted. Client: a press of our player's is
+-- reported (a request) and remembered, so the host's count of it isn't
+-- replayed on top; a press we replayed is not ours.
+local function pressed(w, id, out, params)
+    if w.replaying or Time() - (w.pressedAt[id] or -100) < PRESS_ECHO then
+        return
+    end
+    local who = by(params, id)
+    w.lastPress[id] = Time()
+    if w.role == "client" and who == "player" then
+        w.pending[id] = (w.pending[id] or 0) + 1
+    end
+    emit("WEVENT", { { "id", id }, { "out", out }, { "by", who } })
+end
+
+-- Host: its trigger answered TouchTest, so it is enabled: fire the touch a
+-- client's player asked for, as the trigger would have.
+local function touchAnswered(w, id)
+    local wait = w.touchWait[id]
+    local e = w.byId[id]
+    if wait == nil or not valid(e) then
+        return
+    end
+    w.touchWait[id] = nil
+    local me = Entities:GetLocalPlayer()
+    if wait.out == "OnStartTouch" then
+        e:FireOutput("OnStartTouch", me, e, nil, 0)
+        e:FireOutput("OnTrigger", me, e, nil, 0)
+        if w.classOf[id] == "trigger_once" then
+            -- A trigger_once removes itself once it fired; the outputs
+            -- queued above still run.
+            DoEntFireByInstanceHandle(e, "Kill", "", 0.1, nil, nil)
+        end
+    else
+        e:FireOutput("OnEndTouch", me, e, nil, 0)
+    end
+    emit("WTOUCH", { { "id", id }, { "out", wait.out }, { "ok", 1 } })
+end
+
+-- Sets up doors, buttons and triggers once the ids are known (both roles).
+local function setupKinds(w)
+    local doors, buttons, triggers = 0, 0, 0
+    for id, e in pairs(w.byId) do
+        local class = w.classOf[id] or ""
+        if prefixed(class, DOORS) then
+            local t = transformOf(e)
+            w.door[id] = { base = t, last = t, away = 0, still = DOOR_STILL,
+                dir = 0, inner = "closed", locked = false, sent = 0, sentAt = t }
+            for _, out in ipairs(DOOR_OUTPUTS) do
+                hookOut(w, e, out, function(params) doorOutput(w, id, out, params) end)
+            end
+            doors = doors + 1
+        end
+        local out = pressOutput(class)
+        if out ~= nil then
+            w.press[id] = out
+            w.count[id] = 0
+            hookOut(w, e, out, function(params) pressed(w, id, out, params) end)
+            buttons = buttons + 1
+        end
+        if TOUCH[class] then
+            if w.role == "host" then
+                for _, o in ipairs({ "OnStartTouch", "OnTrigger", "OnEndTouch" }) do
+                    hookOut(w, e, o, function(params)
+                        emit("WEVENT", { { "id", id }, { "out", o }, { "by", by(params, id) } })
+                    end)
+                end
+                for _, o in ipairs({ "OnTouching", "OnNotTouching" }) do
+                    hookOut(w, e, o, function() touchAnswered(w, id) end)
+                end
+            else
+                w.touch[id] = { inside = false }
+            end
+            triggers = triggers + 1
+        end
+    end
+    emit("WKINDS", { { "doors", doors }, { "buttons", buttons }, { "triggers", triggers } })
+end
+S.setupKinds = setupKinds
+
+-- Applies the host's door state in a client's game, so it converges from
+-- any start: Unlock and Open when the host's is open or opening (a door
+-- that opened isn't locked), Close when closed or closing, Lock when the
+-- host's is locked. An Open or Close is fired only when the door isn't
+-- already that way (the game ignores it anyway: docs/research/chapter.md),
+-- or with `force`. Where the host's door stopped is placed by doorLook once
+-- ours has settled too.
+local function applyDoor(w, id, e, flags, old, rest, force)
+    local d = w.door[id]
+    local open = has(flags, WF_OPEN)
+    if open then
+        if force or not (d.inner == "open" or d.inner == "opening") then
+            fire(e, "Unlock")
+            fire(e, "Open")
+            d.locked = false
+            d.grace = Time() + DOOR_GRACE
+        end
+    elseif force or not (d.inner == "closed" or d.inner == "closing") then
+        fire(e, "Close")
+        d.grace = Time() + DOOR_GRACE
+    end
+    if has(flags, WF_LOCKED) and (force or not d.locked) then
+        fire(e, "Lock")
+        d.locked = true
+    elseif not open and not has(flags, WF_LOCKED) and has(old, WF_LOCKED) then
+        fire(e, "Unlock")
+        d.locked = false
+    end
+    d.rest = (not has(flags, WF_MOVING)) and rest or nil
+    d.asked = nil
+end
+
+-- Replays the host's new presses of a button in a client's game, once
+-- each, leaving out the ones our own player already made here.
+local function applyPress(w, id, e, count, force)
+    local old = w.count[id] or 0
+    local delta = count - old
+    w.count[id] = count
+    if delta > 0 then
+        local mine = w.pending[id] or 0
+        local replay = math.max(0, delta - mine)
+        w.pending[id] = math.max(0, mine - delta)
+        for _ = 1, replay do
+            w.pressedAt[id] = Time()
+            e:FireOutput(w.press[id], nil, e, nil, 0)
+        end
+    end
+    if force then
+        w.pending[id] = 0
+    end
+end
+
+-- One look at a door: whether it moves, which way, whether it is open, and
+-- where it stopped. The host reports every change (WDOOR); a client
+-- reports only a difference from the host's state it didn't make itself,
+-- and puts its door where the host's stopped.
+local function doorLook(w, id, e, d)
+    local t = transformOf(e)
+    if t == nil then
+        return
+    end
+    local step = apart(t, d.last)
+    d.last = t
+    d.still = (step > DOOR_STEP) and 0 or (d.still + 1)
+    local away = apart(t, d.base)
+    if away > d.away + 0.1 then
+        d.dir = 1
+    elseif away < d.away - 0.1 then
+        d.dir = -1
+    end
+    d.away = away
+    local flags = 0
+    local settled = d.still >= DOOR_STILL
+    if not settled then
+        flags = WF_MOVING + ((d.dir >= 0) and WF_OPEN or 0)
+    elseif away > DOOR_AWAY then
+        flags = WF_OPEN
+    end
+    if d.locked then
+        flags = flags + WF_LOCKED
+    end
+    local now = Time()
+    local who = (d.cause ~= nil and now - d.cause <= CAUSE_WINDOW) or nearDoor(e)
+    if w.role == "host" then
+        if flags ~= d.sent or (settled and apart(t, d.sentAt) > DOOR_PLACE) then
+            d.sent, d.sentAt = flags, t
+            emit("WDOOR", { { "id", id }, { "flags", flags },
+                { "at", settled and fmt(t) or "none" }, { "by", who and "player" or "world" } })
+        end
+        return
+    end
+    -- Client.
+    local known = (w.known[id] or { flags = 0 }).flags
+    if now < (d.grace or 0) or w.replaying then
+        return
+    end
+    if settled and has(flags, WF_OPEN) ~= has(known, WF_OPEN) then
+        if d.asked == nil then
+            d.asked = now
+            emit("WDOOR", { { "id", id }, { "flags", flags }, { "at", fmt(t) },
+                { "by", who and "player" or "world" } })
+        elseif now - d.asked > DOOR_ANSWER then
+            -- The host never changed its door (locked there, or refused):
+            -- ours goes back to the host's.
+            emit("WBACK", { { "id", id }, { "why", "no_answer" } })
+            applyDoor(w, id, e, known, known, d.rest, true)
+        end
+        return
+    end
+    if settled and d.rest ~= nil and not has(known, WF_MOVING) and apart(t, d.rest) > DOOR_PLACE then
+        w.replaying = true
+        pcall(function()
+            e:SetAbsOrigin(Vector(d.rest[1], d.rest[2], d.rest[3]))
+            e:SetAngles(d.rest[4], d.rest[5], d.rest[6])
+        end)
+        w.replaying = false
+        d.last, d.away = d.rest, apart(d.rest, d.base)
+    end
+end
+
+-- A client's own touches: its triggers are disabled, so the addon tests
+-- whether its player is inside one, and asks the host (a WEVENT with
+-- by=player) when the player walks in, and out of a trigger_multiple.
+local function touchLook(w, id, e, tr)
+    local inside = false
+    for _, p in ipairs(playerPoints()) do
+        if within(e, p, 0) then
+            inside = true
+            break
+        end
+    end
+    if inside and not tr.inside then
+        emit("WEVENT", { { "id", id }, { "out", "OnStartTouch" }, { "by", "player" } })
+    elseif tr.inside and not inside and w.classOf[id] == "trigger_multiple" then
+        emit("WEVENT", { { "id", id }, { "out", "OnEndTouch" }, { "by", "player" } })
+    end
+    tr.inside = inside
+end
+
+-- Host: a client's player touched trigger e (id): its avatar must be inside
+-- (or have just left, for OnEndTouch); then TouchTest asks the trigger
+-- whether it is enabled (an enabled trigger answers OnTouching or
+-- OnNotTouching, a disabled one nothing; docs/research/chapter.md), and
+-- touchAnswered fires it.
+local function touchRequest(w, id, e, out, slot)
+    if out == "OnStartTouch" then
+        local av = slot and S.slots[slot]
+        local head = av and valid(av.head) and av.head:GetAbsOrigin()
+        if not head or not (within(e, head, TOUCH_ROOM) or within(e, head - Vector(0, 0, 56), TOUCH_ROOM)) then
+            emit("WTOUCH", { { "id", id }, { "out", out }, { "ok", 0 }, { "why", "outside" } })
+            return
+        end
+    end
+    w.touchWait[id] = { out = out, untilT = Time() + TOUCH_WAIT }
+    fire(e, "TouchTest")
+end
+
+S.pressOutput = pressOutput
+S.applyDoor = applyDoor
+S.applyPress = applyPress
+S.doorLook = doorLook
+S.touchLook = touchLook
+S.touchRequest = touchRequest
+
+-- hlamp_wset <id> <flags> <hp|-> <count> <x y z pitch yaw roll|-> [force]:
+-- the host's state for an entity, replayed here. It becomes the entity's
+-- known state, so it is not reported back. `count` is a button's presses
+-- (each new one replayed once), the transform where a door stopped (HM-30).
+-- With `force` (HM-41: local drift, or a refused request) every part is
+-- applied again, since the game may differ from the state last recorded.
+Convars:RegisterCommand("hlamp_wset", function(_, idText, flagsText, hpText, countText, ...)
     local w = W()
     local id = tonumber(idText)
     local flags = tonumber(flagsText) or 0
     local hp = tonumber(hpText)
+    local count = tonumber(countText) or 0
     if id == nil then
         return
+    end
+    local more = { ... }
+    local rest, forceText = nil, more[1]
+    if more[1] ~= nil and more[1] ~= "-" then
+        rest = { tonumber(more[1]), tonumber(more[2]), tonumber(more[3]),
+            tonumber(more[4]), tonumber(more[5]), tonumber(more[6]) }
+        if rest[6] == nil then
+            rest = nil
+        end
+        forceText = more[7]
+    else
+        forceText = more[2]
     end
     local old = w.known[id] or { flags = 0 }
     local force = forceText == "force"
@@ -934,11 +1361,18 @@ Convars:RegisterCommand("hlamp_wset", function(_, idText, flagsText, hpText, for
         if has(flags, WF_BROKEN) and not has(old.flags, WF_BROKEN) then
             fire(e, "Break")
         end
-        if force or has(flags, WF_OPEN) ~= has(old.flags, WF_OPEN) then
-            fire(e, has(flags, WF_OPEN) and "Open" or "Close")
+        if w.door[id] ~= nil then
+            S.applyDoor(w, id, e, flags, old.flags, rest, force)
+        else
+            if force or has(flags, WF_OPEN) ~= has(old.flags, WF_OPEN) then
+                fire(e, has(flags, WF_OPEN) and "Open" or "Close")
+            end
+            if force or has(flags, WF_LOCKED) ~= has(old.flags, WF_LOCKED) then
+                fire(e, has(flags, WF_LOCKED) and "Lock" or "Unlock")
+            end
         end
-        if force or has(flags, WF_LOCKED) ~= has(old.flags, WF_LOCKED) then
-            fire(e, has(flags, WF_LOCKED) and "Lock" or "Unlock")
+        if w.press[id] ~= nil then
+            S.applyPress(w, id, e, count, force)
         end
         if hp ~= nil and health(e) ~= hp then
             e:SetHealth(hp)
@@ -997,18 +1431,37 @@ Convars:RegisterCommand("hlamp_wspawn", function(_, idText, class, model, x, y, 
     emit("WSPAWNED", { { "id", id }, { "ok", (ok and valid(e)) and 1 or 0 } })
 end, "HLA-MP: make an entity the host's game made", 0)
 
--- hlamp_wdo <id> remove | fire <output> | damage <n>: the host applies a
--- client's request in its own game. Not a replay: what changes is reported
--- as usual, and goes to everyone.
-Convars:RegisterCommand("hlamp_wdo", function(_, idText, what, arg)
+-- hlamp_wdo <id> remove | fire <output> [slot] | damage <n>: the host
+-- applies a client's request in its own game. Not a replay: what changes is
+-- reported as usual, and goes to everyone. A door's OnOpen or OnClose is
+-- done with its Open or Close input (a locked door stays shut); a touch on
+-- a trigger is checked first (touchRequest); anything else fires the output
+-- with the host's player as its activator (HM-30).
+Convars:RegisterCommand("hlamp_wdo", function(_, idText, what, arg, slotText)
     local w = W()
-    local e = w.byId[tonumber(idText)]
+    local id = tonumber(idText)
+    local e = w.byId[id]
     if not valid(e) then
         return
     end
     local ok, err = pcall(function()
         if what == "remove" then
             UTIL_Remove(e)
+        elseif what == "fire" and arg ~= nil and w.door[id] ~= nil then
+            if arg == "OnOpen" then
+                fire(e, "Open")
+            elseif arg == "OnClose" then
+                fire(e, "Close")
+            end
+            w.door[id].cause = Time()
+        elseif what == "fire" and arg ~= nil and TOUCH[w.classOf[id] or ""]
+            and (arg == "OnStartTouch" or arg == "OnEndTouch") then
+            S.touchRequest(w, id, e, arg, tonumber(slotText))
+        elseif what == "fire" and arg ~= nil and w.press[id] == arg then
+            -- A client's press waits a moment: if the host's button is
+            -- pressed meanwhile (or just was), it is the same press, done
+            -- once (two players pressing at once).
+            w.pressWait[id] = { out = arg, asked = Time(), due = Time() + PRESS_MERGE }
         elseif what == "fire" and arg ~= nil then
             e:FireOutput(arg, Entities:GetLocalPlayer(), e, nil, 0)
         elseif what == "damage" then
@@ -1056,12 +1509,17 @@ Convars:RegisterCommand("hlamp_winfo", function(_, idText)
     local id = tonumber(idText) or -1
     local e = w.byId[id]
     local k = w.known[id] or { flags = 0 }
+    local d = w.door[id]
     emit("WINFO", {
         { "id", id },
         { "valid", valid(e) and 1 or 0 },
         { "known", k.flags },
         { "hp", valid(e) and (health(e) or "-") or "-" },
         { "class", w.classOf[id] or "-" },
+        { "door", d and (d.inner .. (d.locked and "+locked" or "")) or "-" },
+        { "at", valid(e) and fmt(transformOf(e)) or "none" },
+        { "count", w.count[id] or "-" },
+        { "opens", d and (d.opens or 0) or "-" },
     })
 end, "HLA-MP: print what the addon knows of an entity", 0)
 
@@ -1266,6 +1724,14 @@ local function pollWorld(w)
                 emit("WGONE", { { "id", id }, { "by", S.causedBy(id) and "player" or "world" } })
             end
         else
+            local d = w.door[id]
+            if d ~= nil then
+                S.doorLook(w, id, e, d)
+            end
+            local tr = w.touch[id]
+            if tr ~= nil and not has(k.flags, WF_REMOVED) then
+                S.touchLook(w, id, e, tr)
+            end
             local hp = health(e)
             if hp ~= w.hp[id] then
                 w.hp[id] = hp
@@ -1329,6 +1795,26 @@ local function worldThink(now)
     if w.role == "host" and now >= w.nextScan then
         w.nextScan = now + SCAN
         scanWorld(w)
+    end
+    for id, wait in pairs(w.pressWait) do
+        if now >= wait.due then
+            w.pressWait[id] = nil
+            local e = w.byId[id]
+            local last = w.lastPress[id]
+            if last ~= nil and last >= wait.asked - PRESS_MERGE then
+                emit("WPRESS", { { "id", id }, { "ok", 0 }, { "why", "same_press" } })
+            elseif valid(e) then
+                e:FireOutput(wait.out, Entities:GetLocalPlayer(), e, nil, 0)
+                emit("WPRESS", { { "id", id }, { "ok", 1 } })
+            end
+        end
+    end
+    for id, wait in pairs(w.touchWait) do
+        if now > wait.untilT then
+            -- No answer to TouchTest: the host's trigger is disabled.
+            w.touchWait[id] = nil
+            emit("WTOUCH", { { "id", id }, { "out", wait.out }, { "ok", 0 }, { "why", "disabled" } })
+        end
     end
 end
 S.worldThink = worldThink

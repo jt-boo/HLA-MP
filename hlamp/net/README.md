@@ -94,7 +94,7 @@ UTF-8 (at most 255).
 | 12 | `WorldList` | host to everyone | gen u32, part u16, parts u16, count u16, then count x (id u32, class string, name string, pos 3 x i32) |
 | 13 | `WorldState` | host to everyone | gen u32, id u32, ver u32, state |
 | 14 | `Motion` | host to everyone | gen u32, tick u32, count u8, then count x (id u32, qtransform) |
-| 15 | `Request` | client to host | gen u32, id u32, action u8 (0 remove, 1 event + output string, 2 damage + i32) |
+| 15 | `Request` | client to host | gen u32, id u32, ver u32, action u8 (0 remove, 1 event + output string, 2 damage + i32) |
 | 16 | `Match` | client to host | gen u32, matched, client leftovers, host leftovers, ties (u32 each), count u8, then count x sample string |
 | 17 | `Checkpoint` | host to everyone | gen u32, ver u32, name string, qtransform |
 | 18 | `Restate` | host to one client | gen u32, id u32, ver u32, state (as `WorldState`): the host refused that client's request (HM-41) |
@@ -114,8 +114,9 @@ yaw and roll as three u16 (degrees times 65536/360; read back in
 (-180, 180], about 0.0055 degrees a step). A pose with both hands is 61
 bytes; head only (no VR) is 25.
 
-`PROTOCOL` is 4 (2 added the pings; 3 the world messages and `gen` in
-`Welcome` and `Map`; 4 `Restate`). Change it whenever any message's encoding changes.
+`PROTOCOL` is 5 (2 added the pings; 3 the world messages and `gen` in
+`Welcome` and `Map`; 4 `Restate`; 5 `ver` in `Request` and `count` in an
+entity state). Change it whenever any message's encoding changes.
 
 ## The world (protocol 3, HM-29)
 
@@ -146,7 +147,11 @@ The rules behind it are in `docs/projects/P-1.md`, "Replication rules".
   `Client::request(id, Action)` asks the host (`HostEvent::Request`); the
   host's app checks it and applies it to the host's game, and the result
   comes back to everyone as a state. A client's app asks only for what its
-  own player did (HM-41; see `app/src/world.rs`).
+  own player did (HM-41; see `app/src/world.rs`). A request carries the
+  `ver` of the host's state the client had for the entity when its player
+  acted (HM-30), so the host can tell a press or a door push made against
+  a state it has since changed: two players pressing the same button at
+  once is one press.
 - **Refused requests (HM-41).** When the host's app refuses a request
   (unknown entity, wrong class, already in that state, player out of
   reach), `Host::restate(slot, id)` sends that client alone the entity's
@@ -160,9 +165,12 @@ The rules behind it are in `docs/projects/P-1.md`, "Replication rules".
   checkpoint and the newest motion, all reliable and in that order.
 
 An entity state is: flags u16 (`world::flags`: 1 removed, 2 open, 4 locked,
-8 fired, 16 solved, 32 broken, 64 on), owner u8 (255 none), has u8 (bit 0
-health, bit 1 rest, bit 2 spawn), then health i32, rest qtransform, spawn
-(class, name, model strings, qtransform, template string) if present. A
+8 fired, 16 solved, 32 broken, 64 on, 128 moving), owner u8 (255 none), has
+u8 (bit 0 health, bit 1 rest, bit 2 spawn, bit 3 count), then health i32,
+rest qtransform, spawn (class, name, model strings, qtransform, template
+string), count u32 (a button's presses, HM-30) if present. A door's state
+(HM-30) is its flags (closed: none; open: 2; opening: 2 + 128; closing:
+128; locked adds 4) and, once it has settled, `rest`: where it stopped. A
 qtransform is 18 bytes: position 3 x i32, angles 3 x i16.
 
 ## The local transport

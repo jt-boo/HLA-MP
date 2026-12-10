@@ -121,10 +121,14 @@ impl<T: Transport> Client<T> {
 
     /// Asks the host to do something to an entity (for this map
     /// generation). Nothing changes here until the host's result comes.
+    /// The request names the version of the host's state we have for the
+    /// entity, so the host can tell an action made against a state it has
+    /// since changed.
     pub fn request(&mut self, id: u32, action: Action) {
         let msg = Message::Request {
             gen: self.world.gen(),
             id,
+            ver: self.world.get(id).map_or(0, |e| e.ver),
             action,
         };
         let _ = self

@@ -87,7 +87,7 @@ impl FakeGame {
                     "ent_create" if cmd.contains("hlamp_main") => {
                         let map = s.map.clone()?;
                         s.running = true;
-                        Some(vec![line(&format!("HELLO version=0.4.0 map={map}"))])
+                        Some(vec![line(&format!("HELLO version=0.5.0 map={map}"))])
                     }
                     "hlamp_ping" if s.running => {
                         let map = s.map.clone().unwrap_or_default();
@@ -319,6 +319,10 @@ fn maps() -> (BTreeMap<u32, Ent>, BTreeMap<u32, Ent>) {
     let ent = |k: u32, dx: f32| Ent {
         class: if k % 4 == 0 {
             "prop_door_rotating"
+        } else if k == 35 {
+            "func_physical_button"
+        } else if k == 37 {
+            "trigger_multiple"
         } else {
             "prop_physics"
         }
@@ -413,7 +417,7 @@ fn host_changes_reach_the_client_and_nothing_comes_back() {
     b.change(10, |_| "WGONE id=10 by=player".into());
     wait_until("the host's game removed it", || !a.ent(10).unwrap().alive);
     wait_until("the client has the host's result", || {
-        b.count(|c| c == "hlamp_wset 10 1 -") == 1
+        b.count(|c| c == "hlamp_wset 10 1 - 0 -") == 1
     });
     // A hit in the client's game: damage goes to the host as a request.
     b.change(5, |e| {
@@ -446,8 +450,8 @@ fn host_changes_reach_the_client_and_nothing_comes_back() {
         assert_eq!((ea.alive, ea.hp), (eb.alive, eb.hp), "id {id}");
     }
     // Each removal was written into the client's game exactly once.
-    assert_eq!(b.count(|c| c == "hlamp_wset 3 1 -"), 1);
-    assert_eq!(b.count(|c| c == "hlamp_wset 10 1 -"), 1);
+    assert_eq!(b.count(|c| c == "hlamp_wset 3 1 - 0 -"), 1);
+    assert_eq!(b.count(|c| c == "hlamp_wset 10 1 - 0 -"), 1);
 }
 
 /// HM-41: only what the client's own player did becomes a request, and the
@@ -481,8 +485,8 @@ fn only_the_client_s_player_drives_the_host() {
     // player removes a door.
     b.change(4, |_| "WGONE id=4 by=player".into());
     wait_until("the client puts them back", || {
-        b.count(|c| c == "hlamp_wset 6 0 80 force") == 1
-            && b.count(|c| c == "hlamp_wset 8 0 - force") == 1
+        b.count(|c| c == "hlamp_wset 6 0 80 0 - force") == 1
+            && b.count(|c| c == "hlamp_wset 8 0 - 0 - force") == 1
             && client.stats().drift == 4
     });
     // A removal can't be put back (the desync repair, HM-40, will).
@@ -501,12 +505,12 @@ fn only_the_client_s_player_drives_the_host() {
     assert!(host.logged("refused slot 1's request Event(\"OnPressed\") on entity 30"));
     assert!(host.logged("(reach 256)"));
     wait_until("the client is put back", || {
-        b.count(|c| c == "hlamp_wset 30 0 - force") == 1
+        b.count(|c| c == "hlamp_wset 30 0 - 0 - force") == 1
     });
     // The player opens the door next to them (entity 8, x = 320): applied.
     b.change(8, |_| "WEVENT id=8 out=OnOpen by=player".into());
     wait_until("the host's game opens it", || {
-        a.count(|c| c == "hlamp_wdo 8 fire OnOpen") == 1
+        a.count(|c| c == "hlamp_wdo 8 fire OnOpen 1") == 1
     });
 
     thread::sleep(Duration::from_millis(800));
@@ -517,11 +521,78 @@ fn only_the_client_s_player_drives_the_host() {
         .into_iter()
         .filter(|c| c.starts_with("hlamp_wdo"))
         .collect();
-    assert_eq!(asked, vec!["hlamp_wdo 8 fire OnOpen"]);
+    assert_eq!(asked, vec!["hlamp_wdo 8 fire OnOpen 1"]);
     assert_eq!(a.ent(6).unwrap().hp, 80);
     assert!(a.ent(9).unwrap().alive);
     assert!(a.ent(4).unwrap().alive);
     let h = host.stats();
     assert_eq!((h.applied, h.refused), (1, 1), "{h:?}");
     assert_eq!(client.stats().requests, 2);
+}
+
+/// HM-30: doors, buttons and triggers. The host's door goes to the client as
+/// state (opening, then open where it stopped); the client's player pushing
+/// a door and touching a trigger become requests the host's game does; and
+/// a button pressed in both games at once is one press: the host keeps its
+/// own, refuses the client's (made against the older state), and the
+/// client gets the count to replay.
+#[test]
+fn doors_buttons_and_triggers() {
+    let (a, b, host, client) = start_pair(Conditions::bad(30));
+    b.stand_at(300.0);
+
+    // The host's door 8 (x = 320) opens: moving, then settled.
+    a.change(8, |_| "WDOOR id=8 flags=130 at=none by=player".into());
+    wait_until("the client is told it opens", || {
+        b.count(|c| c == "hlamp_wset 8 130 - 0 -") == 1
+    });
+    a.change(8, |_| "WDOOR id=8 flags=2 at=320.00,10.00,0.00,0.00,-20.00,0.00 by=world".into());
+    wait_until("the client is told where it stopped", || {
+        b.count(|c| c == "hlamp_wset 8 2 - 0 320 10 0 0 -20 0") == 1
+    });
+    // The client's game agrees (its addon reports the same): an echo.
+    b.change(8, |_| "WDOOR id=8 flags=2 at=320.00,10.00,0.00,0.00,-20.00,0.00 by=player".into());
+
+    // The client's player pushes door 12 (x = 480) open: a request.
+    b.change(12, |_| "WDOOR id=12 flags=130 at=none by=player".into());
+    wait_until("the host's game opens it", || {
+        a.count(|c| c == "hlamp_wdo 12 fire OnOpen 1") == 1
+    });
+
+    // The client's player walks into trigger 37: a touch request.
+    b.stand_at(1480.0);
+    thread::sleep(Duration::from_millis(400));
+    b.change(37, |_| "WEVENT id=37 out=OnStartTouch by=player".into());
+    wait_until("the host's game is asked to fire it", || {
+        a.count(|c| c == "hlamp_wdo 37 fire OnStartTouch 1") == 1
+    });
+
+    // Both players press button 35 at the same moment.
+    b.stand_at(1400.0);
+    thread::sleep(Duration::from_millis(400));
+    a.change(35, |_| "WEVENT id=35 out=OnIn by=player".into());
+    b.change(35, |_| "WEVENT id=35 out=OnIn by=player".into());
+    wait_until("the host refuses the second press", || host.stats().refused == 1);
+    assert!(host.logged("done once"), "the refusal says why");
+    wait_until("the client has the one press", || {
+        b.count(|c| c.starts_with("hlamp_wset 35 0 - 1 -")) >= 1
+    });
+
+    thread::sleep(Duration::from_millis(800));
+    let asked: Vec<String> = a
+        .commands()
+        .into_iter()
+        .filter(|c| c.starts_with("hlamp_wdo"))
+        .collect();
+    assert_eq!(
+        asked,
+        vec!["hlamp_wdo 12 fire OnOpen 1", "hlamp_wdo 37 fire OnStartTouch 1"]
+    );
+    // Never a press count of 2 anywhere.
+    assert_eq!(b.count(|c| c.starts_with("hlamp_wset 35 0 - 2")), 0);
+    let c = client.stats();
+    assert_eq!(c.requests, 3, "{c:?}");
+    assert!(c.echoes >= 1, "{c:?}");
+    let h = host.stats();
+    assert_eq!((h.applied, h.refused), (2, 1), "{h:?}");
 }

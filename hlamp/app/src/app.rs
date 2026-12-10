@@ -51,7 +51,7 @@ use vconsole::Event;
 /// The addon version this app goes with (`HLAMP_VERSION` in the addon; a
 /// test keeps them equal). The session host refuses players whose version
 /// differs.
-pub const ADDON_VERSION: &str = "0.4.0";
+pub const ADDON_VERSION: &str = "0.5.0";
 
 /// Lines the game prints when it drops commands (`docs/research/hla-modding.md`,
 /// "Console throughput"). They are reported, never hidden.
@@ -785,7 +785,12 @@ impl<T: Transport> App<T> {
             HostEvent::Refused { reason, .. } => {
                 self.say(&format!("turned a player away: {reason}"))
             }
-            HostEvent::Request { slot, id, action } => {
+            HostEvent::Request {
+                slot,
+                id,
+                ver,
+                action,
+            } => {
                 if self.world.is_ready() {
                     let Session::Host(h) = &mut self.session else {
                         return;
@@ -797,7 +802,7 @@ impl<T: Transport> App<T> {
                         .find(|p| p.0 == slot)
                         .and_then(|p| p.2)
                         .map(|p| p.head.pos);
-                    match self.world.host_request(h.world(), id, &action, at) {
+                    match self.world.host_request(h.world(), id, ver, &action, at, slot) {
                         Ok(cmd) => self.send(&cmd),
                         Err(why) => {
                             // Refused: the asking client gets the host's

@@ -29,6 +29,14 @@
 //! host's game and must be removed in the client's, with nothing coming back
 //! to the host (no request, no second change).
 //!
+//! With [`Options::doors`] (HM-30), after that: a button pressed by the
+//! client's player is pressed once in the host's game and counted once in
+//! both; a button pressed in both games at the same moment is one press; a
+//! door the client's player opens (`ent_fire`) is opened by the host's game
+//! and ends the same in both, without the client's door being opened twice;
+//! the client's player put into a trigger (`setpos`) fires the host's; and
+//! every door and button ends the same in both games.
+//!
 //! The game takes one console client at a time and the app is it, so the
 //! check reads each game through its app ([`App::tap_console`]).
 
@@ -90,6 +98,9 @@ pub struct Options {
     pub net: Conditions,
     /// Also check the shared world (`--world`).
     pub world: bool,
+    /// Also check doors, buttons and triggers (`--doors`, HM-30; a map with
+    /// all three, such as `a2_hideout`).
+    pub doors: bool,
 }
 
 impl Default for Options {
@@ -105,6 +116,7 @@ impl Default for Options {
             setpos: "sv_cheats 1;setpos".into(),
             net: Conditions::none(),
             world: false,
+            doors: false,
         }
     }
 }
@@ -496,6 +508,355 @@ impl Rig<'_> {
         }
     }
 
+    /// Sends `hlamp_winfo <id>` to game `i` and returns its whole answer.
+    fn winfo_all(
+        &mut self,
+        i: usize,
+        id: u32,
+        step: &'static str,
+        timeout: Duration,
+    ) -> Result<protocol::Tagged, Failure> {
+        self.players[i].inbox.clear();
+        self.players[i]
+            .app
+            .command(&hlamp_check::world::info_command(id));
+        let until = Instant::now() + timeout;
+        loop {
+            self.once(step)?;
+            for line in std::mem::take(&mut self.players[i].inbox) {
+                let Some(t) = protocol::parse(&line) else {
+                    continue;
+                };
+                if t.is("WINFO") && t.get("id") == Some(&id.to_string()) {
+                    return Ok(t);
+                }
+            }
+            if Instant::now() >= until {
+                return Err(fail(
+                    step,
+                    format!(
+                        "no answer to hlamp_winfo from the {}",
+                        self.players[i].label
+                    ),
+                ));
+            }
+        }
+    }
+
+    /// Puts the client's player at `at` (its feet) and waits until its eyes
+    /// are near there and the host has heard the new place.
+    fn put_client(&mut self, step: &'static str, at: [f32; 3], opts: &Options) -> Result<(), Failure> {
+        self.players[1].app.command(&format!(
+            "{} {:.2} {:.2} {:.2}",
+            opts.setpos, at[0], at[1], at[2]
+        ));
+        let want = [at[0], at[1], at[2] + EYE_HEIGHT];
+        self.until(
+            step,
+            opts.reply,
+            &|_| format!("`{}` never moved the client player", opts.setpos),
+            &|r| {
+                r.players[1].pose.is_some_and(|p| {
+                    let h = p.pose.head.pos;
+                    ((h[0] - want[0]).powi(2) + (h[1] - want[1]).powi(2)).sqrt() < 64.0
+                })
+            },
+        )?;
+        self.run(step, Duration::from_millis(500))
+    }
+
+    /// The doors step (HM-30): see [`Options::doors`].
+    fn check_doors(&mut self, opts: &Options) -> Result<String, Failure> {
+        let step = "doors";
+        self.until(
+            step,
+            opts.reply,
+            &|_| "the world is not ready in both games".to_string(),
+            &|r| {
+                r.players.iter().all(|p| p.app.world_stats().ready)
+                    && r.players[1].app.world().is_listed()
+            },
+        )?;
+        let stats = |r: &Rig| (r.players[1].app.world_stats(), r.players[0].app.world_stats());
+        let state = |r: &Rig, id: u32| {
+            r.players[0]
+                .app
+                .world()
+                .get(id)
+                .map(|e| (e.ver, e.state.clone()))
+                .unwrap_or_default()
+        };
+        let list = self.players[0].app.world().list().to_vec();
+        let start_at = self.players[1]
+            .pose
+            .ok_or_else(|| fail(step, "no pose from the client game"))?
+            .pose
+            .head
+            .pos;
+        let mut said = Vec::new();
+
+        // Entities of a kind both games have.
+        let both = |r: &mut Rig, pick: &dyn Fn(&hlamp_net::Listed) -> bool, n: usize| {
+            let mut out = Vec::new();
+            for l in list.iter().filter(|l| pick(l)) {
+                let h = r.winfo_all(0, l.id, step, opts.reply)?;
+                let c = r.winfo_all(1, l.id, step, opts.reply)?;
+                if h.get("valid") == Some("1") && c.get("valid") == Some("1") {
+                    out.push(l.clone());
+                    if out.len() >= n {
+                        break;
+                    }
+                }
+            }
+            Ok::<_, Failure>(out)
+        };
+        let buttons = both(
+            self,
+            &|l| hlamp_check::world::press_output(&l.class).is_some(),
+            2,
+        )?;
+        if buttons.len() < 2 {
+            return Err(fail(step, format!("{} map has fewer than two buttons both games have", opts.map)));
+        }
+
+        // 1. The client's player presses a button: one press, everywhere.
+        let (b1, b2) = (buttons[0].clone(), buttons[1].clone());
+        let press = hlamp_check::world::press_output(&b1.class).unwrap();
+        let at = self.players[0].app.world().place_of(b1.id).unwrap_or([0.0; 3]);
+        self.put_client(step, [at[0] + 40.0, at[1], at[2] - 40.0], opts)?;
+        let before = stats(self);
+        self.players[1]
+            .app
+            .command(&format!("hlamp_wtest {} {press} player", b1.id));
+        self.until(
+            step,
+            opts.reply,
+            &|r| format!("the host never counted the client's press: client {:?}, host {:?}", stats(r).0, stats(r).1),
+            &|r| state(r, b1.id).1.count >= 1,
+        )?;
+        self.run(step, Duration::from_secs(2))?;
+        let after = stats(self);
+        let c = self.winfo_all(1, b1.id, step, opts.reply)?;
+        let (ver, st) = state(self, b1.id);
+        if st.count != 1 || c.get("count") != Some("1") || after.1.applied - before.1.applied != 1 {
+            return Err(fail(
+                step,
+                format!(
+                    "the client's press of {} {} was not one press: host count {} (version {ver}), client count {:?}, host applied {}",
+                    b1.class, b1.name, st.count, c.get("count"), after.1.applied - before.1.applied
+                ),
+            ));
+        }
+        said.push(format!(
+            "{} {} pressed by the client's player: 1 request, applied once, count 1 in both games",
+            b1.class, b1.name
+        ));
+
+        // 2. Both players press another button at the same moment.
+        let before = stats(self);
+        for p in &mut self.players {
+            p.inbox.clear();
+        }
+        let cmd = format!("hlamp_wtest {} {press} player", b2.id);
+        self.players[0].app.command(&cmd);
+        self.players[1].app.command(&cmd);
+        self.until(
+            step,
+            opts.reply,
+            &|r| {
+                let w: Vec<&String> = r.players.iter().flat_map(|p| p.inbox.iter()).filter(|l| l.contains(" W") && !l.contains("WMOVE")).collect();
+                format!("the host never counted a press of {}: client {:?}, host {:?}; world lines: {w:?}", b2.id, stats(r).0, stats(r).1)
+            },
+            &|r| state(r, b2.id).1.count >= 1 && stats(r).0.requests > before.0.requests,
+        )?;
+        self.run(step, Duration::from_secs(3))?;
+        let after = stats(self);
+        let c = self.winfo_all(1, b2.id, step, opts.reply)?;
+        let st = state(self, b2.id).1;
+        if st.count != 1 || c.get("count") != Some("1") {
+            return Err(fail(
+                step,
+                format!(
+                    "two presses at once of {} {} were not one: host count {}, client count {:?} (host applied {}, refused {})",
+                    b2.class, b2.name, st.count, c.get("count"),
+                    after.1.applied - before.1.applied, after.1.refused - before.1.refused
+                ),
+            ));
+        }
+        said.push(format!(
+            "{} {} pressed in both games at once: count 1 in both (the host's app refused {} and its addon merged {} as the same press)",
+            b2.class,
+            b2.name,
+            after.1.refused - before.1.refused,
+            after.1.applied - before.1.applied
+        ));
+
+        // 3. The client's player opens a door with ent_fire.
+        let doors: Vec<hlamp_net::Listed> = list
+            .iter()
+            .filter(|l| hlamp_check::world::is_door(&l.class) && !l.name.is_empty())
+            .filter(|l| list.iter().filter(|o| o.name == l.name).count() == 1)
+            .cloned()
+            .collect();
+        let mut opened = None;
+        for d in doors.iter().take(4) {
+            let h = self.winfo_all(0, d.id, step, opts.reply)?;
+            let c = self.winfo_all(1, d.id, step, opts.reply)?;
+            if h.get("valid") == Some("1") && c.get("valid") == Some("1")
+                && h.get("door").is_some_and(|s| s.starts_with("closed"))
+                && c.get("door").is_some_and(|s| s.starts_with("closed"))
+            {
+                opened = Some((d.clone(), c.get("opens").unwrap_or("0").to_string()));
+                break;
+            }
+        }
+        let (door, opens0) = opened.ok_or_else(|| fail(step, "no closed, named door both games have"))?;
+        let at = self.players[0].app.world().place_of(door.id).unwrap_or([0.0; 3]);
+        self.put_client(step, [at[0] + 32.0, at[1] + 32.0, at[2]], opts)?;
+        let before = stats(self);
+        self.players[1].app.command(&format!("ent_fire {} Open", door.name));
+        self.until(
+            step,
+            Duration::from_secs(20),
+            &|r| format!("the host's door {} never opened: {:?}; client {:?}, host {:?}", door.name, state(r, door.id), stats(r).0, stats(r).1),
+            &|r| {
+                let s = state(r, door.id).1;
+                s.has(flags::OPEN) && !s.has(flags::MOVING) && s.rest.is_some()
+            },
+        )?;
+        self.run(step, Duration::from_secs(3))?;
+        let after = stats(self);
+        let h = self.winfo_all(0, door.id, step, opts.reply)?;
+        let c = self.winfo_all(1, door.id, step, opts.reply)?;
+        let opens0: u32 = opens0.parse().unwrap_or(0);
+        let opens1: u32 = c.get("opens").and_then(|o| o.parse().ok()).unwrap_or(0);
+        let requests = after.0.requests - before.0.requests;
+        let applied = after.1.applied - before.1.applied;
+        if requests != 1 || applied != 1 {
+            return Err(fail(step, format!("the door push was {requests} request(s), {applied} applied, not one")));
+        }
+        if opens1 != opens0 + 1 {
+            return Err(fail(
+                step,
+                format!("the client's door {} opened {} times (its own Open, then the host's state should do nothing)", door.name, opens1 - opens0),
+            ));
+        }
+        said.push(format!(
+            "door {} opened by the client's player: 1 request, opened by the host's game, the client's door opened once (the host's open state did nothing to it)",
+            door.name
+        ));
+        let _ = h;
+
+        // 4. The client's player walks into a trigger.
+        let triggers: Vec<hlamp_net::Listed> = list
+            .iter()
+            .filter(|l| l.class == "trigger_once")
+            .cloned()
+            .collect();
+        let mut touched = None;
+        for t in triggers.iter() {
+            if touched.is_some() {
+                break;
+            }
+            if self.players[0].app.world().get(t.id).is_some() {
+                continue; // already fired
+            }
+            let c = self.winfo_all(1, t.id, step, opts.reply)?;
+            if c.get("valid") != Some("1") {
+                continue;
+            }
+            let p = self.players[0].app.world().place_of(t.id).unwrap_or([0.0; 3]);
+            let before = stats(self);
+            self.put_client(step, [p[0], p[1], p[2] - 40.0], opts)?;
+            let end = Instant::now() + Duration::from_secs(4);
+            while Instant::now() < end {
+                self.run(step, Duration::from_millis(200))?;
+                if state(self, t.id).1.has(flags::FIRED) {
+                    touched = Some((t.clone(), before));
+                    break;
+                }
+            }
+        }
+        let (trig, before) = touched.ok_or_else(|| fail(step, "no trigger_once fired for the client's player"))?;
+        self.run(step, Duration::from_secs(2))?;
+        let after = stats(self);
+        let c = self.winfo_all(1, trig.id, step, opts.reply)?;
+        let (ver, st) = state(self, trig.id);
+        let applied = after.1.applied - before.1.applied;
+        if applied != 1 || c.get("valid") != Some("0") {
+            return Err(fail(
+                step,
+                format!(
+                    "the touch of {} was applied {applied} time(s); the client still has it: {}",
+                    trig.name,
+                    c.get("valid") == Some("1")
+                ),
+            ));
+        }
+        said.push(format!(
+            "trigger_once {} ({}) touched by the client's player: 1 request applied, fired in the host's game and gone from both (state version {ver}, flags {})",
+            if trig.name.is_empty() { "-" } else { &trig.name },
+            trig.id,
+            st.flags
+        ));
+
+        // 5. Every door and button ends the same in both games.
+        let mut compared = 0;
+        for l in list.iter().filter(|l| {
+            hlamp_check::world::is_door(&l.class) || hlamp_check::world::press_output(&l.class).is_some()
+        }) {
+            let h = self.winfo_all(0, l.id, step, opts.reply)?;
+            let c = self.winfo_all(1, l.id, step, opts.reply)?;
+            if h.get("valid") != c.get("valid") {
+                return Err(fail(step, format!("{} {} is in one game only", l.class, l.name)));
+            }
+            if hlamp_check::world::is_door(&l.class) {
+                let (hd, cd) = (h.get("door").unwrap_or("-"), c.get("door").unwrap_or("-"));
+                let ang = |t: &protocol::Tagged| {
+                    protocol::parse_transform(t.get("at").unwrap_or("none")).ok().flatten()
+                };
+                let off = match (ang(&h), ang(&c)) {
+                    (Some(a), Some(b)) => (0..3)
+                        .map(|k| {
+                            let d = (a.ang[k] - b.ang[k]).rem_euclid(360.0);
+                            d.min(360.0 - d)
+                        })
+                        .fold(0.0f32, f32::max),
+                    _ => 0.0,
+                };
+                let same = hd.split('+').next() == cd.split('+').next();
+                if !same || off > 3.0 {
+                    return Err(fail(
+                        step,
+                        format!("door {} {} differs: host {hd} at {:?}, client {cd} at {:?}", l.class, l.name, h.get("at"), c.get("at")),
+                    ));
+                }
+            } else {
+                let host_count = state(self, l.id).1.count;
+                if c.get("count") != Some(&host_count.to_string()) {
+                    return Err(fail(
+                        step,
+                        format!("button {} counts {host_count} presses on the host, {:?} on the client", l.name, c.get("count")),
+                    ));
+                }
+            }
+            compared += 1;
+        }
+        said.push(format!("{compared} doors and buttons end the same in both games"));
+
+        // Back where the client player started.
+        self.players[1].app.command(&format!(
+            "{} {:.2} {:.2} {:.2}",
+            opts.setpos,
+            start_at[0],
+            start_at[1],
+            start_at[2] - EYE_HEIGHT + LIFT
+        ));
+        self.run(step, Duration::from_millis(300))?;
+        self.until_still(step, opts.reply)?;
+        Ok(format!("doors: {}", said.join("; ")))
+    }
+
     /// The world step: both games list and match the shared entities; an
     /// entity removed in the host's game goes from the client's, and nothing
     /// comes back.
@@ -571,6 +932,7 @@ impl Rig<'_> {
             self.players[0].app.command(&hlamp_check::world::do_command(
                 target.id,
                 &hlamp_net::Action::Remove,
+                None,
             ));
             "hlamp_wdo remove".to_string()
         };
@@ -1099,7 +1461,7 @@ pub fn run<'a>(
     rig.say(&format!(
         "each game draws the other player where it stands (within {worst_player:.2} units)"
     ));
-    let world = if opts.world {
+    let mut world = if opts.world {
         let w = rig.check_world(opts)?;
         rig.say(&w);
         let a = rig.check_authority(opts)?;
@@ -1108,6 +1470,14 @@ pub fn run<'a>(
     } else {
         None
     };
+    if opts.doors {
+        let d = rig.check_doors(opts)?;
+        rig.say(&d);
+        world = Some(match world {
+            Some(w) => format!("{w}; {d}"),
+            None => d,
+        });
+    }
 
     // 4. Both players move; each game's avatar of the other follows.
     let mut shortest = f32::INFINITY;
