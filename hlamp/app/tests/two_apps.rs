@@ -426,3 +426,46 @@ fn dropped_commands_are_reported() {
         .unwrap();
     wait_until("reported", || host.logged("the game dropped commands"));
 }
+
+/// HM-23: with poses arriving faster than the write rate, the app writes
+/// them to the game on a steady beat of 30 a second (the default
+/// `pose_interval`), not slower because each wait is counted from the
+/// moment the last write actually happened.
+#[test]
+fn poses_are_written_30_times_a_second() {
+    let a = FakeGame::start(None);
+    let b = FakeGame::start(None);
+    let rate = Config::new(a.fake.addr(), "x").pose_interval;
+    let (_host, addr) = host(&a, "alice", Some(MAP));
+    let transport = LocalClient::connect(addr).unwrap();
+    let mut cfg = config(&b, "bob");
+    cfg.pose_interval = rate;
+    let _client = Running::spawn(move |log| App::join(transport, cfg, log));
+    wait_until("avatars", || {
+        a.avatars() == names(&[(1, "bob")]) && b.avatars() == names(&[(0, "alice")])
+    });
+
+    // The host's addon prints its pose about 100 times a second.
+    let poses = |b: &FakeGame| b.count(|c| c.starts_with("hlamp_pose 0 "));
+    let mut seq = 0;
+    let mut print_for = |how_long: Duration| {
+        let end = Instant::now() + how_long;
+        while Instant::now() < end {
+            seq += 1;
+            a.print_pose(seq, seq as f32);
+            thread::sleep(Duration::from_millis(10));
+        }
+    };
+    print_for(Duration::from_millis(500));
+    let (start, before) = (Instant::now(), poses(&b));
+    print_for(Duration::from_secs(3));
+    let secs = start.elapsed().as_secs_f64();
+    // Let the last write land before counting.
+    thread::sleep(Duration::from_millis(100));
+    let per_sec = (poses(&b) - before) as f64 / secs;
+    let want = 1.0 / rate.as_secs_f64();
+    assert!(
+        per_sec >= want * 0.9 && per_sec <= want * 1.05,
+        "{per_sec:.1} pose writes a second, want about {want:.0}"
+    );
+}

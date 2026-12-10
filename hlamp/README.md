@@ -462,7 +462,11 @@ What it measured (HM-17, release build, about 35 seconds a run, six runs):
 avatars followed their bots within 0.12 to 0.18 units and stood within 0.01
 units of their last pose; with 10 players the app wrote about 65 `hlamp_pose`
 commands a second in 22 packets a second, and the game dropped none. The
-app writes 22 updates a second rather than 30 (HM-23).
+app wrote 22 updates a second rather than 30, because each wait was counted
+from the moment of the last write and the loop wakes late on Windows. HM-23
+fixed it: writes keep a steady beat (each is due one `pose_interval` after
+the last was due). Two runs since: 31 packets a second with 2 and with 10
+players (83 commands a second with 10), none dropped.
 
 **`hlamp-bot pair`** is the two-game check: two real copies of the game on
 one PC see each other. It copies the addon in once (both copies share it)

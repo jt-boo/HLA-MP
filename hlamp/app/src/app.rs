@@ -10,8 +10,10 @@
 //!   slots in the game (`hlamp_add`, `hlamp_remove`), and their poses are kept
 //!   until the next write;
 //! - writes the newest pose of every player that moved to the game, all in
-//!   one console packet, at most once per [`Config::pose_interval`] (30 a
-//!   second by default, the rate HM-12 measured as safe);
+//!   one console packet, on a steady beat of [`Config::pose_interval`] (30 a
+//!   second by default, the rate HM-12 measured as safe; each write is due
+//!   one interval after the last one was due, so a late wake-up doesn't
+//!   lower the rate);
 //! - loads the wanted map with the addon when the game isn't in it: the
 //!   host's `--map`, or on a client the host's map.
 //!
@@ -163,7 +165,10 @@ pub struct App<T: Transport> {
     latest: BTreeMap<u8, Pose>,
     /// Slots whose newest pose isn't written to the game yet.
     dirty: BTreeSet<u8>,
-    last_flush: Instant,
+    /// When the next pose write is due. Writes keep a steady beat: each is
+    /// due one `pose_interval` after the previous one was due, not after it
+    /// happened, so a loop that wakes late doesn't slow the rate down.
+    next_flush: Instant,
     warned: BTreeSet<String>,
     last_drop_report: Option<Instant>,
     ended: Option<String>,
@@ -207,7 +212,7 @@ impl<T: Transport> App<T> {
             avatars: BTreeMap::new(),
             latest: BTreeMap::new(),
             dirty: BTreeSet::new(),
-            last_flush: now,
+            next_flush: now,
             warned: BTreeSet::new(),
             last_drop_report: None,
             ended: None,
@@ -741,7 +746,7 @@ impl<T: Transport> App<T> {
 
         if matches!(self.state, GameState::Running(_))
             && !self.dirty.is_empty()
-            && now.duration_since(self.last_flush) >= self.cfg.pose_interval
+            && now >= self.next_flush
         {
             self.flush(now);
         }
@@ -755,7 +760,13 @@ impl<T: Transport> App<T> {
             .filter_map(|s| self.latest.get(s).map(|p| (*s, *p)))
             .collect();
         self.dirty.clear();
-        self.last_flush = now;
+        // Keep the beat. After a long gap (nothing to write, or a stall of
+        // more than one interval) start a new beat from now instead of
+        // catching up with a burst of writes.
+        self.next_flush += self.cfg.pose_interval;
+        if self.next_flush <= now {
+            self.next_flush = now + self.cfg.pose_interval;
+        }
         let cmds = protocol::pose_commands(&poses);
         if !cmds.is_empty() {
             self.send(&cmds.join(";"));
