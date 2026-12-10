@@ -1,0 +1,22 @@
+[package]
+name = "hlamp-steam"
+description = "HLA-MP over Steam: a Transport over Steam Networking Messages (relays) and friends-only lobbies with join codes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version = "1.80" # the steamworks crate needs it
+
+[features]
+# The Steam side (steamworks, steam_api64.dll). Off by default, so `cargo test`
+# builds and runs without Steam; the join codes, lobby data and the transport's
+# connection logic are tested without it.
+steam = ["dep:steamworks"]
+
+[dependencies]
+hlamp-net = { path = "../net" }
+steamworks = { version = "0.13", optional = true }
+
+[[bin]]
+name = "hlamp-steam-try"
+path = "tools/try.rs"
+required-features = ["steam"]

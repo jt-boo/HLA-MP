@@ -460,10 +460,58 @@ PASS: App ID 546560: init, relay and lobby all worked
   playtime, what Steam's own Play button does while our app is attached, P2P
   traffic between two players, invites and "Join game". Those belong to m2.
 
+## One account: lobby, join code and transport (HM-14)
+
+HM-14 built the Steam side of the session (`hlamp/steam`, crate
+`hlamp-steam`, see its README) and ran `hlamp-steam-try` with one Steam
+account on one PC, App ID 546560, game closed: one process ran `host`, a
+second process ran `join` with the code the first wrote. Run twice, same
+result both times. Output, with the Steam ID and per-run details left out:
+
+```
+host: steam: init OK
+host: relays: available after 6091 ms
+host: lobby: friends-only lobby made; join code 1NH-ZXPE; members 1; data hlamp=Some("1")
+join: steam: init OK
+join: relays: available after 5737 ms
+join: joining lobby 1NH-ZXPE
+join: lobby: joined; 1 members; host's session version 1; host is this same account: true
+join: session: disconnected                      (after the 20 s connect timeout)
+join: steam: session with the host: ClosedByPeer
+join: steam: messages that came back from this account's own Steam ID: 40
+host: 0 player(s) joined
+```
+
+What one account can and can't do:
+
+- **Can:** start Steam as 546560 in two processes at once, reach the relays
+  in each (about 6 s), make a **friends-only** lobby, write and read lobby
+  data, and **join it by code from a second process** (Steam answers "joined"
+  at once; the member count stays 1, since the account is already in it).
+  The joiner reads the session version and the host's Steam ID from the
+  lobby data correctly. [tested]
+- **Join codes are short:** both lobbies had ids whose top 32 bits are
+  `0x01860000` (universe Public, type Chat, lobby flags), so the code is the
+  low 32 bits in 7 characters (`1NH-ZXPE`). [tested]
+- **Can't: P2P between two processes on the same account.** Steam Networking
+  Messages addresses a Steam ID, and a message to your **own** Steam ID is
+  delivered back to the **sending process** over a local "pipe"
+  (`csteamnetworkingmessages.cpp` asserts "Unlinking connection in state 1"
+  for each pipe in the joiner's own output). The joiner received all 40 of
+  its own hellos; the host process received nothing. So same-account traffic
+  never reaches the other process, and never touches the relays. Real
+  traffic between two players is proven only at the m2 gate, with a friend.
+  [tested]
+- **Not tried** (each reaches another person, so it asks first): sending a
+  real invite, a public lobby. Whether an accepted invite reaches our process
+  (`GameLobbyJoinRequested`, `hlamp-steam-try join --invite`) or launches the
+  game with `+connect_lobby` is checked at the gate.
+
 ## What we still need to test
 
-Items 1, 3 (in part) and 5 were done by HM-7 for 546560 (above); the rest
-are for m2. Every item needs the user's go-ahead first, because it
+Items 1, 3 (in part) and 5 were done by HM-7 for 546560 (above), and HM-14
+did the one-account half of 6 and 7 (above: P2P to yourself stays in your
+own process); the rest are for m2. Every item needs the user's go-ahead first, because it
 initialises the Steam API under their account (P-1 decision). Items marked "two accounts" need a
 second Steam account or a friend. Each one names the App ID(s) to try:
 480, 243750 and 546560.

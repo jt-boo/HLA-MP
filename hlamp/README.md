@@ -10,6 +10,7 @@ It is a cargo workspace. So far it has:
 | `check` (`hlamp-check`) | The scripted in-game check: copies the addon (`addon/hlamp`) into the game, starts the game without VR and without disturbing whoever is using the PC, loads a map with the addon, pings it over VConsole and prints PASS or FAIL. See "Running the in-game check" below. |
 | `bench` (`hlamp-bench`) | Measures what the game's console carries: commands per second, bursts, line length, arguments, lines printed per think, and the cost of moving props. See "Measuring the console" below. |
 | `net` (`hlamp-net`) | The players' session: the session protocol (hello with versions, slots for up to 16 players, poses, join and leave, map), the `Transport` trait the session talks to, a local transport over loopback sockets for many players on one PC, and the host that relays poses. No Steam code. See `net/README.md`. |
+| `steam` (`hlamp-steam`) | The session over Steam: a `Transport` over Steam Networking Messages (relays, no port forwarding), friends-only lobbies with the session version and host in their data, short join codes, Steam invites, and `hlamp-steam-try` to try it under a real account. The Steam parts are behind the cargo feature `steam`, so `cargo test` needs no Steam. See `steam/README.md`. |
 
 ## Setting up
 
@@ -60,6 +61,13 @@ console on a free local port. A run takes a few seconds and ends with every
   right step when the addon isn't mounted, no PONG comes, the addon speaks
   another protocol, the PONG names another map, the game has exited, or the
   main menu never comes.
+- `steam/src/` (unit tests) and `steam/tests/session.rs`: join codes (round
+  trips, forgiving reading, bad codes), the lobby data a joiner checks
+  (missing, other version, no host), the App ID setting, and the Steam
+  transport's handshake on an in-memory network (connect, packets in order,
+  bye, peer ids not reused, strangers and stray messages ignored, lost
+  unreliable packets, failed sessions), plus a full session (three players
+  join, a pose is relayed, one leaves, the host goes away) over it.
 
 Also worth running before a commit:
 
