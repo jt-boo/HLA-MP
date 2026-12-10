@@ -14,17 +14,29 @@
 //!   every state the host has into the game (`hlamp_wset`, `hlamp_wspawn`)
 //!   and keeps writing new ones and motion. What the client's game reports
 //!   is compared with the host's state first (rule 5): a report that only
-//!   repeats what the host said is an echo and stops here; anything else
-//!   goes to the host as a request, and the game changes only when the
-//!   host's result comes.
+//!   repeats what the host said is an echo and stops here.
+//! - **Who caused it (HM-41).** A client's report becomes a request only
+//!   when its own player caused it (`by=player`: the activator or attacker
+//!   was the player, a hand or weapon, or an object they hold or threw) and
+//!   the action fits the entity's class. Anything else that differs from the
+//!   host's state (map logic still running in the client's game, its own AI,
+//!   physics knocks, cleanup) is **local drift**: counted, logged, and put
+//!   back to the host's state (`hlamp_wset ... force`); a removal can't be
+//!   put back and waits for the desync repair (HM-40). Otherwise the client
+//!   would drive the host, the reverse of host authority.
+//! - **The host checks each request** ([`check_request`]) before its game
+//!   does it: the entity is in this map generation and not gone, the action
+//!   fits its class, it isn't already in that state, and the asking player
+//!   is within reach. A refused request is logged with the reason, and the
+//!   asking client is sent the host's state for that entity again.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use hlamp_check::protocol::Tagged;
-use hlamp_check::world::{self as wl, Report, Went};
+use hlamp_check::world::{self as wl, Cause, Report, Went};
 use hlamp_net::matching::{match_entities, Local};
 use hlamp_net::world::{flags, quantise_pos, EntState, Listed, MatchReport, QTransform, Spawn};
-use hlamp_net::{Action, Client, Transport};
+use hlamp_net::{Action, Client, Transport, World};
 
 /// Most console commands written in one packet (well under the game's
 /// 1,024-command queue; `docs/research/hla-modding.md`).
@@ -51,6 +63,135 @@ pub struct WorldStats {
     pub written: u64,
     /// Host: clients' requests applied to the host's game.
     pub applied: u64,
+    /// Client: changes in our game that our player didn't cause (map logic,
+    /// our own AI, physics, cleanup): not requests, put back to the host's
+    /// state where possible (HM-41).
+    pub drift: u64,
+    /// Client: entities put back to the host's state (after drift, or when
+    /// the host refused our request).
+    pub restored: u64,
+    /// Host: clients' requests refused by the checks.
+    pub refused: u64,
+}
+
+/// Local drift lines logged in full per map; after that one line in
+/// [`DRIFT_EVERY`].
+pub const DRIFT_LOGGED: u64 = 20;
+pub const DRIFT_EVERY: u64 = 100;
+
+/// How far (game units) the asking player may be from the entity, by kind
+/// of request. A press, use or touch is at arm's length (with room for a
+/// big door or button); a removal can be an object thrown or broken from a
+/// distance; damage can come from a gun across a room.
+pub const REACH_USE: f32 = 256.0;
+pub const REACH_THROW: f32 = 1024.0;
+pub const REACH_SHOT: f32 = 4096.0;
+
+/// Classes a player can make go away (break, pick up for good).
+const REMOVABLE: &[&str] = &[
+    "prop_physics",
+    "func_breakable",
+    "func_shatterglass",
+    "func_physbox",
+    "item_",
+];
+
+/// Classes a player can hurt.
+const DAMAGEABLE: &[&str] = &[
+    "npc_",
+    "prop_physics",
+    "func_breakable",
+    "func_shatterglass",
+    "func_physbox",
+];
+
+fn prefixed(class: &str, list: &[&str]) -> bool {
+    list.iter().any(|p| class.starts_with(p))
+}
+
+/// Whether a player could ask for `action` on an entity of `class` at all.
+/// Logic (`logic_`, `math_`) only ever fires as a result of something else,
+/// and the host's own game runs it when it does what the player did.
+pub fn action_fits(class: &str, action: &Action) -> Result<(), String> {
+    match action {
+        Action::Remove if !prefixed(class, REMOVABLE) => {
+            Err(format!("a {class} is never removed by a player"))
+        }
+        Action::Damage(_) if !prefixed(class, DAMAGEABLE) => {
+            Err(format!("a {class} is never hurt by a player"))
+        }
+        Action::Event(_) if class.starts_with("logic_") || class.starts_with("math_") => Err(
+            format!("a {class} runs only in the host's game, as a result of what the player did"),
+        ),
+        _ => Ok(()),
+    }
+}
+
+/// The reach for a kind of request (see [`REACH_USE`]).
+pub fn reach(action: &Action) -> f32 {
+    match action {
+        Action::Event(_) => REACH_USE,
+        Action::Remove => REACH_THROW,
+        Action::Damage(_) => REACH_SHOT,
+    }
+}
+
+/// The host's checks on a client's request (HM-41), against the host's
+/// world. `player` is where the asking player's head is (from its newest
+/// pose). Requests from another map generation never get here (the session
+/// drops them). Returns why it is refused.
+pub fn check_request(
+    world: &World,
+    id: u32,
+    action: &Action,
+    player: Option<[f32; 3]>,
+) -> Result<(), String> {
+    let class = world
+        .class_of(id)
+        .ok_or_else(|| format!("no entity {id} in this map generation"))?;
+    let state = world.state_of(id);
+    if state.has(flags::REMOVED) {
+        return Err(format!("the {class} is already gone"));
+    }
+    action_fits(class, action)?;
+    match action {
+        Action::Remove if state.has(flags::BROKEN) => {
+            return Err(format!("the {class} is already broken"));
+        }
+        Action::Damage(n) if *n <= 0 => return Err(format!("no damage ({n})")),
+        Action::Damage(_) if state.health.is_some_and(|h| h <= 0) => {
+            return Err(format!("the {class} is already dead"));
+        }
+        Action::Event(out) => {
+            // One-shot FIRED is left out: whether a repeat counts is the
+            // entity's own business (a trigger_multiple fires again).
+            let (set, clear) = wl::output_flags(out);
+            let set = set & !flags::FIRED;
+            if set | clear != 0 && (state.flags | set) & !clear == state.flags {
+                return Err(format!("the {class} is already in the state {out} leads to"));
+            }
+        }
+        _ => {}
+    }
+    let at = player.ok_or("the asking player's place is not known yet")?;
+    if let Some(p) = world.place_of(id) {
+        let d = ((p[0] - at[0]).powi(2) + (p[1] - at[1]).powi(2) + (p[2] - at[2]).powi(2)).sqrt();
+        let r = reach(action);
+        if d > r {
+            return Err(format!(
+                "the player is {d:.0} units from the {class} (reach {r:.0})"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// What a client report leads to: commands for our game (an entity put
+/// back) and a line for the log.
+#[derive(Debug, Default, PartialEq)]
+pub struct ClientOutcome {
+    pub cmds: Vec<String>,
+    pub say: Option<String>,
 }
 
 /// Groups commands into packets of at most [`COMMANDS_PER_PACKET`].
@@ -114,6 +255,9 @@ impl WorldLink {
         self.stats.echoes = keep.echoes;
         self.stats.written = keep.written;
         self.stats.applied = keep.applied;
+        self.stats.drift = keep.drift;
+        self.stats.restored = keep.restored;
+        self.stats.refused = keep.refused;
         self.map = Some(map.to_string());
         wl::list_command(self.host)
     }
@@ -285,17 +429,17 @@ impl WorldLink {
             }
         };
         match report {
-            Report::Gone(id) => {
+            Report::Gone(id, _) => {
                 let mut s = world_state(id);
                 s.flags |= flags::REMOVED;
                 changed(self, id, s);
             }
-            Report::Health(id, hp) => {
+            Report::Health(id, hp, _) => {
                 let mut s = world_state(id);
                 s.health = Some(hp);
                 changed(self, id, s);
             }
-            Report::Event(id, out) => {
+            Report::Event(id, out, _) => {
                 let (set, clear) = wl::output_flags(&out);
                 let mut s = world_state(id);
                 s.flags = (s.flags | set) & !clear;
@@ -332,44 +476,123 @@ impl WorldLink {
         Vec::new()
     }
 
+    /// Client: puts an entity back to the host's `state` in our game (after
+    /// local drift, or when the host refused our request). Every part is
+    /// re-applied, since our game may differ from what it last recorded.
+    pub fn restore(&mut self, id: u32, state: &EntState) -> Vec<String> {
+        if !self.stats.ready || !self.ids.contains(&id) || state.has(flags::REMOVED) {
+            return Vec::new();
+        }
+        self.stats.restored += 1;
+        vec![wl::restore_command(id, state.flags, state.health)]
+    }
+
     /// Client: a report from our own game. An echo of the host's state is
-    /// stopped here (rule 5); anything else becomes a request to the host.
-    pub fn client_report<T: Transport>(&mut self, report: Report, c: &mut Client<T>) {
+    /// stopped here (rule 5). What differs becomes a request to the host
+    /// only when our own player caused it and the action fits the entity;
+    /// anything else is local drift, put back to the host's state (HM-41).
+    pub fn client_report<T: Transport>(
+        &mut self,
+        report: Report,
+        c: &mut Client<T>,
+    ) -> ClientOutcome {
         self.stats.reports += 1;
-        let host_state = |id: u32| c.world().get(id).map(|e| e.state.clone());
-        let action = match report {
-            Report::Gone(id) => {
-                let s = host_state(id).unwrap_or_default();
+        let world = c.world();
+        let host = |id: u32| world.get(id).map(|e| e.state.clone()).unwrap_or_default();
+        // (id, the request it would be, what differed, who caused it); None
+        // for an echo.
+        let differs: Option<(u32, Option<Action>, String, Cause)> = match report {
+            Report::Gone(id, by) => {
+                let s = host(id);
                 if s.has(flags::REMOVED) || s.has(flags::BROKEN) {
                     None
                 } else {
-                    Some((id, Action::Remove))
+                    Some((id, Some(Action::Remove), "gone".into(), by))
                 }
             }
-            Report::Health(id, hp) => match host_state(id).and_then(|s| s.health) {
+            Report::Health(id, hp, by) => match host(id).health {
                 Some(h) if h == hp => None,
-                Some(h) if hp < h => Some((id, Action::Damage(h - hp))),
-                // Healing, or health the host never shared: the host's
-                // game decides health, so nothing to ask.
-                _ => None,
+                Some(h) if hp < h => {
+                    Some((id, Some(Action::Damage(h - hp)), format!("health {h} -> {hp}"), by))
+                }
+                // Healing is never asked for: the host's game decides it.
+                Some(h) => Some((id, None, format!("health {h} -> {hp}"), by)),
+                // Health the host never shared: nothing to compare or ask.
+                None => None,
             },
-            Report::Event(id, out) => Some((id, Action::Event(out))),
+            Report::Event(id, out, by) => {
+                let s = host(id);
+                let (set, clear) = wl::output_flags(&out);
+                if set | clear != 0 && (s.flags | set) & !clear == s.flags {
+                    None // what the host's state already says
+                } else {
+                    Some((id, Some(Action::Event(out.clone())), out, by))
+                }
+            }
             // Clients don't report motion or spawns.
             Report::Move(_) | Report::Spawn { .. } => None,
         };
-        match action {
-            Some((id, a)) => {
-                c.request(id, a);
-                self.stats.requests += 1;
-            }
-            None => self.stats.echoes += 1,
-        }
+        let Some((id, action, what, by)) = differs else {
+            self.stats.echoes += 1;
+            return ClientOutcome::default();
+        };
+        let class = world.class_of(id).unwrap_or("?").to_string();
+        let why = match (&action, by) {
+            (Some(a), Cause::Player) => match action_fits(&class, a) {
+                Ok(()) => {
+                    c.request(id, a.clone());
+                    self.stats.requests += 1;
+                    return ClientOutcome::default();
+                }
+                Err(e) => e,
+            },
+            (Some(_), Cause::World) => "not caused by this player".to_string(),
+            (None, _) => "only the host's game changes it".to_string(),
+        };
+        // Local drift: leave it to the host's state.
+        self.stats.drift += 1;
+        let state = host(id);
+        let cmds = if action == Some(Action::Remove) {
+            Vec::new()
+        } else {
+            self.restore(id, &state)
+        };
+        let n = self.stats.drift;
+        let say = if n <= DRIFT_LOGGED || n % DRIFT_EVERY == 0 {
+            let back = if cmds.is_empty() {
+                "can't be put back here (the desync repair, HM-40, will)"
+            } else {
+                "put back to the host's state"
+            };
+            Some(format!(
+                "local drift #{n}: entity {id} ({class}) {what}, {why}; not sent to the host, {back}"
+            ))
+        } else {
+            None
+        };
+        ClientOutcome { cmds, say }
     }
 
-    /// Host: a client's request, as a command for our game.
-    pub fn host_request(&mut self, id: u32, action: &Action) -> String {
-        self.stats.applied += 1;
-        wl::do_command(id, action)
+    /// Host: a client's request, checked ([`check_request`]) against the
+    /// host's `world`, with `player` where the asking player's head is.
+    /// Returns the command for our game, or why it was refused.
+    pub fn host_request(
+        &mut self,
+        world: &World,
+        id: u32,
+        action: &Action,
+        player: Option<[f32; 3]>,
+    ) -> Result<String, String> {
+        match check_request(world, id, action, player) {
+            Ok(()) => {
+                self.stats.applied += 1;
+                Ok(wl::do_command(id, action))
+            }
+            Err(why) => {
+                self.stats.refused += 1;
+                Err(why)
+            }
+        }
     }
 }
 
@@ -412,11 +635,11 @@ mod tests {
         world.new_gen("m");
         let mut sent = Vec::new();
         for r in [
-            Report::Gone(3),
-            Report::Gone(3),
-            Report::Health(4, 50),
-            Report::Event(5, "OnOpen".into()),
-            Report::Event(5, "OnClose".into()),
+            Report::Gone(3, Cause::World),
+            Report::Gone(3, Cause::World),
+            Report::Health(4, 50, Cause::World),
+            Report::Event(5, "OnOpen".into(), Cause::World),
+            Report::Event(5, "OnClose".into(), Cause::World),
         ] {
             let snapshot = world.clone();
             let mut set = |id, s| {
@@ -464,5 +687,94 @@ mod tests {
         assert_eq!(p.len(), 3);
         assert_eq!(p[0].split(';').count(), COMMANDS_PER_PACKET);
         assert_eq!(p[2].split(';').count(), 50);
+    }
+
+    /// A host world: a door (1), a prop (2), a relay (3), an NPC (4) at
+    /// x = 0, 100, 200, 300; the prop has since moved to x = 2000.
+    fn host_world() -> World {
+        let mut w = World::new();
+        w.new_gen("m");
+        let l = |id: u32, class: &str| hlamp_net::Listed {
+            id,
+            class: class.into(),
+            name: String::new(),
+            pos: quantise_pos([(id - 1) as f32 * 100.0, 0.0, 0.0]),
+        };
+        w.set_list(vec![
+            l(1, "prop_door_rotating"),
+            l(2, "prop_physics"),
+            l(3, "logic_relay"),
+            l(4, "npc_zombie"),
+        ]);
+        w
+    }
+
+    #[test]
+    fn the_host_checks_requests() {
+        let mut w = host_world();
+        let near = |x: f32| Some([x, 0.0, 64.0]);
+        let ev = |o: &str| Action::Event(o.into());
+        // Fine: a press next to the door, damage from across a room.
+        assert_eq!(check_request(&w, 1, &ev("OnOpen"), near(0.0)), Ok(()));
+        assert_eq!(check_request(&w, 4, &Action::Damage(10), near(3000.0)), Ok(()));
+        assert_eq!(check_request(&w, 2, &Action::Remove, near(500.0)), Ok(()));
+        // Not in this generation.
+        let e = check_request(&w, 99, &Action::Remove, near(0.0)).unwrap_err();
+        assert!(e.contains("no entity 99"), "{e}");
+        // The wrong class: no removing a door, no pressing a relay.
+        let e = check_request(&w, 1, &Action::Remove, near(0.0)).unwrap_err();
+        assert!(e.contains("never removed"), "{e}");
+        let e = check_request(&w, 3, &ev("OnTrigger"), near(200.0)).unwrap_err();
+        assert!(e.contains("only in the host's game"), "{e}");
+        let e = check_request(&w, 1, &Action::Damage(5), near(0.0)).unwrap_err();
+        assert!(e.contains("never hurt"), "{e}");
+        // Too far: a press from 400 units, a throw from 1500.
+        let e = check_request(&w, 1, &ev("OnOpen"), near(400.0)).unwrap_err();
+        assert!(e.contains("reach 256"), "{e}");
+        let e = check_request(&w, 2, &Action::Remove, near(-1500.0)).unwrap_err();
+        assert!(e.contains("reach 1024"), "{e}");
+        // Nowhere known yet.
+        assert!(check_request(&w, 1, &ev("OnOpen"), None).is_err());
+        // Reach is measured from where the prop is now (its newest motion).
+        w.set_motion(2, 1, QTransform::from_transform(&hlamp_net::Transform {
+            pos: [2000.0, 0.0, 0.0],
+            ang: [0.0; 3],
+        }));
+        assert_eq!(check_request(&w, 2, &Action::Remove, near(2100.0)), Ok(()));
+        assert!(check_request(&w, 2, &Action::Remove, near(100.0)).is_err());
+        // Already in that state: an open door opened again, a dead NPC, a
+        // removed prop.
+        w.set(1, EntState { flags: flags::OPEN, ..EntState::default() });
+        let e = check_request(&w, 1, &ev("OnOpen"), near(0.0)).unwrap_err();
+        assert!(e.contains("already"), "{e}");
+        assert_eq!(check_request(&w, 1, &ev("OnClose"), near(0.0)), Ok(()));
+        w.set(4, EntState { health: Some(0), ..EntState::default() });
+        assert!(check_request(&w, 4, &Action::Damage(10), near(300.0)).is_err());
+        w.set(2, EntState { flags: flags::REMOVED, ..EntState::default() });
+        let e = check_request(&w, 2, &Action::Remove, near(2000.0)).unwrap_err();
+        assert!(e.contains("already gone"), "{e}");
+        // An old map's ids mean nothing in the new generation.
+        w.new_gen("m2");
+        assert!(check_request(&w, 1, &ev("OnClose"), near(0.0)).is_err());
+    }
+
+    #[test]
+    fn host_request_counts_applied_and_refused() {
+        let w = host_world();
+        let mut link = WorldLink::new(true);
+        let ok = link.host_request(&w, 1, &Action::Event("OnOpen".into()), Some([0.0; 3]));
+        assert_eq!(ok, Ok("hlamp_wdo 1 fire OnOpen".to_string()));
+        assert!(link.host_request(&w, 1, &Action::Remove, Some([0.0; 3])).is_err());
+        assert_eq!((link.stats().applied, link.stats().refused), (1, 1));
+    }
+
+    #[test]
+    fn what_a_player_may_ask_for() {
+        assert!(action_fits("prop_physics_override", &Action::Remove).is_ok());
+        assert!(action_fits("item_hlvr_clip_energygun", &Action::Remove).is_ok());
+        assert!(action_fits("func_door", &Action::Remove).is_err());
+        assert!(action_fits("npc_headcrab", &Action::Damage(3)).is_ok());
+        assert!(action_fits("func_button", &Action::Event("OnPressed".into())).is_ok());
+        assert!(action_fits("math_counter", &Action::Event("OnHitMax".into())).is_err());
     }
 }

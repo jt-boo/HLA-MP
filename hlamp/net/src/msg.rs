@@ -15,7 +15,7 @@ use crate::world::{Action, Checkpoint, EntState, Listed, MatchReport, QTransform
 
 /// Session protocol version. A host refuses a hello carrying any other one.
 /// Bump it whenever the encoding of any message changes.
-pub const PROTOCOL: u16 = 3;
+pub const PROTOCOL: u16 = 4;
 
 /// Slots 0..MAX_PLAYERS. Slot 0 is always the host's own player.
 pub const MAX_PLAYERS: usize = 16;
@@ -40,6 +40,7 @@ const T_WMOTION: u8 = 14;
 const T_WREQUEST: u8 = 15;
 const T_WMATCH: u8 = 16;
 const T_WCHECKPOINT: u8 = 17;
+const T_WRESTATE: u8 = 18;
 
 /// Most entities in one motion message, so it stays one unreliable packet
 /// under Steam's 1,200-byte limit (22 bytes each).
@@ -156,6 +157,15 @@ pub enum Message {
     Match { gen: u32, report: MatchReport },
     /// Host to everyone (reliable): the newest checkpoint.
     Checkpoint { gen: u32, cp: Checkpoint },
+    /// Host to one client (reliable): the host refused that client's request
+    /// for this entity (HM-41), so here is the entity's state again, to be
+    /// put back in the client's game even when its version is not newer.
+    Restate {
+        gen: u32,
+        id: u32,
+        ver: u32,
+        state: EntState,
+    },
 }
 
 /// Why bytes couldn't be read as a message.
@@ -523,6 +533,18 @@ impl Message {
                 w.str(&cp.name);
                 w.qt(&cp.at);
             }
+            Message::Restate {
+                gen,
+                id,
+                ver,
+                state,
+            } => {
+                w.u8(T_WRESTATE);
+                w.u32(*gen);
+                w.u32(*id);
+                w.u32(*ver);
+                w.state(state);
+            }
         }
         w.0
     }
@@ -668,6 +690,12 @@ impl Message {
                     name: r.str()?,
                     at: r.qt()?,
                 },
+            },
+            T_WRESTATE => Message::Restate {
+                gen: r.u32()?,
+                id: r.u32()?,
+                ver: r.u32()?,
+                state: r.state()?,
             },
             t => return Err(DecodeError::UnknownTag(t)),
         };
@@ -830,6 +858,16 @@ mod tests {
                     ver: 2,
                     name: "save_top_of_train".into(),
                     at: qt(1),
+                },
+            },
+            Message::Restate {
+                gen: 2,
+                id: 9,
+                ver: 0,
+                state: EntState {
+                    flags: 2,
+                    health: Some(40),
+                    ..EntState::default()
                 },
             },
         ]

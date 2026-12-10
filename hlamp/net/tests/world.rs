@@ -9,7 +9,7 @@ use hlamp_net::{
     Action, Client, ClientEvent, Conditions, EntState, Host, HostEvent, Listed, QTransform,
 };
 
-const ADDON: &str = "0.3.0";
+const ADDON: &str = "0.4.0";
 
 struct Rng(u64);
 
@@ -327,4 +327,67 @@ fn each_change_reaches_a_client_once() {
         }
     }
     assert_eq!(seen, (1..=50).collect::<Vec<u32>>());
+}
+
+/// A refused request (HM-41): the host sends the asking client alone the
+/// entity's state again, and that client puts it back even though the
+/// version is not newer.
+#[test]
+fn a_restate_goes_to_the_asking_client_only() {
+    let mut sim = Sim::new(Conditions::bad(41));
+    sim.host.set_list(list(10, "a"));
+    sim.join();
+    sim.join();
+    let open = EntState {
+        flags: flags::OPEN,
+        ..EntState::default()
+    };
+    sim.host.set_state(3, open.clone());
+    sim.until("converged", |s| s.converged());
+    let slot = sim.clients[1].slot().unwrap();
+    assert!(sim.host.restate(slot, 3));
+    assert!(!sim.host.restate(9, 3), "no client has slot 9");
+    let mut got: Vec<Vec<ClientEvent>> = vec![Vec::new(), Vec::new()];
+    let end = Instant::now() + Duration::from_secs(10);
+    while got[1].is_empty() {
+        assert!(Instant::now() < end, "the restate never came");
+        sim.host.pump(Duration::from_millis(1));
+        for (i, c) in sim.clients.iter_mut().enumerate() {
+            got[i].extend(
+                c.pump(Duration::ZERO)
+                    .into_iter()
+                    .filter(|e| matches!(e, ClientEvent::Restate { .. })),
+            );
+        }
+    }
+    sim.host.pump(Duration::from_millis(200));
+    for (i, c) in sim.clients.iter_mut().enumerate() {
+        got[i].extend(
+            c.pump(Duration::from_millis(50))
+                .into_iter()
+                .filter(|e| matches!(e, ClientEvent::Restate { .. })),
+        );
+    }
+    assert!(got[0].is_empty(), "{:?}", got[0]);
+    assert_eq!(
+        got[1],
+        vec![ClientEvent::Restate {
+            id: 3,
+            state: open.clone()
+        }]
+    );
+    // An entity the host never changed is put back to the default state.
+    sim.host.restate(slot, 5);
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        assert!(Instant::now() < end, "the second restate never came");
+        sim.host.pump(Duration::from_millis(1));
+        let evs = sim.clients[1].pump(Duration::ZERO);
+        if evs.contains(&ClientEvent::Restate {
+            id: 5,
+            state: EntState::default(),
+        }) {
+            break;
+        }
+    }
 }

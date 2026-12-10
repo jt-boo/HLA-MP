@@ -343,6 +343,37 @@ impl World {
             .unwrap_or_default()
     }
 
+    /// An entity's class, if it is in this generation (listed at load or
+    /// made since).
+    pub fn class_of(&self, id: u32) -> Option<&str> {
+        if let Some(sp) = self.ents.get(&id).and_then(|e| e.state.spawn.as_ref()) {
+            return Some(&sp.class);
+        }
+        self.list
+            .iter()
+            .find(|l| l.id == id)
+            .map(|l| l.class.as_str())
+    }
+
+    /// Where an entity is as far as this world knows, in game units: its
+    /// newest motion, else where it came to rest, else where it was made or
+    /// listed.
+    pub fn place_of(&self, id: u32) -> Option<[f32; 3]> {
+        let unq = |p: [i32; 3]| p.map(|v| v as f32 / POS_SCALE);
+        if let Some((_, at)) = self.motion.get(&id) {
+            return Some(unq(at.pos));
+        }
+        if let Some(e) = self.ents.get(&id) {
+            if let Some(r) = &e.state.rest {
+                return Some(unq(r.pos));
+            }
+            if let Some(sp) = &e.state.spawn {
+                return Some(unq(sp.at.pos));
+            }
+        }
+        self.list.iter().find(|l| l.id == id).map(|l| unq(l.pos))
+    }
+
     /// Gives an entity the host's game made later the next id. Returns the
     /// id and the version of its first state.
     pub fn spawn(&mut self, mut state: EntState, spawn: Spawn) -> (u32, u32) {

@@ -637,6 +637,203 @@ impl Rig<'_> {
         ))
     }
 
+    /// The authority step (HM-41): an output fired in the client's game by
+    /// its own logic (no player activator) is local drift: no request, the
+    /// host's world doesn't change. The same output fired by the client's
+    /// player from too far is refused by the host and put back; fired next
+    /// to the entity, the host's game does it.
+    fn check_authority(&mut self, opts: &Options) -> Result<String, Failure> {
+        let step = "authority";
+        let out = "OnUser1";
+        let client_at = self.players[1]
+            .pose
+            .ok_or_else(|| fail(step, "no pose from the client game"))?
+            .pose
+            .head
+            .pos;
+        let dist = |a: [f32; 3], b: [f32; 3]| {
+            (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f32>().sqrt()
+        };
+        // A prop both games have, well out of a press's reach of the client
+        // player, that nothing has changed yet.
+        let world = self.players[0].app.world().clone();
+        let mut picks: Vec<(u32, [f32; 3], String)> = world
+            .list()
+            .iter()
+            .filter(|l| l.class.starts_with("prop_physics") && world.get(l.id).is_none())
+            .filter_map(|l| {
+                let p = world.place_of(l.id)?;
+                (dist(p, client_at) > 2.0 * hlamp_app::world::REACH_USE)
+                    .then(|| (l.id, p, l.class.clone()))
+            })
+            .collect();
+        picks.sort_by(|a, b| {
+            dist(a.1, client_at)
+                .partial_cmp(&dist(b.1, client_at))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let mut target = None;
+        for (id, p, class) in picks.into_iter().take(12) {
+            let (host_has, _) = self.winfo(0, id, step, opts.reply)?;
+            let (client_has, _) = self.winfo(1, id, step, opts.reply)?;
+            if host_has && client_has {
+                target = Some((id, p, class));
+                break;
+            }
+        }
+        let (id, at, class) =
+            target.ok_or_else(|| fail(step, "no far prop that both games have"))?;
+        for i in 0..2 {
+            self.players[i]
+                .app
+                .command(&format!("hlamp_whook {id} {out}"));
+        }
+        self.run(step, Duration::from_millis(500))?;
+        let stats = |r: &Rig| (r.players[1].app.world_stats(), r.players[0].app.world_stats());
+        let ver = |r: &Rig| r.players[0].app.world().get(id).map_or(0, |e| e.ver);
+
+        // 1. The client's own logic fires it: drift, nothing sent.
+        let before = stats(self);
+        self.players[1]
+            .app
+            .command(&format!("hlamp_wtest {id} {out} world"));
+        self.until(
+            step,
+            opts.reply,
+            &|r| format!("the client never counted local drift: {:?}", stats(r).0),
+            &|r| stats(r).0.drift > before.0.drift,
+        )?;
+        self.run(step, Duration::from_secs(2))?;
+        let after = stats(self);
+        if after.0.requests != before.0.requests || ver(self) != 0 {
+            return Err(fail(
+                step,
+                format!(
+                    "the client's own logic reached the host: {} request(s), entity {id} at version {}",
+                    after.0.requests - before.0.requests,
+                    ver(self)
+                ),
+            ));
+        }
+        let drift = after.0.drift - before.0.drift;
+
+        // 2. The client's player, too far away: refused, put back.
+        let before = stats(self);
+        self.players[1]
+            .app
+            .command(&format!("hlamp_wtest {id} {out} player"));
+        self.until(
+            step,
+            opts.reply,
+            &|r| {
+                format!(
+                    "the host never refused the far request: client {:?}, host {:?}",
+                    stats(r).0,
+                    stats(r).1
+                )
+            },
+            &|r| {
+                let (c, h) = stats(r);
+                h.refused > before.1.refused && c.restored > before.0.restored
+            },
+        )?;
+        if ver(self) != 0 || stats(self).1.applied != before.1.applied {
+            return Err(fail(step, format!("the far request changed entity {id}")));
+        }
+        let far = dist(at, client_at);
+
+        // 3. Next to it: the host's game does it. The player is put next to
+        // the prop and the press sent once it is there (a player can slide
+        // or drop after `setpos`, so it is not waited on to stand still); a
+        // press the host still finds too far is tried again, up to 3 times.
+        let before = stats(self);
+        let fired = |r: &Rig| {
+            r.players[0]
+                .app
+                .world()
+                .get(id)
+                .is_some_and(|e| e.state.has(flags::FIRED))
+        };
+        let mut tries = 0;
+        let mut now = client_at;
+        while !fired(self) {
+            tries += 1;
+            if tries > 3 {
+                return Err(fail(
+                    step,
+                    format!(
+                        "the host's world never took the near request (the player was {:.0} units away): client {:?}, host {:?}",
+                        dist(at, now),
+                        stats(self).0,
+                        stats(self).1
+                    ),
+                ));
+            }
+            let at = self.players[0].app.world().place_of(id).unwrap_or(at);
+            self.players[1].app.command(&format!(
+                "{} {:.2} {:.2} {:.2}",
+                opts.setpos,
+                at[0] + 48.0,
+                at[1],
+                at[2] + LIFT
+            ));
+            let near = |r: &Rig| {
+                r.players[1]
+                    .pose
+                    .is_some_and(|p| dist(at, p.pose.head.pos) < 0.6 * hlamp_app::world::REACH_USE)
+            };
+            self.until(
+                step,
+                opts.reply,
+                &|_| {
+                    format!(
+                        "`{}` never put the client player next to entity {id}",
+                        opts.setpos
+                    )
+                },
+                &near,
+            )?;
+            // Let the host hear the new place (poses go every 1/30 s).
+            self.run(step, Duration::from_millis(400))?;
+            now = self.players[1].pose.map(|p| p.pose.head.pos).unwrap_or(now);
+            let refused = stats(self).1.refused;
+            self.players[1]
+                .app
+                .command(&format!("hlamp_wtest {id} {out} player"));
+            self.until(
+                step,
+                opts.reply,
+                &|r| {
+                    format!(
+                        "no answer to the near request: client {:?}, host {:?}",
+                        stats(r).0,
+                        stats(r).1
+                    )
+                },
+                &|r| fired(r) || stats(r).1.refused > refused,
+            )?;
+        }
+        let after = stats(self);
+        // Back where the client player started, for the steps that follow.
+        self.players[1].app.command(&format!(
+            "{} {:.2} {:.2} {:.2}",
+            opts.setpos,
+            client_at[0],
+            client_at[1],
+            client_at[2] - EYE_HEIGHT + LIFT
+        ));
+        self.run(step, Duration::from_millis(300))?;
+        self.until_still(step, opts.reply)?;
+        Ok(format!(
+            "authority: {class} {id}: fired by the client's own logic, {drift} local drift and no request; \
+             by its player {far:.0} units away, refused by the host and put back; \
+             by its player {:.0} units away, {} request(s) in {tries} tr{}, done by the host's game",
+            dist(at, now),
+            after.0.requests - before.0.requests,
+            if tries == 1 { "y" } else { "ies" }
+        ))
+    }
+
     /// Dumps both games; each must draw exactly the other players, the
     /// other real player where its `POSE` says it stands, and each bot near
     /// its pattern. Returns (worst player distance, worst bot distance).
@@ -905,7 +1102,9 @@ pub fn run<'a>(
     let world = if opts.world {
         let w = rig.check_world(opts)?;
         rig.say(&w);
-        Some(w)
+        let a = rig.check_authority(opts)?;
+        rig.say(&a);
+        Some(format!("{w}; {a}"))
     } else {
         None
     };

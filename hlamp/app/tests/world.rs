@@ -44,6 +44,7 @@ struct FakeWorld {
     ids: BTreeMap<u32, u32>,
     /// What the host last gave, by id: (flags, hp).
     known: BTreeMap<u32, (u16, Option<i32>)>,
+    pose_seq: u32,
 }
 
 impl FakeWorld {
@@ -86,7 +87,7 @@ impl FakeGame {
                     "ent_create" if cmd.contains("hlamp_main") => {
                         let map = s.map.clone()?;
                         s.running = true;
-                        Some(vec![line(&format!("HELLO version=0.3.0 map={map}"))])
+                        Some(vec![line(&format!("HELLO version=0.4.0 map={map}"))])
                     }
                     "hlamp_ping" if s.running => {
                         let map = s.map.clone().unwrap_or_default();
@@ -208,6 +209,25 @@ impl FakeGame {
             f(s.ents.get_mut(&n).unwrap())
         };
         self.fake.print(&line(&out)).unwrap();
+    }
+
+    /// The client's player stands at x (y 10, head 64 up): its addon prints
+    /// a few POSE lines, so the host knows where it is for the reach check
+    /// (poses go unreliable, and the network may lose some).
+    fn stand_at(&self, x: f32) {
+        for _ in 0..10 {
+            let seq = {
+                let mut s = self.state.lock().unwrap();
+                s.pose_seq += 1;
+                s.pose_seq
+            };
+            self.fake
+                .print(&line(&format!(
+                    "POSE seq={seq} vr=0 head={x:.2},10.00,64.00,0.00,0.00,0.00 left=none right=none"
+                )))
+                .unwrap();
+            thread::sleep(Duration::from_millis(30));
+        }
     }
 
     fn commands(&self) -> Vec<String> {
@@ -367,6 +387,7 @@ fn the_client_matches_the_host_s_entities() {
 #[test]
 fn host_changes_reach_the_client_and_nothing_comes_back() {
     let (a, b, host, client) = start_pair(Conditions::bad(29));
+    b.stand_at(300.0);
 
     // An entity removed in the host's game is removed in the client's.
     a.change(3, |e| {
@@ -389,7 +410,7 @@ fn host_changes_reach_the_client_and_nothing_comes_back() {
 
     // A player breaks something in the client's game: it becomes a request,
     // the host's game does it, and the result comes back.
-    b.change(10, |_| "WGONE id=10".into());
+    b.change(10, |_| "WGONE id=10 by=player".into());
     wait_until("the host's game removed it", || !a.ent(10).unwrap().alive);
     wait_until("the client has the host's result", || {
         b.count(|c| c == "hlamp_wset 10 1 -") == 1
@@ -397,7 +418,7 @@ fn host_changes_reach_the_client_and_nothing_comes_back() {
     // A hit in the client's game: damage goes to the host as a request.
     b.change(5, |e| {
         e.hp = 25;
-        "WHP id=5 hp=25".into()
+        "WHP id=5 hp=25 by=player".into()
     });
     wait_until("the host applied the damage", || a.ent(5).unwrap().hp == 25);
 
@@ -427,4 +448,80 @@ fn host_changes_reach_the_client_and_nothing_comes_back() {
     // Each removal was written into the client's game exactly once.
     assert_eq!(b.count(|c| c == "hlamp_wset 3 1 -"), 1);
     assert_eq!(b.count(|c| c == "hlamp_wset 10 1 -"), 1);
+}
+
+/// HM-41: only what the client's own player did becomes a request, and the
+/// host checks it. Map logic, AI or physics in the client's game (`by=world`)
+/// is local drift: the host's game doesn't change, and the client's is put
+/// back. A request the host refuses (too far) puts the client's game back
+/// too.
+#[test]
+fn only_the_client_s_player_drives_the_host() {
+    let (a, b, host, client) = start_pair(Conditions::bad(41));
+    b.stand_at(300.0);
+    // The host shares a health first, so the client has something to keep.
+    a.change(6, |e| {
+        e.hp = 80;
+        "WHP id=6 hp=80".into()
+    });
+    wait_until("the client has the health", || b.ent(6).unwrap().hp == 80);
+
+    // Something in the client's game (not its player) hurts entity 6, fires
+    // a door's output and removes entity 9.
+    b.change(6, |e| {
+        e.hp = 50;
+        "WHP id=6 hp=50 by=world".into()
+    });
+    b.change(8, |_| "WEVENT id=8 out=OnOpen by=world".into());
+    b.change(9, |e| {
+        e.alive = false;
+        "WGONE id=9".into()
+    });
+    // A player's request for a door's removal never leaves the client: no
+    // player removes a door.
+    b.change(4, |_| "WGONE id=4 by=player".into());
+    wait_until("the client puts them back", || {
+        b.count(|c| c == "hlamp_wset 6 0 80 force") == 1
+            && b.count(|c| c == "hlamp_wset 8 0 - force") == 1
+            && client.stats().drift == 4
+    });
+    // A removal can't be put back (the desync repair, HM-40, will).
+    assert_eq!(b.count(|c| c.starts_with("hlamp_wset 4 ") || c.starts_with("hlamp_wset 9 ")), 0);
+    let c = client.stats();
+    assert_eq!((c.requests, c.drift), (0, 4), "{c:?}");
+    assert!(client.logged("local drift #1: entity 6 (prop_physics) health 80 -> 50"));
+    assert!(client.logged("entity 9 (prop_physics) gone, not caused by this player"));
+    assert!(client.logged("can't be put back here"));
+    assert!(client.logged("a prop_door_rotating is never removed by a player"));
+
+    // The client's player presses a button too far away (entity 30 is at
+    // x = 1200, the player at 300): the host refuses and sends its state.
+    b.change(30, |_| "WEVENT id=30 out=OnPressed by=player".into());
+    wait_until("the host refuses", || host.stats().refused == 1);
+    assert!(host.logged("refused slot 1's request Event(\"OnPressed\") on entity 30"));
+    assert!(host.logged("(reach 256)"));
+    wait_until("the client is put back", || {
+        b.count(|c| c == "hlamp_wset 30 0 - force") == 1
+    });
+    // The player opens the door next to them (entity 8, x = 320): applied.
+    b.change(8, |_| "WEVENT id=8 out=OnOpen by=player".into());
+    wait_until("the host's game opens it", || {
+        a.count(|c| c == "hlamp_wdo 8 fire OnOpen") == 1
+    });
+
+    thread::sleep(Duration::from_millis(800));
+    // The host's game was asked to do exactly one thing, and nothing the
+    // client's game did by itself changed it.
+    let asked: Vec<String> = a
+        .commands()
+        .into_iter()
+        .filter(|c| c.starts_with("hlamp_wdo"))
+        .collect();
+    assert_eq!(asked, vec!["hlamp_wdo 8 fire OnOpen"]);
+    assert_eq!(a.ent(6).unwrap().hp, 80);
+    assert!(a.ent(9).unwrap().alive);
+    assert!(a.ent(4).unwrap().alive);
+    let h = host.stats();
+    assert_eq!((h.applied, h.refused), (1, 1), "{h:?}");
+    assert_eq!(client.stats().requests, 2);
 }

@@ -277,6 +277,29 @@ impl<T: Transport> Host<T> {
         }
     }
 
+    /// A request from `slot` was refused (HM-41): send that client the
+    /// entity's state again, so its game puts the entity back. Returns
+    /// false when no client has that slot.
+    pub fn restate(&mut self, slot: u8, id: u32) -> bool {
+        let Some(peer) = self
+            .peers
+            .iter()
+            .find(|(_, s)| **s == slot)
+            .map(|(p, _)| *p)
+        else {
+            return false;
+        };
+        let ver = self.world.get(id).map_or(0, |e| e.ver);
+        let msg = Message::Restate {
+            gen: self.world.gen(),
+            id,
+            ver,
+            state: self.world.state_of(id),
+        };
+        self.send(peer, &msg, Reliability::Reliable);
+        true
+    }
+
     /// Everything a newcomer needs to know about the world, in order: the
     /// list, every state, the checkpoint and the newest motion.
     fn world_messages(&self) -> Vec<Message> {

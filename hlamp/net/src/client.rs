@@ -54,6 +54,12 @@ pub enum ClientEvent {
         ver: u32,
         state: EntState,
     },
+    /// The host refused our request for this entity (HM-41): put it back to
+    /// this state (the host's newest), even if it is not newer.
+    Restate {
+        id: u32,
+        state: EntState,
+    },
     /// Newer positions for these entities.
     Motion(Vec<(u32, QTransform)>),
     /// A newer checkpoint.
@@ -313,6 +319,23 @@ impl<T: Transport> Client<T> {
                 }
                 if !new.is_empty() {
                     out.push(ClientEvent::Motion(new));
+                }
+            }
+            Message::Restate {
+                gen,
+                id,
+                ver,
+                state,
+            } => {
+                // Taken like any state when newer; either way the entity is
+                // put back to the newest state we have.
+                if self.world.apply(gen, id, ver, state) == Applied::WrongGen {
+                    self.counted(Applied::WrongGen);
+                } else {
+                    out.push(ClientEvent::Restate {
+                        id,
+                        state: self.world.state_of(id),
+                    });
                 }
             }
             Message::Checkpoint { gen, cp } => {

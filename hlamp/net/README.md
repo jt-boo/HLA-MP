@@ -97,6 +97,7 @@ UTF-8 (at most 255).
 | 15 | `Request` | client to host | gen u32, id u32, action u8 (0 remove, 1 event + output string, 2 damage + i32) |
 | 16 | `Match` | client to host | gen u32, matched, client leftovers, host leftovers, ties (u32 each), count u8, then count x sample string |
 | 17 | `Checkpoint` | host to everyone | gen u32, ver u32, name string, qtransform |
+| 18 | `Restate` | host to one client | gen u32, id u32, ver u32, state (as `WorldState`): the host refused that client's request (HM-41) |
 
 All are reliable except `Pose` (reliable only for the poses sent with a
 `Welcome`), `Ping`, `Pong`, `Pings` and `Motion` (reliable only for the
@@ -113,8 +114,8 @@ yaw and roll as three u16 (degrees times 65536/360; read back in
 (-180, 180], about 0.0055 degrees a step). A pose with both hands is 61
 bytes; head only (no VR) is 25.
 
-`PROTOCOL` is 3 (2 added the pings; 3 the world messages and `gen` in
-`Welcome` and `Map`). Change it whenever any message's encoding changes.
+`PROTOCOL` is 4 (2 added the pings; 3 the world messages and `gen` in
+`Welcome` and `Map`; 4 `Restate`). Change it whenever any message's encoding changes.
 
 ## The world (protocol 3, HM-29)
 
@@ -143,8 +144,15 @@ The rules behind it are in `docs/projects/P-1.md`, "Replication rules".
   tick is newer than the last one it took for that entity.
 - **Requests.** A client never changes the world itself:
   `Client::request(id, Action)` asks the host (`HostEvent::Request`); the
-  host's app applies it to the host's game, and the result comes back to
-  everyone as a state.
+  host's app checks it and applies it to the host's game, and the result
+  comes back to everyone as a state. A client's app asks only for what its
+  own player did (HM-41; see `app/src/world.rs`).
+- **Refused requests (HM-41).** When the host's app refuses a request
+  (unknown entity, wrong class, already in that state, player out of
+  reach), `Host::restate(slot, id)` sends that client alone the entity's
+  state again (`Restate`). The client takes it like a state when it is
+  newer, and either way reports `ClientEvent::Restate` with its newest
+  state, so its app puts the entity back even when nothing is newer.
 - **Fixed point.** `QTransform`: positions in 1/32 units (i32), angles in
   hundredths of a degree (i16, in (-180, 180]). The host stores its state
   quantised, so every game ends on the same numbers.

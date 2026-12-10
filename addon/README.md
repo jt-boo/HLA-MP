@@ -77,9 +77,10 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 WLIST count=<n> map=<map> role=<host\|client>` | Ends `hlamp_wlist`'s answer. |
 | `HLAMP 3 WSTRIP count=<n>` | A client's game took away the authority of this many shared logic entities (see "The shared world"). |
 | `HLAMP 3 WREADY ids=<n> role=<role>` | The addon has its ids and reports from now on (at once on the host; after `hlamp_wready` on a client). |
-| `HLAMP 3 WGONE id=<id>` | A shared entity is gone from this game (killed, broken apart, picked up for good), and the host never said so. |
-| `HLAMP 3 WHP id=<id> hp=<n>` | A shared entity's health changed to something the host never said. |
-| `HLAMP 3 WEVENT id=<id> out=<output>` | A hooked output fired (`hlamp_whook`), not during a replay. |
+| `HLAMP 3 WGONE id=<id> by=<player\|world>` | A shared entity is gone from this game (killed, broken apart, picked up for good), and the host never said so. `by` says who caused it (see "Who caused it" below). |
+| `HLAMP 3 WHP id=<id> hp=<n> by=<player\|world>` | A shared entity's health changed to something the host never said. |
+| `HLAMP 3 WEVENT id=<id> out=<output> by=<player\|world>` | A hooked output fired (`hlamp_whook`), not during a replay. `by=player` when its activator is the local player or one of its things. |
+| `HLAMP 3 WCAUSE hooked=<n> events=<n>` | A client's addon is ready to tell its player's doings from the rest: `n` entities with health have their damage outputs hooked, and the pickup, release and break events are listened to. |
 | `HLAMP 3 WMOVE list=<id>:<t>\|<id>:<t>...` | Host only, 10 times a second: moving props (`prop_physics`, `func_physbox`, `item_`) that moved more than 0.5 units or 1 degree, up to 8 a line. |
 | `HLAMP 3 WSPAWN n=<n> i=<index> class=<class> name=<name\|-> model=<model\|-> at=<t>` | Host only, looked for once a second: a shared entity made after the map loaded. The app answers `hlamp_wid <n> <id>`. |
 | `HLAMP 3 WSPAWNED id=<id> ok=<0\|1>` | Answer to `hlamp_wspawn`. |
@@ -99,11 +100,12 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_wids <n>_<id>,<n>_<id>,...` | A client's ids, from the app's matching. Not `n:id`: the console splits arguments at `:`. At most about 480 characters a command; the app sends several. |
 | `hlamp_wready` | A client's ids are all given: report from now on. Prints `WREADY`. |
 | `hlamp_wid <n> <id>` | The host's app gives an entity reported by `WSPAWN` its id. |
-| `hlamp_wset <id> <flags> <hp\|->` | The host's state of an entity, replayed in a client's game: removed, broken (`Break`), open (`Open`/`Close`), locked (`Lock`/`Unlock`), health (`SetHealth`). It becomes the entity's known state, so its effects are never reported back. |
+| `hlamp_wset <id> <flags> <hp\|-> [force]` | The host's state of an entity, replayed in a client's game: removed, broken (`Break`), open (`Open`/`Close`), locked (`Lock`/`Unlock`), health (`SetHealth`). It becomes the entity's known state, so its effects are never reported back. With `force` (HM-41: local drift, or a refused request) open/closed and locked/unlocked are fired again even when the known state already says so, since the game may differ from it. |
 | `hlamp_wmove <id> <x y z pitch yaw roll>` | Places an entity where the host has it (`SetAbsOrigin`, `SetAngles`). |
 | `hlamp_wspawn <id> <class> <model\|-> <x y z pitch yaw roll> <name\|->` | Makes an entity the host's game made (`SpawnEntityFromTableSynchronous`) and gives it the id. Prints `WSPAWNED`. |
 | `hlamp_wdo <id> remove\|fire <output>\|damage <n>` | On the host: applies a client's request in the host's own game. Not a replay, so what changes is reported and goes to everyone. |
 | `hlamp_whook <id> <output>` | Reports the entity's output as `WEVENT` (`RedirectOutput`). The door, button and puzzle tickets hook what they share. |
+| `hlamp_wtest <id> <output> player\|world` | For checks: fires the entity's output in this game with the local player (or nothing) as its activator, as a player's press or the map's own logic would (`hlamp-bot pair --world`). |
 | `hlamp_winfo <id>` | Prints `WINFO`. For checks. |
 | `hlamp_entdump` | A developer command: prints an `ENT` line for every entity in the map, then `ENTDONE`. Used by the `entdump` research tool (`cargo run -p hlamp-check --example entdump`) and `tools/entcompare.py` to find entity ids every game agrees on (`docs/research/chapter.md`). A map has 1,000 to 1,400 entities, so the answer is long. |
 
@@ -153,6 +155,21 @@ addon's part of them.
   effect frames later. A `replaying` flag also covers outputs that fire at
   once during a replay. The app checks again against the host's state
   before it sends a request.
+- **Who caused it (HM-41).** Every `WGONE`, `WHP` and `WEVENT` carries
+  `by=player` or `by=world`. It is `player` when the local player did it:
+  the output's activator (or, for health and removals, the attacker of a
+  hooked `OnTakeDamage`, `OnDamaged`, `OnHealthChanged` or `OnBreak`) is the
+  player, its HMD avatar, or anything whose owner or parent chain reaches
+  them (hands, weapons); or the entity is held by the player, or was hit,
+  picked up, released (thrown, dropped) or broken by them (`break_prop`
+  with `player_held`, `player_thrown` or `player_dropped`) in the last 5
+  seconds. `item_pickup` and `item_released` name a class, not an entity, so
+  the nearest listed entity of that class (and name) within 80 units of a
+  hand or the eyes is taken. Everything else is `world`: map logic still
+  running in a client's game, its own AI, physics knocks, cleanup. A
+  client's app sends the host a request only for `by=player`; the rest is
+  local drift, put back with `hlamp_wset ... force`. The damage hooks and
+  event listeners are set up on a client when it becomes ready (`WCAUSE`).
 - **Flags** in `hlamp_wset` and `WINFO` are the session's
   (`hlamp_net::world::flags`, `WF_*` in the script; a test keeps them equal):
   1 removed, 2 open, 4 locked, 8 fired, 16 solved, 32 broken, 64 on.

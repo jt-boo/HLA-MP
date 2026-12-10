@@ -21,7 +21,7 @@
 --   reports what happens to them and takes world commands by id (the
 --   "shared world" section below).
 
-HLAMP_VERSION = "0.3.0"
+HLAMP_VERSION = "0.4.0"
 HLAMP_PROTOCOL = 3
 
 -- Models of an avatar. KCOM used the same ones (docs/research/kcom.md);
@@ -658,6 +658,13 @@ end, "HLA-MP: print every entity (index, class, name, model, origin, angles, par
 -- from the last state the host gave it (`known`), so a state replayed into
 -- this game (hlamp_wset, hlamp_wmove) is never reported back, even when its
 -- effects come frames later; `replaying` also covers what fires at once.
+--
+-- Each WGONE, WHP and WEVENT says who caused it (HM-41): by=player when this
+-- game's own player did (the output's activator, or the attacker, is the
+-- player, a hand or weapon of theirs, or an object they hold or threw in
+-- the last CAUSE_WINDOW seconds), else by=world. A client's app asks the
+-- host only for by=player changes; the rest is local drift, put back to
+-- the host's state.
 
 -- Flag bits, the same numbers as hlamp_net::world::flags (a test checks).
 local WF_REMOVED = 1
@@ -700,6 +707,11 @@ local POLL = 0.1        -- seconds between looks at the listed entities
 local SCAN = 1.0        -- seconds between looks for new entities (host)
 local MOVES_PER_LINE = 8
 local SPAWN_N = 1000000 -- `n` of spawned entities starts here
+local CAUSE_WINDOW = 5.0 -- seconds a player's hit, hold or throw still counts
+local GRAB_RANGE = 80   -- units from a hand to the object it picked up
+-- Outputs that say who hurt or broke an entity (the activator is the
+-- attacker); hooked on a client's entities that have health.
+local DAMAGE_OUTPUTS = { "OnTakeDamage", "OnDamaged", "OnHealthChanged", "OnBreak" }
 
 local function has(flags, bit)
     return math.floor((flags or 0) / bit) % 2 == 1
@@ -742,6 +754,8 @@ local function freshWorld(role)
         hooks = 0,
         nextPoll = 0, nextScan = 0, nextN = SPAWN_N,
         replaying = false,
+        cause = {},     -- id -> Time() the local player last hit, held or threw it
+        held = {},      -- id -> true while the local player holds it
     }
 end
 
@@ -792,6 +806,12 @@ end
 
 local function ready(w)
     w.ready = true
+    if w.role == "client" and S.watchCauses ~= nil then
+        local ok, err = pcall(S.watchCauses, w)
+        if not ok then
+            emit("ERROR", { { "where", "watchCauses" }, { "what", err } })
+        end
+    end
     local count = 0
     for _ in pairs(w.byId) do
         count = count + 1
@@ -884,9 +904,11 @@ Convars:RegisterCommand("hlamp_wid", function(_, n, id)
     end
 end, "HLA-MP: give a spawned entity its id", 0)
 
--- hlamp_wset <id> <flags> <hp|->: the host's state for an entity, replayed
--- here. It becomes the entity's known state, so it is not reported back.
-Convars:RegisterCommand("hlamp_wset", function(_, idText, flagsText, hpText)
+-- hlamp_wset <id> <flags> <hp|-> [force]: the host's state for an entity,
+-- replayed here. It becomes the entity's known state, so it is not reported
+-- back. With `force` (HM-41: local drift, or a refused request) every part
+-- is applied again, since the game may differ from the state last recorded.
+Convars:RegisterCommand("hlamp_wset", function(_, idText, flagsText, hpText, forceText)
     local w = W()
     local id = tonumber(idText)
     local flags = tonumber(flagsText) or 0
@@ -895,6 +917,7 @@ Convars:RegisterCommand("hlamp_wset", function(_, idText, flagsText, hpText)
         return
     end
     local old = w.known[id] or { flags = 0 }
+    local force = forceText == "force"
     w.known[id] = { flags = flags, hp = hp }
     local e = w.byId[id]
     if not valid(e) then
@@ -911,10 +934,10 @@ Convars:RegisterCommand("hlamp_wset", function(_, idText, flagsText, hpText)
         if has(flags, WF_BROKEN) and not has(old.flags, WF_BROKEN) then
             fire(e, "Break")
         end
-        if has(flags, WF_OPEN) ~= has(old.flags, WF_OPEN) then
+        if force or has(flags, WF_OPEN) ~= has(old.flags, WF_OPEN) then
             fire(e, has(flags, WF_OPEN) and "Open" or "Close")
         end
-        if has(flags, WF_LOCKED) ~= has(old.flags, WF_LOCKED) then
+        if force or has(flags, WF_LOCKED) ~= has(old.flags, WF_LOCKED) then
             fire(e, has(flags, WF_LOCKED) and "Lock" or "Unlock")
         end
         if hp ~= nil and health(e) ~= hp then
@@ -1013,9 +1036,11 @@ Convars:RegisterCommand("hlamp_whook", function(_, idText, out)
     w.hooks = w.hooks + 1
     local fname = "HLAMP_W" .. w.hooks
     local scope = e:GetOrCreatePrivateScriptScope()
-    scope[fname] = function()
+    scope[fname] = function(params)
         if not S.world.replaying then
-            emit("WEVENT", { { "id", id }, { "out", out } })
+            local act = params and params.activator
+            local by = (S.byPlayer(act) or S.causedBy(id)) and "player" or "world"
+            emit("WEVENT", { { "id", id }, { "out", out }, { "by", by } })
         end
     end
     local ok, err = pcall(function() e:RedirectOutput(out, fname, e) end)
@@ -1040,6 +1065,193 @@ Convars:RegisterCommand("hlamp_winfo", function(_, idText)
     })
 end, "HLA-MP: print what the addon knows of an entity", 0)
 
+---------------------------------------------------------------------------
+-- Who caused it (HM-41). The local player's things: the player, its HMD
+-- avatar, hands and weapons (anything whose owner or parent chain reaches
+-- the player), and objects the player holds or threw.
+
+local function localPlayer()
+    local p = Entities:GetLocalPlayer()
+    if valid(p) then
+        return p
+    end
+    return nil
+end
+
+-- Whether entity e is the local player or one of its things.
+local function byPlayer(e)
+    local player = localPlayer()
+    if player == nil or not valid(e) then
+        return false
+    end
+    local okA, avatar = pcall(function() return player:GetHMDAvatar() end)
+    if not okA then
+        avatar = nil
+    end
+    local cur = e
+    for _ = 1, 6 do
+        if not valid(cur) then
+            return false
+        end
+        if cur == player or (avatar ~= nil and cur == avatar) then
+            return true
+        end
+        local okO, owner = pcall(function() return cur:GetOwner() end)
+        if okO and valid(owner) and (owner == player or owner == avatar) then
+            return true
+        end
+        local okP, parent = pcall(function() return cur:GetMoveParent() end)
+        if not okP or not valid(parent) then
+            break
+        end
+        cur = parent
+    end
+    local w = S.world
+    local id = w and w.idOf[e]
+    return id ~= nil and S.causedBy(id)
+end
+S.byPlayer = byPlayer
+
+-- Whether the local player held, threw or hit entity id lately.
+S.causedBy = function(id)
+    local w = S.world
+    if w == nil or id == nil then
+        return false
+    end
+    if w.held[id] then
+        return true
+    end
+    local t = w.cause[id]
+    return t ~= nil and Time() - t <= CAUSE_WINDOW
+end
+
+local function markCause(e)
+    local w = S.world
+    local id = w and valid(e) and w.idOf[e]
+    if id then
+        w.cause[id] = Time()
+    end
+    return id
+end
+
+-- The listed entity of `class` (and `name`, when given) nearest the
+-- player's hands or eyes, within GRAB_RANGE: what an item_pickup or
+-- item_released event means (the events name a class, not an entity).
+local function grabbed(class, name)
+    local player = localPlayer()
+    if player == nil or class == nil then
+        return nil
+    end
+    local spots = { player:EyePosition() }
+    local okA, avatar = pcall(function() return player:GetHMDAvatar() end)
+    if okA and valid(avatar) then
+        for i = 0, 1 do
+            local okH, hand = pcall(function() return avatar:GetVRHand(i) end)
+            if okH and valid(hand) then
+                table.insert(spots, hand:GetAbsOrigin())
+            end
+        end
+    end
+    local best, bestD = nil, GRAB_RANGE
+    for _, at in ipairs(spots) do
+        local ok, list = pcall(Entities.FindAllByClassnameWithin, Entities, class, at, GRAB_RANGE)
+        if ok and list then
+            for _, e in ipairs(list) do
+                local okN, n = pcall(function() return e:GetName() end)
+                if name == nil or name == "" or (okN and n == name) then
+                    local d = (e:GetAbsOrigin() - at):Length()
+                    if d <= bestD and S.world.idOf[e] then
+                        best, bestD = e, d
+                    end
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function onPickup(data)
+    local e = grabbed(data and data.item, data and data.item_name)
+    local id = markCause(e)
+    if id then
+        S.world.held[id] = true
+    end
+end
+
+local function onRelease(data)
+    local e = grabbed(data and data.item, data and data.item_name)
+    local id = markCause(e) -- thrown or dropped: still the player's for a while
+    if id then
+        S.world.held[id] = nil
+    end
+end
+
+local function onBreak(data)
+    if data == nil or data.entindex == nil then
+        return
+    end
+    local ok, e = pcall(EntIndexToHScript, data.entindex)
+    if not ok or not valid(e) then
+        return
+    end
+    local yes = function(v) return v == true or v == 1 end
+    if yes(data.player_held) or yes(data.player_thrown) or yes(data.player_dropped) then
+        markCause(e)
+    end
+end
+
+-- A client listens for the player's pickups, throws and breaks, and hooks
+-- the damage outputs of its entities that have health. Done once per list.
+local function watchCauses(w)
+    for _, h in ipairs(S.listeners or {}) do
+        pcall(StopListeningToGameEvent, h)
+    end
+    S.listeners = {}
+    for ev, fn in pairs({ item_pickup = onPickup, item_released = onRelease, break_prop = onBreak }) do
+        local ok, h = pcall(ListenToGameEvent, ev, fn, nil)
+        if ok and h ~= nil then
+            table.insert(S.listeners, h)
+        end
+    end
+    local hooked = 0
+    for id, e in pairs(w.byId) do
+        local hp = health(e)
+        if hp ~= nil and hp > 0 then
+            local scope = e:GetOrCreatePrivateScriptScope()
+            scope.HLAMP_CAUSE = function(params)
+                if params and byPlayer(params.activator) then
+                    S.world.cause[id] = Time()
+                end
+            end
+            for _, out in ipairs(DAMAGE_OUTPUTS) do
+                pcall(function() e:RedirectOutput(out, "HLAMP_CAUSE", e) end)
+            end
+            hooked = hooked + 1
+        end
+    end
+    emit("WCAUSE", { { "hooked", hooked }, { "events", #S.listeners } })
+end
+S.watchCauses = watchCauses
+
+-- hlamp_wtest <id> <output> player|world: fires an entity's output in this
+-- game with the local player (or nothing) as the activator, as a player's
+-- press or a map's own logic would. For checks (hlamp-bot pair --world).
+Convars:RegisterCommand("hlamp_wtest", function(_, idText, out, who)
+    local w = W()
+    local e = w.byId[tonumber(idText)]
+    if not valid(e) or out == nil then
+        return
+    end
+    local act = nil
+    if who == "player" then
+        act = localPlayer()
+    end
+    local ok, err = pcall(function() e:FireOutput(out, act, e, nil, 0) end)
+    if not ok then
+        emit("ERROR", { { "where", "wtest" }, { "what", err } })
+    end
+end, "HLA-MP: fire an entity's output as the player or the world (checks)", 0)
+
 -- One look at the listed entities: gone, health, and on the host motion.
 local function pollWorld(w)
     local moves = {}
@@ -1051,14 +1263,15 @@ local function pollWorld(w)
                 and not has(k.flags, WF_REMOVED) and not has(k.flags, WF_BROKEN) then
                 w.gone[id] = true
                 w.known[id] = { flags = k.flags + WF_REMOVED, hp = k.hp }
-                emit("WGONE", { { "id", id } })
+                emit("WGONE", { { "id", id }, { "by", S.causedBy(id) and "player" or "world" } })
             end
         else
             local hp = health(e)
             if hp ~= w.hp[id] then
                 w.hp[id] = hp
                 if hp ~= nil and hp ~= k.hp then
-                    emit("WHP", { { "id", id }, { "hp", hp } })
+                    emit("WHP", { { "id", id }, { "hp", hp },
+                        { "by", S.causedBy(id) and "player" or "world" } })
                 end
             end
             if w.role == "host" and prefixed(w.classOf[id] or "", MOVING) then

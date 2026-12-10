@@ -20,7 +20,11 @@
 //!   lists the shared entities; on the host that list starts a new map
 //!   generation and the addon's reports become the world's state, on a
 //!   client the list is matched to the host's, the host's states are
-//!   written into the game, and reports that aren't echoes become requests.
+//!   written into the game, and reports that aren't echoes become requests
+//!   only when the client's own player caused them (HM-41; anything else is
+//!   local drift, put back to the host's state). The host checks each
+//!   request before its game does it, and a refused one sends the client the
+//!   host's state again.
 //!
 //! **Console drops.** The VConsole client reconnects by itself. On every
 //! (re)connect the app asks `hlamp_ping`: a `PONG` means the addon survived,
@@ -47,7 +51,7 @@ use vconsole::Event;
 /// The addon version this app goes with (`HLAMP_VERSION` in the addon; a
 /// test keeps them equal). The session host refuses players whose version
 /// differs.
-pub const ADDON_VERSION: &str = "0.3.0";
+pub const ADDON_VERSION: &str = "0.4.0";
 
 /// Lines the game prints when it drops commands (`docs/research/hla-modding.md`,
 /// "Console throughput"). They are reported, never hidden.
@@ -557,6 +561,13 @@ impl<T: Transport> App<T> {
                     "this game leaves shared logic to the host ({n} triggers, saves and makers off)"
                 ));
             }
+            "WCAUSE" => {
+                let n = t.get("hooked").unwrap_or("0").to_string();
+                let ev = t.get("events").unwrap_or("0").to_string();
+                self.say(&format!(
+                    "this game tells its player's doings from the rest: {n} entities with health watched for hits, {ev} game events (pickups, throws, breaks)"
+                ));
+            }
             "WSPAWNED" if t.get("ok") == Some("0") => {
                 let id = t.get("id").unwrap_or("?").to_string();
                 self.warn_once(format!("could not make the host's entity {id} here"));
@@ -639,7 +650,13 @@ impl<T: Transport> App<T> {
                 );
                 self.send_all(&cmds);
             }
-            Session::Client(c) => self.world.client_report(r, c),
+            Session::Client(c) => {
+                let out = self.world.client_report(r, c);
+                if let Some(line) = out.say {
+                    self.say(&line);
+                }
+                self.send_all(&out.cmds);
+            }
         }
     }
 
@@ -770,8 +787,27 @@ impl<T: Transport> App<T> {
             }
             HostEvent::Request { slot, id, action } => {
                 if self.world.is_ready() {
-                    let cmd = self.world.host_request(id, &action);
-                    self.send(&cmd);
+                    let Session::Host(h) = &mut self.session else {
+                        return;
+                    };
+                    // Where the asking player's head is, for the reach check.
+                    let at = h
+                        .players()
+                        .into_iter()
+                        .find(|p| p.0 == slot)
+                        .and_then(|p| p.2)
+                        .map(|p| p.head.pos);
+                    match self.world.host_request(h.world(), id, &action, at) {
+                        Ok(cmd) => self.send(&cmd),
+                        Err(why) => {
+                            // Refused: the asking client gets the host's
+                            // state again, and its game is put back.
+                            h.restate(slot, id);
+                            self.say(&format!(
+                                "refused slot {slot}'s request {action:?} on entity {id}: {why}; sent it the host's state"
+                            ));
+                        }
+                    }
                 } else {
                     self.say(&format!(
                         "slot {slot} asked for {action:?} on entity {id} before the world was listed"
@@ -827,6 +863,10 @@ impl<T: Transport> App<T> {
             ClientEvent::WorldListed => self.try_match(),
             ClientEvent::State { id, ver, state } => {
                 let cmds = self.world.state(id, ver, &state);
+                self.send_all(&cmds);
+            }
+            ClientEvent::Restate { id, state } => {
+                let cmds = self.world.restore(id, &state);
                 self.send_all(&cmds);
             }
             ClientEvent::Motion(list) => self.world.motion(&list),

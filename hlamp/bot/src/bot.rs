@@ -208,6 +208,7 @@ impl<T: Transport> Bot<T> {
                 ClientEvent::Map(_)
                 | ClientEvent::WorldListed
                 | ClientEvent::State { .. }
+                | ClientEvent::Restate { .. }
                 | ClientEvent::Motion(_)
                 | ClientEvent::Checkpoint(_) => {}
                 ClientEvent::Refused(reason) => {

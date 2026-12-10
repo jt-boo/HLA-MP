@@ -93,16 +93,46 @@ impl Went {
     }
 }
 
+/// Who caused a change the addon reports (HM-41). A client asks the host for
+/// a change only when its own player caused it; anything else that happens
+/// in its game (map logic still running, its own AI, physics knocks, game
+/// cleanup) is local drift, left for the host's state to put right.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Cause {
+    /// This game's own player: the activator or attacker was the player, a
+    /// hand or weapon of theirs, or an object they hold or just threw.
+    Player,
+    /// Anything else, and lines without `by=` (never a request).
+    #[default]
+    World,
+}
+
+impl Cause {
+    fn from_tagged(t: &Tagged) -> Cause {
+        match t.get("by") {
+            Some("player") => Cause::Player,
+            _ => Cause::World,
+        }
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Cause::Player => "player",
+            Cause::World => "world",
+        }
+    }
+}
+
 /// What the addon reports about a listed entity.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Report {
-    /// `WGONE id=<id>`: it is gone from this game.
-    Gone(u32),
-    /// `WHP id=<id> hp=<n>`: its health changed.
-    Health(u32, i32),
-    /// `WEVENT id=<id> out=<output>`: it fired an output a player caused
-    /// (pressed, used, touched, solved).
-    Event(u32, String),
+    /// `WGONE id=<id> by=<player|world>`: it is gone from this game.
+    Gone(u32, Cause),
+    /// `WHP id=<id> hp=<n> by=<player|world>`: its health changed.
+    Health(u32, i32, Cause),
+    /// `WEVENT id=<id> out=<output> by=<player|world>`: it fired a hooked
+    /// output (pressed, used, touched, solved).
+    Event(u32, String, Cause),
     /// `WMOVE list=<id>:<x,y,z,p,y,r>|...`: where moving entities are (the
     /// host only).
     Move(Vec<(u32, Transform)>),
@@ -121,9 +151,13 @@ impl Report {
     /// Reads a world report line; `Ok(None)` for any other tag.
     pub fn from_tagged(t: &Tagged) -> Result<Option<Report>, String> {
         Ok(Some(match t.tag.as_str() {
-            "WGONE" => Report::Gone(num(t, "id")?),
-            "WHP" => Report::Health(num(t, "id")?, num(t, "hp")?),
-            "WEVENT" => Report::Event(num(t, "id")?, field(t, "out")?.to_string()),
+            "WGONE" => Report::Gone(num(t, "id")?, Cause::from_tagged(t)),
+            "WHP" => Report::Health(num(t, "id")?, num(t, "hp")?, Cause::from_tagged(t)),
+            "WEVENT" => Report::Event(
+                num(t, "id")?,
+                field(t, "out")?.to_string(),
+                Cause::from_tagged(t),
+            ),
             "WMOVE" => {
                 let mut list = Vec::new();
                 for part in field(t, "list")?.split('|').filter(|p| !p.is_empty()) {
@@ -194,6 +228,14 @@ fn health_arg(hp: Option<i32>) -> String {
 /// it back).
 pub fn set_command(id: u32, flags: u16, health: Option<i32>) -> String {
     format!("hlamp_wset {id} {flags} {}", health_arg(health))
+}
+
+/// `hlamp_wset <id> <flags> <hp|-> force`: puts an entity back to the host's
+/// state after local drift or a refused request (HM-41). Unlike a plain
+/// set, the addon re-applies every part (open or closed, locked or not,
+/// health), since the game may differ from the state it last recorded.
+pub fn restore_command(id: u32, flags: u16, health: Option<i32>) -> String {
+    format!("hlamp_wset {id} {flags} {} force", health_arg(health))
 }
 
 /// A number with no more digits than it needs (fixed-point values are
@@ -321,11 +363,22 @@ mod tests {
     #[test]
     fn reads_reports() {
         let r = |l: &str| Report::from_tagged(&parse(l).unwrap()).unwrap();
-        assert_eq!(r("HLAMP 3 WGONE id=4"), Some(Report::Gone(4)));
-        assert_eq!(r("HLAMP 3 WHP id=4 hp=-3"), Some(Report::Health(4, -3)));
+        assert_eq!(r("HLAMP 3 WGONE id=4"), Some(Report::Gone(4, Cause::World)));
+        assert_eq!(
+            r("HLAMP 3 WGONE id=4 by=player"),
+            Some(Report::Gone(4, Cause::Player))
+        );
+        assert_eq!(
+            r("HLAMP 3 WHP id=4 hp=-3 by=world"),
+            Some(Report::Health(4, -3, Cause::World))
+        );
+        assert_eq!(
+            r("HLAMP 3 WHP id=4 hp=-3 by=player"),
+            Some(Report::Health(4, -3, Cause::Player))
+        );
         assert_eq!(
             r("HLAMP 3 WEVENT id=9 out=OnPressed"),
-            Some(Report::Event(9, "OnPressed".into()))
+            Some(Report::Event(9, "OnPressed".into(), Cause::World))
         );
         match r("HLAMP 3 WMOVE list=1:1.00,2.00,3.00,0.00,90.00,0.00|2:0,0,0,0,0,0").unwrap() {
             Report::Move(l) => {
@@ -393,6 +446,7 @@ mod tests {
     fn commands_are_single_words_where_needed() {
         assert_eq!(set_command(3, 5, None), "hlamp_wset 3 5 -");
         assert_eq!(set_command(3, 0, Some(-2)), "hlamp_wset 3 0 -2");
+        assert_eq!(restore_command(3, 2, Some(40)), "hlamp_wset 3 2 40 force");
         assert_eq!(do_command(3, &Action::Remove), "hlamp_wdo 3 remove");
         assert_eq!(
             do_command(3, &Action::Event("On Pressed;quit".into())),

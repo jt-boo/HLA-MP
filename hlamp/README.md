@@ -552,6 +552,17 @@ remove`), and the client's game must lose it (`hlamp_winfo`), with nothing
 coming back: no request from the client, nothing applied in the host's game,
 and the entity changed once in the host's world.
 
+Then the authority step (HM-41): a prop both games have, more than 512 units
+from the client player, gets `OnUser1` hooked in both games
+(`hlamp_whook`). The client's game fires it with no activator, as its own
+map logic would (`hlamp_wtest <id> OnUser1 world`): the client app must
+count it as local drift and send no request, and the host's world must not
+change. The client's player then fires it from where it stands (`...
+player`): the host must refuse it (out of reach) and the client app must put
+the entity back. Last the client player is moved next to the prop
+(`setpos`) and fires it again: the host's game must do it (the entity is
+marked fired in the host's world); then the player is moved back.
+
 If a player turns during a dump, the dump is taken again once it stands
 still, up to 5 times. (Watch mode games ignore the tester's mouse and keyboard
 since HM-24, so this should now be rare.)
@@ -585,6 +596,13 @@ units, bots within 0.21 units), 0 commands dropped, about a minute a run:
 ```
 PASS: two games: each drew the other player within 0.00 units after 4 moves (each at least 32 units); with 2 bots both drew 3 others, bots within 0.10 units of their patterns; world: 526 listed, 526 matched; entity 103 removed in the host game was removed in the client game, nothing came back (0 echo(es) stopped by the client app); 0 commands dropped; both games closed and the addon removed (59s in all)
 ```
+
+What it measured (HM-41, release build, quiet, one run each): `pair --world`
+in `a1_intro_world` and `pair --world --map a2_quarantine_entrance --net
+bad` both passed the authority step: the client's own logic firing a prop's
+output was 1 local drift and no request; its player's press from 1,840 (and
+3,852) units away was refused by the host ("reach 256") and put back; from
+55 units away it was done by the host's game, in one try.
 
 What it measured (HM-39, debug build, one quiet run each): `pair --net bad`
 passed, each game drawing the other within 0.00 units after 4 moves and the
