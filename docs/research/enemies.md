@@ -1,0 +1,335 @@
+# Enemies on clients: can a client's game show the host's enemies?
+
+Research for P-1 m3 (see `docs/projects/P-1.md`, "m3 plan" and the
+Decisions entry "Enemies are kept in sync"), ticket HM-27. The design asks
+for every player to see the same enemies: the host's AI decides, and every
+other game shows the same enemies in the same places, moving the same way,
+taking the same damage and dying the same way. The game runs its AI in every
+copy, so the question is whether a client's copy can be stopped from
+thinking and made to follow the host's.
+
+**Short answer.** Yes for where an enemy is, which way it faces, its health
+and its death; only partly for how it moves its body. A client can stop an
+enemy's AI (one at a time at spawn, or all at once with `ai_disable 1`), but
+a stopped enemy also stops animating: it slides along as a statue. What
+does animate while its AI is stopped is a `prop_dynamic` with the same
+model, playing named animations. So the recommendation (below) is a
+**puppet**: on a client each enemy is drawn by a `prop_dynamic` that follows
+the host's numbers and plays the animation that matches the host's state,
+while the client's own copy of the enemy stays stopped, hidden, as the thing
+the player's shots hit. Two things are left open for HM-32 and the gate:
+getting the host's enemies to go after the other players (nothing tried
+here made a zombie attack a stand-in target), and how the puppet looks in VR.
+
+Every claim names the run that showed it (`s1` to `s23`). Each run is a
+script of console steps in `docs/research/enemies-runs/`, run on 2026-12-10
+by the `entdump` tool (`hlamp/README.md`) in a game started without VR the
+quiet way (`hlamp_check::game`), with cheats on, using the research probe
+`addon/hlamp/scripts/vscripts/hlamp_enemies.lua` (`addon/README.md`). The
+console logs stay out of the repo; the numbers below are copied from them.
+Most runs are in `a2_pistol`, the chapter 2 map with zombies at load
+(`docs/research/chapter.md`); the Combine soldier is spawned there.
+
+## How it was measured
+
+- **One game stands in for two.** In each run a real enemy (the "host's")
+  is copied onto other entities in the same game, the way a client would
+  copy it: `hle_mirror` samples the source 30 times a second (as the host
+  would send it), keeps the copy 0.1 seconds behind and moves it between
+  samples (as a client would smooth it), and copies chosen animgraph
+  parameters. Each second it prints how far the copy is from the source
+  (`err`, minus the fixed side offset that keeps them apart), how far the
+  copy moved on its own between frames (`drift`), and how much each one's
+  eye point moved relative to its origin (`smov` for the source, `dmov` for
+  the copy): a body that animates moves its eyes, a statue doesn't. That is
+  how "does it animate" was judged without a picture.
+- **No pictures.** The game's `screenshot` command reported a file in s3
+  but none was written in a game with no window. So how a puppet looks is
+  judged only by these numbers here, and by eye at the gate.
+- **Re-running.** `cargo run -p hlamp-check --example entdump -- --script
+  docs/research/enemies-runs/s11.txt --out <a folder outside the repo>
+  --tag s11`, then search the log for `HLEMIR`, `HLEW` and `HLEOUT`.
+
+## What the host can read from VScript
+
+The script API in this build (s1, the `hle_api` listing of every class
+table, and `hle_methods` on a zombie and a bullseye in s3):
+
+| Want | What exists | Result |
+| --- | --- | --- |
+| Position, angles | `GetAbsOrigin`, `GetAnglesAsVector` | Works (every run). |
+| Health | `GetHealth`, `GetMaxHealth`, `IsAlive` | Works (s2, s7). |
+| Animation: sequence | `GetSequence` | **Useless for these enemies.** It returns a name, and for a zombie it is always `zombie_classic_ragdoll`, standing or walking; a walking Combine soldier reports `idle_rifle_lowered` (s2). |
+| Animation: cycle | `GetCycle` | Always 0 (s2, s3). |
+| Pose parameters | `SetPoseParameter` only | No getter exists (s1). |
+| AI state, activity | none | No `GetNPCState`, `GetActivity` or move type (s1, s2: `nil`). |
+| Animgraph parameters | `GetGraphParameter(name)` | **Works.** Gives a value for names the enemy's animgraph has and `nil` otherwise (s3: `b_walking=true`, `b_melee=false`, `b_walk=nil`). |
+| Where it is going | `NpcNavGoalActive`, `NpcNavGetGoalPosition` | Readable (s3, s9). |
+
+Half-Life: Alyx's enemies are driven by **animgraphs**, not by sequences, so
+their animation state is the animgraph parameters the AI sets. There is no
+call that lists them, so the names were read out of the game's own
+animgraph files (`animgraphs/zombie_classic.vanmgrph_c` and the others in
+the game's VPK, decompressed offline). The ones that matter:
+
+- **Zombie** (`npc_zombie`): `b_walking`, `b_sprinting`, `b_melee`,
+  `b_swat`, `e_swat_direction`, `b_rage`, `b_can_see_enemy`,
+  `b_aiinterrupt_flinch`, `e_aiinterrupt_flinch_location`,
+  `b_aiinterrupt_shove`, `e_shove_direction`, `b_animate_death`,
+  `e_animate_death_hit_location`, `b_on_fire`, `b_stunned`, `b_door_bash`,
+  `b_ragdoll_recovery`, `e_ragdoll_recovery_direction`, `b_trip`,
+  `b_act_busy`, `e_act_busy_type`, and the hit inputs `b_Hit_Trigger`,
+  `f_Hit_Heading`, `f_Hit_Strength`, `i_Hit_Bone`, `v_Hit_Direction`,
+  `v_Hit_Offset` (about 50 in all, many for the reviver variant).
+- **Headcrab** (`npc_headcrab`, graph `headcrab_classic`): `b_walking`,
+  `b_running`, `b_ranged_attack`, `b_crawl`, `e_crawl_direction`,
+  `b_burrowed`, `b_burrow_in`, `b_burrow_out`, `b_ceiling_wait`,
+  `b_ceiling_detach`, `b_ceiling_fall`, `b_ceiling_land`, `b_hug_player_face`,
+  `b_threat_display`, `b_turn_90_left`, `b_turn_90_right`, `b_injured`,
+  `b_animate_death`, flinch and hit inputs (about 35 in all).
+- **Combine soldier** (`npc_combine_s`, model `combine_grunt`, graph
+  `combine_soldier_new_content_procedural`): `b_walking`, `b_strafe`,
+  `b_crouch`, `f_crouch`, `b_aim`, `b_firing`, `f_firing_speed`, `b_reload`,
+  `b_throw_grenade`, `b_melee`, `b_combat`, `b_cower`, `b_signal`,
+  `e_signal_options`, `b_stagger`, `e_stagger`, `b_injured`,
+  `f_injured_severity`, `e_weapon`, `f_enemy_distance`, `f_enemy_heading`,
+  `v_moving_look_target`, `b_animate_death`, `b_animate_explosive_death`,
+  hit inputs and more (about 60 in all). Reading these on a live Combine soldier
+  was not done (see "What wasn't tried").
+
+`GetVelocity` read 0 on standing enemies (s2); on moving ones it wasn't
+checked, and the host doesn't need it: two positions a known time apart give
+the speed.
+
+## Stopping a client's copy of an enemy
+
+| Way | AI stops? | Animates? | Holds where it is put? | Takes hits? | Run |
+| --- | --- | --- | --- | --- | --- |
+| Spawn with `sleepstate 3` (asleep until woken) | Yes: never moved or turned in 12 s while an awake zombie next to it did | **No**: its eye point didn't move at all for 12 s | Yes, `drift` 0 | Yes: `OnDamaged` and `OnDamagedByPlayer` fired, health 45 to 35, still asleep afterwards | s4, s12, s13 |
+| `ai_disable 1` (every NPC at once) | Yes: a zombie froze mid-turn and resumed on `ai_disable 0` | **No**: every NPC's eye point froze | (not measured) | (not measured) | s4, s23 |
+| Its AI left on, enemies made neutral (`SetRelationship ... D_NU`), moved every frame | No | Yes, but it fights us | Yes, `drift` 0 | (yes, it is a normal NPC) | s5, s11, s12 |
+| `Wake` input on a sleeping one | Wakes it (it then walked off with its own AI) | | | | s4 |
+| `npc_freeze` | `Unknown command` in this build | | | | s4 |
+| `AddOutput sleepstate 3`, `SetSleepState 3` on an awake one | No: `AddOutput` only takes outputs here ("fired with bad string"), and the zombie given `SetSleepState` kept animating | | | | s23 |
+
+So an enemy can be put to sleep **only when it is spawned**; one already in
+the map keeps thinking unless the whole game's AI is switched off with
+`ai_disable 1` (a cheat command). Either way the stopped enemy is a statue.
+
+Leaving the AI on doesn't work either. The copy's own AI keeps writing its
+own animgraph parameters over ours: `b_can_see_enemy` read back `false`
+right after we set it `true` (s5), and the copy's `b_walking` read `true`
+for the last 12 seconds of s11 while the source's read `false`. Moved every
+frame, the copy thrashes: its eye point moved 40 to 440 units a second
+against the source's 11 to 57 (s12), that is, it twitches and turns on the
+spot. Sending it after the host's position with its own pathfinding instead
+(`hle_steer`, s13) couldn't be judged: the source zombie didn't move in that
+run, and zombies were slow to start walking at all when told to (`s9`: 3
+seconds before the first step, then stuck walking in place after 60 units).
+
+## A puppet: `prop_dynamic` with the enemy's model
+
+A `prop_dynamic` with `models/creatures/zombie_classic/zombie_classic.vmdl`:
+
+- **Animates while every NPC is stopped.** Spawned with
+  `DefaultAnim zombie_classic_run_n_alt_03`, its eye point kept moving in a
+  loop for the whole run (s21), and kept moving after `ai_disable 1` froze
+  both zombies next to it (s23).
+- **The `SetAnimation` input plays a named animation once** and holds its
+  last frame (`zombie_classic_attack_a_01`: the eye point moved for about 3
+  seconds, then stayed put; s21). Lua `SetSequence` only sets the frame: the
+  puppet reported the new sequence name but didn't move (s21 on a sleeping
+  zombie; s22 on the puppet, `dmov` 0 in every second it wasn't being
+  turned, with the run animation set). So a puppet is animated with the `SetAnimation` and
+  `SetDefaultAnimation` inputs, not `SetSequence`.
+- **Follows exactly.** Moved every frame from samples 0.1 seconds old, it
+  never moved on its own (`drift` 0) and stayed 2.5 to 3.5 units behind a
+  walking zombie on average, 6.3 at most (s22). A sleeping zombie moved the
+  same way was just as close (s11, s12, s22): mean 1.8 to 3.7, at most 7.3
+  units. The distance is the 0.1 seconds of lag at a zombie's walking pace
+  (25 to 30 units a second), not jitter.
+- **Knows it was hit, not how hard.** `TakeDamage` on it fires `OnTakeDamage`
+  and `OnHealthChanged` with the player as activator, but its health stays
+  where it was, even after `SetMaxHealth 100` and `SetHealth 100` (s22); the
+  `health` keyvalue doesn't stick (s13: health 0). A drum thrown at it fired
+  nothing (s13, s22). Bullets weren't tried (no gun without VR).
+- **Animation names** are in the model. Some found in its file:
+  `zombie_classic_stand_idle_aware_01` to `_06`,
+  `zombie_classic_stand_idle_unaware_01` to `_06`,
+  `zombie_classic_stand_idle_raging`, `zombie_classic_attack_a_01`, `_b_01`,
+  `_c_01`, `zombie_classic_run_n_alt_03`, dozens of `zombie_flinch_*` and
+  `zombie_death_*`. A plain walk was not found by name; HM-32 looks each one
+  up in the game (`CBodyComponent:LookupSequence` exists).
+
+What a puppet can't do by itself: it has no animgraph (every animgraph
+parameter reads `nil` on it, s5), so the host's state is turned into a
+named animation on the client, by a table per enemy kind (for a zombie:
+`b_walking` to a walk, `b_sprinting` to a run, `b_melee` or `b_swat` to an
+attack, `b_aiinterrupt_flinch` to a flinch picked by
+`e_aiinterrupt_flinch_location`, otherwise an idle). It will look close,
+not identical: attacks start when the host's parameter flips, up to one
+sample late, and blends between animations are lost.
+
+## Damage a client deals
+
+- **On a real NPC** (awake or asleep), the outputs say who hit it and the
+  health says how much: `TakeDamage` of 10 from the player fired
+  `OnDamaged` and `OnDamagedByPlayer` (activator `player`), health 45 to 35
+  (s7, s13). `RedirectOutput` hooks these from Lua.
+- **A thrown object** counts too: a drum launched at a zombie fired
+  `OnDamaged`, `OnHalfHealth` and `OnDeath` with the `prop_physics` as
+  activator (s7). The thrower isn't named, but the client knows its own
+  player was holding it.
+- **The `entity_killed` game event** exists and carries `entindex_killed`,
+  `entindex_attacker`, `entindex_inflictor` and `damagebits` (s7, s22).
+  `ListenToGameEvent` accepts any name; it gave id 0 for `entity_hurt`,
+  `npc_hurt`, `weapon_fire`, `bullet_impact`, `npc_death` and others, and
+  none of those fired when damage was done (s2, s7), so they are taken as
+  not existing in this build.
+- **The host can apply it**: `TakeDamage(CreateDamageInfo(inflictor,
+  attacker, force, position, amount, type))` lowered a zombie's health by
+  the amount and fired the same outputs (s7, s13, s22). The attacker on the
+  host is its own player or nothing, since the other players aren't players
+  in the host's game.
+- Grenades were not tried: without VR nobody can arm one.
+
+So damage works as the design says. Each client keeps its own copy of the
+enemy as the thing that is hit (stopped, so it never acts) and reports
+`damage <id> <amount> <type>` from its `OnDamaged` output and health change;
+the host applies it and reports the new health to everyone; each client sets
+its copy's health back to the host's (`SetHealth`), so a copy never dies by
+itself.
+
+## Death and ragdolls
+
+- An awake NPC that dies becomes a `prop_ragdoll` **with the NPC's name**
+  (s2: `z1`, s7: `zd`), so it can be found by the same name or id.
+- A sleeping NPC killed by `TakeDamage` fired `OnDeath` and `entity_killed`
+  but left **no** `prop_ragdoll` behind (s22). Whether the game drew one on
+  its own side isn't known (no picture).
+- A `prop_ragdoll` spawned with the zombie model falls and settles: spawned
+  at height 400, it lay at 346, 50 units from where it started, 3 seconds
+  later (s22).
+- Ragdolls are physics in each game, so they won't land the same way in two
+  games. The ragdoll itself doesn't need to be the same, only the death: on
+  the host's death message a client removes the puppet and its stopped copy
+  and spawns a ragdoll where the puppet stood.
+
+## The host's enemies and the other players
+
+The host's AI only knows its own player. For an enemy to go after another
+player it needs something in the host's game to treat as that player.
+
+- **NPCs fight NPCs.** A Combine soldier and a zombie spawned near each
+  other fought at once: the zombie was dead within 5 seconds of being
+  spawned and the soldier went from 70 to 30 health (s2). A zombie went for a soldier 1 second after
+  the soldier appeared (s18).
+- **The player without VR is ignored.** With `notarget` off, a zombie took
+  no notice of the player standing 100 units from it for 12 seconds (s6).
+  So without VR the host's own player can't be the test target either.
+- **`npc_bullseye` (the usual stand-in) didn't work for zombies.** Told to
+  hate a bullseye with `SetRelationship` or an `ai_relationship` entity, a
+  zombie never attacked it in five runs: s3 and s4 (floating, 40 units up),
+  s5 (it saw it after about 13 seconds, `b_can_see_enemy` and `b_rage`
+  true, but never walked to it), s18 and s19 (on the floor). With
+  `UpdateEnemyMemory` it became enraged and then walked away (s20). A
+  Combine soldier didn't shoot one either (s19).
+- **A Combine soldier told to hate a floating bullseye with
+  `SetRelationship` closed the game** about 2 seconds later, in all four
+  runs that did it (s14 to s17); with an `ai_relationship` entity instead it
+  didn't (s19). The cause wasn't found; HM-32 should avoid that call.
+- **A hidden sleeping Combine soldier** (`sleepstate 3`, `rendermode 10`)
+  was ignored by a zombie 200 units away for 20 seconds (s20).
+
+So **this is not solved yet.** What HM-32 should try, in order: an awake
+stand-in of a kind the enemies already hate, kept on the avatar and made
+non-solid and unseen; then the same with the tester's real VR player as the
+reference (the AI may need a real player to notice anything, which the
+no-VR games can't show). Damage the stand-in takes would go to that
+player's game as a request, as the design says.
+
+## Console cost
+
+From the host, one line per enemy per update, such as
+`HLAMP 3 NPC id=12 p=1234.5,-567.8,336.1 y=180.0 a=walk hp=45` (about 60
+characters); to each client, one command per enemy per update, such as
+`hlamp_npc 12 1234.5 -567.8 336.1 180.0 walk 45` (about 45 characters, 7
+arguments), joined with `;` into one packet per update. Against HM-12's
+measured limits (`docs/research/hla-modding.md`, "Console throughput"):
+
+| 10 moving enemies | Per second | Measured limit |
+| --- | --- | --- |
+| Host lines at 30 updates a second | 300 lines, about 18 KB | 18,000 lines a second printed with none lost |
+| Client commands at 30 updates a second | 300 commands in 30 packets of about 450 characters | 1,024 commands per frame; 5,000 a second steady; 10 commands joined per packet at 180 packets a second all arrived |
+| Together with 10 players' poses at 30 | 600 commands a second | same |
+
+That is about 10 commands per frame against a limit of 1,024, and each
+command far under the 510-character and 62-argument limits. Updates only
+need to be sent for enemies that moved or changed, and 20 a second is
+likely enough for zombies, so the real cost is lower. Moving 30 props a
+frame costs about 0.03 ms (HM-12). Console traffic is not a limit for
+enemies.
+
+## Recommendation
+
+1. **Host:** enemies think only in the host's game. For every shared enemy
+   the host sends, 20 to 30 times a second while it moves or changes:
+   position, yaw, health and an animation state worked out from its
+   animgraph parameters (per kind; for a zombie `b_walking`,
+   `b_sprinting`, `b_melee`, `b_swat`, flinch and death parameters). It
+   sends a death message once, and applies damage requests from clients
+   with `TakeDamage`.
+2. **Client, each enemy:** its own copy is stopped and hidden, and a
+   `prop_dynamic` puppet with the same model draws it, moved every frame
+   between the host's samples (about 0.1 seconds behind) and animated with
+   `SetAnimation`/`SetDefaultAnimation` from a table mapping the host's
+   state to the model's animation names.
+   - Enemies the client spawns itself (templates, `npc_template_maker`,
+     ids from the host) are spawned with `sleepstate 3`.
+   - Enemies placed in the map are already awake when the addon starts. The
+     tested way to stop them is `ai_disable 1` on the client, which stops
+     every NPC at once (barnacles and `npc_furniture` included, to be
+     checked against the chapter's scripted scenes in HM-32 and HM-36). The
+     other way, not yet tried, is to remove each one at map load and spawn
+     a sleeping copy with the same class, name, model and place (HM-26's
+     id matching already lists them).
+3. **Hits:** the stopped copy, standing where the puppet stands, is what the
+   client's shots and thrown objects hit. Its `OnDamaged` output and health
+   change become a damage request to the host; the host's new health comes
+   back and is set on the copy, so it never dies on its own.
+4. **Death:** on the host's death message, each client removes the puppet
+   and the copy and spawns a `prop_ragdoll` with the model where the puppet
+   stood. Ragdolls are not synced after that.
+5. **Other players as targets:** open (see above); HM-32 starts there, and
+   the gate checks it in VR.
+
+If the puppet turns out not to look right in VR, the fallback is the
+stopped copy alone (statue-like, but in the right place with the right
+health and death), which every number here already supports, and the gate's
+tester judges whether that is acceptable.
+
+## What can be shared, for the tester at the gate
+
+- **Shared exactly:** where each enemy is (within a few units, 0.1 seconds
+  late), which way it faces, its health, and when it dies.
+- **Shared approximately:** what it is doing (walking, running, attacking,
+  flinching, idle), as a matching animation from the model on a puppet. Not
+  shared: the exact blend of the host's animation, head and arm aiming, and
+  where its ragdoll comes to rest.
+- **Not shared yet:** enemies attacking players other than the host (not
+  working in any of the no-VR runs; see above).
+
+## What wasn't tried
+
+- Bullets and grenades against enemies (no gun or hands without VR); only
+  `TakeDamage` and a thrown drum.
+- Making the stopped copy invisible while keeping it hittable
+  (`rendermode 10` and `SetRenderAlpha` exist; whether shots still hit it
+  can't be seen without VR).
+- Reading animgraph parameters on a live Combine soldier, and a soldier
+  that walks or shoots as a source for copying.
+- Two separate games joined by the app: the copying here was inside one
+  game, with the network's sampling and delay imitated in Lua. The bad
+  network mode of HM-39 should be used when HM-32 builds it.
+- How `ai_disable 1` affects the chapter's scripted scenes, barnacles and
+  `npc_furniture`.

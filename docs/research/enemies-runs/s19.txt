@@ -1,0 +1,31 @@
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+cmd hle_spawnabs zt1 npc_zombie 450 450 336 0
+cmd hle_spawnabs b1 npc_bullseye 650 450 340 0 health 100
+cmd hle_spawnabs r1 ai_relationship 650 450 340 0 subject zt1 target b1 disposition 1 rank 99 StartActive 1
+wait 1
+cmd hle_fire r1 ApplyRelationship
+cmd hle_outputs b1
+cmd hle_watchgraph b_walking b_melee b_rage b_can_see_enemy
+cmd hle_watch 1 zt1 b1
+wait 14
+cmd hle_info b1
+cmd hle_watch 1
+cmd hle_spawnabs b2 npc_bullseye 750 800 380 0 health 100
+cmd hle_spawnabs cs npc_combine_s 450 800 336 0
+cmd hle_spawnabs r2 ai_relationship 650 800 340 0 subject cs target b2 disposition 1 rank 99 StartActive 1
+cmd hle_fire r2 ApplyRelationship
+cmd hle_outputs b2
+wait 2
+cmd hle_info cs
+cmd hle_info b2
+wait 3
+cmd hle_info cs
+cmd hle_info b2
+wait 3
+cmd hle_info b2
+wait 1

@@ -1,0 +1,30 @@
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+cmd hle_spawnabs zc npc_zombie 900 450 336 180
+cmd hle_spawnabs m1 npc_zombie 900 500 336 180
+cmd hle_spawnabs m2 npc_zombie 900 550 336 180 sleepstate 3
+cmd hle_spawnabs m3 prop_dynamic 900 400 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl
+wait 1
+cmd hle_fire m1 SetRelationship player D_NU 99
+cmd hle_fire m1 SetRelationship npc_zombie D_NU 99
+cmd hle_mirror zc m1 0 50 30 0.1 b_walking b_sprinting b_melee b_swat e_swat_direction b_aiinterrupt_flinch b_rage
+cmd hle_mirror zc m2 0 100 30 0.1 b_walking b_sprinting b_melee b_swat e_swat_direction b_aiinterrupt_flinch b_rage
+cmd hle_mirror zc m3 0 -50 30 0.1 b_walking b_sprinting b_melee b_swat e_swat_direction b_aiinterrupt_flinch b_rage
+cmd hle_watchgraph b_walking
+cmd hle_watch 3 zc m1 m2 m3
+wait 2
+cmd hle_go zc 700 700 336 walk
+wait 9
+cmd hle_go zc 600 800 336 walk
+wait 6
+cmd hle_go zc 450 850 336 run
+wait 12
+cmd hle_unmirror m1
+cmd hle_unmirror m2
+cmd hle_unmirror m3
+cmd hle_watch 1
+wait 1

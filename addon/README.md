@@ -9,6 +9,7 @@ VConsole. See `docs/projects/P-1.md` for the plan.
 addon/hlamp/addoninfo.txt                     name and version
 addon/hlamp/scripts/vscripts/hlamp_main.lua   the script
 addon/hlamp/scripts/vscripts/hlamp_bench.lua  a measuring script, only for hlamp-bench
+addon/hlamp/scripts/vscripts/hlamp_enemies.lua  an enemy research probe (HM-27), only for research runs
 ```
 
 ## Loading it
@@ -119,6 +120,22 @@ lines from a think function), `hlamp_b_spawn` and `hlamp_b_move` (spawn props
 and move them), `hlamp_b_reset` and `hlamp_b_report` (zero and print the
 counters as a `BENCH` line). The results are in
 `docs/research/hla-modding.md`, "Console throughput".
+
+## The enemy research probe (`hlamp_enemies.lua`)
+
+Not part of normal play: the HM-27 research runs (`docs/research/enemies.md`,
+steps in `docs/research/enemies-runs/`) start it with cheats on and
+`ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}`
+from an `entdump` script. It precaches the headcrab, zombie and Combine
+soldier, prints `HLAMP 1 HLEHELLO` and registers `hle_*` commands: listing the
+script API (`hle_api`, `hle_methods`, `hle_sig`), spawning and moving
+entities (`hle_spawn`, `hle_spawnabs`, `hle_move`, `hle_go`, `hle_fire`,
+`hle_throw`), reading them (`hle_info`, `hle_try`, `hle_graph`, `hle_att`,
+`hle_watch` with `hle_watchgraph`, `hle_class`, `hle_near`, `hle_floor`,
+`hle_scan`), copying one enemy onto another as a client would
+(`hle_mirror`, `hle_puppetseq`, `hle_steer`, printing `HLEMIR` and
+`HLESTEERST` once a second), and watching damage and deaths (`hle_damage`,
+`hle_outputs`, `hle_events`). Its lines are tagged `HLAMP 1 HLE<kind>`.
 
 ## License
 

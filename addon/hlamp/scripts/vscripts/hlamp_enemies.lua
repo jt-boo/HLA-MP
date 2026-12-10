@@ -1,0 +1,830 @@
+-- HLA-MP: enemy research probe (HM-27, docs/research/enemies.md). Not part
+-- of normal play.
+--
+-- Started over VConsole once a map has loaded (cheats on):
+--   ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+--
+-- It registers hle_* console commands that spawn enemies, read their state,
+-- stop their AI in different ways and drive copies of them, and prints what
+-- it sees as tagged lines (HLAMP 1 HLE<KIND> key=value ...), so the research
+-- runs can be compared in numbers.
+
+local PROTOCOL = 1
+
+-- Enemy kinds a map may not hold, so spawning them works anywhere.
+function Precache(context)
+    PrecacheEntityFromTable("npc_headcrab", { targetname = "hle_pre" }, context)
+    PrecacheEntityFromTable("npc_zombie", { targetname = "hle_pre" }, context)
+    PrecacheEntityFromTable("npc_combine_s", { targetname = "hle_pre" }, context)
+    PrecacheModel("models/creatures/headcrab_classic/headcrab_classic.vmdl", context)
+    PrecacheModel("models/creatures/zombie_classic/zombie_classic.vmdl", context)
+    PrecacheModel("models/characters/combine_grunt/combine_grunt.vmdl", context)
+end
+
+local function emit(tag, text)
+    print("HLAMP " .. PROTOCOL .. " " .. tag .. " " .. text)
+end
+
+local function valid(e)
+    return e ~= nil and IsValidEntity(e)
+end
+
+local function f2(x)
+    return string.format("%.2f", x or 0)
+end
+
+local function v3(v)
+    if v == nil then
+        return "none"
+    end
+    return string.format("%.1f,%.1f,%.1f", v.x, v.y, v.z)
+end
+
+-- Calls e:method(...) if it exists; returns ok, value.
+local function try(e, method, ...)
+    local f = e[method]
+    if f == nil then
+        return false, "missing"
+    end
+    local ok, value = pcall(f, e, ...)
+    return ok, value
+end
+
+local function get(e, method, ...)
+    local ok, value = try(e, method, ...)
+    if ok then
+        return value
+    end
+    return nil
+end
+
+local function byName(name)
+    local e = Entities:FindByName(nil, name)
+    if valid(e) then
+        return e
+    end
+    local i = tonumber(name)
+    if i ~= nil then
+        e = EntIndexToHScript(i)
+        if valid(e) then
+            return e
+        end
+    end
+    return nil
+end
+
+local function player()
+    local p = Entities:GetLocalPlayer()
+    if valid(p) then
+        return p
+    end
+    return Entities:FindByClassname(nil, "player")
+end
+
+---------------------------------------------------------------------------
+-- The API: every class table in _G and its functions.
+
+local function methodsOf(t)
+    local names = {}
+    for k, v in pairs(t) do
+        if type(v) == "function" then
+            table.insert(names, k)
+        end
+    end
+    table.sort(names)
+    return names
+end
+
+-- Prints names in lines of at most ~400 characters.
+local function emitList(tag, head, names)
+    local line = {}
+    local len = 0
+    local part = 0
+    local function flush()
+        if #line > 0 then
+            emit(tag, head .. " part=" .. part .. " fns=" .. table.concat(line, ","))
+            part = part + 1
+            line = {}
+            len = 0
+        end
+    end
+    for _, n in ipairs(names) do
+        if len + #n > 380 then
+            flush()
+        end
+        table.insert(line, n)
+        len = len + #n + 1
+    end
+    flush()
+end
+
+Convars:RegisterCommand("hle_api", function(_, filter)
+    local classes = {}
+    for k, v in pairs(_G) do
+        if type(v) == "table" and type(k) == "string"
+            and (filter == nil or string.find(string.lower(k), string.lower(filter), 1, true)) then
+            table.insert(classes, k)
+        end
+    end
+    table.sort(classes)
+    for _, c in ipairs(classes) do
+        local names = methodsOf(_G[c])
+        if #names > 0 then
+            emitList("HLEAPI", "class=" .. c .. " n=" .. #names, names)
+        end
+    end
+    emit("HLEAPIDONE", "classes=" .. #classes)
+end, "HM-27: list class tables in _G and their functions", 0)
+
+-- hle_methods <ent>: the functions reachable from an entity handle, by
+-- walking its metatables.
+Convars:RegisterCommand("hle_methods", function(_, name)
+    local e = byName(name)
+    if e == nil then
+        emit("HLEERR", "what=methods name=" .. tostring(name))
+        return
+    end
+    local seen = {}
+    local names = {}
+    local t = e
+    local depth = 0
+    while t ~= nil and depth < 20 do
+        local mt = getmetatable(t)
+        if mt == nil then
+            break
+        end
+        local idx = mt.__index
+        if type(idx) ~= "table" then
+            break
+        end
+        for k, v in pairs(idx) do
+            if type(v) == "function" and not seen[k] then
+                seen[k] = true
+                table.insert(names, k)
+            end
+        end
+        t = idx
+        depth = depth + 1
+    end
+    table.sort(names)
+    emitList("HLEMETHODS", "class=" .. tostring(get(e, "GetClassname")) .. " n=" .. #names, names)
+end, "HM-27: functions reachable from an entity handle", 0)
+
+---------------------------------------------------------------------------
+-- Spawning
+
+-- hle_spawn <name> <class> <dx> <dy> <dz> [yaw] [model]: spawns relative to
+-- the player (dx forward along +x of the world, not the view).
+Convars:RegisterCommand("hle_spawn", function(_, name, class, dx, dy, dz, yaw, model)
+    local p = player()
+    local base = p and p:GetAbsOrigin() or Vector(0, 0, 0)
+    local o = base + Vector(tonumber(dx) or 0, tonumber(dy) or 0, tonumber(dz) or 0)
+    local kv = {
+        targetname = name,
+        origin = string.format("%f %f %f", o.x, o.y, o.z),
+        angles = "0 " .. (tonumber(yaw) or 0) .. " 0",
+    }
+    if model ~= nil and model ~= "" then
+        kv.model = model
+    end
+    local e = SpawnEntityFromTableSynchronous(class, kv)
+    if valid(e) then
+        emit("HLESPAWN", "name=" .. name .. " class=" .. class .. " i=" .. e:GetEntityIndex()
+            .. " at=" .. v3(e:GetAbsOrigin()) .. " model=" .. tostring(get(e, "GetModelName")))
+    else
+        emit("HLEERR", "what=spawn name=" .. name .. " class=" .. class)
+    end
+end, "HM-27: spawn an entity near the player", 0)
+
+---------------------------------------------------------------------------
+-- Reading state
+
+local function state(e)
+    local seq = get(e, "GetSequence")
+    local parts = {
+        "pos=" .. v3(get(e, "GetAbsOrigin")),
+        "ang=" .. v3(get(e, "GetAnglesAsVector")),
+        "vel=" .. v3(get(e, "GetVelocity")),
+        "seq=" .. tostring(seq),
+        "seqname=" .. tostring(seq and get(e, "GetSequenceName", seq) or get(e, "GetSequenceName")),
+        "cycle=" .. tostring(get(e, "GetCycle")),
+        "rate=" .. tostring(get(e, "GetPlaybackRate")),
+        "hp=" .. tostring(get(e, "GetHealth")) .. "/" .. tostring(get(e, "GetMaxHealth")),
+        "alive=" .. tostring(get(e, "IsAlive")),
+        "state=" .. tostring(get(e, "GetNPCState")),
+        "act=" .. tostring(get(e, "GetActivity")),
+        "move=" .. tostring(get(e, "GetMoveType")),
+        "model=" .. tostring(get(e, "GetModelName")),
+    }
+    return table.concat(parts, " ")
+end
+
+Convars:RegisterCommand("hle_info", function(_, name)
+    local e = byName(name)
+    if e == nil then
+        emit("HLEERR", "what=info name=" .. tostring(name))
+        return
+    end
+    emit("HLEINFO", "t=" .. f2(Time()) .. " name=" .. name .. " i=" .. e:GetEntityIndex()
+        .. " class=" .. tostring(get(e, "GetClassname")) .. " " .. state(e))
+end, "HM-27: one line of an entity's state", 0)
+
+-- hle_try <ent> <method> [args...]: calls a method and prints what it gave.
+Convars:RegisterCommand("hle_try", function(_, name, method, ...)
+    local e = byName(name)
+    if e == nil then
+        emit("HLEERR", "what=try name=" .. tostring(name))
+        return
+    end
+    local args = {}
+    for _, a in ipairs({ ... }) do
+        if a == "true" then
+            table.insert(args, true)
+        elseif a == "false" then
+            table.insert(args, false)
+        else
+            table.insert(args, tonumber(a) or a)
+        end
+    end
+    local ok, value = try(e, method, unpack(args))
+    local shown = value
+    if type(value) == "userdata" or type(value) == "table" then
+        if value.x ~= nil then
+            shown = v3(value)
+        end
+    end
+    emit("HLETRY", "name=" .. name .. " method=" .. method .. " ok=" .. tostring(ok)
+        .. " value=" .. tostring(shown))
+end, "HM-27: call one method on an entity", 0)
+
+-- hle_spawnabs <name> <class> <x> <y> <z> [yaw] [key value ...]: spawns at
+-- a world position, with extra keyvalues.
+Convars:RegisterCommand("hle_spawnabs", function(_, name, class, x, y, z, yaw, ...)
+    local kv = {
+        targetname = name,
+        origin = string.format("%s %s %s", x, y, z),
+        angles = "0 " .. (tonumber(yaw) or 0) .. " 0",
+    }
+    local extra = { ... }
+    for i = 1, #extra - 1, 2 do
+        kv[extra[i]] = extra[i + 1]
+    end
+    local e = SpawnEntityFromTableSynchronous(class, kv)
+    if valid(e) then
+        emit("HLESPAWN", "name=" .. name .. " class=" .. class .. " i=" .. e:GetEntityIndex()
+            .. " at=" .. v3(e:GetAbsOrigin()) .. " model=" .. tostring(get(e, "GetModelName")))
+    else
+        emit("HLEERR", "what=spawn name=" .. name .. " class=" .. class)
+    end
+end, "HM-27: spawn an entity at a world position", 0)
+
+-- hle_go <ent> <x> <y> <z>: NpcForceGoPosition (run).
+Convars:RegisterCommand("hle_go", function(_, name, x, y, z, run)
+    local e = byName(name)
+    if e == nil then
+        emit("HLEERR", "what=go name=" .. tostring(name))
+        return
+    end
+    local pos = Vector(tonumber(x), tonumber(y), tonumber(z))
+    local ok, v
+    if run == "walk" or run == "run" then
+        ok, v = try(e, "NpcForceGoPosition", pos, run == "run", 16)
+    elseif run == "two" then
+        ok, v = try(e, "NpcForceGoPosition", pos, true)
+    else
+        ok, v = try(e, "NpcForceGoPosition", pos)
+    end
+    emit("HLEGO", "name=" .. name .. " ok=" .. tostring(ok) .. " v=" .. tostring(v))
+end, "HM-27: send an NPC to a position", 0)
+
+---------------------------------------------------------------------------
+-- Watching: one line per entity at a rate, so movement can be read back.
+
+local watch = { names = {}, hz = 10, last = -1 }
+
+Convars:RegisterCommand("hle_watch", function(_, hz, ...)
+    watch.names = { ... }
+    watch.hz = tonumber(hz) or 10
+    emit("HLEWATCH", "hz=" .. watch.hz .. " n=" .. #watch.names)
+end, "HM-27: hle_watch <hz> <ent> ...: print their state at a rate (none: stop)", 0)
+
+-- Where an animated point of the model (an attachment such as the eyes) is,
+-- relative to the entity's origin: it moves when the animation plays, so it
+-- shows whether a copy is animating like the original.
+local ATTACH = { "eyes", "head", "mouth", "anim_attachment_head", "forward" }
+
+-- hle_att_off: skip attachment reads (reading them on a Combine soldier
+-- closed the game in runs s14 and s15).
+local attachOn = true
+
+Convars:RegisterCommand("hle_att_off", function()
+    attachOn = false
+end, "HM-27: stop reading attachments", 0)
+
+local function attachOffset(e)
+    if not attachOn then
+        return nil, nil
+    end
+    for _, a in ipairs(ATTACH) do
+        local ok, idx = try(e, "ScriptLookupAttachment", a)
+        if ok and idx ~= nil and idx > 0 then
+            local p = get(e, "GetAttachmentOrigin", idx)
+            if p ~= nil then
+                local o = e:GetAbsOrigin()
+                return a, p - o
+            end
+        end
+    end
+    return nil, nil
+end
+
+Convars:RegisterCommand("hle_att", function(_, name, ...)
+    local e = byName(name)
+    if e == nil then
+        return
+    end
+    local parts = {}
+    for _, a in ipairs({ ... }) do
+        local ok, idx = try(e, "ScriptLookupAttachment", a)
+        table.insert(parts, a .. "=" .. tostring(ok and idx))
+    end
+    emit("HLEATT", "name=" .. name .. " " .. table.concat(parts, " "))
+end, "HM-27: look up attachments", 0)
+
+watch.graph = {}
+
+Convars:RegisterCommand("hle_watchgraph", function(_, ...)
+    watch.graph = { ... }
+end, "HM-27: graph parameters to add to watch lines", 0)
+
+local function watchTick(now)
+    if #watch.names == 0 or now - watch.last < 1 / watch.hz then
+        return
+    end
+    watch.last = now
+    for _, n in ipairs(watch.names) do
+        local e = byName(n)
+        if e ~= nil then
+            local _, off = attachOffset(e)
+            local g = {}
+            for _, p in ipairs(watch.graph) do
+                local v = get(e, "GetGraphParameter", p)
+                if type(v) == "number" then
+                    v = f2(v)
+                end
+                table.insert(g, p .. "=" .. tostring(v))
+            end
+            emit("HLEW", "t=" .. f2(now) .. " name=" .. n
+                .. " pos=" .. v3(get(e, "GetAbsOrigin"))
+                .. " yaw=" .. f2((get(e, "GetAnglesAsVector") or Vector(0, 0, 0)).y)
+                .. " att=" .. v3(off)
+                .. " hp=" .. tostring(get(e, "GetHealth"))
+                .. " goal=" .. tostring(get(e, "NpcNavGoalActive"))
+                .. (#g > 0 and (" " .. table.concat(g, " ")) or ""))
+        else
+            emit("HLEW", "t=" .. f2(now) .. " name=" .. n .. " gone=1")
+        end
+    end
+end
+
+---------------------------------------------------------------------------
+-- Mirroring: drive one entity from another, as a client would from the
+-- host's numbers, and measure how well it holds.
+--
+-- hle_mirror <src> <dst> <dx> <dy> <hz> <delay> [param ...]
+--   hz: how often the "host" samples src (as it would send over the net)
+--   delay: seconds the "client" stays behind, interpolating between samples
+--   params: animgraph parameters copied from src to dst when they change
+-- Every second it prints HLEMIR with:
+--   drift: how far dst moved on its own between our set and the next frame
+--   err: distance between dst (minus the offset) and src now
+--   att: how differently they are posed (their eye points, model space)
+--   psets: parameter writes, pok: of them accepted
+
+local mirrors = {}
+
+local function newStat()
+    return { n = 0, drift = 0, dmax = 0, err = 0, emax = 0, att = 0, amax = 0, an = 0, psets = 0, pok = 0 }
+end
+
+Convars:RegisterCommand("hle_mirror", function(_, src, dst, dx, dy, hz, delay, ...)
+    mirrors[dst] = {
+        src = src, dst = dst,
+        off = Vector(tonumber(dx) or 0, tonumber(dy) or 0, 0),
+        hz = tonumber(hz) or 30,
+        delay = tonumber(delay) or 0,
+        params = { ... },
+        buf = {},
+        lastSample = -1,
+        placed = nil,
+        sent = {},
+        stat = newStat(),
+        since = Time(),
+    }
+    emit("HLEMIRROR", "src=" .. src .. " dst=" .. dst .. " hz=" .. tostring(hz) .. " delay=" .. tostring(delay)
+        .. " params=" .. table.concat({ ... }, ","))
+end, "HM-27: drive dst from src", 0)
+
+-- hle_puppetseq <dst> <walk sequence> <idle sequence>
+Convars:RegisterCommand("hle_puppetseq", function(_, dst, walk, idle)
+    local m = mirrors[dst]
+    if m ~= nil then
+        m.walkSeq, m.idleSeq = walk, idle
+    end
+end, "HM-27: drive a puppet's sequence from the host's b_walking", 0)
+
+Convars:RegisterCommand("hle_unmirror", function(_, dst)
+    mirrors[dst] = nil
+    emit("HLEUNMIRROR", "dst=" .. tostring(dst))
+end, "HM-27: stop driving dst", 0)
+
+local function setParam(d, p, v)
+    local ok
+    if type(v) == "boolean" then
+        ok = try(d, "SetGraphParameterBool", p, v)
+    elseif type(v) == "number" then
+        if string.sub(p, 1, 2) == "e_" then
+            ok = try(d, "SetGraphParameterEnum", p, v)
+        elseif string.sub(p, 1, 2) == "i_" then
+            ok = try(d, "SetGraphParameterInt", p, v)
+        else
+            ok = try(d, "SetGraphParameterFloat", p, v)
+        end
+    elseif v ~= nil then
+        ok = try(d, "SetGraphParameter", p, v)
+    end
+    return ok
+end
+
+local function mirrorTick(now)
+    for key, m in pairs(mirrors) do
+        local s, d = byName(m.src), byName(m.dst)
+        if s == nil or d == nil then
+            emit("HLEMIR", "dst=" .. key .. " gone=1")
+            mirrors[key] = nil
+        else
+            -- the host samples at hz
+            if now - m.lastSample >= 1 / m.hz - 0.001 then
+                m.lastSample = now
+                local params = {}
+                for _, p in ipairs(m.params) do
+                    params[p] = get(s, "GetGraphParameter", p)
+                end
+                table.insert(m.buf, { t = now, pos = s:GetAbsOrigin(), yaw = s:GetAnglesAsVector().y, params = params })
+            end
+            -- the client shows now - delay, between two samples
+            local at = now - m.delay
+            while #m.buf >= 3 and m.buf[2].t <= at do
+                table.remove(m.buf, 1)
+            end
+            local a, b = m.buf[1], m.buf[2]
+            local pos, yaw, params
+            if a ~= nil then
+                if b ~= nil and at > a.t then
+                    local k = math.min(1, (at - a.t) / (b.t - a.t))
+                    pos = a.pos + (b.pos - a.pos) * k
+                    local dyaw = ((b.yaw - a.yaw + 540) % 360) - 180
+                    yaw = a.yaw + dyaw * k
+                else
+                    pos, yaw = a.pos, a.yaw
+                end
+                params = a.params
+            end
+            local st = m.stat
+            if pos ~= nil then
+                local cur = d:GetAbsOrigin()
+                if m.placed ~= nil then
+                    local dr = (cur - m.placed):Length()
+                    st.drift = st.drift + dr
+                    if dr > st.dmax then st.dmax = dr end
+                end
+                local e = ((cur - m.off) - s:GetAbsOrigin()):Length()
+                st.err = st.err + e
+                if e > st.emax then st.emax = e end
+                local _, ao = attachOffset(s)
+                local _, bo = attachOffset(d)
+                -- how much each pose moved since the last frame: shows
+                -- whether the copy animates at all, and as much as src
+                if ao ~= nil and m.lastAo ~= nil then
+                    st.smov = (st.smov or 0) + (ao - m.lastAo):Length()
+                end
+                if bo ~= nil and m.lastBo ~= nil then
+                    st.dmov = (st.dmov or 0) + (bo - m.lastBo):Length()
+                end
+                m.lastAo, m.lastBo = ao, bo
+                if ao ~= nil and bo ~= nil then
+                    local ad = (ao - bo):Length()
+                    st.att = st.att + ad
+                    st.an = st.an + 1
+                    if ad > st.amax then st.amax = ad end
+                end
+                local target = pos + m.off
+                d:SetAbsOrigin(target)
+                d:SetAbsAngles(0, yaw, 0)
+                -- a puppet (prop_dynamic) has no animgraph: pick a
+                -- sequence from the host's b_walking instead
+                if m.walkSeq ~= nil and params ~= nil then
+                    local want = params.b_walking and m.walkSeq or m.idleSeq
+                    if m.seq ~= want then
+                        m.seq = want
+                        try(d, "SetSequence", want)
+                        st.psets = st.psets + 1
+                    end
+                end
+                for p, v in pairs((m.walkSeq == nil) and params or {}) do
+                    if m.sent[p] ~= v then
+                        m.sent[p] = v
+                        st.psets = st.psets + 1
+                        if setParam(d, p, v) then
+                            st.pok = st.pok + 1
+                        end
+                    end
+                end
+                m.placed = target
+                st.n = st.n + 1
+            end
+            if now - m.since >= 1 then
+                local n = math.max(st.n, 1)
+                local pv = {}
+                for _, p in ipairs(m.params) do
+                    table.insert(pv, p .. "=" .. tostring(get(s, "GetGraphParameter", p)) .. "/" .. tostring(get(d, "GetGraphParameter", p)))
+                end
+                emit("HLEMIR", "t=" .. f2(now) .. " dst=" .. key .. " frames=" .. st.n
+                    .. " drift=" .. f2(st.drift / n) .. " dmax=" .. f2(st.dmax)
+                    .. " err=" .. f2(st.err / n) .. " emax=" .. f2(st.emax)
+                    .. " att=" .. f2(st.att / math.max(st.an, 1)) .. " amax=" .. f2(st.amax)
+                    .. " smov=" .. f2(st.smov or 0) .. " dmov=" .. f2(st.dmov or 0)
+                    .. " psets=" .. st.psets .. " pok=" .. st.pok
+                    .. " spos=" .. v3(s:GetAbsOrigin()) .. " " .. table.concat(pv, " "))
+                m.stat = newStat()
+                m.since = now
+            end
+        end
+    end
+end
+
+-- Steering: the copy keeps its own AI (so it animates itself) and is sent
+-- after src with NpcForceGoPosition; it is teleported only when it falls
+-- more than `snap` units behind.
+-- hle_steer <src> <dst> <dx> <dy> <snap>
+local steers = {}
+
+Convars:RegisterCommand("hle_steer", function(_, src, dst, dx, dy, snap)
+    steers[dst] = { src = src, dst = dst, off = Vector(tonumber(dx) or 0, tonumber(dy) or 0, 0),
+        snap = tonumber(snap) or 64, next = 0, since = Time(),
+        st = { n = 0, err = 0, emax = 0, snaps = 0, gos = 0, mov = 0, smov = 0 } }
+    emit("HLESTEER", "src=" .. src .. " dst=" .. dst)
+end, "HM-27: steer dst after src with its own AI", 0)
+
+Convars:RegisterCommand("hle_unsteer", function(_, dst)
+    steers[dst] = nil
+end, "HM-27: stop steering dst", 0)
+
+local function steerTick(now)
+    for key, m in pairs(steers) do
+        local s, d = byName(m.src), byName(m.dst)
+        if s == nil or d == nil then
+            steers[key] = nil
+        else
+            local want = s:GetAbsOrigin() + m.off
+            local cur = d:GetAbsOrigin()
+            local e = (cur - want):Length()
+            local st = m.st
+            st.n = st.n + 1
+            st.err = st.err + e
+            if e > st.emax then st.emax = e end
+            local _, ao = attachOffset(s)
+            local _, bo = attachOffset(d)
+            if ao ~= nil and m.lastAo ~= nil then st.smov = st.smov + (ao - m.lastAo):Length() end
+            if bo ~= nil and m.lastBo ~= nil then st.mov = st.mov + (bo - m.lastBo):Length() end
+            m.lastAo, m.lastBo = ao, bo
+            if now >= m.next then
+                m.next = now + 0.25
+                if e > m.snap then
+                    d:SetAbsOrigin(want)
+                    d:SetAbsAngles(0, s:GetAnglesAsVector().y, 0)
+                    st.snaps = st.snaps + 1
+                elseif e > 12 then
+                    try(d, "NpcForceGoPosition", want, e > 48, 8)
+                    st.gos = st.gos + 1
+                end
+            end
+            if now - m.since >= 1 then
+                local n = math.max(st.n, 1)
+                emit("HLESTEERST", "t=" .. f2(now) .. " dst=" .. key .. " err=" .. f2(st.err / n) .. " emax=" .. f2(st.emax)
+                    .. " snaps=" .. st.snaps .. " gos=" .. st.gos .. " smov=" .. f2(st.smov) .. " dmov=" .. f2(st.mov)
+                    .. " spos=" .. v3(s:GetAbsOrigin()) .. " dpos=" .. v3(cur)
+                    .. " walk=" .. tostring(get(s, "GetGraphParameter", "b_walking")) .. "/" .. tostring(get(d, "GetGraphParameter", "b_walking")))
+                m.st = { n = 0, err = 0, emax = 0, snaps = 0, gos = 0, mov = 0, smov = 0 }
+                m.since = now
+            end
+        end
+    end
+end
+
+-- hle_move <ent> <x> <y> <z>: SetAbsOrigin.
+Convars:RegisterCommand("hle_move", function(_, name, x, y, z)
+    local e = byName(name)
+    if e ~= nil then
+        e:SetAbsOrigin(Vector(tonumber(x), tonumber(y), tonumber(z)))
+        emit("HLEMOVE", "name=" .. name .. " pos=" .. v3(e:GetAbsOrigin()))
+    end
+end, "HM-27: move an entity", 0)
+
+---------------------------------------------------------------------------
+-- Damage, death and game events
+
+-- hle_damage <ent> <amount> [type] [attacker]: TakeDamage with a damage info
+-- from the player (or the named attacker). type: a DMG_ number (2 = bullet).
+Convars:RegisterCommand("hle_damage", function(_, name, amount, dtype, attacker)
+    local e = byName(name)
+    if e == nil then
+        emit("HLEERR", "what=damage name=" .. tostring(name))
+        return
+    end
+    local a = attacker and byName(attacker) or player()
+    local before = get(e, "GetHealth")
+    local info = CreateDamageInfo(a, a, Vector(0, 0, 0), e:GetCenter(), tonumber(amount) or 10, tonumber(dtype) or 2)
+    local ok, v = pcall(function() return e:TakeDamage(info) end)
+    DestroyDamageInfo(info)
+    emit("HLEDAMAGE", "name=" .. name .. " ok=" .. tostring(ok) .. " v=" .. tostring(v)
+        .. " before=" .. tostring(before) .. " after=" .. tostring(valid(e) and get(e, "GetHealth") or "gone"))
+end, "HM-27: deal damage to an entity", 0)
+
+local EVENTS = {
+    "entity_hurt", "entity_killed", "npc_hurt", "player_hurt", "player_death",
+    "break_prop", "break_breakable", "physgun_pickup", "player_shoot",
+    "weapon_fire", "bullet_impact", "grenade_bounce", "hegrenade_detonate",
+    "npc_death", "entity_hurt_by_player", "player_attacked", "player_shoot_weapon",
+}
+
+local function eventText(data)
+    local parts = {}
+    for k, v in pairs(data or {}) do
+        table.insert(parts, tostring(k) .. "=" .. tostring(v))
+    end
+    table.sort(parts)
+    return table.concat(parts, " ")
+end
+
+Convars:RegisterCommand("hle_events", function()
+    local ok_n = 0
+    for _, name in ipairs(EVENTS) do
+        local ok, id = pcall(ListenToGameEvent, name, function(data)
+            emit("HLEEVENT", "t=" .. f2(Time()) .. " event=" .. name .. " " .. eventText(data))
+        end, nil)
+        emit("HLELISTEN", "event=" .. name .. " ok=" .. tostring(ok) .. " id=" .. tostring(id))
+        if ok then
+            ok_n = ok_n + 1
+        end
+    end
+end, "HM-27: listen to game events that could carry damage", 0)
+
+-- hle_outputs <ent>: print the entity's damage and death outputs.
+Convars:RegisterCommand("hle_outputs", function(_, name)
+    local e = byName(name)
+    if e == nil then
+        emit("HLEERR", "what=outputs name=" .. tostring(name))
+        return
+    end
+    local scope = e:GetOrCreatePrivateScriptScope()
+    for _, out in ipairs({ "OnDamaged", "OnHealthChanged", "OnTakeDamage", "OnBreak", "OnDeath", "OnHalfHealth",
+        "OnDamagedByPlayer", "OnFoundEnemy", "OnLostEnemy", "OnSleep", "OnWake" }) do
+        local fname = "HLE_" .. out
+        scope[fname] = function(args)
+            emit("HLEOUT", "t=" .. f2(Time()) .. " name=" .. name .. " output=" .. out
+                .. " activator=" .. tostring(args and args.activator and args.activator:GetClassname())
+                .. " hp=" .. tostring(valid(e) and get(e, "GetHealth") or "gone"))
+        end
+        local ok = pcall(function() e:RedirectOutput(out, fname, e) end)
+        emit("HLEHOOK", "name=" .. name .. " output=" .. out .. " ok=" .. tostring(ok))
+    end
+end, "HM-27: report an entity's damage and death outputs", 0)
+
+-- hle_near <x> <y> <z> <radius>: entities around a point (ragdolls, gibs).
+Convars:RegisterCommand("hle_near", function(_, x, y, z, r)
+    local list = Entities:FindAllInSphere(Vector(tonumber(x), tonumber(y), tonumber(z)), tonumber(r) or 128)
+    for _, e in ipairs(list) do
+        emit("HLENEAR", "i=" .. e:GetEntityIndex() .. " class=" .. e:GetClassname()
+            .. " name=" .. tostring(e:GetName()) .. " pos=" .. v3(e:GetAbsOrigin())
+            .. " model=" .. tostring(get(e, "GetModelName")))
+    end
+    emit("HLENEARDONE", "n=" .. #list)
+end, "HM-27: list entities near a point", 0)
+
+-- hle_class <class>: every entity of a class with its position.
+Convars:RegisterCommand("hle_class", function(_, class)
+    local list = Entities:FindAllByClassname(class)
+    for _, e in ipairs(list) do
+        emit("HLECLASS", "i=" .. e:GetEntityIndex() .. " class=" .. class
+            .. " name=" .. tostring(e:GetName()) .. " pos=" .. v3(e:GetAbsOrigin())
+            .. " hp=" .. tostring(get(e, "GetHealth")) .. " seq=" .. tostring(get(e, "GetSequence")))
+    end
+    emit("HLECLASSDONE", "class=" .. class .. " n=" .. #list)
+end, "HM-27: list entities of a class", 0)
+
+-- hle_floor <x> <y> <z>: the floor under a point.
+Convars:RegisterCommand("hle_floor", function(_, x, y, z)
+    local t = { startpos = Vector(tonumber(x), tonumber(y), tonumber(z) + 32),
+        endpos = Vector(tonumber(x), tonumber(y), tonumber(z) - 512), mask = 33570827 }
+    TraceLine(t)
+    emit("HLEFLOOR", "hit=" .. tostring(t.hit) .. " pos=" .. v3(t.pos))
+end, "HM-27: trace down to the floor", 0)
+
+-- hle_scan <x0> <y0> <x1> <y1> <step> <z>: one row per y, "#" where the
+-- floor is within 16 units of z, "." elsewhere.
+Convars:RegisterCommand("hle_scan", function(_, x0, y0, x1, y1, step, z)
+    x0, y0, x1, y1, step, z = tonumber(x0), tonumber(y0), tonumber(x1), tonumber(y1), tonumber(step), tonumber(z)
+    for y = y1, y0, -step do
+        local row = {}
+        for x = x0, x1, step do
+            local t = { startpos = Vector(x, y, z + 40), endpos = Vector(x, y, z - 200), mask = 33570827 }
+            TraceLine(t)
+            table.insert(row, (t.hit and t.startsolid ~= true and math.abs(t.pos.z - z) < 16) and "#" or ".")
+        end
+        emit("HLESCAN", "y=" .. y .. " row=" .. table.concat(row))
+    end
+end, "HM-27: map of floor near a height", 0)
+
+-- hle_sig <class> <fn> ...: the engine's description of script functions.
+Convars:RegisterCommand("hle_sig", function(_, class, ...)
+    for _, fn in ipairs({ ... }) do
+        local t = _G[class]
+        local f = t and t[fn]
+        local ok, sig = pcall(GetFunctionSignature, f, fn)
+        emit("HLESIG", "class=" .. class .. " fn=" .. fn .. " sig=" .. tostring(ok and sig or "?"))
+    end
+end, "HM-27: script function signatures", 0)
+
+-- hle_fire <ent> <input> [value words...]: fires an input with a value
+-- that may hold spaces (SetRelationship "be D_HT 99").
+Convars:RegisterCommand("hle_fire", function(_, name, input, ...)
+    local e = byName(name)
+    if e == nil then
+        emit("HLEERR", "what=fire name=" .. tostring(name))
+        return
+    end
+    local value = table.concat({ ... }, " ")
+    local ok, err = pcall(DoEntFireByInstanceHandle, e, input, value, 0, player(), player())
+    emit("HLEFIRE", "name=" .. name .. " input=" .. input .. " value=" .. value .. " ok=" .. tostring(ok)
+        .. (ok and "" or " err=" .. tostring(err)))
+end, "HM-27: fire an input at an entity", 0)
+
+-- hle_throw <prop> <target> <speed>: launches a physics prop at a target.
+Convars:RegisterCommand("hle_throw", function(_, name, target, speed)
+    local e, t = byName(name), byName(target)
+    if e == nil or t == nil then
+        emit("HLEERR", "what=throw")
+        return
+    end
+    local dir = t:GetCenter() - e:GetAbsOrigin()
+    dir = dir:Normalized()
+    local ok, err = pcall(function() e:ApplyAbsVelocityImpulse(dir * (tonumber(speed) or 600)) end)
+    emit("HLETHROW", "name=" .. name .. " target=" .. target .. " ok=" .. tostring(ok) .. " err=" .. tostring(err))
+end, "HM-27: throw a physics prop at an entity", 0)
+
+-- hle_graph <ent> <param> ...: reads animgraph parameters.
+Convars:RegisterCommand("hle_graph", function(_, name, ...)
+    local e = byName(name)
+    if e == nil then
+        emit("HLEERR", "what=graph name=" .. tostring(name))
+        return
+    end
+    local parts = {}
+    for _, p in ipairs({ ... }) do
+        local ok, v = try(e, "GetGraphParameter", p)
+        if type(v) == "userdata" and v.x ~= nil then
+            v = v3(v)
+        end
+        table.insert(parts, p .. "=" .. (ok and tostring(v) or "ERR"))
+    end
+    emit("HLEGRAPH", "t=" .. f2(Time()) .. " name=" .. name .. " " .. table.concat(parts, " "))
+end, "HM-27: read animgraph parameters", 0)
+
+---------------------------------------------------------------------------
+-- The frame think
+
+local frames = { n = 0, since = 0 }
+
+thisEntity:SetContextThink("hle_think", function()
+    local now = Time()
+    frames.n = frames.n + 1
+    watchTick(now)
+    local ok, err = pcall(mirrorTick, now)
+    if not ok then
+        emit("HLEERR", "what=mirror err=" .. tostring(err))
+        mirrors = {}
+    end
+    ok, err = pcall(steerTick, now)
+    if not ok then
+        emit("HLEERR", "what=steer err=" .. tostring(err))
+        steers = {}
+    end
+    return 0
+end, 0)
+
+Convars:RegisterCommand("hle_rate", function()
+    emit("HLERATE", "t=" .. f2(Time()) .. " frames=" .. frames.n .. " ft=" .. tostring(FrameTime()))
+end, "HM-27: think count", 0)
+
+emit("HLEHELLO", "map=" .. tostring(GetMapName and GetMapName() or "?"))

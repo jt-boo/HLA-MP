@@ -1,0 +1,34 @@
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+cmd hle_sig CAI_BaseNPC NpcForceGoPosition NpcNavClearGoal NpcNavGetGoalPosition
+cmd hle_sig CBaseEntity TakeDamage SetHealth Kill
+cmd hle_sig CBaseAnimating SetGraphParameterBool SetGraphParameterEnum SetSequence ResetSequence GetCycle SetPoseParameter StopAnimation
+cmd hle_sig _G CreateDamageInfo ListenToGameEvent
+cmd hle_spawnabs zg npc_zombie 1100 450 336 180
+cmd hle_spawnabs hg npc_headcrab 1100 500 336 180
+cmd hle_spawnabs zd npc_zombie 450 450 336 0
+wait 1
+cmd hle_watchgraph b_walking b_sprinting
+cmd hle_watch 2 zg hg
+cmd hle_go zg 600 450 336 walk
+cmd hle_go hg 600 500 336 walk
+wait 6
+cmd hle_events
+cmd hle_outputs zd
+wait 1
+cmd hle_damage zd 10
+wait 1
+cmd hle_spawnabs crate prop_physics 450 450 420 0 model models/props/traffic_drum/traffic_drum.vmdl
+wait 1
+cmd hle_throw crate zd 3000
+wait 2
+cmd hle_info zd
+cmd hle_damage zd 1000
+wait 2
+cmd hle_class prop_ragdoll
+cmd hle_watch 1
+wait 1

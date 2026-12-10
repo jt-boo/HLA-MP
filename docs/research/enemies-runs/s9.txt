@@ -1,0 +1,18 @@
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+cmd hle_spawnabs za npc_zombie 900 450 336 180
+cmd hle_spawnabs zb npc_zombie 900 500 336 180
+cmd hle_spawnabs zc npc_zombie 900 600 336 180
+wait 2
+cmd hle_watchgraph b_walking
+cmd hle_watch 1 za zb zc
+cmd hle_go za 450 450 336 run
+cmd hle_go zb 450 500 336 two
+cmd hle_go zc 450 600 336
+wait 10
+cmd hle_watch 1
+wait 1

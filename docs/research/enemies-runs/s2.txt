@@ -1,0 +1,46 @@
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+cmd hle_class player
+cmd hle_class npc_zombie
+cmd hle_floor 834 435 336
+cmd hle_floor 834 535 336
+cmd hle_floor 834 335 336
+cmd hle_floor 734 435 336
+cmd hle_floor 734 535 336
+cmd hle_floor 634 435 336
+wait 1
+cmd hle_spawnabs z1 npc_zombie 834 435 340 180
+cmd hle_spawnabs z2 npc_zombie 834 535 340 180
+cmd hle_spawnabs hc npc_headcrab 834 335 340 180
+cmd hle_spawnabs cs npc_combine_s 734 435 340 180
+cmd hle_spawnabs pd prop_dynamic 734 535 340 180 model models/creatures/zombie_classic/zombie_classic.vmdl
+wait 2
+cmd hle_info z1
+cmd hle_info z2
+cmd hle_info hc
+cmd hle_info cs
+cmd hle_info pd
+cmd hle_rate
+cmd hle_watch 5 z1 z2 hc cs pd
+wait 4
+cmd hle_rate
+cmd hle_go z1 600 435 336
+cmd hle_go cs 600 535 336
+cmd hle_go hc 600 335 336
+wait 6
+cmd hle_watch 1
+cmd hle_events
+cmd hle_outputs z1
+wait 1
+cmd hle_damage z1 10
+wait 1
+cmd hle_damage z1 1000
+wait 3
+cmd hle_class prop_ragdoll
+cmd hle_class npc_zombie
+cmd hle_near 700 435 336 300
+wait 3

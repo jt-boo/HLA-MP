@@ -1,0 +1,43 @@
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+cmd hle_spawnabs zc npc_zombie 750 450 336 180
+cmd hle_spawnabs p1 prop_dynamic 750 400 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 6
+cmd hle_spawnabs m2 npc_zombie 750 550 336 180 sleepstate 3
+cmd hle_spawnabs pdh prop_dynamic 450 450 336 0 model models/creatures/zombie_classic/zombie_classic.vmdl solid 6
+cmd hle_spawnabs zsk npc_zombie 450 800 336 0 sleepstate 3
+wait 1
+cmd hle_mirror zc p1 0 -50 30 0.1 b_walking
+cmd hle_puppetseq p1 zombie_classic_run_n_alt_03 zombie_classic_stand_idle_aware_01
+cmd hle_mirror zc m2 0 100 30 0.1 b_walking
+cmd hle_try pdh SetMaxHealth 100
+cmd hle_try pdh SetHealth 100
+cmd hle_outputs pdh
+cmd hle_outputs zsk
+cmd hle_events
+wait 1
+cmd hle_damage pdh 10
+cmd hle_info pdh
+cmd hle_go zc 400 450 336 walk
+wait 3
+cmd hle_spawnabs drum prop_physics 450 450 420 0 model models/props/traffic_drum/traffic_drum.vmdl
+wait 1
+cmd hle_throw drum pdh 500
+wait 3
+cmd hle_info pdh
+cmd hle_damage zsk 1000
+wait 2
+cmd hle_class prop_ragdoll
+cmd hle_spawnabs rg prop_ragdoll 650 800 400 0 model models/creatures/zombie_classic/zombie_classic.vmdl
+wait 3
+cmd hle_info rg
+cmd hle_go zc 750 450 336 run
+wait 10
+cmd hle_go zc 400 450 336 walk
+wait 10
+cmd hle_unmirror p1
+cmd hle_unmirror m2
+wait 1

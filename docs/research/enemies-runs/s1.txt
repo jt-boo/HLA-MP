@@ -1,0 +1,23 @@
+map a2_quarantine_entrance
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_api
+wait 3
+cmd god
+cmd notarget
+cmd hle_spawn hc npc_headcrab 150 0 0
+cmd hle_spawn zb npc_zombie 200 60 0
+cmd hle_spawn cs npc_combine_s 250 -60 0
+cmd hle_spawn be npc_bullseye 100 100 40
+cmd hle_spawn pd prop_dynamic 100 -100 0 0 models/creatures/zombie_classic/zombie_classic.vmdl
+wait 2
+cmd hle_methods zb
+cmd hle_methods pd
+cmd hle_info hc
+cmd hle_info zb
+cmd hle_info cs
+cmd hle_info be
+cmd hle_info pd
+cmd ent_text_dump_all
+wait 2
