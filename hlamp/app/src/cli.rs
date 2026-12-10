@@ -1,6 +1,8 @@
 //! The command line.
 //!
 //! ```text
+//! hlamp                      the launcher window
+//! hlamp launch [options]     a launch started at once (window or not)
 //! hlamp host [--map MAP] [--listen ADDR] [options]
 //! hlamp join ADDR [options]
 //!
@@ -8,14 +10,46 @@
 //! ```
 
 use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use hlamp_check::view::{self, Copy, Mode, View};
+
+use crate::launcher::{Net, Plan, Role as LaunchRole};
 
 /// The default address a local-transport host listens on.
 pub const DEFAULT_LISTEN: &str = "127.0.0.1:27100";
 
 pub const USAGE: &str = "\
 usage:
+  hlamp                      open the launcher window (Host or Join)
+  hlamp launch [launch options]
   hlamp host [--map MAP] [--listen ADDR] [options]
   hlamp join ADDR [options]
+
+  launch   do what the window's Host or Join does, at once:
+             --host | --join CODE | --join-invite | --join-addr ADDR
+             --transport steam|local  how players connect (default steam;
+                                local is loopback sockets, for checks)
+             --listen ADDR      local host: where to listen (default
+                                127.0.0.1:27100)
+             --name NAME        your name (default: your Steam name)
+             --map MAP          host: the map (default a1_intro_world)
+             --novr             start the game without VR (checks); it runs
+                                quietly (no window, sound or focus) unless
+                                --show, or as hlamp-check mode says
+             --show | --quiet   how a --novr game is shown
+             --game-dir DIR     the game's folder (default: found in Steam)
+             --addon DIR        the addon to install (default: addon/hlamp
+                                next to hlamp)
+             --vconport N       the console port to start the game with
+                                (default 29000)
+             --no-window        no window: status goes to the terminal
+             --status-log FILE  also write the status lines to FILE
+             --secs N           stop after N seconds
+             --remove-addon     take the addon out of the game at the end
+
+  host / join (the app core without a launcher; the game must be running):
 
   host     start a session; with --map, load that map with the addon
   join     join the session at ADDR (the host's --listen address)
@@ -56,6 +90,111 @@ pub struct Args {
     pub transport: TransportKind,
 }
 
+/// `hlamp launch`, parsed.
+#[derive(Clone, Debug)]
+pub struct LaunchArgs {
+    pub plan: Plan,
+    /// Show the window (false: `--no-window`).
+    pub window: bool,
+    pub status_log: Option<PathBuf>,
+}
+
+/// Parses the options after `hlamp launch`.
+pub fn parse_launch(argv: &[String]) -> Result<LaunchArgs, String> {
+    let mut role = None;
+    let mut net = Net::Steam;
+    let mut listen: SocketAddr = DEFAULT_LISTEN.parse().unwrap();
+    let mut mode: Option<Mode> = None;
+    let mut copy = Copy::default();
+    let mut window = true;
+    let mut status_log = None;
+    let mut plan = Plan::new(Net::Steam, LaunchRole::JoinInvite);
+    let mut it = argv.iter().cloned();
+    let set = |role: &mut Option<LaunchRole>, r: LaunchRole| {
+        if role.is_some() {
+            return Err("say one of --host, --join, --join-invite, --join-addr".to_string());
+        }
+        *role = Some(r);
+        Ok(())
+    };
+    while let Some(a) = it.next() {
+        if view::parse_option(&a, &mut || it.next(), &mut mode, &mut copy)? {
+            continue;
+        }
+        let mut value = |flag: &str| it.next().ok_or_else(|| format!("{flag} needs a value"));
+        match a.as_str() {
+            "--host" => set(&mut role, LaunchRole::Host { listen })?,
+            "--join" => set(&mut role, LaunchRole::JoinCode(value("--join")?))?,
+            "--join-invite" => set(&mut role, LaunchRole::JoinInvite)?,
+            "--join-addr" => set(
+                &mut role,
+                LaunchRole::JoinAddr(addr(&value("--join-addr")?, "--join-addr")?),
+            )?,
+            "--transport" => {
+                net = match value("--transport")?.as_str() {
+                    "steam" => Net::Steam,
+                    "local" => Net::Local,
+                    other => return Err(format!("unknown transport {other}; say steam or local")),
+                }
+            }
+            "--listen" => listen = addr(&value("--listen")?, "--listen")?,
+            "--name" => plan.name = value("--name")?,
+            "--map" => {
+                let m = value("--map")?;
+                if m.is_empty() || m.contains(char::is_whitespace) || m.contains(';') {
+                    return Err("--map takes one map name".into());
+                }
+                plan.map = Some(m);
+            }
+            "--novr" => plan.vr = false,
+            "--game-dir" => plan.game_dir = Some(value("--game-dir")?.into()),
+            "--addon" => plan.addon_src = Some(value("--addon")?.into()),
+            "--vconport" => {
+                plan.port = value("--vconport")?
+                    .parse()
+                    .map_err(|_| "--vconport needs a port number".to_string())?
+            }
+            "--no-window" => window = false,
+            "--status-log" => status_log = Some(PathBuf::from(value("--status-log")?)),
+            "--secs" => {
+                let secs: f32 = value("--secs")?
+                    .parse()
+                    .map_err(|_| "--secs needs seconds".to_string())?;
+                plan.stop_after = Some(Duration::from_secs_f32(secs.max(0.0)));
+            }
+            "--remove-addon" => plan.remove_addon = true,
+            other => return Err(format!("unknown launch option {other}")),
+        }
+    }
+    let mut role = role.ok_or("say --host, --join CODE, --join-invite or --join-addr ADDR")?;
+    if let LaunchRole::Host { listen: l } = &mut role {
+        *l = listen; // --listen may come after --host
+    }
+    match (&net, &role) {
+        (Net::Steam, LaunchRole::JoinAddr(_)) => {
+            return Err("--join-addr is for --transport local".into())
+        }
+        (Net::Local, LaunchRole::JoinCode(_) | LaunchRole::JoinInvite) => {
+            return Err("join codes and invites need --transport steam".into())
+        }
+        _ => {}
+    }
+    if plan.map.is_some() && !matches!(role, LaunchRole::Host { .. }) {
+        return Err("--map is for --host; a player who joins loads the host's map".into());
+    }
+    if mode.is_some() && plan.vr {
+        return Err("--show and --quiet are for --novr; in VR the game shows as usual".into());
+    }
+    plan.view = View::for_screen(mode.unwrap_or_else(view::load), copy);
+    plan.net = net;
+    plan.role = role;
+    Ok(LaunchArgs {
+        plan,
+        window,
+        status_log,
+    })
+}
+
 fn addr(text: &str, what: &str) -> Result<SocketAddr, String> {
     text.parse()
         .map_err(|_| format!("{what} {text} is not an address like 127.0.0.1:27100"))
@@ -92,7 +231,9 @@ pub fn parse(argv: &[String]) -> Result<Args, String> {
                 transport = match value("--transport")?.as_str() {
                     "local" => TransportKind::Local,
                     "steam" => {
-                        return Err("the Steam transport isn't in the app yet; use local".into())
+                        return Err(
+                            "host and join use the local transport; Steam is `hlamp launch`".into(),
+                        )
                     }
                     other => return Err(format!("unknown transport {other}; say local")),
                 }
@@ -200,5 +341,71 @@ mod tests {
         assert!(p("host --map").is_err());
         assert!(p("host --frobnicate").is_err());
         assert!(p("join not-an-address").is_err());
+    }
+
+    fn l(line: &str) -> Result<LaunchArgs, String> {
+        let argv: Vec<String> = line.split_whitespace().map(String::from).collect();
+        parse_launch(&argv)
+    }
+
+    #[test]
+    fn launch_defaults_to_steam_and_vr() {
+        let a = l("--host").unwrap();
+        assert_eq!(a.plan.net, Net::Steam);
+        assert!(a.plan.vr && a.window && a.status_log.is_none());
+        assert_eq!(a.plan.port, crate::launcher::DEFAULT_PORT);
+        let a = l("--join abc-defg").unwrap();
+        assert_eq!(a.plan.role, LaunchRole::JoinCode("abc-defg".into()));
+        assert_eq!(
+            l("--join-invite").unwrap().plan.role,
+            LaunchRole::JoinInvite
+        );
+    }
+
+    #[test]
+    fn launch_check_options() {
+        let a = l(
+            "--host --transport local --listen 127.0.0.1:5001 --novr --quiet --no-window \
+                   --status-log s.log --secs 90 --map a1_intro_world --name host --vconport 29010 \
+                   --remove-addon --game-dir G --addon A",
+        )
+        .unwrap();
+        assert_eq!(
+            a.plan.role,
+            LaunchRole::Host {
+                listen: "127.0.0.1:5001".parse().unwrap()
+            }
+        );
+        assert_eq!(a.plan.net, Net::Local);
+        assert!(!a.plan.vr && !a.window && a.plan.remove_addon);
+        assert_eq!(a.plan.view, View::Quiet);
+        assert_eq!(a.status_log, Some(PathBuf::from("s.log")));
+        assert_eq!(a.plan.stop_after, Some(Duration::from_secs(90)));
+        assert_eq!(a.plan.map.as_deref(), Some("a1_intro_world"));
+        assert_eq!(a.plan.port, 29010);
+        assert_eq!(a.plan.game_dir, Some(PathBuf::from("G")));
+        assert_eq!(a.plan.addon_src, Some(PathBuf::from("A")));
+        let a = l("--join-addr 127.0.0.1:5001 --transport local").unwrap();
+        assert_eq!(
+            a.plan.role,
+            LaunchRole::JoinAddr("127.0.0.1:5001".parse().unwrap())
+        );
+    }
+
+    #[test]
+    fn launch_mistakes_are_refused() {
+        assert!(l("").is_err());
+        assert!(l("--host --join X").is_err());
+        assert!(
+            l("--join-addr 127.0.0.1:1").is_err(),
+            "addresses need local"
+        );
+        assert!(l("--join X --transport local").is_err(), "codes need Steam");
+        assert!(l("--join X --map m").is_err());
+        assert!(l("--host --map two;maps").is_err());
+        assert!(l("--host --quiet").is_err(), "quiet is for --novr");
+        assert!(l("--host --transport pigeon").is_err());
+        assert!(l("--host --secs soon").is_err());
+        assert!(l("--host --frobnicate").is_err());
     }
 }

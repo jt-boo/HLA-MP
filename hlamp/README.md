@@ -11,7 +11,7 @@ It is a cargo workspace. So far it has:
 | `bench` (`hlamp-bench`) | Measures what the game's console carries: commands per second, bursts, line length, arguments, lines printed per think, and the cost of moving props. See "Measuring the console" below. |
 | `net` (`hlamp-net`) | The players' session: the session protocol (hello with versions, slots for up to 16 players, poses, join and leave, map), the `Transport` trait the session talks to, a local transport over loopback sockets for many players on one PC, and the host that relays poses. No Steam code. See `net/README.md`. |
 | `steam` (`hlamp-steam`) | The session over Steam: a `Transport` over Steam Networking Messages (relays, no port forwarding), friends-only lobbies with the session version and host in their data, short join codes, Steam invites, and `hlamp-steam-try` to try it under a real account. The Steam parts are behind the cargo feature `steam`, so `cargo test` needs no Steam. See `steam/README.md`. |
-| `app` (`hlamp`) | The app players run (no window yet): it connects the local game's console to a session, sends this player's head and hands, draws everyone else as avatars, and makes a joining player's game load the host's map with the addon. See "Running the app" below. |
+| `app` (`hlamp`) | The app players run. Its launcher window hosts (a friends-only Steam lobby with a join code) or joins (by code or Steam invite), finds the game through Steam's library folders, installs or updates the addon, starts the game in VR with the console link and shows who is connected with their ping. Its core connects the local game's console to the session, sends this player's head and hands, draws everyone else as avatars, and makes a joining player's game load the host's map with the addon. See "The launcher" and "Running the app" below. |
 | `bot` (`hlamp-bot`) | Fake players: `hlamp-bot join` adds 1 to 15 bots to a session, each moving its head and hands in a scripted pattern (circle, wave, walk); `hlamp-bot check` starts one game, hosts for it with the app, adds bots up to 10 players and checks every avatar follows its bot; `hlamp-bot pair` starts two copies of the game, one hosting and one joining, and checks each draws the other player. See "Bots" below. |
 
 ## Setting up
@@ -262,13 +262,88 @@ each rate step sends, default 2). The last line is `DONE` or `FAIL`. The
 numbers and what they mean are in `docs/research/hla-modding.md`, "Console
 throughput".
 
+## The launcher (`hlamp`)
+
+Run `hlamp` with no arguments for the launcher window:
+
+- **Your name** (empty: your Steam name).
+- **Host a game**: starts Steam (as Half-Life: Alyx, App ID 546560, or
+  `HLAMP_STEAM_APP_ID`), waits for the relay network, makes a friends-only
+  lobby and shows its **join code** with a **Copy code** button and an
+  **Invite friends (Steam)** button (Steam's invite dialog: you pick who gets
+  an invite; it may not open, since our app has no Steam overlay).
+- **Join**: paste a join code, or **Wait for a Steam invite** (an invite you
+  accept in Steam while the launcher runs; whether invites reach the app is
+  checked at the m2 gate).
+- Then, either way: finds the game, installs or updates the addon in
+  `game/hlvr_addons/hlamp`, starts the game **in VR** with
+  `-console -vconsole -vconport 29000 -novid`, waits for its console, loads
+  the map with the addon (the host's `a1_intro_world` by default; a joining
+  player loads the host's map) and shows **Steam**, **Game**, **Session**,
+  the **players** (slot, name, ping to the host) and a log. **Leave** ends
+  the session; the game stays open.
+
+A game that is already running is used as it is (it needs `-vconsole
+-vconport 29000`), and its addon isn't replaced under it.
+
+**Finding the game.** Steam's folder comes from the registry
+(`HKCU\Software\Valve\Steam`, `SteamPath`); `steamapps/libraryfolders.vdf`
+lists the library folders and what each holds; the one with App ID 546560 is
+tried first, in the folder its `appmanifest_546560.acf` names, then the usual
+`steamapps/common/Half-Life Alyx` in every library and the default install
+folder. `--game-dir` overrides it.
+
+**The addon** comes from `addon/hlamp` next to `hlamp.exe` (the bundle
+players get), else from this repo. It is copied only when its files differ.
+
+**Builds.** Steam is behind the cargo feature `steam`, off by default so
+`cargo test` needs no Steam; players' builds use
+`cargo build --release -p hlamp --features steam` and need `steam_api64.dll`
+next to `hlamp.exe`. The window is the default feature `gui`: plain Win32
+controls through `windows-sys`, which builds with the GNU toolchain as it is
+(egui's current Windows crates need `dlltool.exe` on the PATH there).
+
+### `hlamp launch`: the same without clicking
+
+`hlamp launch` does what the buttons do, at once, in the window or with
+`--no-window` in the terminal, for checks:
+
+```
+hlamp launch --host [--map M]          host (Steam)
+hlamp launch --join ABC-DEFG           join by code (Steam)
+hlamp launch --join-invite             wait for an invite (Steam)
+hlamp launch --host --transport local [--listen 127.0.0.1:27100]
+hlamp launch --join-addr 127.0.0.1:27100 --transport local
+```
+
+Other options: `--name`, `--novr` (start the game without VR, quietly as the
+checks do: no window, sound or focus; `--show` to watch it), `--game-dir`,
+`--addon`, `--vconport N`, `--no-window`, `--status-log FILE` (every status
+line also goes to FILE), `--secs N` (stop after N seconds) and
+`--remove-addon` (take the addon out at the end). A `--novr` game is closed
+when the launch ends; a VR game is left running.
+
+The status log has one line per change: `steam: ...`, `game: ...`,
+`session: ...`, `players: 0 host (0 ms, you), 1 bot_1 (3 ms)` (written when
+someone comes or goes, or their ping is first measured), the app core's own
+lines (`app: ...`) and `finished: <why>`. A one-PC check with a bot:
+
+```
+hlamp launch --host --transport local --listen 127.0.0.1:27150 --novr --quiet \
+  --no-window --status-log status.log --secs 90 --vconport 29020 --remove-addon
+hlamp-bot join 127.0.0.1:27150 --count 1 --seconds 12   # once the log says "game: playing"
+```
+
+Pings: the host times every player's round trip once a second and shares the
+list (session protocol 2, `net/README.md`).
+
 ## Running the app (`hlamp`)
 
 `hlamp` bridges the local game and a session. One player hosts, the others
 join; each runs their own copy next to their own game (started with
 `-vconsole`, so the console link is open). For now players connect over the
-local transport (loopback sockets, for testing on one PC); Steam comes with
-the launcher (HM-19).
+local transport (loopback sockets, for testing on one PC); over Steam,
+players use the launcher above.
 
 ```
 cargo run --release -p hlamp -- host --map a1_intro_world --name alice

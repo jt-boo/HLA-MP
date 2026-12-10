@@ -118,6 +118,18 @@ pub enum GameState {
     Running(String),
 }
 
+/// One player in the session, as the launcher lists them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlayerRow {
+    pub slot: u8,
+    pub name: String,
+    /// This app's own player.
+    pub me: bool,
+    /// Round trip to the host in milliseconds, once measured (the host's
+    /// own is 0).
+    pub ping_ms: Option<u16>,
+}
+
 /// The session side: host or client.
 pub enum Session<T: Transport> {
     Host(Host<T>),
@@ -224,6 +236,61 @@ impl<T: Transport> App<T> {
             Session::Host(_) => Some(0),
             Session::Client(c) => c.slot(),
         }
+    }
+
+    /// Everyone in the session, this player included once it has a slot,
+    /// by slot, with their pings.
+    pub fn players(&self) -> Vec<PlayerRow> {
+        match &self.session {
+            Session::Host(h) => {
+                let pings = h.pings();
+                h.players()
+                    .into_iter()
+                    .map(|(slot, name, _)| PlayerRow {
+                        slot,
+                        name: name.to_string(),
+                        me: slot == 0,
+                        ping_ms: pings.get(&slot).copied(),
+                    })
+                    .collect()
+            }
+            Session::Client(c) => {
+                let mut rows: Vec<PlayerRow> = c
+                    .players()
+                    .iter()
+                    .map(|(slot, p)| PlayerRow {
+                        slot: *slot,
+                        name: p.name.clone(),
+                        me: false,
+                        ping_ms: c.pings().get(slot).copied(),
+                    })
+                    .collect();
+                if let Some(me) = c.slot() {
+                    rows.push(PlayerRow {
+                        slot: me,
+                        name: self.cfg.name.clone(),
+                        me: true,
+                        ping_ms: c.pings().get(&me).copied(),
+                    });
+                    rows.sort_by_key(|r| r.slot);
+                }
+                rows
+            }
+        }
+    }
+
+    /// Whether we are in the session: always for the host; for a client,
+    /// once the host welcomed it.
+    pub fn in_session(&self) -> bool {
+        match &self.session {
+            Session::Host(_) => true,
+            Session::Client(c) => c.is_connected() && c.slot().is_some(),
+        }
+    }
+
+    /// Why the session ended (refused, or the host is gone), once it has.
+    pub fn ended(&self) -> Option<&str> {
+        self.ended.as_deref()
     }
 
     /// The map the game should be in, if known.

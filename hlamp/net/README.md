@@ -82,16 +82,25 @@ UTF-8 (at most 255).
 | 6 | `Pose` | client to host, host to everyone else | slot u8, seq u32, hands u8 (bit 0 left, bit 1 right), head, then left and right if present |
 | 7 | `Map` | host to everyone | map string |
 | 8 | `Bye` | client to host | none |
+| 9 | `Ping` | host to each client, once a second | id u32 |
+| 10 | `Pong` | client to host, answering `Ping` | id u32 |
+| 11 | `Pings` | host to everyone, once a second | count u8, then count x (slot u8, round trip ms u16) |
 
 All are reliable except `Pose` (reliable only for the poses sent with a
-`Welcome`).
+`Welcome`), `Ping`, `Pong` and `Pings`.
+
+**Pings** (protocol 2, HM-19): about once a second the host sends every
+client a `Ping`, times the matching `Pong` (an older unanswered ping no longer
+counts), and sends everyone the round trips measured so far (the host itself
+as 0). `Host::pings()` and `Client::pings()` give them by slot, for the
+launcher's player list.
 
 A head or hand is 18 bytes: position as three f32 (game units), then pitch,
 yaw and roll as three u16 (degrees times 65536/360; read back in
 (-180, 180], about 0.0055 degrees a step). A pose with both hands is 61
 bytes; head only (no VR) is 25.
 
-`PROTOCOL` is 1. Change it whenever any message's encoding changes.
+`PROTOCOL` is 2 (2 added the pings). Change it whenever any message's encoding changes.
 
 ## The local transport
 

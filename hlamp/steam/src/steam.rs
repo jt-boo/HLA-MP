@@ -196,6 +196,21 @@ impl Steam {
         self.pump(Duration::from_millis(200));
     }
 
+    /// Opens Steam's overlay dialog for inviting friends to `lobby`. The
+    /// player picks who gets an invite; nothing is sent without that. Needs
+    /// the Steam overlay, which our own process may not have: then nothing
+    /// shows.
+    pub fn invite_dialog(&self, lobby: Lobby) {
+        self.client
+            .friends()
+            .activate_invite_dialog(LobbyId::from_raw(lobby.id));
+    }
+
+    /// The signed-in player's Steam name, as friends see it.
+    pub fn my_name(&self) -> String {
+        self.client.friends().name()
+    }
+
     /// How many are in a lobby.
     pub fn members(&self, lobby: Lobby) -> usize {
         self.client

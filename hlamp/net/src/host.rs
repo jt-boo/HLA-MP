@@ -10,12 +10,19 @@
 //! `Joined` for that slot reaches each player after its `Left`, and no
 //! player ever sees two people in one slot (KCOM could give two players one
 //! body).
+//!
+//! **Pings.** About once a second ([`PING_EVERY`]) the host sends each
+//! client a `Ping`, times its `Pong`, and sends everyone the list of round
+//! trips (`Pings`), so every player's window can show everyone's ping.
 
-use std::collections::HashMap;
-use std::time::Duration;
+use std::collections::{BTreeMap, HashMap};
+use std::time::{Duration, Instant};
 
 use crate::msg::{clip_name, hello_protocol, Message, Pose, MAX_PLAYERS, PROTOCOL};
 use crate::transport::{PeerId, Reliability, Transport, TransportEvent};
+
+/// How often the host times each client's round trip.
+pub const PING_EVERY: Duration = Duration::from_secs(1);
 
 /// What the host's app needs to know about.
 #[derive(Clone, Debug, PartialEq)]
@@ -58,6 +65,12 @@ pub struct Host<T: Transport> {
     /// so a stale pose from a slot's previous player is always older than
     /// any pose from its new one.
     relay_seq: [u32; MAX_PLAYERS],
+    /// Per slot, the last measured round trip in milliseconds.
+    pings: [Option<u16>; MAX_PLAYERS],
+    /// The ping each peer has not answered yet: its id and when it went.
+    ping_sent: HashMap<PeerId, (u32, Instant)>,
+    ping_id: u32,
+    next_ping: Instant,
 }
 
 /// Whether `new` comes after `old`, allowing for wrap-around.
@@ -82,6 +95,10 @@ impl<T: Transport> Host<T> {
             slots,
             peers: HashMap::new(),
             relay_seq: [0; MAX_PLAYERS],
+            pings: [None; MAX_PLAYERS],
+            ping_sent: HashMap::new(),
+            ping_id: 0,
+            next_ping: Instant::now(),
         }
     }
 
@@ -100,6 +117,20 @@ impl<T: Transport> Host<T> {
             .enumerate()
             .filter_map(|(i, s)| s.as_ref().map(|s| (i as u8, s.name.as_str(), s.pose)))
             .collect()
+    }
+
+    /// Each client's last measured round trip to the host, in milliseconds,
+    /// by slot (the host's own slot 0 is 0). Clients not timed yet are left
+    /// out.
+    pub fn pings(&self) -> BTreeMap<u8, u16> {
+        let mut out: BTreeMap<u8, u16> = self
+            .pings
+            .iter()
+            .enumerate()
+            .filter_map(|(i, p)| p.map(|p| (i as u8, p)))
+            .collect();
+        out.insert(0, 0);
+        out
     }
 
     /// The slot a connected peer has, if it was accepted.
@@ -146,7 +177,30 @@ impl<T: Transport> Host<T> {
                 TransportEvent::Disconnected(peer) => self.leave(peer, &mut out),
             }
         }
+        self.ping_round(Instant::now());
         out
+    }
+
+    /// Once every [`PING_EVERY`]: tells everyone the round trips measured so
+    /// far and pings every client again.
+    fn ping_round(&mut self, now: Instant) {
+        if now < self.next_ping {
+            return;
+        }
+        self.next_ping = now + PING_EVERY;
+        if self.peers.is_empty() {
+            return;
+        }
+        let list: Vec<(u8, u16)> = self.pings().into_iter().collect();
+        self.broadcast(None, &Message::Pings { list }, Reliability::Unreliable);
+        self.ping_id = self.ping_id.wrapping_add(1);
+        let ping = Message::Ping { id: self.ping_id }.encode();
+        let peers: Vec<PeerId> = self.peers.keys().copied().collect();
+        for p in peers {
+            // An unanswered older ping is dropped: its pong no longer counts.
+            self.ping_sent.insert(p, (self.ping_id, now));
+            let _ = self.transport.send(p, &ping, Reliability::Unreliable);
+        }
     }
 
     fn send(&mut self, peer: PeerId, msg: &Message, how: Reliability) {
@@ -215,6 +269,15 @@ impl<T: Transport> Host<T> {
                 });
             }
             Ok(Message::Bye) => self.leave(peer, out),
+            Ok(Message::Pong { id }) => {
+                if let Some((want, sent)) = self.ping_sent.get(&peer).copied() {
+                    if want == id {
+                        let ms = sent.elapsed().as_millis().min(u16::MAX as u128) as u16;
+                        self.pings[slot as usize] = Some(ms);
+                        self.ping_sent.remove(&peer);
+                    }
+                }
+            }
             // Anything else from an accepted client is ignored: clients only
             // send poses and bye.
             Ok(_) | Err(_) => {}
@@ -309,6 +372,8 @@ impl<T: Transport> Host<T> {
         // The leave goes to every remaining player before the slot is free.
         self.broadcast(None, &Message::Left { slot }, Reliability::Reliable);
         self.slots[slot as usize] = None;
+        self.pings[slot as usize] = None;
+        self.ping_sent.remove(&peer);
         self.transport.disconnect(peer);
         out.push(HostEvent::Left { slot });
     }

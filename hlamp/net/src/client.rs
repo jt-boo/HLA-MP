@@ -57,6 +57,7 @@ pub struct Client<T: Transport> {
     players: BTreeMap<u8, Player>,
     seq: u32,
     connected: bool,
+    pings: BTreeMap<u8, u16>,
 }
 
 impl<T: Transport> Client<T> {
@@ -72,6 +73,7 @@ impl<T: Transport> Client<T> {
             players: BTreeMap::new(),
             seq: 0,
             connected: false,
+            pings: BTreeMap::new(),
         }
     }
 
@@ -92,6 +94,12 @@ impl<T: Transport> Client<T> {
     /// Everyone else in the session, by slot (the host is slot 0).
     pub fn players(&self) -> &BTreeMap<u8, Player> {
         &self.players
+    }
+
+    /// Everyone's round trip to the host in milliseconds, by slot, as the
+    /// host last reported it (about once a second; the host's slot 0 is 0).
+    pub fn pings(&self) -> &BTreeMap<u8, u16> {
+        &self.pings
     }
 
     pub fn is_connected(&self) -> bool {
@@ -196,7 +204,15 @@ impl<T: Transport> Client<T> {
                 self.map = Some(name.clone());
                 out.push(ClientEvent::Map(name));
             }
-            Message::Hello { .. } | Message::Bye => {}
+            Message::Ping { id } => {
+                let _ = self.transport.send(
+                    HOST_PEER,
+                    &Message::Pong { id }.encode(),
+                    Reliability::Unreliable,
+                );
+            }
+            Message::Pings { list } => self.pings = list.into_iter().collect(),
+            Message::Hello { .. } | Message::Bye | Message::Pong { .. } => {}
         }
     }
 

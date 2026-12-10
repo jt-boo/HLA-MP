@@ -8,7 +8,7 @@ use std::fmt;
 
 /// Session protocol version. A host refuses a hello carrying any other one.
 /// Bump it whenever the encoding of any message changes.
-pub const PROTOCOL: u16 = 1;
+pub const PROTOCOL: u16 = 2;
 
 /// Slots 0..MAX_PLAYERS. Slot 0 is always the host's own player.
 pub const MAX_PLAYERS: usize = 16;
@@ -24,6 +24,9 @@ const T_LEFT: u8 = 5;
 const T_POSE: u8 = 6;
 const T_MAP: u8 = 7;
 const T_BYE: u8 = 8;
+const T_PING: u8 = 9;
+const T_PONG: u8 = 10;
+const T_PINGS: u8 = 11;
 
 /// A position (game units) and angles (degrees: pitch, yaw, roll).
 ///
@@ -93,6 +96,14 @@ pub enum Message {
     Map { name: String },
     /// Client to host: leaving on purpose.
     Bye,
+    /// Host to a client, about once a second: answer with `Pong` and the
+    /// same `id`, so the host can time the round trip.
+    Ping { id: u32 },
+    /// Client to host: the answer to `Ping`.
+    Pong { id: u32 },
+    /// Host to everyone: each player's round trip to the host in
+    /// milliseconds (slot, ms), the host's own slot 0 included as 0.
+    Pings { list: Vec<(u8, u16)> },
 }
 
 /// Why bytes couldn't be read as a message.
@@ -283,6 +294,23 @@ impl Message {
                 w.str(name);
             }
             Message::Bye => w.u8(T_BYE),
+            Message::Ping { id } => {
+                w.u8(T_PING);
+                w.u32(*id);
+            }
+            Message::Pong { id } => {
+                w.u8(T_PONG);
+                w.u32(*id);
+            }
+            Message::Pings { list } => {
+                w.u8(T_PINGS);
+                let list = &list[..list.len().min(255)];
+                w.u8(list.len() as u8);
+                for (s, ms) in list {
+                    w.u8(*s);
+                    w.u16(*ms);
+                }
+            }
         }
         w.0
     }
@@ -339,6 +367,16 @@ impl Message {
             }
             T_MAP => Message::Map { name: r.str()? },
             T_BYE => Message::Bye,
+            T_PING => Message::Ping { id: r.u32()? },
+            T_PONG => Message::Pong { id: r.u32()? },
+            T_PINGS => {
+                let n = r.u8()? as usize;
+                let mut list = Vec::with_capacity(n);
+                for _ in 0..n {
+                    list.push((r.u8()?, r.u16()?));
+                }
+                Message::Pings { list }
+            }
             t => return Err(DecodeError::UnknownTag(t)),
         };
         if !r.0.is_empty() {
@@ -398,6 +436,11 @@ mod tests {
                 name: "a2_quarantine_entrance".into(),
             },
             Message::Bye,
+            Message::Ping { id: 0xdead_beef },
+            Message::Pong { id: 7 },
+            Message::Pings {
+                list: vec![(0, 0), (3, 45), (15, 65535)],
+            },
         ];
         for m in msgs {
             assert_eq!(Message::decode(&m.encode()).unwrap(), m);

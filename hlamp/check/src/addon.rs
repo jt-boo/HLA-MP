@@ -58,7 +58,7 @@ pub fn install_shared(src: &Path, addons_dir: &Path) -> io::Result<Installed> {
 /// Whether `dest` holds exactly the files of `src`, byte for byte. Folders
 /// alone don't count: the game makes empty ones (`maps/graphs`) in a loaded
 /// addon.
-fn same_files(src: &Path, dest: &Path) -> io::Result<bool> {
+pub fn same_files(src: &Path, dest: &Path) -> io::Result<bool> {
     let (a, b) = (files_under(src)?, files_under(dest)?);
     if a.keys().ne(b.keys()) {
         return Ok(false);
@@ -262,11 +262,18 @@ mod tests {
 
         let err = install_shared(&src, &addons).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
-        assert_eq!(fs::read_to_string(&lua).unwrap(), "print('other')", "left as it was");
+        assert_eq!(
+            fs::read_to_string(&lua).unwrap(),
+            "print('other')",
+            "left as it was"
+        );
 
         fs::write(addons.join(NAME).join("extra.lua"), "").unwrap();
         fs::write(&lua, "print('hi')").unwrap();
-        assert!(install_shared(&src, &addons).is_err(), "an extra file differs too");
+        assert!(
+            install_shared(&src, &addons).is_err(),
+            "an extra file differs too"
+        );
         fs::remove_dir_all(root).unwrap();
     }
 

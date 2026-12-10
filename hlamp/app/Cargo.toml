@@ -13,10 +13,31 @@ name = "hlamp_app"
 name = "hlamp"
 path = "src/main.rs"
 
+[features]
+# gui: the launcher window (plain Win32 controls through windows-sys). On by
+# default; Windows only.
+# steam: connect through Steam (needs steam_api64.dll next to hlamp.exe at
+# run time), off by default so `cargo test` runs without Steam. Players' builds
+# use `--features steam`.
+default = ["gui"]
+gui = ["dep:windows-sys"]
+steam = ["hlamp-steam/steam"]
+
 [dependencies]
 vconsole = { path = "../vconsole" }
 hlamp-net = { path = "../net" }
 hlamp-check = { path = "../check" }
+hlamp-steam = { path = "../steam" }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", optional = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [dev-dependencies]
 fake-console = { path = "../fake-console" }

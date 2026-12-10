@@ -369,3 +369,32 @@ fn a_newcomer_gets_the_latest_poses_at_once() {
                 .all(|pl| pl.pose.is_some_and(|p| p.head.pos[1] == 5.0))
     });
 }
+
+#[test]
+fn every_player_learns_everyone_s_ping() {
+    let mut sim = Sim::new();
+    sim.join("a", ADDON);
+    sim.join("b", ADDON);
+    sim.until("both in", |s| s.live().count() == 2 && s.settled());
+    // The first ping round goes out at once; its answers are reported in the
+    // next round, about a second later.
+    sim.until("pings measured and shared", |s| {
+        let slots: BTreeSet<u8> = s.live().filter_map(|b| b.c.slot()).collect();
+        let host_has = slots.iter().all(|x| s.host.pings().contains_key(x));
+        let all_told = s.live().all(|b| {
+            slots
+                .iter()
+                .chain([&0])
+                .all(|x| b.c.pings().contains_key(x))
+        });
+        host_has && all_told
+    });
+    for (slot, ms) in sim.host.pings() {
+        assert!(ms < 1000, "slot {slot}: {ms} ms on loopback");
+    }
+    assert_eq!(sim.host.pings()[&0], 0);
+    // A player who leaves drops out of the host's list.
+    let gone = sim.bots[0].c.slot().unwrap();
+    sim.bots[0].c.leave();
+    sim.until("a gone", |s| !s.host.pings().contains_key(&gone));
+}
