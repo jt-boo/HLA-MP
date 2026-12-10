@@ -29,7 +29,7 @@ use hlamp_app::{App, GameState};
 use hlamp_check::check::{self, Failure, AVATAR_FAIL_ON};
 use hlamp_check::protocol::{self, Avatar, LocalPose};
 use hlamp_net::local::{LocalClient, LocalHost};
-use hlamp_net::Pose;
+use hlamp_net::{Conditions, Pose};
 
 use crate::bot::Bot;
 use crate::pattern::distance;
@@ -65,6 +65,9 @@ pub struct Options {
     /// second until its models have loaded (HM-22), as a real client adds
     /// every avatar right after the addon starts.
     pub join_after: Duration,
+    /// Network conditions for the bots' end of each connection (the app's
+    /// end is set where its transport is made): `--net bad`.
+    pub net: Conditions,
 }
 
 impl Default for Options {
@@ -75,6 +78,7 @@ impl Default for Options {
             load: Duration::from_secs(300),
             reply: Duration::from_secs(15),
             join_after: Duration::ZERO,
+            net: Conditions::none(),
         }
     }
 }
@@ -133,6 +137,7 @@ struct Rig<'a> {
     progress: &'a mut dyn FnMut(&str),
     alive: &'a mut dyn FnMut() -> bool,
     next_name: usize,
+    net: Conditions,
 }
 
 impl Rig<'_> {
@@ -243,7 +248,7 @@ impl Rig<'_> {
         for _ in 0..count {
             self.next_name += 1;
             let name = format!("bot_{}", self.next_name);
-            let t = LocalClient::connect(self.host)
+            let t = LocalClient::connect_with(self.host, self.net.for_end(self.next_name as u64))
                 .map_err(|e| fail("bots join", format!("{name} can't reach the app: {e}")))?;
             self.bots.push(Bot::new(t, &name, None));
         }
@@ -282,6 +287,7 @@ pub fn run(
         progress,
         alive,
         next_name: 0,
+        net: opts.net,
     };
 
     // The app loads the map with the addon.

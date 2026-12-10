@@ -11,6 +11,7 @@ use hlamp_app::{App, Config};
 use hlamp_bot::pair::{self, Options, Report};
 use hlamp_check::check::Failure;
 use hlamp_net::local::{LocalClient, LocalHost};
+use hlamp_net::Conditions;
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -24,7 +25,8 @@ fn config(game: &FakeGame, name: &str) -> Config {
 fn run_pair(stuck_client: bool, opts: Options) -> (Result<Report, Failure>, Vec<String>) {
     let host_game = FakeGame::start();
     let client_game = FakeGame::start_with(stuck_client);
-    let transport = LocalHost::bind("127.0.0.1:0").unwrap();
+    let net = opts.net;
+    let transport = LocalHost::bind_with("127.0.0.1:0", net.for_end(0)).unwrap();
     let host_addr = transport.local_addr();
     let mut cfg = config(&host_game, "host");
     cfg.map = Some("a1_intro_world".into());
@@ -33,7 +35,7 @@ fn run_pair(stuck_client: bool, opts: Options) -> (Result<Report, Failure>, Vec<
     let mut started = 0;
     let mut start_client = || {
         started += 1;
-        let t = LocalClient::connect(host_addr).map_err(|e| e.to_string())?;
+        let t = LocalClient::connect_with(host_addr, net.for_end(1)).map_err(|e| e.to_string())?;
         Ok(App::join(
             t,
             config(&client_game, "client"),
@@ -87,6 +89,24 @@ fn two_games_see_each_other_move_and_the_bots() {
     ] {
         assert!(log.contains(want), "missing {want:?} in\n{log}");
     }
+}
+
+/// The same run with both ends of every connection on a bad network
+/// (`--net bad`): late, lost, reordered and duplicated poses.
+#[test]
+fn two_games_see_each_other_on_a_bad_network() {
+    let (r, lines) = run_pair(
+        false,
+        Options {
+            net: Conditions::bad(39),
+            ..fast()
+        },
+    );
+    let report = r.unwrap_or_else(|f| panic!("{f}\n{}", lines.join("\n")));
+    assert_eq!(report.moves, 4);
+    assert_eq!(report.bots, 2);
+    assert!(report.worst_player < 0.05, "{}", report.describe());
+    assert!(report.worst_bot < 0.5, "{}", report.describe());
 }
 
 #[test]

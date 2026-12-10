@@ -12,7 +12,7 @@ use hlamp_bot::pattern::{center_for, distance};
 use hlamp_bot::scenario::{self, best_match, Options};
 use hlamp_bot::{connect_local, Pattern};
 use hlamp_net::local::LocalHost;
-use hlamp_net::{Host, HostEvent, Pose, Transform};
+use hlamp_net::{Conditions, Host, HostEvent, Pose, Transform};
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -116,8 +116,19 @@ fn a_frozen_bot_keeps_its_pose_and_moves_on_from_it() {
 
 #[test]
 fn the_check_passes_against_a_fake_game() {
+    check_against_a_fake_game(Conditions::none());
+}
+
+/// The same check with both ends of every connection on a bad network
+/// (`--net bad`): late, lost, reordered and duplicated poses.
+#[test]
+fn the_check_passes_against_a_fake_game_on_a_bad_network() {
+    check_against_a_fake_game(Conditions::bad(39));
+}
+
+fn check_against_a_fake_game(net: Conditions) {
     let game = FakeGame::start();
-    let transport = LocalHost::bind("127.0.0.1:0").unwrap();
+    let transport = LocalHost::bind_with("127.0.0.1:0", net.for_end(0)).unwrap();
     let host = transport.local_addr();
     let mut cfg = Config::new(game.fake.addr(), "host");
     cfg.console.retry_delay = Duration::from_millis(50);
@@ -129,6 +140,7 @@ fn the_check_passes_against_a_fake_game() {
         load: WAIT,
         reply: Duration::from_secs(5),
         join_after: Duration::ZERO,
+        net,
         ..Options::default()
     };
     let mut lines = Vec::new();

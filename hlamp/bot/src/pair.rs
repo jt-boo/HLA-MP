@@ -36,7 +36,7 @@ use hlamp_app::{App, ConsoleStats, ConsoleTap, GameState};
 use hlamp_check::check::{self, Failure, AVATAR_FAIL_ON};
 use hlamp_check::protocol::{self, Avatar, LocalPose};
 use hlamp_net::local::{LocalClient, LocalHost};
-use hlamp_net::Transport;
+use hlamp_net::{Conditions, Transport};
 
 use crate::bot::Bot;
 use crate::scenario::{best_match, FOLLOW_TOLERANCE, FOLLOW_WINDOW};
@@ -79,6 +79,9 @@ pub struct Options {
     /// The command that moves a player, followed by ` X Y Z`. `setpos` is
     /// a cheat: without `sv_cheats 1` the game ignores it without a word.
     pub setpos: String,
+    /// Network conditions for the bots' end of each connection (the apps'
+    /// ends are set where their transports are made): `--net bad`.
+    pub net: Conditions,
 }
 
 impl Default for Options {
@@ -92,6 +95,7 @@ impl Default for Options {
             reply: Duration::from_secs(15),
             join_after: Duration::from_secs(2),
             setpos: "sv_cheats 1;setpos".into(),
+            net: Conditions::none(),
         }
     }
 }
@@ -703,7 +707,7 @@ pub fn run<'a>(
     if opts.bots > 0 {
         for k in 1..=opts.bots {
             let name = format!("bot_{k}");
-            let t = LocalClient::connect(rig.host_addr)
+            let t = LocalClient::connect_with(rig.host_addr, opts.net.for_end(10 + k as u64))
                 .map_err(|e| fail("bots join", format!("{name} can't reach the host: {e}")))?;
             rig.bots.push(Bot::new(t, &name, None));
         }

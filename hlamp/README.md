@@ -488,7 +488,7 @@ then for each stage (default `--bots 1,9`: 2 players, then 10):
 At the end the bots leave and the dump must be empty. It prints PASS or
 FAIL with each stage's numbers; exit code 0, 1, or 2 for a setup problem.
 Other options: `--map`, `--game-dir`, `--addon`, `--port`, `--attach`,
-`--keep-addon`, and `--join-after S` (wait S seconds after the addon starts
+`--keep-addon`, `--net NET` (see below), and `--join-after S` (wait S seconds after the addon starts
 before the first bots join, default 0: the addon holds avatars added in its
 first second until its models have loaded, HM-22).
 
@@ -535,7 +535,25 @@ Both games are then closed, the addon taken out, and the tool checks that no
 copy of the game is left and the addon folder is gone. It prints PASS or
 FAIL; exit code 0, 1, or 2 for a setup problem. Other options: `--moves N`
 (default 3), `--map`, `--game-dir`, `--addon`, `--port N` (the host's; the
-client's is N+1), `--show`, `--quiet`, `--keep-addon`.
+client's is N+1), `--show`, `--quiet`, `--keep-addon`, `--net NET`.
+
+**A bad network (`--net`).** Both checks run over a perfect loopback by
+default. `--net bad` runs the session over a simulated poor connection
+instead: every packet 80 ms late, give or take 30, and 5% of the unreliable
+ones (poses) lost, 5% reordered and 2% duplicated; reliable ones are only
+late. `--net good` is 30 ms +/- 5 with 0.5% loss, and settings can be given
+one by one: `--net latency=150,loss=10` or `--net bad,dup=0` (ms and percent).
+The run prints the full setting with its seed (`network: --net
+latency=80,...,seed=76840`); passing that back replays the same losses and
+delays. Each end of each connection (the host app, the client app, every bot)
+gets its own share, so both directions are affected. See `net/README.md`,
+"Network conditions". World checks (HM-29 on) are run under `--net bad` too.
+
+What it measured (HM-39, debug build, one quiet run each): `pair --net bad`
+passed, each game drawing the other within 0.00 units after 4 moves and the
+bots within 0.14 units of their patterns, none dropped; `check --net bad`
+passed, avatars following within 0.20 units (2 players) and 0.19 (10
+players), every bot getting at least 81 poses from each other player.
 
 What it measured (HM-18, release build, about 56 seconds a run, one run
 quiet and one in watch mode): each game drew the other player within 0.00
@@ -549,7 +567,7 @@ PASS: two games: each drew the other player within 0.00 units after 4 moves (eac
 `cargo test -p hlamp-bot` covers the patterns, bots in a session (poses,
 the host player's pose, freezing), and both checks against fake games
 (`bot/tests/common`: a fake console that plays the addon and takes
-`setpos`).
+`setpos`), each also on a bad network (`Conditions::bad`).
 
 ## License
 

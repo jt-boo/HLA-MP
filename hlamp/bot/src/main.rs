@@ -15,6 +15,7 @@ use hlamp_bot::{connect_local, Pattern};
 use hlamp_check::view::{self, Copy, Mode, View};
 use hlamp_check::{addon, game, protocol};
 use hlamp_net::local::{LocalClient, LocalHost};
+use hlamp_net::Conditions;
 
 const USAGE: &str = "\
 usage: hlamp-bot join [ADDR] [options]
@@ -49,6 +50,8 @@ player's pose, prints the console command rate, then PASS or FAIL. Exit code 0 o
   --attach         use a game that is already running with -vconsole
                    (on --port) instead of starting one; it is left running
   --keep-addon     leave the addon in the game's addon folder afterwards
+  --net NET        run the session over a simulated network instead of a
+                   perfect one (see NET below)
 
 hlamp-bot pair: starts two copies of the game in the remembered mode (in
 watch mode side by side, sound from the first only; the second once the
@@ -70,6 +73,14 @@ problem. Both games are closed and the addon taken out afterwards.
   --show           show both games' windows side by side for this run
   --quiet          keep both games hidden for this run
   --keep-addon     leave the addon in the game's addon folder afterwards
+  --net NET        run the session over a simulated network (see NET below)
+
+NET: off (the default), good (30 ms +/- 5, 0.5% loss), bad (80 ms +/- 30 one
+way, 5% of unreliable packets lost, 5% reordered, 2% duplicated; reliable ones
+only late), or settings such as latency=80,jitter=30,loss=5,reorder=5,dup=2
+(ms and percent), after a preset or alone. Each end of each connection gets
+its own share of the conditions. Add seed=N to replay a run: the run prints
+the full setting, seed included.
 ";
 
 fn main() -> ExitCode {
@@ -266,6 +277,7 @@ fn check(argv: &[String]) -> ExitCode {
                 }
                 "--attach" => attach = true,
                 "--keep-addon" => keep_addon = true,
+                "--net" => opts.net = Conditions::parse(&value("--net")?)?,
                 a => return Err(format!("unknown option {a}")),
             }
             Ok(())
@@ -316,7 +328,10 @@ fn check(argv: &[String]) -> ExitCode {
         }
     }
 
-    let transport = match LocalHost::bind("127.0.0.1:0") {
+    if !opts.net.is_none() {
+        say(&format!("network: --net {}", opts.net));
+    }
+    let transport = match LocalHost::bind_with("127.0.0.1:0", opts.net.for_end(0)) {
         Ok(t) => t,
         Err(e) => {
             println!("FAIL: setup: could not open the session: {e}");
@@ -421,6 +436,7 @@ fn pair(argv: &[String]) -> ExitCode {
                         .ok_or("--port needs a number")?
                 }
                 "--keep-addon" => keep_addon = true,
+                "--net" => opts.net = Conditions::parse(&value("--net")?)?,
                 a => return Err(format!("unknown option {a}")),
             }
             Ok(())
@@ -476,7 +492,10 @@ fn pair(argv: &[String]) -> ExitCode {
         }
     }
 
-    let transport = match LocalHost::bind("127.0.0.1:0") {
+    if !opts.net.is_none() {
+        say(&format!("network: --net {}", opts.net));
+    }
+    let transport = match LocalHost::bind_with("127.0.0.1:0", opts.net.for_end(0)) {
         Ok(t) => t,
         Err(e) => {
             println!("FAIL: setup: could not open the session: {e}");
@@ -503,6 +522,7 @@ fn pair(argv: &[String]) -> ExitCode {
     let first_pid = games[0].id().unwrap_or(0);
     let second: RefCell<Option<game::Game>> = RefCell::new(None);
     let client_port = port + 1;
+    let client_net = opts.net.for_end(1);
     let mut start_client = || -> Result<App<LocalClient>, String> {
         game::close_instance_lock(first_pid, Duration::from_secs(60))
             .map_err(|e| format!("could not let a second copy start: {e}"))?;
@@ -516,7 +536,7 @@ fn pair(argv: &[String]) -> ExitCode {
             g.id().unwrap_or(0)
         ));
         *second.borrow_mut() = Some(g);
-        let t = LocalClient::connect(host_addr)
+        let t = LocalClient::connect_with(host_addr, client_net)
             .map_err(|e| format!("the client can't reach the host: {e}"))?;
         let cfg = Config::new(SocketAddr::from(([127, 0, 0, 1], client_port)), "client");
         Ok(App::join(t, cfg, log("client app")))

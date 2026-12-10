@@ -4,7 +4,9 @@
 //! - [`msg`]: the session messages and their compact binary form.
 //! - [`transport`]: the [`Transport`] trait the session talks to, and
 //!   [`local`], an implementation over plain loopback TCP sockets so many
-//!   players can run on one PC (the Steam transport is a separate crate).
+//!   players can run on one PC (the Steam transport is a separate crate),
+//!   optionally under [`conditions`]: latency, jitter, loss, reordering and
+//!   duplication like a real network's.
 //! - [`host`]: the host side. It hands out slots, refuses version
 //!   mismatches, keeps the latest pose of every player and relays it to
 //!   everyone else.
@@ -14,12 +16,14 @@
 //! The protocol is described in `net/README.md`.
 
 pub mod client;
+pub mod conditions;
 pub mod host;
 pub mod local;
 pub mod msg;
 pub mod transport;
 
 pub use client::{Client, ClientEvent, Player};
+pub use conditions::Conditions;
 pub use host::{Host, HostEvent};
 pub use msg::{DecodeError, Hand, Message, Pose, Transform, MAX_PLAYERS, PROTOCOL};
 pub use transport::{PeerId, Reliability, Transport, TransportEvent, HOST_PEER};

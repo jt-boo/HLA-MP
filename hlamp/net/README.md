@@ -11,6 +11,7 @@ and over plain loopback sockets for tests on one PC (see
 | `msg` | The messages below and their binary form. |
 | `transport` | The `Transport` trait: send a packet to a peer (reliable or unreliable), poll for events (connected, packet, disconnected), disconnect a peer. |
 | `local` | `LocalHost` and `LocalClient`: a `Transport` over loopback TCP, for any number of players on one PC. |
+| `conditions` | `Conditions` and the `Shaper`: optional latency, jitter, loss, reordering and duplication for the local transport, seeded. |
 | `host` | `Host`: accepts players, hands out slots, keeps everyone's latest pose and relays it to everyone else. |
 | `client` | `Client`: says hello, then keeps the player list and each player's latest pose. |
 
@@ -105,9 +106,35 @@ bytes; head only (no VR) is 25.
 ## The local transport
 
 Loopback TCP: each packet is framed as a u32 little-endian length and the
-bytes, at most 64 KiB. `LocalHost::bind("127.0.0.1:0")` picks a free port
-(`local_addr()`); `LocalClient::connect(addr)` joins it, and the host is peer
-`HOST_PEER` (0) on the client. Unreliable packets travel the same way and are
+bytes, at most 64 KiB; the length's top bit marks an unreliable packet.
+`LocalHost::bind("127.0.0.1:0")` picks a free port (`local_addr()`);
+`LocalClient::connect(addr)` joins it, and the host is peer `HOST_PEER` (0)
+on the client. By default unreliable packets travel the same way and are
 never dropped, which a transport may do. Disconnecting a peer closes only the
 sending side first, so packets already sent (such as a `Refused`) still
 arrive.
+
+### Network conditions (HM-39)
+
+A perfect loopback hides what Steam's relays do, so `LocalHost::bind_with`
+and `LocalClient::connect_with` take `Conditions`: each end holds what it
+receives and lets it out the way a poor network would.
+
+- Every packet waits `latency`, plus or minus up to `jitter`.
+- An unreliable packet may be lost (`loss`), held back 2 x jitter (at least
+  40 ms) so later ones overtake it (`reorder`), or arrive twice
+  (`duplicate`).
+- A reliable packet is only ever late: never lost or duplicated, and never
+  ahead of an earlier reliable packet from the same peer.
+- A peer's disconnect comes after everything it sent.
+
+Each peer's choices come from its own generator seeded from `seed`, so the
+same seed and the same packets give the same losses and delays.
+`Conditions::for_end(n)` gives each end of a run (the host, the client app,
+each bot) a seed of its own from the run's seed. `Conditions::parse` reads
+the command-line form: `off`, `good` (30 ms +/- 5, 0.5% loss), `bad` (80 ms
++/- 30 one way, 5% loss, 5% reordered, 2% duplicated), or
+`latency=80,jitter=30,loss=5,reorder=5,dup=2,seed=7` (ms and percent), after
+a preset or alone; without `seed=` one is picked and printed. `net_stats()`
+on either end counts what it did. `hlamp-bot check` and `pair` take it as
+`--net`.
