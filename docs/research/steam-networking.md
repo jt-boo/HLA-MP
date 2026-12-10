@@ -56,8 +56,10 @@ Same tags as `docs/research/hla-modding.md`:
   process while the game runs (launchers do this), and the game itself ships an
   SDR-capable networking library. But it has side effects (status, playtime,
   "game already running", friends' "Join game" launching HLA itself) and it is
-  Valve's app, used without Valve's say. It needs HM-7's probe and the user's
-  decision. [game, docs, untested]
+  Valve's app, used without Valve's say. **HM-7's probe: it works.** Init,
+  the relay network and a private lobby all worked from our own process with
+  the game closed, running, or started afterwards, and the game kept working.
+  See "Probe results (HM-7)". [tested]
 - **Fallbacks, best first:** Source SDK Base 2013 Multiplayer (243750, free,
   the App ID Source mods use), then Spacewar (480, Valve's shared test app).
   A third option, our own App ID through Steam Direct, is noted for later.
@@ -197,9 +199,10 @@ Same tags as `docs/research/hla-modding.md`:
 
 - Repository `Noxime/steamworks-rs`, crates `steamworks` (safe wrapper) and
   `steamworks-sys` (bindgen bindings). Licence: **MIT OR Apache-2.0** for the
-  Rust code. Last version known to this session: **0.11.x**, built against
-  Steamworks SDK **1.58** (re-check on crates.io: a newer release with a newer
-  SDK is likely by now).
+  Rust code. HM-7 used **`steamworks` 0.13.1 / `steamworks-sys` 0.13.0**
+  from crates.io (needs Rust 1.80 or newer). It builds and links with the
+  GNU toolchain (`x86_64-pc-windows-gnu`) against the `steam_api64.lib` the
+  crate bundles; no MSVC and no Steamworks login needed. [tested]
 - Covers what we need: `Client::init()` / `init_app(AppId)`,
   `run_callbacks()`, `matchmaking()` (create/join lobby, lobby data, lobby
   list), `friends()` (rich presence, overlay invite dialog, callbacks for
@@ -265,9 +268,11 @@ not a problem there. [docs]
 
 - Steam does allow several processes on one App ID: launchers that init the
   Steam API and then start the real game are common, and both stay attached.
-  So a Rust app calling `init_app(546560)` while `hlvr.exe` runs very likely
-  succeeds.
-- Expected side effects, all to be measured by HM-7:
+  A Rust app calling `init_app(546560)` while `hlvr.exe` runs **does**
+  succeed, and so does starting `hlvr.exe` while the Rust app is attached
+  (HM-7, below). [tested]
+- Expected side effects (the ones HM-7 could not measure without a second
+  account or watching the Steam window are still open):
   - **Status and playtime**: Steam shows "Playing Half-Life: Alyx" and counts
     playtime while *any* attached process runs. Our app running alone (before
     the game starts, or after it closes) would count as HLA playtime and show
@@ -335,16 +340,131 @@ not a problem there. [docs]
 
 ### Recommendation (for the user to decide)
 
-Build against a configurable App ID (a setting, default 480 while
-developing). After HM-7's probe: use 546560 if it works and the user accepts
-the side effects and the grey area; otherwise 243750; keep 480 for tests.
+Build against a configurable App ID (a setting). HM-7's probe showed 546560
+works, so it is the default; 480 stays for tests, and 243750 is the fallback
+only if the side effects or the grey area become a problem (the user decides
+that).
 Whatever is chosen, players start the HLA-MP app first, and our app (not
 Steam's "Join game" launch) opens the game.
 
-## What we still need to test (for HM-7)
+## Probe results (HM-7)
 
-Every item needs the user's go-ahead first, because it initialises the Steam
-API under their account (P-1 decision). Items marked "two accounts" need a
+`hlamp/steam-probe` (`hlamp-steam-probe`) is a small Rust program that starts
+the Steam API as **546560 only** (no other App ID was tried), polls
+`GetRelayNetworkStatus` after `InitRelayNetworkAccess()` until it is
+"current" (or fails, 30 s limit), creates a **private** lobby for 2 (nobody
+invited, never listed), sets and reads back `hlamp=probe`, and leaves it. With
+`--game` it first starts the game the way `hlamp-check` does (`-novr
+-vconsole`) and, before and after each step, checks the game process is
+alive and answers `echo` over VConsole. With `--game-after` it attaches to
+Steam first and then starts the game. See `hlamp/README.md` for how to run it.
+
+It ran on 2026-12-10 on the tester's PC (Windows 11, Steam running and signed
+in, game build id 26446291), with the game window shown (`--show`) so the
+run could be watched. All three cases passed. `<steamid>` below replaces the
+account's Steam ID, which the Steam API itself prints on init. [tested]
+
+### Game closed
+
+```
+probe: mode: Alone
+probe: steam: starting the Steam API as App ID 546560
+Setting breakpad minidump AppID = 546560
+SteamInternal_SetMinidumpSteamID:  Caching Steam ID:  <steamid> [API loaded no]
+probe: steam: init OK
+probe: steam: running as App ID 546560
+probe: steam: owns the app: true, build id 26446291
+probe: steam: signed-in user has a Steam ID: true (not shown)
+probe: [    0 ms] relay: overall Ok(Attempting), network config Ok(Attempting), any relay Ok(Waiting), pinging true, "Attempt #1 to fetch config (only-if-cached) from https://api.steampowered.com/ISteamApps/GetSDRConfig/v1?appid=546560"
+probe: [  252 ms] relay: overall Ok(Attempting), network config Ok(Attempting), any relay Ok(Waiting), pinging true, "Attempt #2 to fetch config from https://api.steampowered.com/ISteamApps/GetSDRConfig/v1?appid=546560"
+probe: [  456 ms] relay: overall Ok(Attempting), network config Ok(Current), any relay Ok(Attempting), pinging true, "Performing ping measurement"
+probe: [ 6036 ms] relay: overall Ok(Current), network config Ok(Current), any relay Ok(Current), pinging false, "OK.  Relays: 25 valid, 1 great, 4 good+, 13 ok+, 6 ignored"
+probe: relay: AVAILABLE after 6036 ms
+probe: lobby: created a private lobby in 229 ms; members 1, I own it: true, set data: true, read back: Some("probe")
+probe: lobby: left it
+probe: steam: shut down
+PASS: App ID 546560: init, relay and lobby all worked
+```
+
+### Game running first (`--game`)
+
+```
+probe: mode: GameFirst
+probe: started the game (shown)
+probe: game main menu is up (6s after start)
+probe: before: game process alive, console answers
+probe: steam: starting the Steam API as App ID 546560
+Setting breakpad minidump AppID = 546560
+SteamInternal_SetMinidumpSteamID:  Caching Steam ID:  <steamid> [API loaded no]
+probe: steam: init OK
+probe: after_init: game process alive, console answers
+probe: steam: running as App ID 546560
+probe: steam: owns the app: true, build id 26446291
+probe: steam: signed-in user has a Steam ID: true (not shown)
+probe: [    0 ms] relay: overall Ok(Attempting), network config Ok(Attempting), any relay Ok(Waiting), pinging true, "Attempt #1 to fetch config (only-if-cached) from https://api.steampowered.com/ISteamApps/GetSDRConfig/v1?appid=546560"
+probe: [   54 ms] relay: overall Ok(Attempting), network config Ok(Current), any relay Ok(Attempting), pinging true, "Performing ping measurement"
+probe: [ 6397 ms] relay: overall Ok(Current), network config Ok(Current), any relay Ok(Current), pinging false, "OK.  Relays: 25 valid, 1 great, 4 good+, 15 ok+, 6 ignored"
+probe: relay: AVAILABLE after 6397 ms
+probe: lobby: created a private lobby in 154 ms; members 1, I own it: true, set data: true, read back: Some("probe")
+probe: lobby: left it
+probe: while_attached: game process alive, console answers
+probe: steam: shut down
+probe: after_shutdown: game process alive, console answers
+probe: closed the game
+PASS: App ID 546560: init, relay and lobby all worked
+```
+
+### Probe first, then the game (`--game-after`)
+
+```
+probe: mode: GameAfter
+probe: steam: starting the Steam API as App ID 546560
+Setting breakpad minidump AppID = 546560
+SteamInternal_SetMinidumpSteamID:  Caching Steam ID:  <steamid> [API loaded no]
+probe: steam: init OK
+probe: steam: running as App ID 546560
+probe: steam: owns the app: true, build id 26446291
+probe: steam: signed-in user has a Steam ID: true (not shown)
+probe: [    0 ms] relay: overall Ok(Attempting), network config Ok(Attempting), any relay Ok(Waiting), pinging true, "Attempt #1 to fetch config (only-if-cached) from https://api.steampowered.com/ISteamApps/GetSDRConfig/v1?appid=546560"
+probe: [  101 ms] relay: overall Ok(Attempting), network config Ok(Attempting), any relay Ok(Waiting), pinging true, "Attempt #2 to fetch config from https://api.steampowered.com/ISteamApps/GetSDRConfig/v1?appid=546560"
+probe: [  155 ms] relay: overall Ok(Attempting), network config Ok(Current), any relay Ok(Attempting), pinging true, "Performing ping measurement"
+probe: [ 5788 ms] relay: overall Ok(Current), network config Ok(Current), any relay Ok(Current), pinging false, "OK.  Relays: 25 valid, 1 great, 4 good+, 12 ok+, 6 ignored"
+probe: relay: AVAILABLE after 5788 ms
+probe: lobby: created a private lobby in 167 ms; members 1, I own it: true, set data: true, read back: Some("probe")
+probe: lobby: left it
+probe: starting the game while the probe is attached to Steam
+probe: started the game (shown)
+probe: game main menu is up (6s after start)
+probe: game_started_second: game process alive, console answers
+probe: steam: shut down
+probe: after_shutdown: game process alive, console answers
+probe: closed the game
+PASS: App ID 546560: init, relay and lobby all worked
+```
+
+### What it shows
+
+- **Init:** `init_app(546560)` succeeds from our own exe in every order. No
+  `steam_appid.txt` was needed (the crate sets `SteamAppId`).
+- **Relays:** Steam fetches the SDR config for `appid=546560` and the relay
+  network is "current" (usable) in about 6 seconds, the same with or without
+  the game. So SDR is enabled for 546560.
+- **Lobby:** a private lobby is created in under a quarter of a second, with
+  lobby data that reads back. Creating lobbies under 546560 works.
+- **The game:** it reached its main menu and kept answering its console
+  before, during and after our process was attached, and after our process
+  let go of Steam. Starting `hlvr.exe` while our process was attached worked
+  normally (no "already running" problem for a direct start).
+- **Not measured here** (need a second account, or someone watching Steam):
+  what the friends list shows while only our app runs, whether that counts as
+  playtime, what Steam's own Play button does while our app is attached, P2P
+  traffic between two players, invites and "Join game". Those belong to m2.
+
+## What we still need to test
+
+Items 1, 3 (in part) and 5 were done by HM-7 for 546560 (above); the rest
+are for m2. Every item needs the user's go-ahead first, because it
+initialises the Steam API under their account (P-1 decision). Items marked "two accounts" need a
 second Steam account or a friend. Each one names the App ID(s) to try:
 480, 243750 and 546560.
 
@@ -383,7 +503,8 @@ second Steam account or a friend. Each one names the App ID(s) to try:
 
 ## Open questions this doc leaves
 
-- Which App ID to ship with: the user's decision, after HM-7.
+- Which App ID to ship with: 546560 works (HM-7); the plan uses it as a
+  setting. The "Join game" launch and Valve's terms are the open points.
 - Whether the in-game half (VScript) should see Steam at all: it can't call
   the Steam API from Lua, so all Steam work stays in the Rust app, and the
   game only sees VConsole. [game, untested]

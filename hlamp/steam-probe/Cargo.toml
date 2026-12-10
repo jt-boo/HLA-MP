@@ -1,0 +1,16 @@
+[package]
+name = "hlamp-steam-probe"
+description = "One-off probe: can a second process use Half-Life: Alyx's Steam App ID for relays and lobbies?"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "hlamp-steam-probe"
+path = "src/main.rs"
+
+[dependencies]
+hlamp-check = { path = "../check" }
+vconsole = { path = "../vconsole" }
+steamworks = "0.13"
