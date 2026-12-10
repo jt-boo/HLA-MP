@@ -251,7 +251,9 @@ the keyboard focus. What a real run showed:
   samples the foreground window was never the game's, it had no visible
   window, and its audio session stayed inactive. The desktop is never shown
   or switched to. `hlamp-check` does this by default (`--show` turns it, and
-  the two options, off).
+  the two options, off). Watch mode (HM-9, `hlamp-check mode watch`, see
+  `hlamp/README.md`) turns them off for every run until it is switched back,
+  and lays several copies' windows out side by side with sound from one.
 - **Start-up order matters.** The game loads a `startup` map for the main
   menu after VConsole already answers. `addon_enable` / `addon_play` sent
   before that map's `has joined the game` line were lost (the next map loaded

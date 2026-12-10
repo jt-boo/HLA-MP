@@ -9,11 +9,14 @@
 //! - [`addon`]: copying the addon in and out of `game/hlvr_addons`.
 //! - [`game`]: starting and stopping the game.
 //! - [`check`]: the steps over VConsole (tested against the fake console).
+//! - [`view`]: watch mode, the remembered switch between hidden and watched
+//!   runs, and the side-by-side window layout.
 
 pub mod addon;
 pub mod check;
 pub mod game;
 pub mod protocol;
+pub mod view;
 
 use std::path::PathBuf;
 

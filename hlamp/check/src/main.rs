@@ -7,15 +7,22 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use hlamp_check::view::{self, Copy, Mode, View};
 use hlamp_check::{addon, check, game};
 use vconsole::{Client, Options};
 
 const USAGE: &str = "\
 usage: hlamp-check [options]
+       hlamp-check mode [watch | quiet]
 
-Starts Half-Life: Alyx without VR, quietly (no window, no sound), loads the
-HLA-MP addon in a map, pings it over VConsole, prints PASS or FAIL and
-closes the game again.
+Starts Half-Life: Alyx without VR, loads the HLA-MP addon in a map, pings it
+over VConsole, prints PASS or FAIL and closes the game again. The game runs
+quietly (no window, no sound) unless watch mode is on.
+
+`hlamp-check mode watch` turns watch mode on for every later run, of this
+tool and of hlamp-steam-probe: a normal game window, side by side with the
+other copies, sound only from the first copy. `hlamp-check mode quiet` turns
+it off again (the default). `hlamp-check mode` says which is on.
 
 options:
   --game-dir DIR   the game folder (default: $HLAMP_GAME_DIR, or Steam's
@@ -23,7 +30,10 @@ options:
   --addon DIR      the addon to test (default: addon/hlamp in this repo)
   --map NAME       the map to load (default: a1_intro_world)
   --port N         VConsole port (default: 29000)
-  --show           open the game window and play sound (default: neither)
+  --show           watch this run, whatever the mode (also --watch)
+  --quiet          keep this run hidden, whatever the mode
+  --copy I/N       this is copy I of N copies of the game in one test (for
+                   the window layout and sound; default 1/1)
   --attach         use a game that is already running with -vconsole
                    (on --port) instead of starting one; it is left running
   --keep-addon     leave the addon in the game's addon folder afterwards
@@ -35,7 +45,8 @@ struct Args {
     addon: PathBuf,
     map: String,
     port: u16,
-    show: bool,
+    mode: Option<Mode>,
+    copy: Copy,
     attach: bool,
     keep_addon: bool,
 }
@@ -48,12 +59,16 @@ fn parse_args() -> Result<Args, String> {
         addon: hlamp_check::repo_addon_dir(),
         map: "a1_intro_world".into(),
         port: 29000,
-        show: false,
+        mode: None,
+        copy: Copy::default(),
         attach: false,
         keep_addon: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
+        if view::parse_option(&arg, &mut || it.next(), &mut a.mode, &mut a.copy)? {
+            continue;
+        }
         let mut value = |name: &str| it.next().ok_or(format!("{name} needs a value"));
         match arg.as_str() {
             "--game-dir" => a.game_dir = value("--game-dir")?.into(),
@@ -64,7 +79,6 @@ fn parse_args() -> Result<Args, String> {
                     .parse()
                     .map_err(|_| "--port needs a number".to_string())?
             }
-            "--show" => a.show = true,
             "--attach" => a.attach = true,
             "--keep-addon" => a.keep_addon = true,
             "-h" | "--help" => {
@@ -84,7 +98,42 @@ fn say(text: &str) {
     println!("hlamp-check: {text}");
 }
 
+/// `hlamp-check mode [watch | quiet]`: shows or sets the remembered mode.
+fn mode_command(value: Option<&str>) -> ExitCode {
+    match value {
+        None => {}
+        Some(v) => match Mode::parse(v) {
+            Some(m) => {
+                if let Err(e) = view::save(m) {
+                    eprintln!(
+                        "hlamp-check: could not save the mode in {}: {e}",
+                        view::settings_file().display()
+                    );
+                    return ExitCode::from(2);
+                }
+            }
+            None => {
+                eprintln!("hlamp-check: mode is watch or quiet, not {v}");
+                return ExitCode::from(2);
+            }
+        },
+    }
+    match view::load() {
+        Mode::Watch => say("watch mode is on: game tests show their windows side by side, sound from the first copy only"),
+        Mode::Quiet => say("quiet mode is on: game tests run hidden, with no window and no sound"),
+    }
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    if argv.first().map(String::as_str) == Some("mode") {
+        if argv.len() > 2 {
+            eprintln!("hlamp-check: mode takes one word: watch or quiet");
+            return ExitCode::from(2);
+        }
+        return mode_command(argv.get(1).map(String::as_str));
+    }
     let args = match parse_args() {
         Ok(a) => a,
         Err(e) => {
@@ -94,7 +143,8 @@ fn main() -> ExitCode {
     };
     let started = Instant::now();
 
-    if !args.attach && game::already_running() {
+    // A later copy of a multi-copy test starts while the first one runs.
+    if !args.attach && args.copy.index == 0 && game::already_running() {
         println!(
             "FAIL: setup: the game is already running. Close it first, or use --attach \
              if it was started with -vconsole."
@@ -115,17 +165,13 @@ fn main() -> ExitCode {
     if !args.attach {
         let launch = game::Launch {
             port: args.port,
-            quiet: !args.show,
+            view: View::for_screen(args.mode.unwrap_or_else(view::load), args.copy),
         };
         match game::Game::start(&args.game_dir, &launch) {
             Ok(g) => {
                 say(&format!(
                     "started the game ({}), process {}",
-                    if args.show {
-                        "with window and sound"
-                    } else {
-                        "no window, no sound"
-                    },
+                    launch.view.describe(),
                     g.id().unwrap_or(0)
                 ));
                 game = Some(g);

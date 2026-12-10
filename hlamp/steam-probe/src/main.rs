@@ -27,6 +27,7 @@ use std::time::{Duration, Instant};
 
 use hlamp_check::check::JOINED;
 use hlamp_check::game::{self, Game, Launch};
+use hlamp_check::view::{self, Copy, View};
 use steamworks::networking_types::NetworkingAvailability;
 use steamworks::{Client, LobbyType};
 use vconsole::{Event, Options};
@@ -44,7 +45,9 @@ enum Mode {
 #[derive(Debug)]
 struct Args {
     mode: Mode,
-    show: bool,
+    /// `--show` / `--quiet` for this run; otherwise the remembered mode.
+    view: Option<view::Mode>,
+    copy: Copy,
     game_dir: PathBuf,
     port: u16,
 }
@@ -52,7 +55,8 @@ struct Args {
 fn parse_args(args: &[String]) -> Result<Args, String> {
     let mut out = Args {
         mode: Mode::Alone,
-        show: false,
+        view: None,
+        copy: Copy::default(),
         game_dir: std::env::var_os("HLAMP_GAME_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(game::DEFAULT_GAME_DIR)),
@@ -60,10 +64,12 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
+        if view::parse_option(a, &mut || it.next().cloned(), &mut out.view, &mut out.copy)? {
+            continue;
+        }
         match a.as_str() {
             "--game" => out.mode = Mode::GameFirst,
             "--game-after" => out.mode = Mode::GameAfter,
-            "--show" => out.show = true,
             "--game-dir" => {
                 out.game_dir = it.next().ok_or("--game-dir needs a folder")?.into();
             }
@@ -100,22 +106,17 @@ struct Running {
 
 impl Running {
     fn start(args: &Args) -> Result<Running, String> {
-        if game::already_running() {
+        if args.copy.index == 0 && game::already_running() {
             return Err("the game is already running; close it first".into());
         }
         let launch = Launch {
             port: args.port,
-            quiet: !args.show,
+            view: View::for_screen(args.view.unwrap_or_else(view::load), args.copy),
         };
         let game = Game::start(&args.game_dir, &launch).map_err(|e| e.to_string())?;
-        say(format!(
-            "started the game ({})",
-            if args.show { "shown" } else { "no window, no sound" }
-        ));
-        let console = vconsole::Client::connect(Options::new(SocketAddr::from((
-            [127, 0, 0, 1],
-            args.port,
-        ))));
+        say(format!("started the game ({})", launch.view.describe()));
+        let console =
+            vconsole::Client::connect(Options::new(SocketAddr::from(([127, 0, 0, 1], args.port))));
         let mut running = Running { game, console };
         running.wait_menu(Duration::from_secs(150))?;
         Ok(running)
@@ -161,7 +162,11 @@ impl Running {
             .is_some();
         say(format!(
             "{tag}: game process alive, console {}",
-            if ok { "answers" } else { "did NOT answer within 10s" }
+            if ok {
+                "answers"
+            } else {
+                "did NOT answer within 10s"
+            }
         ));
         ok
     }
@@ -226,7 +231,11 @@ fn probe_steam(client: &Client) -> bool {
     }
     say(format!(
         "relay: {} after {} ms",
-        if relay_ok { "AVAILABLE" } else { "NOT available" },
+        if relay_ok {
+            "AVAILABLE"
+        } else {
+            "NOT available"
+        },
         start.elapsed().as_millis()
     ));
     ok &= relay_ok;
@@ -275,7 +284,9 @@ fn probe_steam(client: &Client) -> bool {
 }
 
 fn init() -> Option<Client> {
-    say(format!("steam: starting the Steam API as App ID {HLA_APP_ID}"));
+    say(format!(
+        "steam: starting the Steam API as App ID {HLA_APP_ID}"
+    ));
     match Client::init_app(HLA_APP_ID) {
         Ok(c) => {
             say("steam: init OK");
@@ -353,10 +364,13 @@ fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if argv.iter().any(|a| a == "--help" || a == "-h") {
         println!(
-            "hlamp-steam-probe [--game | --game-after] [--show] [--game-dir DIR] [--port N]\n\
+            "hlamp-steam-probe [--game | --game-after] [--show | --quiet] [--copy I/N]\n\
+             [--game-dir DIR] [--port N]\n\
              Starts the Steam API as Half-Life: Alyx (546560), reads the relay network\n\
              status, creates and leaves a private lobby. --game starts the game first,\n\
-             --game-after starts it while the probe is attached."
+             --game-after starts it while the probe is attached. The game follows\n\
+             the mode set with `hlamp-check mode watch|quiet` (quiet by default);\n\
+             --show or --quiet overrides it for one run."
         );
         return;
     }
@@ -394,7 +408,13 @@ mod tests {
         assert_eq!(parse(&["--game"]).unwrap().mode, Mode::GameFirst);
         assert_eq!(parse(&["--game-after"]).unwrap().mode, Mode::GameAfter);
         let a = parse(&["--show", "--port", "29001", "--game-dir", "x"]).unwrap();
-        assert!(a.show);
+        assert_eq!(a.view, Some(view::Mode::Watch));
+        assert_eq!(parse(&["--quiet"]).unwrap().view, Some(view::Mode::Quiet));
+        assert_eq!(parse(&[]).unwrap().view, None);
+        assert_eq!(
+            parse(&["--copy", "2/2"]).unwrap().copy,
+            Copy { index: 1, count: 2 }
+        );
         assert_eq!(a.port, 29001);
         assert_eq!(a.game_dir, PathBuf::from("x"));
         assert!(parse(&["--port"]).is_err());

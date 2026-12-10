@@ -11,13 +11,18 @@
 //!   typed elsewhere would go to it. On its own desktop it can't take the
 //!   focus at all.
 //!
-//! VScript and VConsole work the same. `--show` in `hlamp-check` turns all
-//! three off.
+//! VScript and VConsole work the same. In **watch mode** ([`crate::view`])
+//! all three are off: the game gets a normal window of a set size, placed so
+//! that several copies sit side by side, and only the first copy has sound.
+//! The game saves the window size in its `video.txt`, so a watch run puts the
+//! player's own `video.txt` back when the last copy closes.
 
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
+
+use crate::view::{Rect, View};
 
 /// Where Steam installs the game by default.
 pub const DEFAULT_GAME_DIR: &str = r"C:\Program Files (x86)\Steam\steamapps\common\Half-Life Alyx";
@@ -39,8 +44,8 @@ pub fn exe(game_dir: &Path) -> PathBuf {
 pub struct Launch {
     /// VConsole port (`-vconport`).
     pub port: u16,
-    /// No window, no sound, on a hidden desktop.
-    pub quiet: bool,
+    /// Quiet (hidden) or watch mode.
+    pub view: View,
 }
 
 impl Launch {
@@ -54,12 +59,74 @@ impl Launch {
             .collect();
         args.push(self.port.to_string());
         args.push("-novid".into());
-        if self.quiet {
-            args.push("-nowindow".into());
-            args.push("-nosound".into());
+        match self.view {
+            View::Quiet => {
+                args.push("-nowindow".into());
+                args.push("-nosound".into());
+            }
+            View::Watch { window, sound } => {
+                if let Some(r) = window {
+                    args.push("-windowed".into());
+                    args.push("-w".into());
+                    args.push(r.w.to_string());
+                    args.push("-h".into());
+                    args.push(r.h.to_string());
+                }
+                if !sound {
+                    args.push("-nosound".into());
+                }
+            }
         }
         args
     }
+}
+
+/// The main screen's work area (the screen less the taskbar), or `None`
+/// where it can't be read.
+pub fn work_area() -> Option<Rect> {
+    #[cfg(windows)]
+    return win::work_area();
+    #[cfg(not(windows))]
+    None
+}
+
+/// The game's video settings file, which it rewrites at every start.
+pub fn video_settings(game_dir: &Path) -> PathBuf {
+    game_dir
+        .join("game")
+        .join("hlvr")
+        .join("cfg")
+        .join("video.txt")
+}
+
+/// Where a watch run keeps the player's own `video.txt` until the last copy
+/// closes. Left behind only if a tool is killed; the next watch run then
+/// restores it.
+pub fn video_settings_backup(game_dir: &Path) -> PathBuf {
+    video_settings(game_dir).with_extension("txt.hlamp-saved")
+}
+
+/// Saves the player's `video.txt` before a watch run changes it, unless a
+/// saved copy is there already (another copy of the game is running, or an
+/// earlier run was cut short: that copy is the player's own).
+pub fn save_video_settings(game_dir: &Path) -> io::Result<()> {
+    let (file, backup) = (video_settings(game_dir), video_settings_backup(game_dir));
+    if file.is_file() && !backup.exists() {
+        std::fs::copy(&file, &backup)?;
+    }
+    Ok(())
+}
+
+/// Puts the saved `video.txt` back and removes the saved copy, unless a copy
+/// of the game is still running (it would write over it again).
+pub fn restore_video_settings(game_dir: &Path) -> io::Result<bool> {
+    let (file, backup) = (video_settings(game_dir), video_settings_backup(game_dir));
+    if !backup.is_file() || already_running() {
+        return Ok(false);
+    }
+    std::fs::copy(&backup, &file)?;
+    std::fs::remove_file(&backup)?;
+    Ok(true)
 }
 
 /// Whether a copy of the game is running already (Windows only; elsewhere
@@ -121,6 +188,8 @@ pub fn command_line(exe: &Path, args: &[String]) -> String {
 pub struct Game {
     #[cfg(windows)]
     proc: Option<win::Process>,
+    /// Set in watch mode: the game folder whose `video.txt` to put back.
+    restore_video: Option<PathBuf>,
 }
 
 impl Game {
@@ -134,10 +203,25 @@ impl Game {
         }
         #[cfg(windows)]
         {
+            let mut restore_video = None;
+            if let View::Watch { .. } = launch.view {
+                save_video_settings(game_dir)?;
+                restore_video = Some(game_dir.to_path_buf());
+            }
             let cmdline = command_line(&exe, &launch.args());
-            let desktop = launch.quiet.then_some(DESKTOP);
+            let desktop = launch.view.is_quiet().then_some(DESKTOP);
             let proc = win::Process::start(&exe, &cmdline, exe.parent().unwrap(), desktop)?;
-            Ok(Game { proc: Some(proc) })
+            if let View::Watch {
+                window: Some(rect), ..
+            } = launch.view
+            {
+                let pid = proc.id;
+                std::thread::spawn(move || win::keep_window_at(pid, rect));
+            }
+            Ok(Game {
+                proc: Some(proc),
+                restore_video,
+            })
         }
         #[cfg(not(windows))]
         {
@@ -185,6 +269,9 @@ impl Game {
         if let Some(p) = self.proc.take() {
             p.kill_and_close();
         }
+        if let Some(dir) = self.restore_video.take() {
+            let _ = restore_video_settings(&dir);
+        }
     }
 }
 
@@ -197,13 +284,17 @@ impl Drop for Game {
 #[cfg(windows)]
 mod win {
     //! The Windows calls std doesn't offer: starting a process on another
-    //! desktop (`STARTUPINFOW.lpDesktop`).
+    //! desktop (`STARTUPINFOW.lpDesktop`), and finding and placing the game's
+    //! window in watch mode.
 
     use std::ffi::c_void;
     use std::io;
     use std::os::windows::ffi::OsStrExt;
     use std::path::Path;
     use std::ptr::{null, null_mut};
+    use std::time::{Duration, Instant};
+
+    use crate::view::Rect;
 
     type Handle = *mut c_void;
 
@@ -272,6 +363,159 @@ mod win {
             security: *const c_void,
         ) -> Handle;
         fn CloseDesktop(desktop: Handle) -> i32;
+        fn SetProcessDPIAware() -> i32;
+        fn SystemParametersInfoW(action: u32, param: u32, out: *mut c_void, flags: u32) -> i32;
+        fn EnumWindows(callback: extern "system" fn(Handle, isize) -> i32, param: isize) -> i32;
+        fn GetWindowThreadProcessId(window: Handle, process_id: *mut u32) -> u32;
+        fn IsWindowVisible(window: Handle) -> i32;
+        fn GetWindow(window: Handle, cmd: u32) -> Handle;
+        fn GetWindowRect(window: Handle, rect: *mut WinRect) -> i32;
+        fn SetWindowPos(
+            window: Handle,
+            after: Handle,
+            x: i32,
+            y: i32,
+            w: i32,
+            h: i32,
+            flags: u32,
+        ) -> i32;
+        #[cfg(test)]
+        fn SetThreadDesktop(desktop: Handle) -> i32;
+    }
+
+    /// Tests only: moves this thread to desktop `name`, so window calls see
+    /// that desktop's windows (the desktop is never shown).
+    #[cfg(test)]
+    pub fn use_desktop(name: &str) -> io::Result<()> {
+        let n = wide(name);
+        let h = unsafe { CreateDesktopW(n.as_ptr(), null(), null(), 0, GENERIC_ALL, null()) };
+        if h.is_null() || unsafe { SetThreadDesktop(h) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    /// Tests only: where the process's main window is.
+    #[cfg(test)]
+    pub fn window_rect(pid: u32) -> Option<Rect> {
+        main_window(pid).and_then(rect_of)
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct WinRect {
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+    }
+
+    const SPI_GETWORKAREA: u32 = 0x0030;
+    const GW_OWNER: u32 = 4;
+    const SWP_NOZORDER: u32 = 0x0004;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+
+    /// The main screen's work area, in real pixels (the tool marks itself
+    /// DPI-aware first, so the sizes match what the game uses).
+    pub fn work_area() -> Option<Rect> {
+        let mut r = WinRect::default();
+        let ok = unsafe {
+            SetProcessDPIAware();
+            SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut r as *mut WinRect as *mut c_void, 0)
+        };
+        (ok != 0 && r.right > r.left && r.bottom > r.top).then(|| Rect {
+            x: r.left,
+            y: r.top,
+            w: r.right - r.left,
+            h: r.bottom - r.top,
+        })
+    }
+
+    fn rect_of(window: Handle) -> Option<Rect> {
+        let mut r = WinRect::default();
+        (unsafe { GetWindowRect(window, &mut r) } != 0).then(|| Rect {
+            x: r.left,
+            y: r.top,
+            w: r.right - r.left,
+            h: r.bottom - r.top,
+        })
+    }
+
+    struct Search {
+        pid: u32,
+        best: Handle,
+        best_area: i64,
+    }
+
+    extern "system" fn visit(window: Handle, param: isize) -> i32 {
+        let search = unsafe { &mut *(param as *mut Search) };
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(window, &mut pid) };
+        if pid == search.pid
+            && unsafe { IsWindowVisible(window) } != 0
+            && unsafe { GetWindow(window, GW_OWNER) }.is_null()
+        {
+            if let Some(r) = rect_of(window) {
+                let area = r.w as i64 * r.h as i64;
+                if area > search.best_area {
+                    search.best = window;
+                    search.best_area = area;
+                }
+            }
+        }
+        1
+    }
+
+    /// The process's largest visible top-level window on this thread's
+    /// desktop.
+    fn main_window(pid: u32) -> Option<Handle> {
+        let mut search = Search {
+            pid,
+            best: null_mut(),
+            best_area: 0,
+        };
+        unsafe { EnumWindows(visit, &mut search as *mut Search as isize) };
+        (!search.best.is_null()).then_some(search.best)
+    }
+
+    /// Moves the process's main window to `rect` if it has one and it is not
+    /// there yet. Returns whether it found a window.
+    pub fn place_window(pid: u32, rect: Rect) -> bool {
+        let Some(w) = main_window(pid) else {
+            return false;
+        };
+        if rect_of(w) != Some(rect) {
+            unsafe {
+                SetWindowPos(
+                    w,
+                    null_mut(),
+                    rect.x,
+                    rect.y,
+                    rect.w,
+                    rect.h,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                )
+            };
+        }
+        true
+    }
+
+    /// Waits for the game's window (up to 3 minutes), moves it to `rect`,
+    /// and keeps it there for 30 s after it first appears, as the game may
+    /// move or resize it again while it starts. It never takes the focus.
+    pub fn keep_window_at(pid: u32, rect: Rect) {
+        unsafe { SetProcessDPIAware() };
+        let start = Instant::now();
+        let mut found: Option<Instant> = None;
+        while start.elapsed() < Duration::from_secs(180) {
+            if place_window(pid, rect) && found.is_none() {
+                found = Some(Instant::now());
+            }
+            if found.is_some_and(|t| t.elapsed() > Duration::from_secs(30)) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
     }
 
     fn wide(s: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
@@ -398,7 +642,7 @@ mod tests {
     fn quiet_launch_has_no_window_and_no_sound() {
         let a = Launch {
             port: 29000,
-            quiet: true,
+            view: View::Quiet,
         }
         .args();
         assert_eq!(
@@ -420,12 +664,60 @@ mod tests {
     fn shown_launch_keeps_window_and_sound() {
         let a = Launch {
             port: 29001,
-            quiet: false,
+            view: View::Watch {
+                window: None,
+                sound: true,
+            },
         }
         .args();
         assert!(a.contains(&"29001".to_string()));
         assert!(!a.iter().any(|s| s == "-nowindow" || s == "-nosound"));
         assert!(!a.iter().any(|s| s.starts_with('+')), "no +map: {a:?}");
+    }
+
+    #[test]
+    fn watch_launch_sets_the_window_size_and_mutes_later_copies() {
+        let a = Launch {
+            port: 29002,
+            view: View::Watch {
+                window: Some(Rect {
+                    x: 960,
+                    y: 0,
+                    w: 960,
+                    h: 540,
+                }),
+                sound: false,
+            },
+        }
+        .args();
+        let line = a.join(" ");
+        assert!(line.contains("-windowed -w 960 -h 540"), "{line}");
+        assert!(a.iter().any(|s| s == "-nosound"));
+        assert!(!a.iter().any(|s| s == "-nowindow"));
+    }
+
+    #[test]
+    fn video_settings_are_saved_once_and_put_back() {
+        if already_running() {
+            return; // restoring waits for the game to close
+        }
+        let dir = std::env::temp_dir().join(format!("hlamp-video-test-{}", std::process::id()));
+        let file = video_settings(&dir);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "player's own").unwrap();
+        save_video_settings(&dir).unwrap();
+        std::fs::write(&file, "changed by copy 1").unwrap();
+        // A second copy must not save the changed file over the player's own.
+        save_video_settings(&dir).unwrap();
+        std::fs::write(&file, "changed by copy 2").unwrap();
+        assert!(restore_video_settings(&dir).unwrap());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "player's own");
+        assert!(!video_settings_backup(&dir).exists());
+        assert!(
+            !restore_video_settings(&dir).unwrap(),
+            "nothing left to restore"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -451,7 +743,7 @@ mod tests {
             Path::new("Z:/no/such/game"),
             &Launch {
                 port: 29000,
-                quiet: true,
+                view: View::Quiet,
             },
         )
         .err()
@@ -472,5 +764,44 @@ mod tests {
         assert!(p.id > 0);
         assert!(p.running());
         p.kill_and_close();
+    }
+
+    /// Placing a real window, on the hidden desktop so nobody sees it.
+    #[cfg(windows)]
+    #[test]
+    fn places_a_window_where_the_layout_says() {
+        let exe = PathBuf::from(std::env::var("SystemRoot").unwrap_or(r"C:\Windows".into()))
+            .join("System32")
+            .join("charmap.exe");
+        if !exe.is_file() {
+            return;
+        }
+        std::thread::spawn(move || {
+            win::use_desktop(DESKTOP).unwrap();
+            let cmd = command_line(&exe, &[]);
+            let p = win::Process::start(&exe, &cmd, exe.parent().unwrap(), Some(DESKTOP)).unwrap();
+            let want = Rect {
+                x: 123,
+                y: 77,
+                w: 640,
+                h: 360,
+            };
+            let end = Instant::now() + Duration::from_secs(15);
+            let mut got = None;
+            while Instant::now() < end {
+                if win::place_window(p.id, want) {
+                    std::thread::sleep(Duration::from_millis(300));
+                    got = win::window_rect(p.id);
+                    if got == Some(want) {
+                        break;
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            p.kill_and_close();
+            assert_eq!(got, Some(want));
+        })
+        .join()
+        .unwrap();
     }
 }

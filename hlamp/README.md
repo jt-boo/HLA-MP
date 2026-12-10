@@ -100,7 +100,7 @@ or build once (`cargo build --release -p hlamp-check`) and run
 
 ```
 hlamp-check: addon copied to <game folder>\game\hlvr_addons\hlamp
-hlamp-check: started the game (no window, no sound), process 23092
+hlamp-check: started the game (quiet: no window, no sound), process 23092
 hlamp-check: connected to the game's console
 hlamp-check: main menu is up
 hlamp-check: addon enabled
@@ -125,6 +125,40 @@ invisible window; the hidden desktop is what stops that. See
 `docs/research/testing-without-vr.md`, section 5.) The game's own start-up
 output, which contains the Steam ID, is not passed through.
 
+### Watch mode
+
+To watch the tests instead, turn **watch mode** on. It is a remembered
+switch: every later run of `hlamp-check` and `hlamp-steam-probe` follows it
+until it is turned off again. Quiet stays the default.
+
+```
+hlamp-check mode watch   # show the game in tests from now on
+hlamp-check mode quiet   # back to hidden (the default)
+hlamp-check mode         # say which is on
+```
+
+(With `cargo run`: `cargo run --release -p hlamp-check -- mode watch`.) When a
+player tells Claude "let me watch" or "go quiet", this is the command to run.
+The choice is kept in `%LOCALAPPDATA%\hlamp\view.txt`, outside the repo
+(`HLAMP_VIEW_FILE` names another file).
+
+In watch mode:
+- the game opens in a normal window (`-windowed -w W -h H`), on the normal
+  desktop, and is moved into place as soon as its window appears; it plays
+  sound;
+- when a test runs several copies of the game (host and client), each is
+  started with `--copy I/N` (`--copy 1/2`, `--copy 2/2`). The windows are then
+  laid out side by side on the main screen (a grid for more than two), so all
+  can be seen at once, and only copy 1 has sound: the others get `-nosound`.
+  `--copy` with a number above 1 also lets the tool start while another copy
+  runs; the second copy still needs the first one's instance lock closed
+  (`tools/close_instance_lock.py`, see `docs/research/testing-without-vr.md`);
+- the game saves the window size in its `game\hlvr\cfg\video.txt`, so a
+  watch run keeps the player's own copy (`video.txt.hlamp-saved`) and puts it
+  back when the last copy closes.
+
+The layout and the switch are in `check/src/view.rs`.
+
 Options (`--help` lists them):
 
 | Option | Does |
@@ -132,7 +166,9 @@ Options (`--help` lists them):
 | `--game-dir DIR` | The game folder. Default: `HLAMP_GAME_DIR`, else Steam's default `C:\Program Files (x86)\Steam\steamapps\common\Half-Life Alyx`. |
 | `--map NAME` | The map to load (default `a1_intro_world`). |
 | `--port N` | VConsole port (default 29000). |
-| `--show` | Show the game window and play sound (normal desktop). |
+| `--show` | Watch this run (window and sound), whatever the remembered mode. Also `--watch`. |
+| `--quiet` | Keep this run hidden, whatever the remembered mode. |
+| `--copy I/N` | This is copy I of N copies of the game in one test: sets its place in the window layout and mutes all but copy 1 (watch mode only). Default `1/1`. |
 | `--attach` | Use a game already running with `-vconsole` instead of starting one; it is left running. |
 | `--keep-addon` | Leave the addon in the game folder afterwards. |
 | `--addon DIR` | Test another copy of the addon (default `addon/hlamp` in this repo). |
@@ -156,7 +192,8 @@ cargo run --release -p hlamp-steam-probe -- --game        # starts the game firs
 cargo run --release -p hlamp-steam-probe -- --game-after  # starts the game after attaching
 ```
 
-`--show` shows the game window (default: quiet, as `hlamp-check`). Run it with
+The game follows the watch mode switch, as `hlamp-check` does (quiet by
+default); `--show`, `--quiet` and `--copy I/N` work as there. Run it with
 `cargo run` (which finds the bundled `steam_api64.dll`); the exe alone needs
 that DLL next to it. The last line is `PASS` or `FAIL`. Results are in
 `docs/research/steam-networking.md` ("Probe results (HM-7)"). Its output
