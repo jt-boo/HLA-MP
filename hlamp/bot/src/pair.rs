@@ -67,6 +67,17 @@
 //! back with full health at that checkpoint, while neither game loads a map
 //! and the client's doors and props stay as they were.
 //!
+//! With [`Options::late`] (HM-35; on `a2_pistol`), before the second game
+//! starts the host's game plays alone: its player walks into a
+//! `trigger_once`, a door is opened, the crank wheel is solved, a prop is
+//! knocked to a new rest, a breakable is broken, an enemy is killed and a
+//! zombie made. Once the second game has joined, every shared entity must
+//! be the same in both games (`hlamp_winfo`: there or gone, a door's state
+//! and place, presses, a puzzle's state, a prop's place, the flags the
+//! client has from the host), every living enemy drawn by a puppet where
+//! the host's stands and the dead ones gone, and the roller door the wheel
+//! opens at the same height.
+//!
 //! The game takes one console client at a time and the app is it, so the
 //! check reads each game through its app ([`App::tap_console`]).
 
@@ -142,6 +153,12 @@ pub struct Options {
     /// Also check level changes, checkpoints and respawn (`--levels`,
     /// HM-34; with `--world`, on `a2_quarantine_entrance`).
     pub levels: bool,
+    /// Join late (`--late`, HM-35; on `a2_pistol`): before the second game
+    /// starts, the host's game fires a trigger, opens a door, solves the
+    /// crank wheel, knocks a prop to a new rest, breaks a breakable, kills
+    /// an enemy and makes a zombie; once the second game has joined, every
+    /// shared entity must be the same in both games.
+    pub late: bool,
 }
 
 /// Whose game solves the puzzles in the puzzles step (HM-33).
@@ -195,6 +212,7 @@ impl Default for Options {
             enemies: false,
             puzzles: None,
             levels: false,
+            late: false,
         }
     }
 }
@@ -357,6 +375,39 @@ struct PropInfo {
     hp: Option<i32>,
     fixes: String,
 }
+
+/// What the host's game did by itself before the second game started
+/// (HM-35, [`Options::late`]): the ids it changed, and what was said.
+#[derive(Clone, Debug, Default)]
+struct LatePlay {
+    trigger: Option<u32>,
+    door: Option<u32>,
+    wheel: Option<u32>,
+    pushed: Option<u32>,
+    broken: Option<u32>,
+    killed: Option<u32>,
+    zombie: Option<u32>,
+    said: Vec<String>,
+}
+
+/// Classes a client's game removes at load (rule 4; the addon's
+/// `CLIENT_REMOVE`): gone there by design, so not compared.
+const CLIENT_REMOVES: &[&str] = &[
+    "logic_autosave",
+    "npc_maker",
+    "npc_template_maker",
+    "point_template",
+    "env_entity_maker",
+];
+
+/// How far apart (units, degrees) a door, or a prop nobody touched, may be
+/// in the two games at the end of the late-join step. Props the host's game
+/// moved rest at exactly the host's numbers ([`SAME_REST`]).
+const LATE_SAME: f32 = 1.0;
+/// How far a still enemy's puppet may be from the host's enemy, and a
+/// walking one's (played back 100 ms behind).
+const LATE_NPC_STILL: f32 = 4.0;
+const LATE_NPC_MOVING: f32 = 96.0;
 
 /// The larger of the distance (units) and how far the two orientations
 /// are turned apart (degrees, from their axes: near pitch 90 a game may give
@@ -2465,6 +2516,572 @@ impl Rig<'_> {
     /// The world step: both games list and match the shared entities; an
     /// entity removed in the host's game goes from the client's, and nothing
     /// comes back.
+    /// Sends `hlamp_winfo` for every id to game `i`, sixteen to a command
+    /// line, and returns each answer by id (HM-35).
+    fn winfo_many(
+        &mut self,
+        i: usize,
+        ids: &[u32],
+        step: &'static str,
+        timeout: Duration,
+    ) -> Result<BTreeMap<u32, protocol::Tagged>, Failure> {
+        let label = self.players[i].label;
+        let mut out = BTreeMap::new();
+        for chunk in ids.chunks(16) {
+            self.players[i].inbox.clear();
+            let cmd: Vec<String> = chunk
+                .iter()
+                .map(|id| hlamp_check::world::info_command(*id))
+                .collect();
+            self.players[i].app.command(&cmd.join(";"));
+            let until = Instant::now() + timeout;
+            let mut left: std::collections::BTreeSet<u32> = chunk.iter().copied().collect();
+            while !left.is_empty() {
+                self.once(step)?;
+                for line in std::mem::take(&mut self.players[i].inbox) {
+                    let Some(t) = protocol::parse(&line) else {
+                        continue;
+                    };
+                    if !t.is("WINFO") {
+                        continue;
+                    }
+                    if let Some(id) = t.get("id").and_then(|v| v.parse::<u32>().ok()) {
+                        if left.remove(&id) {
+                            out.insert(id, t);
+                        }
+                    }
+                }
+                if !left.is_empty() && Instant::now() >= until {
+                    return Err(fail(
+                        step,
+                        format!("no hlamp_winfo answer from the {label} for {left:?}"),
+                    ));
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// The late-join step's first half (HM-35, [`Options::late`]): with only
+    /// the host's game running, its player fires one-shot logic, opens a
+    /// door, solves the crank wheel, knocks a prop to a new rest, breaks a
+    /// breakable, kills an enemy and makes a zombie, each seen in the host's
+    /// world.
+    fn late_play(&mut self, opts: &Options) -> Result<LatePlay, Failure> {
+        let step = "late: the host plays";
+        self.until(
+            step,
+            opts.reply,
+            &|r| {
+                format!(
+                    "the host's world is not ready: {:?}",
+                    r.players[0].app.world_stats()
+                )
+            },
+            &|r| r.players[0].app.world_stats().ready && r.players[0].pose.is_some(),
+        )?;
+        self.run(step, Duration::from_millis(1500))?;
+        let list = self.players[0].app.world().list().to_vec();
+        let state = |r: &Rig, id: u32| r.players[0].app.world().state_of(id);
+        let named = |l: &hlamp_net::Listed| {
+            if l.name.is_empty() {
+                "-".to_string()
+            } else {
+                l.name.clone()
+            }
+        };
+        let put_host = |r: &mut Rig, at: [f32; 3]| {
+            r.players[0].app.command(&format!(
+                "{} {:.2} {:.2} {:.2}",
+                opts.setpos, at[0], at[1], at[2]
+            ))
+        };
+        let start = self.players[0]
+            .pose
+            .map(|p| p.pose.head.pos)
+            .expect("waited for it");
+        let mut play = LatePlay::default();
+
+        // 1. One-shot logic: the host's player walks into a trigger_once.
+        for t in list.iter().filter(|l| l.class == "trigger_once").take(8) {
+            if self.players[0].app.world().get(t.id).is_some() {
+                continue; // already fired
+            }
+            let p = self.players[0]
+                .app
+                .world()
+                .place_of(t.id)
+                .unwrap_or([0.0; 3]);
+            put_host(self, [p[0], p[1], p[2] - 40.0]);
+            let end = Instant::now() + Duration::from_secs(4);
+            while Instant::now() < end {
+                self.run(step, Duration::from_millis(200))?;
+                let s = state(self, t.id);
+                if s.has(flags::FIRED) || s.has(flags::REMOVED) {
+                    play.trigger = Some(t.id);
+                    break;
+                }
+            }
+            if play.trigger.is_some() {
+                play.said.push(format!(
+                    "trigger_once {} ({}) fired by the host's player",
+                    named(t),
+                    t.id
+                ));
+                break;
+            }
+        }
+        if play.trigger.is_none() {
+            play.said.push("no trigger_once fired for the host's player".into());
+        }
+        put_host(self, [start[0], start[1], start[2] - EYE_HEIGHT + LIFT]);
+        self.run(step, Duration::from_secs(1))?;
+
+        // 2. A door opens.
+        let doors: Vec<hlamp_net::Listed> = list
+            .iter()
+            .filter(|l| l.class.starts_with("prop_door_rotating") || l.class.starts_with("func_door"))
+            .cloned()
+            .collect();
+        for d in doors.iter().take(12) {
+            let h = self.winfo_all(0, d.id, step, opts.reply)?;
+            if h.get("valid") != Some("1") || h.get("door") != Some("closed") {
+                continue;
+            }
+            self.players[0].app.command(&hlamp_check::world::do_command(
+                d.id,
+                &hlamp_net::Action::Event("OnOpen".into()),
+                None,
+            ));
+            let id = d.id;
+            let opened = self.until(
+                step,
+                opts.reply,
+                &|_| String::new(),
+                &|r| {
+                    let s = state(r, id);
+                    s.has(flags::OPEN) && !s.has(flags::MOVING)
+                },
+            );
+            if opened.is_ok() {
+                play.door = Some(id);
+                play.said.push(format!("{} {} ({id}) opened", d.class, named(d)));
+                break;
+            }
+        }
+        if play.door.is_none() {
+            return Err(fail(step, "no closed door the host's game could open"));
+        }
+
+        // 3. A puzzle: the crank wheel turned all the way.
+        let wheel = list
+            .iter()
+            .find(|l| l.class == "prop_animinteractable" && l.name.contains("interactive_wheel"))
+            .cloned()
+            .ok_or_else(|| fail(step, "no crank wheel in this map (use --map a2_pistol)"))?;
+        let id = wheel.id;
+        self.players[0]
+            .app
+            .command(&format!("hlamp_wturn {id} 0.5 player"));
+        self.until(
+            step,
+            opts.reply,
+            &|r| format!("the host's wheel never turned half way: {:?}", state(r, id)),
+            &|r| state(r, id).count.abs_diff(500) <= 10,
+        )?;
+        self.run(step, Duration::from_secs(2))?;
+        for v in ["0.95", "1"] {
+            self.players[0]
+                .app
+                .command(&format!("hlamp_wturn {id} {v} player"));
+            self.run(step, Duration::from_millis(400))?;
+        }
+        self.players[0]
+            .app
+            .command(&format!("hlamp_wtest {id} OnCompletionA player"));
+        self.until(
+            step,
+            opts.reply,
+            &|r| format!("the host's wheel was never done: {:?}", state(r, id)),
+            &|r| state(r, id).has(flags::SOLVED),
+        )?;
+        play.wheel = Some(id);
+        play.said.push(format!("the crank wheel {} ({id}) solved", wheel.name));
+
+        // 4. Props: one knocked to a new rest, one breakable broken.
+        let props: Vec<u32> = list
+            .iter()
+            .filter(|l| l.class.starts_with("prop_physics"))
+            .map(|l| l.id)
+            .collect();
+        let info = self.winfo_many(0, &props, step, opts.reply)?;
+        let hp = |id: &u32| info[id].get("hp").and_then(|h| h.parse::<i32>().ok());
+        let live: Vec<u32> = props
+            .iter()
+            .copied()
+            .filter(|id| info[id].get("valid") == Some("1") && info[id].get("mode") != Some("-"))
+            .collect();
+        for id in live.iter().copied().filter(|id| !hp(id).is_some_and(|h| h > 0)).take(3) {
+            let epoch = state(self, id).epoch;
+            self.players[0]
+                .app
+                .command(&format!("hlamp_wpush {id} 0 0 220"));
+            let rested = self.until(
+                step,
+                Duration::from_secs(30),
+                &|_| String::new(),
+                &|r| {
+                    let s = state(r, id);
+                    s.owner == hlamp_net::world::NO_OWNER
+                        && s.rest.is_some()
+                        && s.epoch.wrapping_sub(epoch) as i16 > 0
+                },
+            );
+            if rested.is_ok() {
+                play.pushed = Some(id);
+                play.said.push(format!("prop {id} knocked to a new rest"));
+                break;
+            }
+        }
+        if play.pushed.is_none() {
+            return Err(fail(step, "no prop came to a new rest in the host's world"));
+        }
+        for id in live.iter().copied().filter(|id| hp(id).is_some_and(|h| h > 0)).take(3) {
+            self.players[0]
+                .app
+                .command(&format!("hlamp_wbreak {id} player"));
+            let broke = self.until(step, opts.reply, &|_| String::new(), &|r| {
+                let s = state(r, id);
+                s.has(flags::BROKEN) || s.has(flags::REMOVED)
+            });
+            if broke.is_ok() {
+                play.broken = Some(id);
+                play.said.push(format!("breakable prop {id} broken"));
+                break;
+            }
+        }
+        if play.broken.is_none() {
+            return Err(fail(step, "no breakable prop broke in the host's world"));
+        }
+
+        // 5. Enemies: one killed, one made.
+        let enemies: Vec<hlamp_net::Listed> = list
+            .iter()
+            .filter(|l| hlamp_net::enemies::is_enemy(&l.class))
+            .cloned()
+            .collect();
+        for e in &enemies {
+            let n = self.npc_info(0, e.id, step, opts)?;
+            if !n.valid {
+                continue;
+            }
+            let id = e.id;
+            self.players[0].app.command(&hlamp_check::world::do_command(
+                id,
+                &hlamp_net::Action::Damage(10_000),
+                None,
+            ));
+            let died = self.until(step, opts.reply, &|_| String::new(), &|r| {
+                let s = state(r, id);
+                s.has(flags::REMOVED) || s.health.is_some_and(|h| h <= 0)
+            });
+            if died.is_ok() {
+                play.killed = Some(id);
+                play.said.push(format!("{} {} ({id}) killed", e.class, named(e)));
+                break;
+            }
+        }
+        if play.killed.is_none() {
+            return Err(fail(step, "no enemy of the host's game could be killed"));
+        }
+        self.players[0].app.command(&format!(
+            "hlamp_wnpcspawn npc_zombie {} {} {} 0 late_zombie",
+            ZOMBIE_AT[0], ZOMBIE_AT[1], ZOMBIE_AT[2]
+        ));
+        let find = |r: &Rig| {
+            r.players[0]
+                .app
+                .world()
+                .entries()
+                .iter()
+                .find(|(_, e)| e.state.spawn.as_ref().is_some_and(|s| s.name == "late_zombie"))
+                .map(|(id, _)| *id)
+        };
+        self.until(
+            step,
+            opts.reply,
+            &|_| "the zombie the host's game made never got an id".to_string(),
+            &|r| find(r).is_some(),
+        )?;
+        let z = find(self).expect("found");
+        play.zombie = Some(z);
+        play.said.push(format!("a zombie made ({z})"));
+        put_host(self, [start[0], start[1], start[2] - EYE_HEIGHT + LIFT]);
+        self.run(step, Duration::from_secs(2))?;
+        Ok(play)
+    }
+
+    /// The late-join step's second half (HM-35): the second game joined
+    /// after [`Rig::late_play`]; every shared entity must be the same in
+    /// both games: there or gone, a door's state and place, a button's
+    /// presses, a puzzle's state, a prop's place, the client's copy of the
+    /// host's state, and every living enemy drawn where the host's stands.
+    fn check_late(&mut self, opts: &Options, play: &LatePlay) -> Result<String, Failure> {
+        let step = "late: the joiner's world";
+        self.until(
+            step,
+            opts.reply,
+            &|r| {
+                format!(
+                    "the world is not ready in both games: host {:?}, client {:?}",
+                    r.players[0].app.world_stats(),
+                    r.players[1].app.world_stats()
+                )
+            },
+            &|r| {
+                r.players.iter().all(|p| p.app.world_stats().ready)
+                    && r.players[1].app.world().is_listed()
+            },
+        )?;
+        let m = self.players[1]
+            .app
+            .world_stats()
+            .matched
+            .ok_or_else(|| fail(step, "the client never matched its entities"))?;
+        // Doors swing and the roller door rolls in the joiner's game.
+        self.run(step, Duration::from_secs(5))?;
+
+        let mut tries = 0;
+        loop {
+            tries += 1;
+            let host = self.players[0].app.world().clone();
+            let mut ids: Vec<u32> = host.list().iter().map(|l| l.id).collect();
+            ids.extend(
+                host.entries()
+                    .iter()
+                    .filter(|(_, e)| e.state.spawn.is_some())
+                    .map(|(id, _)| *id),
+            );
+            let name_of = |id: u32| {
+                host.list()
+                    .iter()
+                    .find(|l| l.id == id)
+                    .map(|l| l.name.clone())
+                    .or_else(|| host.state_of(id).spawn.map(|s| s.name))
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| "-".into())
+            };
+            let h = self.winfo_many(0, &ids, step, opts.reply)?;
+            let c = self.winfo_many(1, &ids, step, opts.reply)?;
+            let tr = |t: &protocol::Tagged| {
+                t.get("at")
+                    .and_then(|a| protocol::parse_transform(a).ok().flatten())
+            };
+            let lost = self.players[1].app.world_stats().lost;
+            let mut bad = Vec::new();
+            let mut drift = Vec::new();
+            let mut enemies = Vec::new();
+            let (mut same, mut skipped, mut placed) = (0usize, 0usize, 0usize);
+            let (mut worst_prop, mut worst_door) = (0.0f32, 0.0f32);
+            for id in &ids {
+                let class = host.class_of(*id).unwrap_or("-").to_string();
+                if hlamp_net::enemies::is_enemy(&class) {
+                    enemies.push(*id);
+                    continue;
+                }
+                if CLIENT_REMOVES.contains(&class.as_str()) {
+                    skipped += 1;
+                    continue;
+                }
+                let (a, b) = (&h[id], &c[id]);
+                let want = host.state_of(*id).flags;
+                let known: u16 = b.get("known").and_then(|k| k.parse().ok()).unwrap_or(0);
+                // Gone in the client's game by its own logic (the host never
+                // said so; the client app saw it go and logged it as local
+                // drift, [`WorldStats::lost`]): what the
+                // desync repair (HM-40) is for. Not the snapshot's doing:
+                // listed apart, so a joiner's game is still compared whole.
+                if b.get("valid") == Some("0")
+                    && a.get("valid") == Some("1")
+                    && want & flags::REMOVED == 0
+                    && lost.contains(id)
+                {
+                    drift.push(format!("{class} {} ({id})", name_of(*id)));
+                    continue;
+                }
+                let mut diff = Vec::new();
+                for k in ["valid", "door", "count", "solved", "on"] {
+                    if a.get(k) != b.get(k) {
+                        diff.push(format!(
+                            "{k} {} (host) / {} (client)",
+                            a.get(k).unwrap_or("?"),
+                            b.get(k).unwrap_or("?")
+                        ));
+                    }
+                }
+                if a.get("puz") != Some("-") {
+                    let prog = |t: &protocol::Tagged| t.get("prog").and_then(|p| p.parse::<u32>().ok());
+                    if let (Some(x), Some(y)) = (prog(a), prog(b)) {
+                        if x.abs_diff(y) > 10 {
+                            diff.push(format!("turned {x} (host) / {y} (client)"));
+                        }
+                    }
+                }
+                // Something the host made and lost before the client came
+                // (a breakable's pieces) is never made there: nothing known.
+                let never_here = want & flags::REMOVED != 0
+                    && host.state_of(*id).spawn.is_some()
+                    && b.get("valid") == Some("0")
+                    && b.get("class") == Some("-");
+                if known != want && !never_here {
+                    diff.push(format!("the client knows flags {known}, the host's state has {want}"));
+                }
+                let prop = class.starts_with("prop_physics");
+                let door = class.starts_with("prop_door_rotating")
+                    || class.starts_with("func_door")
+                    || class == "func_movelinear";
+                if (prop || door) && a.get("valid") == Some("1") && b.get("valid") == Some("1") {
+                    if let (Some(x), Some(y)) = (tr(a), tr(b)) {
+                        let d = apart(&x, &y);
+                        placed += 1;
+                        let limit = if Some(*id) == play.pushed {
+                            SAME_REST
+                        } else {
+                            LATE_SAME
+                        };
+                        if prop {
+                            worst_prop = worst_prop.max(d);
+                        } else {
+                            worst_door = worst_door.max(d);
+                        }
+                        if d > limit {
+                            diff.push(format!(
+                                "{d:.2} apart (host {:?}, client {:?})",
+                                x.pos, y.pos
+                            ));
+                        }
+                    }
+                }
+                if diff.is_empty() {
+                    same += 1;
+                } else {
+                    bad.push(format!("{class} {} ({id}): {}", name_of(*id), diff.join(", ")));
+                }
+            }
+
+            // Enemies: alive in the host's game, drawn by a puppet where it
+            // stands; dead there, gone here.
+            let (mut alive, mut dead, mut worst_npc) = (0usize, 0usize, 0.0f32);
+            let dist = |a: &[f32; 3], b: &[f32; 3]| {
+                ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+            };
+            for id in &enemies {
+                let a = self.npc_info(0, *id, step, opts)?;
+                let b = self.npc_info(1, *id, step, opts)?;
+                let class = host.class_of(*id).unwrap_or("-").to_string();
+                if !a.valid {
+                    dead += 1;
+                    if b.valid || b.pup {
+                        bad.push(format!(
+                            "{class} {} ({id}): dead in the host's game, still there in the client's ({b:?})",
+                            name_of(*id)
+                        ));
+                    }
+                    continue;
+                }
+                alive += 1;
+                match (a.at, b.pupat) {
+                    (Some(x), Some(y)) if b.valid => {
+                        let mut d = dist(&x.pos, &y.pos);
+                        if d > LATE_NPC_STILL {
+                            // Walking? Then the puppet is a little behind.
+                            self.run(step, Duration::from_millis(500))?;
+                            let a2 = self.npc_info(0, *id, step, opts)?;
+                            let b2 = self.npc_info(1, *id, step, opts)?;
+                            let walked = a2.at.map_or(0.0, |p| dist(&p.pos, &x.pos));
+                            d = match (a2.at, b2.pupat) {
+                                (Some(p), Some(q)) => dist(&p.pos, &q.pos),
+                                _ => f32::INFINITY,
+                            };
+                            let limit = if walked > 1.0 { LATE_NPC_MOVING } else { LATE_NPC_STILL };
+                            if d > limit {
+                                bad.push(format!(
+                                    "{class} {} ({id}): its puppet is {d:.1} units from the host's enemy",
+                                    name_of(*id)
+                                ));
+                            }
+                        }
+                        worst_npc = worst_npc.max(d);
+                    }
+                    _ => bad.push(format!(
+                        "{class} {} ({id}): alive in the host's game, no puppet in the client's ({b:?})",
+                        name_of(*id)
+                    )),
+                }
+            }
+
+            // What the wheel opened: the roller door at the same height.
+            let mut roller = String::new();
+            for (name, eff) in PUZZLE_EFFECTS {
+                if matches!(eff, Effect::Moves) && name.contains("verticaldoor") {
+                    let a = self.named(0, name, step, opts.reply)?;
+                    let b = self.named(1, name, step, opts.reply)?;
+                    let za = protocol::parse_transform(a.get("at").unwrap_or("none")).ok().flatten();
+                    let zb = protocol::parse_transform(b.get("at").unwrap_or("none")).ok().flatten();
+                    if let (Some(za), Some(zb)) = (za, zb) {
+                        if (za.pos[2] - zb.pos[2]).abs() > LATE_SAME {
+                            bad.push(format!(
+                                "{name}: at z {:.1} in the host's game, {:.1} in the client's",
+                                za.pos[2], zb.pos[2]
+                            ));
+                        }
+                        roller = format!(", the roller door it opens at z {:.1} in both", zb.pos[2]);
+                    }
+                }
+            }
+
+            if !bad.is_empty() && tries < 3 {
+                self.say(&format!(
+                    "late join: {} entities differ, looking again in 3 s (first: {})",
+                    bad.len(),
+                    bad[0]
+                ));
+                self.run(step, Duration::from_secs(3))?;
+                continue;
+            }
+            if !bad.is_empty() {
+                let n = bad.len();
+                bad.truncate(12);
+                return Err(fail(
+                    step,
+                    format!(
+                        "{n} shared entities differ between the games after the late join: {}",
+                        bad.join("; ")
+                    ),
+                ));
+            }
+            let drifted = if drift.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "; {} removed by the client's own game after it joined (local drift, logged by its app, not from the snapshot): {}",
+                    drift.len(),
+                    drift.join(", ")
+                )
+            };
+            return Ok(format!(
+                "late join: before the second game started, {}; the joiner matched {} entities ({} of its own and {} of the host's left over), and all {} shared entities are the same in both games ({same} compared, {skipped} removed in a client by design, {placed} doors and props at most {:.2} and {:.2} units apart, {alive} living enemies drawn within {worst_npc:.2} units, {dead} dead in both){roller}{drifted}",
+                play.said.join(", "),
+                m.matched,
+                m.client_left,
+                m.host_left,
+                ids.len() - drift.len(),
+                worst_door,
+                worst_prop,
+            ));
+        }
+    }
+
     fn check_world(&mut self, opts: &Options) -> Result<String, Failure> {
         let step = "world";
         self.until(
@@ -3335,6 +3952,13 @@ pub fn run<'a>(
         &|r| r.players[0].running(&map),
     )?;
     rig.run("load the map", opts.join_after)?;
+    let late = if opts.late {
+        let p = rig.late_play(opts)?;
+        rig.say(&format!("before anyone joins, in the host's game: {}", p.said.join(", ")));
+        Some(p)
+    } else {
+        None
+    };
     rig.say(&format!(
         "the host game runs the addon in {}; starting the second game",
         opts.map
@@ -3376,6 +4000,14 @@ pub fn run<'a>(
     rig.say(&format!(
         "each game draws the other player where it stands (within {worst_player:.2} units)"
     ));
+    let late = match &late {
+        Some(p) => {
+            let l = rig.check_late(opts, p)?;
+            rig.say(&l);
+            Some(l)
+        }
+        None => None,
+    };
     let mut world = if opts.world {
         let w = rig.check_world(opts)?;
         rig.say(&w);
@@ -3385,6 +4017,12 @@ pub fn run<'a>(
     } else {
         None
     };
+    if let Some(l) = late {
+        world = Some(match world {
+            Some(w) => format!("{l}; {w}"),
+            None => l,
+        });
+    }
     if opts.props {
         let p = rig.check_props(opts)?;
         rig.say(&p);

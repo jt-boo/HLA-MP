@@ -133,7 +133,8 @@ The rules behind it are in `docs/projects/P-1.md`, "Replication rules".
 - **One structure.** The host's `World` holds the map generation (`gen`),
   the load-time list of shared entities and every entity's version and
   state; a client's `Client::world()` is its copy of the host's. The routing
-  reads it, and so will the snapshot (HM-35) and the desync digest (HM-40).
+  reads it, and so does the snapshot (HM-35); the desync digest (HM-40)
+  will.
 - **Map generations.** `Host::new_map` (every map load, level change or
   reload) bumps `gen`, empties the world and sends `Map`; `Host::set_list`
   sends the host game's list in parts of 200 (`WorldList`). Every world
@@ -180,8 +181,24 @@ The rules behind it are in `docs/projects/P-1.md`, "Replication rules".
 - **Fixed point.** `QTransform`: positions in 1/32 units (i32), angles in
   hundredths of a degree (i16, in (-180, 180]). The host stores its state
   quantised, so every game ends on the same numbers.
-- **A newcomer** gets, right after `Welcome`: the list, every state, the
-  checkpoint and the newest motion, all reliable and in that order.
+- **A newcomer** gets, right after `Welcome`, the host's snapshot
+  (HM-35): `World::snapshot` read from the same `World` the routing uses,
+  sent as ordinary world messages (`host::snapshot_messages`): the list,
+  every state (doors, fired one-shot logic, solved puzzles, removed and
+  broken entities, props' rests, enemies' health, what the host made), the
+  checkpoint and the newest motion (moving props, living enemies), all
+  reliable and in that order. The client takes them with the same
+  versioned apply as live messages (`World::apply_snapshot` does the same
+  in one call), so a snapshot that crosses live changes can't take
+  anything back, and a repeat changes nothing. The motion of a removed or
+  broken entity is dropped from the world when it goes, so a newcomer
+  never gets an old sample of it. `Host::snapshot_to(slot, only)` sends it
+  again to one player, all of it or just some entities (the desync repair,
+  HM-40, sends a partial one this way). A player who comes back after a
+  crash joins again and gets the same snapshot. The client's session keeps
+  the newest state per entity while its game loads; its app writes all of
+  it into the game once its list is matched (`WREADY`), so no second
+  snapshot is needed on "map ready".
 
 An entity state is: flags u16 (`world::flags`: 1 removed, 2 open, 4 locked,
 8 fired, 16 solved, 32 broken, 64 on, 128 moving), owner u8 (255 none), has

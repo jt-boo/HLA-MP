@@ -716,6 +716,25 @@ after every other step (it takes both games to another map):
    12 doors and props in the client's game must be as they were (state, and
    place within 16 units: resting props still settle a little).
 
+**`--late`** (HM-35; on `a2_pistol`) joins late: before the second game
+starts, the host's game plays alone. Its player walks into a `trigger_once`
+(one-shot logic), a door is opened (`hlamp_wdo <id> fire OnOpen`), the
+crank wheel is turned all the way and done (`hlamp_wturn`, `hlamp_wtest`),
+a prop is knocked to a new rest (`hlamp_wpush`), a breakable is broken
+(`hlamp_wbreak`), an enemy is killed (`hlamp_wdo <id> damage 10000`) and a
+zombie is made (`hlamp_wnpcspawn`). Then the second game starts and joins.
+Once its world is ready, every shared entity of the host's list and every
+entity the host made is asked for in both games (`hlamp_winfo`, sixteen to a
+command line) and must be the same: there or gone, a door's state and
+place, a button's presses, a puzzle's state and turn, a prop's place (the
+knocked one within 0.1 units of the host's rest, others within 1), and the
+flags the client has from the host; every living enemy must be drawn by a
+puppet where the host's stands and every dead one gone; the roller door the
+wheel opens must be at the same height. Classes a client removes at load
+(rule 4: autosaves, makers, templates) are not compared. Entities the
+client's own game removed after it joined (local drift its app logged, not
+the snapshot's doing; HM-44) are listed apart in the PASS line.
+
 If a player turns during a dump, the dump is taken again once it stands
 still, up to 5 times. (Watch mode games ignore the tester's mouse and keyboard
 since HM-24, so this should now be rare.)
@@ -724,7 +743,7 @@ copy of the game is left and the addon folder is gone. It prints PASS or
 FAIL; exit code 0, 1, or 2 for a setup problem. Other options: `--moves N`
 (default 3), `--world`, `--doors`, `--map`, `--game-dir`, `--addon`, `--port N` (the host's; the
 client's is N+1), `--show`, `--quiet`, `--keep-addon`, `--net NET`,
-`--props`, `--enemies`, `--levels`.
+`--props`, `--enemies`, `--levels`, `--late`.
 
 **A bad network (`--net`).** Both checks run over a perfect loopback by
 default. `--net bad` runs the session over a simulated poor connection
@@ -774,6 +793,18 @@ panel's counts the same and the eye door open in both), 64 to 112 s a run;
 `--puzzles client --net bad --bots 2` on `a2_quarantine_entrance` passed in
 120 s with no command dropped. Details in
 `docs/research/puzzles-and-physics.md` ("As built (HM-33)").
+
+What it measured (HM-35, release build, quiet): `pair --late --map a2_pistol
+--bots 0 --moves 1` passed (74 s): the joiner matched 669 entities with none
+left over, and all 668 shared entities were the same in both games (238
+doors and props at most 0.02 and 0.28 units apart, 6 living enemies drawn
+within 0.01 units, the dead one gone in both, the roller door at z 474.0 in
+both); `--net bad --bots 2` passed too (76 s). Each run's client game lost
+2 to 5 nailed wooden boards by itself, also when the host did nothing
+before the join (HM-44). The first runs found that a client lost the clip a
+zombie carries (removing the zombie to put a sleeping copy in its place
+removed what it held); the addon now hands it to the copy, and lets it go
+when the host's zombie dies.
 
 What it measured (HM-34, debug build, quiet): `pair --world --levels --map
 a2_quarantine_entrance` passed (90 s), and again with `--net bad --bots 2`

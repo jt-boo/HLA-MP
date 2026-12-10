@@ -7,6 +7,7 @@ use hlamp_net::local::{LocalClient, LocalHost};
 use hlamp_net::world::flags;
 use hlamp_net::{
     Action, Client, ClientEvent, Conditions, EntState, Host, HostEvent, Listed, Moving, QTransform,
+    Spawn, World,
 };
 
 const ADDON: &str = "0.7.0";
@@ -640,4 +641,197 @@ fn a_level_change_comes_first_then_the_new_map_and_its_checkpoint() {
         assert_eq!(c.world().checkpoint().map(|cp| cp.at), Some(arrived));
         assert_eq!(c.world().list().len(), 4);
     }
+}
+
+// ---- HM-35: the snapshot a late joiner gets ----
+
+fn q(x: i32) -> QTransform {
+    QTransform {
+        pos: [x, 2 * x, 3],
+        ang: [0, (100 * x) as i16, 0],
+    }
+}
+
+/// A host's world after some play: a door open, one-shot logic fired, a
+/// puzzle solved, a prop broken, an enemy killed, a prop at a new rest, an
+/// enemy it made later, enemies moving, a checkpoint.
+fn played_world() -> World {
+    let mut w = World::new();
+    w.new_gen("a2_pistol");
+    w.set_list(list(20, "a"));
+    let with = |f: u16| EntState {
+        flags: f,
+        ..EntState::default()
+    };
+    w.set(3, with(flags::OPEN)).unwrap();
+    w.set(4, with(flags::FIRED)).unwrap();
+    w.set(5, EntState {
+        flags: flags::SOLVED,
+        count: 1000,
+        ..EntState::default()
+    })
+    .unwrap();
+    // A prop that moved, then broke: its motion must not reach a newcomer.
+    w.set_motion(10, Moving {
+        id: 6,
+        at: q(6),
+        ..Moving::default()
+    });
+    w.set(6, with(flags::BROKEN)).unwrap();
+    // An enemy that walked, then died.
+    w.set(7, EntState {
+        health: Some(50),
+        ..EntState::default()
+    })
+    .unwrap();
+    w.set_motion(11, Moving {
+        id: 7,
+        at: q(7),
+        anim: 2,
+        ..Moving::default()
+    });
+    w.set(7, EntState {
+        flags: flags::REMOVED,
+        health: Some(0),
+        ..EntState::default()
+    })
+    .unwrap();
+    // A prop knocked to a new rest.
+    w.set(8, EntState {
+        rest: Some(q(8)),
+        epoch: 2,
+        ..EntState::default()
+    })
+    .unwrap();
+    // An enemy made later, alive and walking.
+    let (z, _) = w.spawn(
+        EntState {
+            health: Some(100),
+            ..EntState::default()
+        },
+        Spawn {
+            class: "npc_zombie".into(),
+            name: "check_zombie".into(),
+            at: q(9),
+            ..Spawn::default()
+        },
+    );
+    w.set_motion(12, Moving {
+        id: z,
+        at: q(10),
+        anim: 1,
+        ..Moving::default()
+    });
+    w.set_checkpoint("save_top_of_train", q(11));
+    w
+}
+
+#[test]
+fn a_snapshot_brings_a_new_world_to_the_host_s() {
+    let host = played_world();
+    let snap = host.snapshot(None);
+    assert_eq!(snap.gen, host.gen());
+    assert_eq!(snap.list.as_deref(), Some(host.list()));
+    assert_eq!(snap.states.len(), host.entries().len());
+    // The broken prop's and the dead enemy's last samples are left out;
+    // the living zombie's is there.
+    let moving: Vec<u32> = snap.motion.iter().map(|(_, m)| m.id).collect();
+    assert_eq!(moving, vec![21]);
+
+    let mut late = World::new();
+    late.enter(snap.gen, &snap.map);
+    assert_eq!(late.apply_snapshot(&snap), (host.entries().len(), 0));
+    assert_eq!(late.list(), host.list());
+    assert!(late.is_listed());
+    assert_eq!(late.entries(), host.entries());
+    assert_eq!(late.checkpoint(), host.checkpoint());
+    assert_eq!(late.motion().len(), 1);
+    assert_eq!(late.state_of(21).spawn.unwrap().name, "check_zombie");
+
+    // Taken again (a repeat, or the session's copy and a snapshot), it
+    // changes nothing.
+    let before = late.clone();
+    assert_eq!(late.apply_snapshot(&snap), (0, host.entries().len()));
+    assert_eq!(late, before);
+
+    // Another generation's snapshot is dropped whole.
+    let mut other = World::new();
+    other.enter(snap.gen + 1, "a2_hideout");
+    assert_eq!(other.apply_snapshot(&snap), (0, 0));
+    assert!(other.entries().is_empty());
+}
+
+#[test]
+fn a_snapshot_crossing_live_messages_never_goes_back() {
+    let mut host = played_world();
+    let old = host.snapshot(None);
+    // The door closes and the zombie is hurt after the snapshot was made;
+    // the client gets those live first, the snapshot after.
+    host.set(3, EntState::default()).unwrap();
+    host.set(21, EntState {
+        health: Some(40),
+        spawn: host.state_of(21).spawn,
+        ..EntState::default()
+    })
+    .unwrap();
+    let mut client = World::new();
+    client.enter(host.gen(), host.map());
+    for id in [3, 21] {
+        let e = host.get(id).unwrap();
+        client.apply(host.gen(), id, e.ver, e.state.clone());
+    }
+    let (_, stale) = client.apply_snapshot(&old);
+    assert_eq!(stale, 2, "the door and the zombie are newer already");
+    assert_eq!(client.state_of(3), EntState::default());
+    assert_eq!(client.state_of(21).health, Some(40));
+    // A newer snapshot then matches the host exactly.
+    client.apply_snapshot(&host.snapshot(None));
+    assert_eq!(client.entries(), host.entries());
+}
+
+#[test]
+fn a_partial_snapshot_has_only_those_entities() {
+    let host = played_world();
+    let only: std::collections::BTreeSet<u32> = [3, 21, 99].into_iter().collect();
+    let part = host.snapshot(Some(&only));
+    let ids: Vec<u32> = part.states.iter().map(|(id, _, _)| *id).collect();
+    assert_eq!(ids, vec![3, 21]);
+    assert!(part.list.is_none());
+    assert!(part.checkpoint.is_none());
+    assert_eq!(part.motion.len(), 1);
+}
+
+/// A player who joins after the host has played gets exactly the host's
+/// world over a bad network, and a snapshot sent again (a repair) to that
+/// player alone changes nothing in it.
+#[test]
+fn a_late_joiner_gets_the_host_s_world() {
+    let mut sim = Sim::new(Conditions::bad(35));
+    let played = played_world();
+    sim.host.set_list(played.list().to_vec());
+    for (id, e) in played.entries() {
+        match &e.state.spawn {
+            Some(sp) => {
+                let mut st = e.state.clone();
+                st.spawn = None;
+                sim.host.spawn(st, sp.clone());
+            }
+            None => {
+                sim.host.set_state(*id, e.state.clone());
+            }
+        }
+    }
+    sim.host
+        .set_checkpoint("save_top_of_train", QTransform::default());
+    sim.join();
+    sim.until("the late joiner has the host's world", |s| s.converged());
+    let slot = sim.clients[0].slot().unwrap();
+    let before = sim.clients[0].world().clone();
+    assert!(sim.host.snapshot_to(slot, None));
+    assert!(!sim.host.snapshot_to(9, None), "no client has slot 9");
+    let end = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < end {
+        sim.pump();
+    }
+    assert_eq!(sim.clients[0].world(), &before);
 }

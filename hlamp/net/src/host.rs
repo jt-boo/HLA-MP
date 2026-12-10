@@ -24,7 +24,7 @@
 //! `set_state` like any other change. A newcomer gets the map, the list and
 //! every state right after its welcome.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::{Duration, Instant};
 
 use crate::msg::{
@@ -32,7 +32,9 @@ use crate::msg::{
 };
 use crate::props;
 use crate::transport::{PeerId, Reliability, Transport, TransportEvent};
-use crate::world::{Action, EntState, Listed, MatchReport, Moving, QTransform, Spawn, World};
+use crate::world::{
+    Action, EntState, Listed, MatchReport, Moving, QTransform, Snapshot, Spawn, World,
+};
 
 /// How often the host times each client's round trip.
 pub const PING_EVERY: Duration = Duration::from_secs(1);
@@ -222,27 +224,7 @@ impl<T: Transport> Host<T> {
     }
 
     fn list_messages(&self) -> Vec<Message> {
-        let list = self.world.list();
-        let chunks: Vec<&[Listed]> = list.chunks(LIST_PART).collect();
-        let parts = chunks.len().max(1) as u16;
-        if chunks.is_empty() {
-            return vec![Message::WorldList {
-                gen: self.world.gen(),
-                part: 0,
-                parts,
-                ents: Vec::new(),
-            }];
-        }
-        chunks
-            .into_iter()
-            .enumerate()
-            .map(|(i, c)| Message::WorldList {
-                gen: self.world.gen(),
-                part: i as u16,
-                parts,
-                ents: c.to_vec(),
-            })
-            .collect()
+        list_messages(self.world.gen(), self.world.list())
     }
 
     /// An entity's state in the host's game. When it differs from what the
@@ -395,40 +377,31 @@ impl<T: Transport> Host<T> {
         true
     }
 
-    /// Everything a newcomer needs to know about the world, in order: the
-    /// list, every state, the checkpoint and the newest motion.
-    fn world_messages(&self) -> Vec<Message> {
-        let gen = self.world.gen();
-        let mut out = Vec::new();
-        if self.world.is_listed() {
-            out.extend(self.list_messages());
+    /// Everything a newcomer needs to know about the world (HM-35): the
+    /// host's [`Snapshot`] as ordinary world messages, in order: the list,
+    /// every state, the checkpoint and the newest motion. With `only`, just
+    /// those entities (the desync repair, HM-40).
+    fn world_messages(&self, only: Option<&BTreeSet<u32>>) -> Vec<Message> {
+        snapshot_messages(&self.world.snapshot(only))
+    }
+
+    /// Sends the player in `slot` the host's world again (HM-35): all of
+    /// it, or with `only` just those entities, through the same messages
+    /// and the same versioned apply as live changes, so nothing it already
+    /// has newer is taken back. Returns false when no client has that slot.
+    pub fn snapshot_to(&mut self, slot: u8, only: Option<&BTreeSet<u32>>) -> bool {
+        let Some(peer) = self
+            .peers
+            .iter()
+            .find(|(_, s)| **s == slot)
+            .map(|(p, _)| *p)
+        else {
+            return false;
+        };
+        for m in self.world_messages(only) {
+            self.send(peer, &m, Reliability::Reliable);
         }
-        for (id, e) in self.world.entries() {
-            out.push(Message::WorldState {
-                gen,
-                id: *id,
-                ver: e.ver,
-                state: e.state.clone(),
-            });
-        }
-        if let Some(cp) = self.world.checkpoint() {
-            out.push(Message::Checkpoint {
-                gen,
-                cp: cp.clone(),
-            });
-        }
-        let motion: Vec<(u32, Moving)> = self.world.motion().values().copied().collect();
-        for chunk in motion.chunks(MAX_MOTION) {
-            // Each entity's own tick is kept: send them one tick at a time.
-            let mut by_tick: BTreeMap<u32, Vec<Moving>> = BTreeMap::new();
-            for (tick, m) in chunk {
-                by_tick.entry(*tick).or_default().push(*m);
-            }
-            for (tick, list) in by_tick {
-                out.push(Message::Motion { gen, tick, list });
-            }
-        }
-        out
+        true
     }
 
     /// Everyone in the session, the host included: (slot, name, latest pose).
@@ -719,7 +692,7 @@ impl<T: Transport> Host<T> {
             players: others,
         };
         self.send(peer, &welcome, Reliability::Reliable);
-        for m in self.world_messages() {
+        for m in self.world_messages(None) {
             self.send(peer, &m, Reliability::Reliable);
         }
         for (s, pose) in poses {
@@ -745,6 +718,66 @@ impl<T: Transport> Host<T> {
         self.transport.disconnect(peer);
         out.push(HostEvent::Left { slot });
     }
+}
+
+/// The load-time list in parts that fit a message (an empty list is one
+/// empty part, so a client still learns it is complete).
+fn list_messages(gen: u32, list: &[Listed]) -> Vec<Message> {
+    let chunks: Vec<&[Listed]> = list.chunks(LIST_PART).collect();
+    let parts = chunks.len().max(1) as u16;
+    if chunks.is_empty() {
+        return vec![Message::WorldList {
+            gen,
+            part: 0,
+            parts,
+            ents: Vec::new(),
+        }];
+    }
+    chunks
+        .into_iter()
+        .enumerate()
+        .map(|(i, c)| Message::WorldList {
+            gen,
+            part: i as u16,
+            parts,
+            ents: c.to_vec(),
+        })
+        .collect()
+}
+
+/// A [`Snapshot`] as the world messages a client takes like live ones
+/// (HM-35): the list, every state, the checkpoint, then the motion, each
+/// entity's own tick kept.
+pub fn snapshot_messages(s: &Snapshot) -> Vec<Message> {
+    let gen = s.gen;
+    let mut out = Vec::new();
+    if let Some(list) = &s.list {
+        out.extend(list_messages(gen, list));
+    }
+    for (id, ver, state) in &s.states {
+        out.push(Message::WorldState {
+            gen,
+            id: *id,
+            ver: *ver,
+            state: state.clone(),
+        });
+    }
+    if let Some(cp) = &s.checkpoint {
+        out.push(Message::Checkpoint {
+            gen,
+            cp: cp.clone(),
+        });
+    }
+    for chunk in s.motion.chunks(MAX_MOTION) {
+        let mut by_tick: BTreeMap<u32, Vec<Moving>> = BTreeMap::new();
+        for (tick, m) in chunk {
+            by_tick.entry(*tick).or_default().push(*m);
+        }
+        for (tick, list) in by_tick {
+            out.push(Message::Motion { gen, tick, list });
+        }
+    }
+    out
 }
 
 #[cfg(test)]

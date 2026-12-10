@@ -1692,6 +1692,7 @@ Convars:RegisterCommand("hlamp_wset", function(_, idText, flagsText, hpText, cou
             w.byId[id] = nil
             if w.npc[id] ~= nil then
                 S.npcDie(w, id) -- the host's enemy died (HM-32)
+                S.moveChildren(e, nil) -- HM-35: it drops what it carried
             end
             UTIL_Remove(e)
             return
@@ -2960,10 +2961,39 @@ local function sleepCopy(e)
     if not ok or not valid(copy) then
         return e -- left as it was: it thinks here (counted in WNPCREADY)
     end
+    -- HM-35: what it carries (a zombie's clip) moves to the copy, or it
+    -- would go with it.
+    S.moveChildren(e, copy)
     UTIL_Remove(e)
     return copy
 end
 S.sleepCopy = sleepCopy
+
+-- HM-35: hands entity e's children (an item an enemy carries) to `to`, or
+-- lets them go where they are when `to` is nil. Removing an entity removes
+-- its children; the host's enemy drops what it carries when it dies.
+S.moveChildren = function(e, to)
+    local ok, kids = pcall(function() return e:GetChildren() end)
+    if not ok or type(kids) ~= "table" then
+        return 0
+    end
+    local n = 0
+    for _, c in pairs(kids) do
+        if valid(c) then
+            local okP = pcall(function()
+                if to ~= nil then
+                    c:SetParent(to, "")
+                else
+                    c:SetParent(nil, "")
+                end
+            end)
+            if okP then
+                n = n + 1
+            end
+        end
+    end
+    return n
+end
 
 local function setCopyHealth(n, hp)
     if hp == nil or not valid(n.copy) then

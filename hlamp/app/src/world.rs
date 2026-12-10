@@ -79,6 +79,9 @@ pub struct WorldStats {
     /// our own AI, physics, cleanup): not requests, put back to the host's
     /// state where possible (HM-41).
     pub drift: u64,
+    /// Client: entities our game lost by itself in this map (local drift
+    /// that can't be put back; HM-35's late-join check lists them apart).
+    pub lost: BTreeSet<u32>,
     /// Client: entities put back to the host's state (after drift, or when
     /// the host refused our request).
     pub restored: u64,
@@ -1283,6 +1286,7 @@ impl WorldLink {
         self.stats.drift += 1;
         let state = host(id);
         let cmds = if action == Some(Action::Remove) {
+            self.stats.lost.insert(id);
             Vec::new()
         } else {
             self.restore(id, &state)

@@ -19,10 +19,10 @@
 //!   in hundredths of a degree ([`QTransform`]); the host keeps its own state
 //!   quantised, so every game ends on exactly the same numbers.
 //! - **One structure.** The host's [`World`] (id -> ver and state) is what
-//!   the routing reads, and later the snapshot (HM-35) and the desync digest
-//!   (HM-40).
+//!   the routing reads, the snapshot a late joiner gets ([`Snapshot`],
+//!   HM-35) and later the desync digest (HM-40).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::msg::Transform;
 
@@ -378,11 +378,20 @@ impl World {
             Some(e) => {
                 e.ver = e.ver.wrapping_add(1);
                 e.state = state;
-                Some(e.ver)
+                let (ver, gone) = (e.ver, gone(&e.state));
+                if gone {
+                    // HM-35: a removed or broken entity's last sample would
+                    // bring a newcomer's copy back to life.
+                    self.motion.remove(&id);
+                }
+                Some(ver)
             }
             None => {
                 if state == EntState::default() {
                     return None; // the state every listed entity starts in
+                }
+                if gone(&state) {
+                    self.motion.remove(&id);
                 }
                 self.ents.insert(id, Entry { ver: 1, state });
                 Some(1)
@@ -558,6 +567,94 @@ impl World {
         self.checkpoint = Some(cp);
         Applied::New
     }
+
+    // ---- snapshots (HM-35) ----
+
+    /// The host's world as a snapshot: everything a game that joins or
+    /// comes back late needs, read from this same structure. With `only`,
+    /// just those entities (the desync repair, HM-40): their states and
+    /// motion, without the list or the checkpoint.
+    ///
+    /// The motion of an entity that is removed or broken is left out: its
+    /// last sample would bring a newcomer's copy back.
+    pub fn snapshot(&self, only: Option<&BTreeSet<u32>>) -> Snapshot {
+        let wanted = |id: &u32| only.map_or(true, |o| o.contains(id));
+        let full = only.is_none();
+        Snapshot {
+            gen: self.gen,
+            map: self.map.clone(),
+            list: (full && self.listed).then(|| self.list.clone()),
+            states: self
+                .ents
+                .iter()
+                .filter(|(id, _)| wanted(id))
+                .map(|(id, e)| (*id, e.ver, e.state.clone()))
+                .collect(),
+            checkpoint: if full { self.checkpoint.clone() } else { None },
+            motion: self
+                .motion
+                .iter()
+                .filter(|(id, _)| wanted(id) && !gone(&self.state_of(**id)))
+                .map(|(_, (tick, m))| (*tick, *m))
+                .collect(),
+        }
+    }
+
+    /// Takes a snapshot the way live messages are taken: each part through
+    /// the same versioned apply ([`World::apply`], [`World::apply_motion`],
+    /// [`World::apply_checkpoint`]), so a snapshot that crosses live
+    /// messages can't take anything back to an older state. A snapshot of
+    /// another map generation is dropped whole. Returns how many states
+    /// were new and how many were stale.
+    pub fn apply_snapshot(&mut self, s: &Snapshot) -> (usize, usize) {
+        if s.gen != self.gen {
+            return (0, 0);
+        }
+        if let Some(list) = &s.list {
+            if !self.listed {
+                self.take_list_part(s.gen, 0, 1, list.clone());
+            }
+        }
+        let (mut new, mut stale) = (0, 0);
+        for (id, ver, state) in &s.states {
+            match self.apply(s.gen, *id, *ver, state.clone()) {
+                Applied::New => new += 1,
+                _ => stale += 1,
+            }
+        }
+        if let Some(cp) = &s.checkpoint {
+            self.apply_checkpoint(s.gen, cp.clone());
+        }
+        for (tick, m) in &s.motion {
+            self.apply_motion(s.gen, *tick, *m);
+        }
+        (new, stale)
+    }
+}
+
+/// Removed or broken: gone from the host's game for good.
+fn gone(state: &EntState) -> bool {
+    state.has(flags::REMOVED) || state.has(flags::BROKEN)
+}
+
+/// The host's world for one map generation, as a game joining or coming
+/// back late gets it (HM-35): the load-time list, every entity's (id, ver,
+/// whole state) (doors, fired one-shot logic, solved puzzles, removed and
+/// broken entities, props' rests, enemies' health, what the host spawned),
+/// the checkpoint and the newest motion (moving props, living enemies).
+/// Built by [`World::snapshot`] and taken by [`World::apply_snapshot`];
+/// the session sends it as ordinary world messages, in this order.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Snapshot {
+    pub gen: u32,
+    pub map: String,
+    /// The load-time list (a full snapshot of a listed generation only).
+    pub list: Option<Vec<Listed>>,
+    /// (id, ver, state), by id.
+    pub states: Vec<(u32, u32, EntState)>,
+    pub checkpoint: Option<Checkpoint>,
+    /// (host tick, sample), by id.
+    pub motion: Vec<(u32, Moving)>,
 }
 
 #[cfg(test)]

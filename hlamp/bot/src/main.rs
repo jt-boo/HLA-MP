@@ -98,6 +98,12 @@ problem. Both games are closed and the addon taken out afterwards.
                    the client's player to the host's; the client's player
                    killed by console comes back with full health at that
                    checkpoint, and neither game loads anything
+  --late           join late (HM-35; use --map a2_pistol): before the second
+                   game starts, the host's game fires a trigger_once, opens a
+                   door, solves the crank wheel, knocks a prop to a new rest,
+                   breaks a breakable, kills an enemy and makes a zombie;
+                   once the second game joins, every shared entity must be
+                   the same in both games and every living enemy drawn
   --bots N         bots that join afterwards (0 to 13, default 2)
   --map NAME       the map to load (default: a1_intro_world)
   --setpos CMD     the command that moves a player, before X Y Z
@@ -466,6 +472,7 @@ fn pair(argv: &[String]) -> ExitCode {
                 "--props" => opts.props = true,
                 "--enemies" => opts.enemies = true,
                 "--levels" => opts.levels = true,
+                "--late" => opts.late = true,
                 "--puzzles" => {
                     opts.puzzles = Some(match value("--puzzles")?.as_str() {
                         "client" => pair::Solver::Client,
