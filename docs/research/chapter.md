@@ -76,7 +76,8 @@ level higher (not fired).
 
 Plus the automatic autosave after every level change. `ent_fire @autosave
 Save` saved at once (`SaveGame_Start`, `ExecuteSave( autosave )`). What
-loading a save does to the addon was not tried (HM-34).
+loading a save does to the addon was not tried; HM-34 avoids loading saves
+altogether (below).
 
 ## What each map holds
 
@@ -231,6 +232,62 @@ Seen in the level change run, at every one of the three changes:
   joined the game` and starts the addon again, as it does after any map
   load; avatars must be added again (`addon/README.md`).
 
+## Level changes, checkpoints and death (HM-34)
+
+Measured on 2026-12-10 in one game at a time without VR (`entdump` runs with
+the enemy probe, `hle_try`, `hle_damage`, `hle_class`), then in two games
+with `hlamp-bot pair --world --levels`:
+
+- **Where things are** in `a2_quarantine_entrance`: `to_tunnels`
+  (`trigger_changelevel`) at -3413, 3196, 28, its landmark
+  `@tunnels_intro_landmark` at -3477, 3200, 64 (a `trigger_transition` of
+  the same name at -3295, 3184, 96); the train car's `@transition_trigger`
+  and an unnamed one at its landmark `@landmark_traincar`. In `a2_pistol`:
+  `to_tunnels` and `to_entrance` (one above the other at 852, 432),
+  `to_hideout` at -1976, -898, 440 with `@tunnels_landmark` at -1984, -861,
+  448. A new game starts the chapter with 48 health (of 100).
+- **A level change, as the console shows it**: `Transitioning -- setpos X
+  Y Z;setang P Y R` (where the player stands), `Changelevel <map>
+  <landmark>`, the save of the map being left, then about 10 s later
+  `Changelevel (<map>)`, `has joined the game` and `ExecuteSave( autosave
+  )`. The player keeps its place relative to the landmark: from -3420, 3150,
+  20 (57, -50, -44 from the landmark) it arrived at 835, 414, 336 in
+  `a2_pistol` (on the floor under landmark + offset), with the same health
+  (37 stayed 37).
+- **Starting a level change by hand**: the console's `changelevel a2_pistol
+  @tunnels_intro_landmark` works (it prints `Encountered malformed map
+  options` and goes on) while the map's own trigger is enabled, and does
+  nothing at all once that trigger is disabled (as on a client, rule 4).
+  `ChangeLevel` fired on a disabled trigger (`ent_fire to_hideout Disable`,
+  then `ent_fire to_hideout ChangeLevel`) still changes level, carrying the
+  player the same way, but only with the player as the input's activator
+  (as `ent_fire` from the console has it): fired by a script without one,
+  the trigger paused the game, printed `Transitioning` and then never
+  changed level. So a client follows the host by firing its own trigger,
+  with its player as the activator.
+- **Death**: with `buddha 1` (a server cvar: `buddha` alone only prints
+  `buddha = 0`) 500 damage left the player at 1 health and no `player_hurt`
+  event came; `SetHealth` works on the player. Without it, a lethal hit
+  (`player_hurt health=0`, `entity_killed`) paused the game and it waited
+  there (it would load the last save), so HM-34 never lets a player die.
+- **Autosaves** print `SaveGame_Start`, `Saving game to save\autosave.sav`
+  and `ExecuteSave( autosave ) took N msec`; the save of the map being left
+  is `ExecuteSave( <map> )`.
+- The console has no `script` command (`Unknown command: script`).
+- **Two games on one PC** (the two-game check): a level change goes
+  through files every game on the PC shares (`Directory copy (save/*.hl?)`
+  in the save log, in the `save` folder whatever `save_set_subdirectory`
+  says; that cvar only moves the saves themselves, to `save/<name>/`).
+  When the client's game changed level about 2 s after the host's, the
+  host's player arrived with the client's health (48 became 37). When the
+  client's game changed level after the host's had arrived and made its
+  own save, the client's game crashed while making the new map's entities,
+  three runs out of three; with that save off (`sv_autosave 0`, "autosave
+  game on level transition") it arrived every time. `sv_autosave 0` also
+  stops `logic_autosave` (`ent_fire @autosave Save` saved nothing), but
+  not the console's `autosave`. Two plain games (no HLA-MP) changing level
+  one after the other into the same map worked.
+
 ## Doors, buttons and triggers (HM-30)
 
 How HLA-MP shares them, what the game showed, and which outputs are shared
@@ -344,7 +401,7 @@ fire hardly any wired outputs (`coup_gate`'s `_OnOpen`, once).
 ## Not measured here
 
 - What loading a save (a death, or "load checkpoint") does to the addon and
-  to entity indices (HM-34).
+  to entity indices: HM-34 makes sure no game loads one by itself.
 - Which outputs fire the `logic_autosave`s and the puzzle entities' outputs
   (HM-28 for puzzles).
 - Whether the matching holds for a game that loaded a save instead of the

@@ -193,6 +193,9 @@ S.nextPose = 0
 S.lastThink = nil
 S.waiting = S.waiting or {}   -- slot -> {name, target}: added during the hold
 S.holdUntil = Time() + HOLD
+S.downAt = nil                -- HM-34: when DOWN was last said
+S.atLevel = nil               -- HM-34: the level change our player stands in
+S.nextLevelLook = 0
 
 -- Avatars whose props are gone (the map changed) are forgotten.
 for slot, av in pairs(S.slots) do
@@ -416,6 +419,12 @@ local function think()
         local okW2, errW2 = pcall(S.worldThink, now)
         if not okW2 then
             emit("ERROR", { { "where", "world" }, { "what", errW2 } })
+        end
+    end
+    if S.levelThink ~= nil then
+        local okL, errL = pcall(S.levelThink, now)
+        if not okL then
+            emit("ERROR", { { "where", "level" }, { "what", errL } })
         end
     end
     return 0
@@ -3583,5 +3592,174 @@ local function worldThink(now)
     end
 end
 S.worldThink = worldThink
+
+---------------------------------------------------------------------------
+-- Level changes, checkpoints and respawn (HM-34; docs/projects/P-1.md,
+-- "Level changes, checkpoints and respawn").
+--
+-- The app turns on `buddha 1` in every game, so a player's health stops at
+-- 1 instead of dying (a death would load a save in that game). This addon
+-- says DOWN when its player is at 1 or less, and the app answers with
+-- hlamp_respawn: full health, at the last checkpoint or next to another
+-- player. Nobody's game loads anything.
+
+local DOWN_AT = 1        -- health at or under this is "down"
+local DOWN_AGAIN = 3.0   -- seconds before DOWN is said again while still down
+local LEVEL_LOOK = 0.5   -- seconds between looks for our player in a level change (client)
+
+-- Our player's feet and facing (yaw only), as a transform.
+local function feet()
+    local p = localPlayer()
+    if p == nil then
+        return nil
+    end
+    local o = p:GetAbsOrigin()
+    local yaw = 0
+    local okA, ang = pcall(function() return p:EyeAngles() end)
+    if okA and ang ~= nil then
+        yaw = ang.y
+    end
+    local okV, avatar = pcall(function() return p:GetHMDAvatar() end)
+    if okV and valid(avatar) then
+        yaw = avatar:GetAnglesAsVector().y
+    end
+    return { o.x, o.y, o.z, 0, yaw, 0 }
+end
+
+-- Puts our player's feet at (x, y, z) facing yaw. In VR the play space
+-- (the HMD anchor) moves by the same amount, so the player stays where they
+-- stand in their room; without VR the player entity moves.
+local function teleport(x, y, z, yaw)
+    local p = localPlayer()
+    if p == nil then
+        return false
+    end
+    local to = Vector(x, y, z)
+    local okV, avatar = pcall(function() return p:GetHMDAvatar() end)
+    if okV and valid(avatar) then
+        local okA, anchor = pcall(function() return p:GetHMDAnchor() end)
+        if okA and valid(anchor) then
+            anchor:SetAbsOrigin(anchor:GetAbsOrigin() + (to - p:GetAbsOrigin()))
+            return true
+        end
+    end
+    p:SetAbsOrigin(to)
+    if yaw ~= nil then
+        pcall(function() p:SetAngles(0, yaw, 0) end)
+    end
+    pcall(function() p:SetVelocity(Vector(0, 0, 0)) end)
+    return true
+end
+
+-- hlamp_spot <why>: answers SPOT why=<why> at=<our player's feet>. The
+-- host's app asks it when its game autosaves: that is the checkpoint.
+Convars:RegisterCommand("hlamp_spot", function(_, why)
+    emit("SPOT", { { "why", why or "-" }, { "map", mapName() }, { "at", fmt(feet()) } })
+end, "HLA-MP: where our player stands", 0)
+
+-- hlamp_tp <x> <y> <z> <yaw> <why>: moves our player (a checkpoint, or
+-- arriving near the host). Answers TP.
+Convars:RegisterCommand("hlamp_tp", function(_, x, y, z, yaw, why)
+    local ok = teleport(tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0, tonumber(yaw))
+    emit("TP", { { "why", why or "-" }, { "ok", ok and 1 or 0 }, { "at", fmt(feet()) } })
+end, "HLA-MP: move our player", 0)
+
+-- hlamp_follow <x> <y> <z> <yaw> <map> <landmark>: the host's game is
+-- changing level from where its player stood at (x, y, z). Our player goes
+-- there and our game changes level the same way: by firing ChangeLevel on
+-- our own level change trigger there (it is disabled, rule 4, and a
+-- disabled trigger refuses the console's `changelevel`, but still takes
+-- the input), or, with no trigger there, by the console's `changelevel`.
+-- Answers FOLLOW how=trigger|console.
+Convars:RegisterCommand("hlamp_follow", function(_, x, y, z, yaw, map, landmark)
+    local at = Vector(tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0)
+    local trigger = nil
+    for _, e in ipairs(Entities:FindAllByClassname("trigger_changelevel")) do
+        if within(e, at + Vector(0, 0, 8), 16) then
+            trigger = e
+            break
+        end
+    end
+    S.atLevel = trigger -- not a wait: we are leaving
+    teleport(at.x, at.y, at.z, tonumber(yaw))
+    if trigger ~= nil then
+        -- The player must be the activator: fired without one, the
+        -- trigger fades and pauses but never changes level (HM-34 runs).
+        local p = localPlayer()
+        pcall(DoEntFireByInstanceHandle, trigger, "ChangeLevel", "", 0, p, p)
+        local name = trigger:GetName()
+        emit("FOLLOW", { { "how", "trigger" }, { "name", (name ~= nil and name ~= "") and name or "-", 128 } })
+    elseif map ~= nil and map ~= "" then
+        if landmark == nil or landmark == "-" then
+            landmark = ""
+        end
+        SendToConsole("changelevel " .. map .. " " .. landmark)
+        emit("FOLLOW", { { "how", "console" }, { "name", map } })
+    end
+end, "HLA-MP: follow the host's level change", 0)
+
+-- hlamp_respawn [x y z yaw]: our player was down; back to full health, and
+-- moved there when given. Answers RESPAWN.
+Convars:RegisterCommand("hlamp_respawn", function(_, x, y, z, yaw)
+    local p = localPlayer()
+    if p == nil then
+        return
+    end
+    local moved = false
+    if tonumber(x) ~= nil then
+        moved = teleport(tonumber(x), tonumber(y) or 0, tonumber(z) or 0, tonumber(yaw))
+    end
+    local max = 100
+    pcall(function() max = p:GetMaxHealth() end)
+    if max == nil or max <= 0 then
+        max = 100
+    end
+    pcall(function() p:SetHealth(max) end)
+    S.downAt = nil
+    emit("RESPAWN", { { "hp", health(p) or "-" }, { "moved", moved and 1 or 0 }, { "at", fmt(feet()) } })
+end, "HLA-MP: bring our player back after going down", 0)
+
+local function levelThink(now)
+    local p = localPlayer()
+    if p == nil then
+        return
+    end
+    local hp = health(p)
+    if hp ~= nil and hp <= DOWN_AT then
+        if S.downAt == nil or now >= S.downAt + DOWN_AGAIN then
+            S.downAt = now
+            emit("DOWN", { { "hp", hp }, { "at", fmt(feet()) } })
+        end
+    elseif S.downAt ~= nil then
+        S.downAt = nil
+    end
+    -- A client's level changes are off (rule 4): its player who walks into
+    -- one waits there for the host's player. Said once per visit.
+    local w = S.world
+    if w == nil or not w.ready or w.role ~= "client" or now < (S.nextLevelLook or 0) then
+        return
+    end
+    S.nextLevelLook = now + LEVEL_LOOK
+    local o = p:GetAbsOrigin() + Vector(0, 0, 8)
+    local inside = nil
+    for _, e in ipairs(Entities:FindAllByClassname("trigger_changelevel")) do
+        if within(e, o, 0) then
+            inside = e
+            break
+        end
+    end
+    -- Where a map puts an arriving player can be inside a level change
+    -- (the train car's): only walking into one counts.
+    if w.levelLooked == nil then
+        w.levelLooked = true
+        S.atLevel = inside
+    end
+    if inside ~= nil and S.atLevel ~= inside then
+        local name = inside:GetName()
+        emit("WAITLEVEL", { { "name", (name ~= nil and name ~= "") and name or "-", 128 } })
+    end
+    S.atLevel = inside
+end
+S.levelThink = levelThink
 
 emit("HELLO", { { "version", HLAMP_VERSION }, { "map", mapName() } })

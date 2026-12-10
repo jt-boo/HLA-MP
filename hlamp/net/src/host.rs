@@ -315,6 +315,26 @@ impl<T: Transport> Host<T> {
         self.world.clear_motion(id);
     }
 
+    /// The host's game began a level change (HM-34): everyone is told at
+    /// once (the map to be in, and the place and landmark their games
+    /// follow from once the host's has loaded). The map generation stays until the
+    /// host's game has loaded the new map ([`Host::new_map`]). Clients take
+    /// [`Host::map`] as the map to be in from now on.
+    pub fn level_change(&mut self, map: &str, landmark: &str, at: QTransform) {
+        let gen = self.world.gen();
+        self.map = map.to_string();
+        self.broadcast(
+            None,
+            &Message::LevelChange {
+                gen,
+                map: map.to_string(),
+                landmark: landmark.to_string(),
+                at,
+            },
+            Reliability::Reliable,
+        );
+    }
+
     /// The host reached a checkpoint: everyone is told (reliable).
     pub fn set_checkpoint(&mut self, name: &str, at: QTransform) {
         self.world.set_checkpoint(name, at);

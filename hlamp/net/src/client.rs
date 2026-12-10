@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use crate::msg::{Message, Pose, MAX_MOTION, PROTOCOL};
 use crate::transport::{Reliability, Transport, TransportEvent, HOST_PEER};
-use crate::world::{Action, Applied, Checkpoint, EntState, MatchReport, Moving, World};
+use crate::world::{Action, Applied, Checkpoint, EntState, MatchReport, Moving, QTransform, World};
 
 /// Another player as this client knows them.
 #[derive(Clone, Debug, PartialEq)]
@@ -73,6 +73,13 @@ pub enum ClientEvent {
     Hurt {
         id: u32,
         amount: i32,
+    },
+    /// The host's game is changing level (HM-34): to `map` at `landmark`,
+    /// its player's feet at `at`. [`Client::map`] is `map` from now on.
+    LevelChange {
+        map: String,
+        landmark: String,
+        at: QTransform,
     },
     /// The host turned us away; it closes the connection next.
     Refused(String),
@@ -382,6 +389,19 @@ impl<T: Transport> Client<T> {
                 let a = self.world.apply_checkpoint(gen, cp.clone());
                 if self.counted(a) {
                     out.push(ClientEvent::Checkpoint(cp));
+                }
+            }
+            Message::LevelChange {
+                gen,
+                map,
+                landmark,
+                at,
+            } => {
+                if gen == self.world.gen() {
+                    self.map = Some(map.clone());
+                    out.push(ClientEvent::LevelChange { map, landmark, at });
+                } else {
+                    self.counted(Applied::WrongGen);
                 }
             }
             Message::Ping { id } => {

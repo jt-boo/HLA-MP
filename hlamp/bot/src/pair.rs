@@ -56,6 +56,17 @@
 //! by the client's player kill it once in the host's game, never in the
 //! client's by itself, and both games show a ragdoll.
 //!
+//! With [`Options::levels`] (HM-34; with [`Options::world`], on
+//! `a2_quarantine_entrance`), after that: the client's player is hurt a
+//! little so the two players' health differ; the host's player put into the
+//! level change (`setpos`) takes both games to `a2_pistol`, each player
+//! keeping its own health, the client's player arriving where the host's
+//! did, and each game draws the other there; an autosave in the host's game
+//! (`ent_fire @autosave Save`) moves the client's player to where the host's
+//! stands; the client's player killed by console (`hlamp_whurt 500`) comes
+//! back with full health at that checkpoint, while neither game loads a map
+//! and the client's doors and props stay as they were.
+//!
 //! The game takes one console client at a time and the app is it, so the
 //! check reads each game through its app ([`App::tap_console`]).
 
@@ -128,6 +139,9 @@ pub struct Options {
     /// Also check the map's puzzles, solved in this game (`--puzzles
     /// client|host`, HM-33).
     pub puzzles: Option<Solver>,
+    /// Also check level changes, checkpoints and respawn (`--levels`,
+    /// HM-34; with `--world`, on `a2_quarantine_entrance`).
+    pub levels: bool,
 }
 
 /// Whose game solves the puzzles in the puzzles step (HM-33).
@@ -180,6 +194,7 @@ impl Default for Options {
             props: false,
             enemies: false,
             puzzles: None,
+            levels: false,
         }
     }
 }
@@ -385,6 +400,9 @@ struct Player<'a> {
     inbox: Vec<String>,
     /// The game's other lines since the last move, quoted when it fails.
     said: Vec<String>,
+    /// Map loads the game finished (`has joined the game`) since the check
+    /// began (HM-34: a respawn must load nothing).
+    joins: usize,
 }
 
 impl<'a> Player<'a> {
@@ -413,6 +431,7 @@ impl<'a> Player<'a> {
             changed: Instant::now(),
             inbox: Vec::new(),
             said: Vec::new(),
+            joins: 0,
         }
     }
 
@@ -443,6 +462,9 @@ impl Rig<'_> {
             p.app.step(Duration::from_millis(1));
             let lines = std::mem::take(&mut *p.lines.lock().unwrap());
             for line in lines {
+                if line.contains(check::JOINED) {
+                    p.joins += 1;
+                }
                 if AVATAR_FAIL_ON
                     .iter()
                     .filter(|f| !f.starts_with("Command"))
@@ -2786,6 +2808,312 @@ impl Rig<'_> {
     /// Dumps both games; each must draw exactly the other players, the
     /// other real player where its `POSE` says it stands, and each bot near
     /// its pattern. Returns (worst player distance, worst bot distance).
+    /// Puts game `i`'s player at `at` (its feet) and waits until its eyes
+    /// are near there, then a moment more.
+    fn put(
+        &mut self,
+        i: usize,
+        step: &'static str,
+        at: [f32; 3],
+        opts: &Options,
+    ) -> Result<(), Failure> {
+        self.players[i].app.command(&format!(
+            "{} {:.2} {:.2} {:.2}",
+            opts.setpos, at[0], at[1], at[2]
+        ));
+        let want = [at[0], at[1]];
+        self.until(
+            step,
+            opts.reply,
+            &|r| {
+                format!(
+                    "`{}` never moved the {} player to {:.0} {:.0} {:.0} (its head is at {:?})",
+                    opts.setpos,
+                    r.players[i].label,
+                    at[0],
+                    at[1],
+                    at[2],
+                    r.players[i].pose.map(|p| p.pose.head.pos)
+                )
+            },
+            &|r| {
+                r.players[i].pose.is_some_and(|p| {
+                    let h = p.pose.head.pos;
+                    ((h[0] - want[0]).powi(2) + (h[1] - want[1]).powi(2)).sqrt() < 64.0
+                })
+            },
+        )?;
+        self.run(step, Duration::from_millis(500))
+    }
+
+    /// How far apart the two players' heads are: across the floor, and up.
+    fn heads_apart(&self) -> Option<(f32, f32)> {
+        let a = self.players[0].pose?.pose.head.pos;
+        let b = self.players[1].pose?.pose.head.pos;
+        Some((
+            ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt(),
+            (a[2] - b[2]).abs(),
+        ))
+    }
+
+    /// HM-34: level changes, checkpoints and respawn (see the module doc).
+    fn check_levels(&mut self, opts: &Options) -> Result<String, Failure> {
+        // The forward level change of a2_quarantine_entrance and where it
+        // leads (docs/research/chapter.md; HM-34's runs).
+        const TO_TUNNELS: [f32; 3] = [-3413.0, 3196.0, 28.0];
+        const NEXT: &str = "a2_pistol";
+        // Open floor in a2_pistol (HM-32's runs): where the host stands at
+        // the checkpoint, and where the client waits.
+        const HOST_AT: [f32; 3] = [450.0, 650.0, 336.0];
+        const CLIENT_AT: [f32; 3] = [600.0, 650.0, 336.0];
+        // A player's eyes after a move or a teleport may differ this much
+        // from the other's (the floor under them, standing up).
+        const SAME_SPOT: f32 = 16.0;
+        // How far a door or prop may shift in the client's game around the
+        // respawn: resting props still follow the host's small settles.
+        const MOVED_MAX: f32 = 16.0;
+        if !opts.world {
+            return Err(fail("level change", "--levels needs --world"));
+        }
+
+        // 1. The client's player is hurt a little, so each game's health
+        // is its own.
+        let step = "level change";
+        self.players[1].app.command("hlamp_whurt 11 0");
+        self.run(step, Duration::from_millis(500))?;
+        let (hp_host, _) = self.player_health(0, step, opts)?;
+        let (hp_client, _) = self.player_health(1, step, opts)?;
+        let gen0 = self.players[0].app.world().gen();
+        self.say(&format!(
+            "health before the level change: host {hp_host:?}, client {hp_client:?}; map generation {gen0}"
+        ));
+
+        // 2. The host's player walks into the level change.
+        let t0 = Instant::now();
+        self.players[0].app.command(&format!(
+            "{} {:.2} {:.2} {:.2}",
+            opts.setpos, TO_TUNNELS[0], TO_TUNNELS[1], TO_TUNNELS[2]
+        ));
+        self.until(
+            step,
+            opts.load,
+            &|r| {
+                let s: Vec<String> = r
+                    .players
+                    .iter()
+                    .map(|p| format!("the {} is {:?}", p.label, p.app.state()))
+                    .collect();
+                format!("the games did not both go to {NEXT}: {}", s.join(", "))
+            },
+            &|r| r.players.iter().all(|p| p.running(NEXT)),
+        )?;
+        let took = t0.elapsed().as_secs_f32();
+        self.until(
+            step,
+            opts.load,
+            &|r| {
+                format!(
+                    "the world did not come back in {NEXT}: host {:?}, client {:?}",
+                    r.players[0].app.world_stats().ready,
+                    r.players[1].app.world_stats().ready
+                )
+            },
+            &|r| {
+                r.players.iter().all(|p| p.app.world_stats().ready)
+                    && r.players[1].app.world().gen() == r.players[0].app.world().gen()
+            },
+        )?;
+        let gen1 = self.players[0].app.world().gen();
+        if gen1 <= gen0 {
+            return Err(fail(
+                step,
+                format!("the host's map generation stayed {gen0} after the level change"),
+            ));
+        }
+        self.run(step, opts.join_after)?;
+        self.until_drawn(step, opts.reply)?;
+        self.until_still(step, opts.reply)?;
+        self.run(step, check::SETTLE)?;
+        let (worst, _) = self.check_drawn(step, opts.reply)?;
+        let (hp_host1, _) = self.player_health(0, step, opts)?;
+        let (hp_client1, _) = self.player_health(1, step, opts)?;
+        if hp_host1 != hp_host || hp_client1 != hp_client {
+            return Err(fail(
+                step,
+                format!(
+                    "health changed across the level change: host {hp_host:?} -> {hp_host1:?}, client {hp_client:?} -> {hp_client1:?}"
+                ),
+            ));
+        }
+        let (flat, up) = self.heads_apart().unwrap_or((f32::INFINITY, 0.0));
+        if flat > SAME_SPOT * 4.0 {
+            return Err(fail(
+                step,
+                format!("the client's player arrived {flat:.0} units from the host's"),
+            ));
+        }
+        let first = format!(
+            "level change: both games went to {NEXT} in {took:.0}s (map generation {gen0} -> {gen1}), each player kept its health ({hp_host:?} and {hp_client:?}), the client arrived {flat:.1} units from the host ({up:.1} up), each drew the other within {worst:.2} units"
+        );
+        self.say(&first);
+
+        // 3. A checkpoint: the host's game autosaves where its player
+        // stands, and the client's player is moved there.
+        let step = "checkpoint";
+        self.put(0, step, HOST_AT, opts)?;
+        self.put(1, step, CLIENT_AT, opts)?;
+        self.until_still(step, opts.reply)?;
+        let cp_before = self.players[0]
+            .app
+            .world()
+            .checkpoint()
+            .map(|c| c.ver)
+            .unwrap_or(0);
+        self.players[0].app.command("ent_fire @autosave Save");
+        self.until(
+            step,
+            opts.reply,
+            &|r| {
+                format!(
+                    "the client's player was not moved to the host's (heads {:?} apart; host checkpoint {:?})",
+                    r.heads_apart(),
+                    r.players[0].app.world().checkpoint().map(|c| c.name.clone())
+                )
+            },
+            &|r| {
+                r.players[0]
+                    .app
+                    .world()
+                    .checkpoint()
+                    .is_some_and(|c| c.ver != cp_before)
+                    && r
+                        .heads_apart()
+                        .is_some_and(|(flat, up)| flat < SAME_SPOT && up < SAME_SPOT)
+            },
+        )?;
+        self.run(step, Duration::from_secs(1))?;
+        let cp = self.players[0].app.world().checkpoint().cloned();
+        let (flat, up) = self.heads_apart().unwrap_or((0.0, 0.0));
+        let second = format!(
+            "checkpoint: {} reached in the host's game moved the client's player to {flat:.1} units from the host's ({up:.1} up)",
+            cp.as_ref().map_or("?", |c| c.name.as_str())
+        );
+        self.say(&second);
+
+        // 4. The client's player is killed: it comes back at the checkpoint
+        // with full health, and nothing loads in either game.
+        let step = "respawn";
+        self.put(1, step, CLIENT_AT, opts)?;
+        self.until_still(step, opts.reply)?;
+        // Doors and props in the client's game, to compare afterwards.
+        let ids: Vec<u32> = self.players[1]
+            .app
+            .world()
+            .list()
+            .iter()
+            .filter(|l| {
+                l.class.starts_with("prop_door_rotating")
+                    || l.class.starts_with("func_door")
+                    || l.class == "prop_physics"
+            })
+            .map(|l| l.id)
+            .take(12)
+            .collect();
+        let mut before = Vec::new();
+        for id in &ids {
+            before.push(self.winfo_all(1, *id, step, opts.reply)?);
+        }
+        let joins = (self.players[0].joins, self.players[1].joins);
+        let gens = (
+            self.players[0].app.world().gen(),
+            self.players[1].app.world().gen(),
+        );
+        self.players[1].app.command("hlamp_whurt 500 0");
+        self.until(
+            step,
+            opts.reply,
+            &|r| {
+                format!(
+                    "the client's player did not come back at the checkpoint (heads {:?} apart)",
+                    r.heads_apart()
+                )
+            },
+            &|r| {
+                r.heads_apart()
+                    .is_some_and(|(flat, up)| flat < SAME_SPOT && up < SAME_SPOT)
+            },
+        )?;
+        self.run(step, Duration::from_secs(2))?;
+        let (hp, _) = self.player_health(1, step, opts)?;
+        if hp != Some(100) {
+            return Err(fail(
+                step,
+                format!("the client's player came back with {hp:?} health, not 100"),
+            ));
+        }
+        let joins_after = (self.players[0].joins, self.players[1].joins);
+        if joins_after != joins {
+            return Err(fail(
+                step,
+                format!(
+                    "a game loaded a map when the client's player died: loads {joins:?} -> {joins_after:?}"
+                ),
+            ));
+        }
+        for p in &self.players {
+            if !p.running(NEXT) {
+                return Err(fail(
+                    step,
+                    format!("the {} is {:?} after the respawn", p.label, p.app.state()),
+                ));
+            }
+        }
+        let gens_after = (
+            self.players[0].app.world().gen(),
+            self.players[1].app.world().gen(),
+        );
+        if gens_after != gens {
+            return Err(fail(
+                step,
+                format!("the map generation changed with the respawn: {gens:?} -> {gens_after:?}"),
+            ));
+        }
+        let mut same = 0;
+        for (id, b) in ids.iter().zip(&before) {
+            let a = self.winfo_all(1, *id, step, opts.reply)?;
+            let at = |t: &protocol::Tagged| {
+                t.get("at")
+                    .and_then(|v| protocol::parse_transform(v).ok().flatten())
+            };
+            let moved = match (at(b), at(&a)) {
+                (Some(x), Some(y)) => apart(&x, &y),
+                (None, None) => 0.0,
+                _ => f32::INFINITY,
+            };
+            if a.get("valid") != b.get("valid")
+                || a.get("known") != b.get("known")
+                || a.get("door") != b.get("door")
+                || moved > MOVED_MAX
+            {
+                return Err(fail(
+                    step,
+                    format!(
+                        "entity {id} changed in the client's game with the respawn (moved {moved:.2}): {:?} -> {:?}",
+                        b.get("at"),
+                        a.get("at")
+                    ),
+                ));
+            }
+            same += 1;
+        }
+        let third = format!(
+            "respawn: the client's player killed by console came back with {hp:?} health at the checkpoint, no game loaded anything, map generation stayed {}, and {same} doors and props in the client's game were unchanged",
+            gens.0
+        );
+        self.say(&third);
+        Ok(format!("{first}; {second}; {third}"))
+    }
+
     fn check_drawn(
         &mut self,
         step: &'static str,
@@ -3087,6 +3415,16 @@ pub fn run<'a>(
         world = Some(match world {
             Some(w) => format!("{w}; {d}"),
             None => d,
+        });
+    }
+
+    // Last: it takes both games to another map (HM-34).
+    if opts.levels {
+        let l = rig.check_levels(opts)?;
+        rig.say(&l);
+        world = Some(match world {
+            Some(w) => format!("{w}; {l}"),
+            None => l,
         });
     }
 

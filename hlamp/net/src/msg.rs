@@ -17,7 +17,7 @@ use crate::world::{
 
 /// Session protocol version. A host refuses a hello carrying any other one.
 /// Bump it whenever the encoding of any message changes.
-pub const PROTOCOL: u16 = 8;
+pub const PROTOCOL: u16 = 9;
 
 /// Slots 0..MAX_PLAYERS. Slot 0 is always the host's own player.
 pub const MAX_PLAYERS: usize = 16;
@@ -45,6 +45,7 @@ const T_WCHECKPOINT: u8 = 17;
 const T_WRESTATE: u8 = 18;
 const T_WOWNMOTION: u8 = 19;
 const T_WHURT: u8 = 20;
+const T_LEVEL: u8 = 21;
 
 /// Most entities in one motion message, so it stays one unreliable packet
 /// under Steam's 1,200-byte limit (32 bytes each: id, epoch, transform,
@@ -194,6 +195,19 @@ pub enum Message {
     /// client's player for `amount` (HM-32). Each player's game owns its
     /// player's health, so the client's game applies it.
     Hurt { gen: u32, id: u32, amount: i32 },
+    /// Host to everyone (reliable, HM-34): the host's game is changing level
+    /// from map generation `gen` to `map` at `landmark`, its player's feet at
+    /// `at` (where the game says it was when the change began). `Map` with
+    /// the new generation follows once the host's game has loaded; then a
+    /// client whose game is in the old map follows with the same level
+    /// change from the same place, so its player keeps health, ammo and
+    /// inventory.
+    LevelChange {
+        gen: u32,
+        map: String,
+        landmark: String,
+        at: QTransform,
+    },
 }
 
 /// Why bytes couldn't be read as a message.
@@ -644,6 +658,18 @@ impl Message {
                     w.str(s);
                 }
             }
+            Message::LevelChange {
+                gen,
+                map,
+                landmark,
+                at,
+            } => {
+                w.u8(T_LEVEL);
+                w.u32(*gen);
+                w.str(map);
+                w.str(landmark);
+                w.qt(at);
+            }
             Message::Checkpoint { gen, cp } => {
                 w.u8(T_WCHECKPOINT);
                 w.u32(*gen);
@@ -842,6 +868,12 @@ impl Message {
                 gen: r.u32()?,
                 id: r.u32()?,
                 amount: r.i32()?,
+            },
+            T_LEVEL => Message::LevelChange {
+                gen: r.u32()?,
+                map: r.str()?,
+                landmark: r.str()?,
+                at: r.qt()?,
             },
             t => return Err(DecodeError::UnknownTag(t)),
         };
@@ -1054,6 +1086,12 @@ mod tests {
                     ties: 72,
                     samples: vec!["client:baseanimating/Console2".into()],
                 },
+            },
+            Message::LevelChange {
+                gen: 3,
+                map: "a2_pistol".into(),
+                landmark: "@tunnels_intro_landmark".into(),
+                at: qt(2),
             },
             Message::Checkpoint {
                 gen: 2,

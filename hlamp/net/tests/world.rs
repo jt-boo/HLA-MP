@@ -569,3 +569,75 @@ fn owner_motion_goes_through_the_host_only_from_the_owner() {
     assert!(matches!(relayed[..], [HostEvent::OwnerMotion { slot, .. }] if *slot == a));
     assert_ne!(a, b);
 }
+
+/// HM-34: the host's level change reaches every client at once, before the
+/// new map generation, with the place and landmark to follow from; clients
+/// then take the new map's generation and its checkpoint, and nothing of the
+/// old map, even on a bad network.
+#[test]
+fn a_level_change_comes_first_then_the_new_map_and_its_checkpoint() {
+    let mut sim = Sim::new(Conditions::bad(34));
+    sim.host.set_list(list(6, "a"));
+    sim.host
+        .set_checkpoint("a2_quarantine_entrance autosave 1", QTransform::default());
+    sim.join();
+    sim.join();
+    sim.until("both converged", |s| s.converged());
+    let old_gen = sim.host.world().gen();
+
+    let at = QTransform {
+        pos: [-3420 * 32, 3150 * 32, 20 * 32],
+        ang: [0, 9000, 0],
+    };
+    sim.host
+        .level_change("a2_pistol", "@tunnels_intro_landmark", at);
+    assert_eq!(sim.host.map(), "a2_pistol");
+    let mut got: Vec<Vec<ClientEvent>> = vec![Vec::new(), Vec::new()];
+    let end = Instant::now() + Duration::from_secs(20);
+    while got.iter().any(|g| {
+        !g.iter()
+            .any(|e| matches!(e, ClientEvent::LevelChange { .. }))
+    }) {
+        assert!(Instant::now() < end, "the level change never arrived");
+        sim.host_events
+            .extend(sim.host.pump(Duration::from_millis(1)));
+        for (i, c) in sim.clients.iter_mut().enumerate() {
+            got[i].extend(c.pump(Duration::ZERO));
+        }
+    }
+    for (i, c) in sim.clients.iter().enumerate() {
+        let lc: Vec<&ClientEvent> = got[i]
+            .iter()
+            .filter(|e| matches!(e, ClientEvent::LevelChange { .. }))
+            .collect();
+        assert_eq!(
+            lc,
+            vec![&ClientEvent::LevelChange {
+                map: "a2_pistol".into(),
+                landmark: "@tunnels_intro_landmark".into(),
+                at,
+            }],
+            "client {i}"
+        );
+        // The map to be in is the new one at once; the world is still the
+        // old generation's until the host's game has loaded.
+        assert_eq!(c.map(), Some("a2_pistol"));
+        assert_eq!(c.world().gen(), old_gen);
+    }
+
+    // The host's game loaded the new map: new generation, list, and the
+    // save after arriving.
+    sim.host.new_map("a2_pistol");
+    sim.host.set_list(list(4, "b"));
+    let arrived = QTransform {
+        pos: [835 * 32, 413 * 32, 336 * 32],
+        ang: [0, 0, 0],
+    };
+    sim.host.set_checkpoint("a2_pistol autosave 2", arrived);
+    sim.until("the clients are in the new generation", |s| s.converged());
+    for c in &sim.clients {
+        assert_eq!(c.world().gen(), old_gen + 1);
+        assert_eq!(c.world().checkpoint().map(|cp| cp.at), Some(arrived));
+        assert_eq!(c.world().list().len(), 4);
+    }
+}

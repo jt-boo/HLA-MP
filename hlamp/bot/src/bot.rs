@@ -211,7 +211,8 @@ impl<T: Transport> Bot<T> {
                 | ClientEvent::Restate { .. }
                 | ClientEvent::Motion { .. }
                 | ClientEvent::Checkpoint(_)
-                | ClientEvent::Hurt { .. } => {}
+                | ClientEvent::Hurt { .. }
+                | ClientEvent::LevelChange { .. } => {}
                 ClientEvent::Refused(reason) => {
                     log.push(format!("{} was turned away: {reason}", self.name));
                     self.ended = Some(format!("refused: {reason}"));

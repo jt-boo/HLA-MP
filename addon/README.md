@@ -105,6 +105,12 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 WBACK id=<id> why=no_answer` | HM-30, a client: the host never followed our player's door push (2.5 s), so our door went back to the host's state. |
 | `HLAMP 3 WPRESS id=<id> ok=<0\|1> [why=same_press]` | HM-30, the host: a client's press was done (`ok=1`), or dropped because the host's button was pressed within 0.3 s of it (the same press). |
 | `HLAMP 3 WTOUCH id=<id> out=<OnStartTouch\|OnEndTouch> ok=<0\|1> [why=outside\|disabled]` | HM-30, the host: a client's touch was fired, or not: that player's avatar wasn't inside the trigger, or the host's trigger is disabled (no answer to `TouchTest`). |
+| `HLAMP 3 SPOT why=<why> map=<map> at=<t>` | HM-34: answer to `hlamp_spot`: where our player's feet are (yaw only). The host's app asks on each autosave: that is the checkpoint. |
+| `HLAMP 3 TP why=<why> ok=<0\|1> at=<t>` | HM-34: answer to `hlamp_tp`: our player was moved (`cp` a checkpoint, `arrive` near the host on arrival, `follow` a level change). |
+| `HLAMP 3 FOLLOW how=<trigger\|console> name=<name>` | HM-34: answer to `hlamp_follow`: our game began the host's level change, through its own trigger there (named) or the console's `changelevel`. |
+| `HLAMP 3 DOWN hp=<hp> at=<t>` | HM-34: our player's health is at 1 or less (`buddha 1` keeps it from dying); said again every 3 s while it stays there. The app answers with `hlamp_respawn`. |
+| `HLAMP 3 RESPAWN hp=<hp> moved=<0\|1> at=<t>` | HM-34: answer to `hlamp_respawn`: our player is back with this health. |
+| `HLAMP 3 WAITLEVEL name=<trigger>` | HM-34, a client: our player walked into a level change, which is off in this game (rule 4): it waits for the host's player. Once per visit. |
 
 ## Console commands
 
@@ -128,6 +134,10 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_wprops` | Prints `WPROPSINFO`. For checks. |
 | `hlamp_wnpc <id> <x y z pitch yaw roll> <anim>` | Client (HM-32): where the host's enemy is and what it does: moves our hidden copy and the puppet there and plays the code's animation. |
 | `hlamp_whurt <amount> <id>` | Client (HM-32): the host's enemy `id` hit our player; our player takes `amount`. |
+| `hlamp_spot <why>` | HM-34: prints `SPOT` with where our player stands. |
+| `hlamp_tp <x> <y> <z> <yaw> <why>` | HM-34: moves our player's feet there. In VR the play space (the HMD anchor) moves by the same amount, so the player keeps their place in the room; without VR the player entity moves. Prints `TP`. |
+| `hlamp_follow <x> <y> <z> <yaw> <map> <landmark\|->` | HM-34, a client: the host's game began a level change with its player at (x, y, z). Moves our player there and fires `ChangeLevel` on our own (disabled) level change trigger there, with our player as the activator (without one the trigger never changes level), or runs `changelevel <map> <landmark>` when there is none (a disabled trigger refuses the console's `changelevel` but takes the input), so our player crosses with its health, ammo and inventory. Prints `FOLLOW`. |
+| `hlamp_respawn [<x> <y> <z> <yaw>]` | HM-34: our player was down: full health (its maximum), and moved there when given. Prints `RESPAWN`. |
 | `hlamp_whit <id> <n> player\|world` | For checks without a gun (`hlamp-bot pair --enemies`): our copy of an enemy takes `n` damage from our player or the world. |
 | `hlamp_wnpcinfo <id>`, `hlamp_whealth` | Print `WNPCINFO`, `WHEALTH`. For checks. |
 | `hlamp_wnpcspawn <class> <x> <y> <z> <yaw> <name>` | Makes an enemy in this game as a map's maker would (checks, on the host). |

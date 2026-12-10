@@ -99,6 +99,8 @@ UTF-8 (at most 255).
 | 17 | `Checkpoint` | host to everyone | gen u32, ver u32, name string, qtransform |
 | 18 | `Restate` | host to one client | gen u32, id u32, ver u32, state (as `WorldState`): the host refused that client's request (HM-41) |
 | 19 | `OwnerMotion` | client to host | gen u32, seq u32, count u8, then count x moving: the props the client's game simulates (HM-31) |
+| 20 | `Hurt` | host to one client | gen u32, id u32, amount i32: the host's enemy hit that client's player (HM-32) |
+| 21 | `LevelChange` | host to everyone | gen u32 (the map being left), map string, landmark string, qtransform (where the host's player stood): the host's game began a level change; clients follow it at once (HM-34) |
 
 All are reliable except `Pose` (reliable only for the poses sent with a
 `Welcome`), `Ping`, `Pong`, `Pings`, `Motion` (reliable only for the
@@ -115,12 +117,13 @@ yaw and roll as three u16 (degrees times 65536/360; read back in
 (-180, 180], about 0.0055 degrees a step). A pose with both hands is 61
 bytes; head only (no VR) is 25.
 
-`PROTOCOL` is 8 (2 added the pings; 3 the world messages and `gen` in
+`PROTOCOL` is 9 (2 added the pings; 3 the world messages and `gen` in
 `Welcome` and `Map`; 4 `Restate`; 5 `ver` in `Request` and `count` in an
 entity state; 6 physics props: `epoch` and `hold` in a state, the epoch and
 velocity in `Motion`, `OwnerMotion`, and the claim, rest and hold requests;
 7 enemies: an animation code in each moving entry, and `Hurt`; 8 puzzles:
-the `Progress` request, a wheel or handle turned to so many thousandths).
+the `Progress` request, a wheel or handle turned to so many thousandths;
+9 level changes: `LevelChange`).
 Change it whenever any message's encoding changes.
 
 ## The world (protocol 3, HM-29)
@@ -202,6 +205,20 @@ turn is its `count` in thousandths; a client's turn of one is a
 (HM-30) is its flags (closed: none; open: 2; opening: 2 + 128; closing:
 128; locked adds 4) and, once it has settled, `rest`: where it stopped. A
 qtransform is 18 bytes: position 3 x i32, angles 3 x i16.
+
+## Level changes (protocol 9, HM-34)
+
+The host's game leads level changes. When it begins one, `Host::level_change`
+tells everyone at once (`LevelChange`: the generation being left, the new
+map, the landmark and where the host's player stood) and `Host::map` is the
+new map from then on, so a client joining meanwhile is sent there. A client
+takes a `LevelChange` only for its current generation
+(`ClientEvent::LevelChange`; `Client::map` becomes the new map). Once the
+host's game has loaded the new map, `Host::new_map` starts its generation as
+for any load (`Map`, then the list); the checkpoint the host's game saves on
+arrival follows as `Checkpoint` in the new generation. What the apps do with
+these is in `hlamp/README.md` ("Running the app") and `docs/projects/P-1.md`
+("Level changes, checkpoints and respawn").
 
 ## The local transport
 

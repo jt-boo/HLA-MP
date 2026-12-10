@@ -438,6 +438,30 @@ What it does, over and over:
   when it differs from the host's state, so nothing echoes. The log says how
   many entities were listed and matched, and the host logs each client's
   match summary.
+- follows level changes, checkpoints and respawns (HM-34,
+  `app/src/levels.rs`; the rules are in `docs/projects/P-1.md`, "Level
+  changes, checkpoints and respawn"): when the host's game changes level
+  (its `Changelevel` line) the host tells everyone at once and starts the
+  addon again in the new map; once the host's game has loaded, a client in
+  the old map moves its player to where the host's stood and changes level
+  the same way (`hlamp_follow`), so it keeps its health, ammo and inventory
+  (a second after the host's game has loaded: two games on one PC share
+  files a level change goes through). Clients' games never make the
+  game's own save after a level change (`sv_autosave 0`), and the host's
+  turns it off while changing level and back on 4 s after arriving (that
+  save crashed a client's game following into the same map); the host's
+  app marks the arrival as a checkpoint itself. Each game saves in
+  `save/hlamp_<slot>` while in a session, never over the player's own
+  saves. The host's autosaves are
+  checkpoints (`hlamp_spot`, then `Checkpoint` to everyone): every other
+  player is moved there (`hlamp_tp`), and a client arriving in a map is put
+  at the checkpoint or next to the host. Every game runs `sv_cheats
+  1;buddha 1`, so a player's health stops at 1: the addon says `DOWN`, and
+  the app brings the player back with full health at the checkpoint or
+  next to another player (`hlamp_respawn`). No game loads a save, so
+  nobody else's world changes. When the host's game loads a map by itself
+  (a save loaded from its menu), the host starts the addon again there and
+  that map becomes everyone's.
 
 `cargo test -p hlamp` runs two and more app instances, each on its own fake
 game console, in one session over the local transport: poses crossing
@@ -672,6 +696,26 @@ it has (`hlamp_wnpcinfo`, `hlamp_whealth`):
 Measured results (plain and `--net bad`) are in `docs/research/enemies.md`
 ("As built (HM-32)").
 
+**`--levels`** (HM-34; with `--world`, on `a2_quarantine_entrance`) adds,
+after every other step (it takes both games to another map):
+
+1. The client player takes 11 damage (`hlamp_whurt 11 0`), so the two
+   players' health differ.
+2. The host player is put into the level change `to_tunnels` (`setpos`):
+   both games must end in `a2_pistol` with the addon running and the world
+   shared in a new map generation, each player with the health it had, the
+   client player within 64 units of the host player (it followed from the
+   same place), and each game drawing the other player where it stands.
+3. The host player stands at 450,650,336 and the client player at
+   600,650,336; the host's game autosaves (`ent_fire @autosave Save`): the
+   host's checkpoint must change and the client player must be moved to
+   within 16 units of the host player.
+4. The client player is killed (`hlamp_whurt 500 0`): it must come back
+   within 16 units of the checkpoint with 100 health, neither game may load
+   a map (`has joined the game`), both map generations must stay, and up to
+   12 doors and props in the client's game must be as they were (state, and
+   place within 16 units: resting props still settle a little).
+
 If a player turns during a dump, the dump is taken again once it stands
 still, up to 5 times. (Watch mode games ignore the tester's mouse and keyboard
 since HM-24, so this should now be rare.)
@@ -680,7 +724,7 @@ copy of the game is left and the addon folder is gone. It prints PASS or
 FAIL; exit code 0, 1, or 2 for a setup problem. Other options: `--moves N`
 (default 3), `--world`, `--doors`, `--map`, `--game-dir`, `--addon`, `--port N` (the host's; the
 client's is N+1), `--show`, `--quiet`, `--keep-addon`, `--net NET`,
-`--props`, `--enemies`.
+`--props`, `--enemies`, `--levels`.
 
 **A bad network (`--net`).** Both checks run over a perfect loopback by
 default. `--net bad` runs the session over a simulated poor connection
@@ -730,6 +774,19 @@ panel's counts the same and the eye door open in both), 64 to 112 s a run;
 `--puzzles client --net bad --bots 2` on `a2_quarantine_entrance` passed in
 120 s with no command dropped. Details in
 `docs/research/puzzles-and-physics.md` ("As built (HM-33)").
+
+What it measured (HM-34, debug build, quiet): `pair --world --levels --map
+a2_quarantine_entrance` passed (90 s), and again with `--net bad --bots 2`
+(98 s): both games went to `a2_pistol` in 27 s, map generation 2 to 3,
+each player keeping its health (48 and 37), the client's player arriving
+0.0 units from the host's and each game drawing the other within 0.00
+units; the autosave moved the client's player to 0.0 units from the
+host's; the client's player killed by console came back with 100 health at
+the checkpoint, no game loaded anything, and 12 doors and props in the
+client's game were unchanged. `pair --world` in `a1_intro_world` still
+passed. Earlier runs found why clients wait for the host's load and why
+the save after a level change is off (`docs/research/chapter.md`, "Level
+changes, checkpoints and death (HM-34)").
 
 What it measured (HM-41, release build, quiet, one run each): `pair --world`
 in `a1_intro_world` and `pair --world --map a2_quarantine_entrance --net

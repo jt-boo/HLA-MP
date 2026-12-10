@@ -26,6 +26,13 @@
 //!   request before its game does it, and a refused one sends the client the
 //!   host's state again.
 //!
+//! - follows level changes, checkpoints and respawns ([`crate::levels`],
+//!   HM-34): the host's game leads level changes and clients' games follow
+//!   with the same change; the host's autosaves are checkpoints every player
+//!   is moved to; a player whose health reaches 1 (`buddha 1` in every game)
+//!   comes back at the checkpoint or next to another player, and no game
+//!   loads a save.
+//!
 //! **Console drops.** The VConsole client reconnects by itself. On every
 //! (re)connect the app asks `hlamp_ping`: a `PONG` means the addon survived,
 //! so the avatars are brought back in line (every slot not in the session is
@@ -43,8 +50,11 @@ use hlamp_check::addon::NAME as ADDON_NAME;
 use hlamp_check::check::{start_command, JOINED};
 use hlamp_check::protocol::{self, LocalPose, MAX_SLOT, PROTOCOL};
 use hlamp_check::world::Report;
-use hlamp_net::{Action, Client, ClientEvent, Host, HostEvent, Pose, Transport, World};
+use hlamp_net::{
+    Action, Client, ClientEvent, Host, HostEvent, Pose, QTransform, Transform, Transport, World,
+};
 
+use crate::levels;
 use crate::world::{packets, WorldLink, WorldStats};
 use vconsole::Event;
 
@@ -190,6 +200,23 @@ pub struct App<T: Transport> {
     stats: ConsoleStats,
     tap: Option<ConsoleTap>,
     world: WorldLink,
+    /// Our own player's newest pose (HM-34: where we stand).
+    own: Option<Pose>,
+    /// Where the game said our player stood as its level change began.
+    trans_at: Option<Transform>,
+    /// Host: the game autosaved before the addon was back; ask it then.
+    pending_cp: bool,
+    /// Host: checkpoints reached since the app started.
+    checkpoints: u32,
+    /// Client: the map generation our player was last placed in on arrival.
+    placed_gen: Option<u32>,
+    /// Client: the host's level change our game follows (map, landmark,
+    /// where the host stood), and when: a few seconds after the host's game
+    /// has loaded the new map.
+    follow: Option<(String, String, Transform)>,
+    follow_at: Option<Instant>,
+    /// Host: when to turn the game's save after a level change back on.
+    autosave_back: Option<Instant>,
 }
 
 impl<T: Transport> App<T> {
@@ -236,6 +263,14 @@ impl<T: Transport> App<T> {
             stats: ConsoleStats::default(),
             tap: None,
             world,
+            own: None,
+            trans_at: None,
+            pending_cp: false,
+            checkpoints: 0,
+            placed_gen: None,
+            follow: None,
+            follow_at: None,
+            autosave_back: None,
         };
         let addr = app.cfg.console.addr;
         app.say(&format!("waiting for the game's console at {addr}"));
@@ -467,9 +502,21 @@ impl<T: Transport> App<T> {
                     self.step = LoadStep::Start;
                     self.until = now + self.cfg.hello_timeout;
                 }
-                (GameState::Running(_), _) => {
-                    self.say("the game loaded a map, so the addon stopped");
-                    self.state = GameState::Idle;
+                (GameState::Running(map), _) => {
+                    if let Session::Host(_) = self.session {
+                        // The host's game loaded a map by itself (a save,
+                        // a reload): start the addon again in whatever it
+                        // loaded, and follow that (HM-34).
+                        let map = map.clone();
+                        self.say("the game loaded a map, so the addon stopped; starting it again");
+                        self.state = GameState::Loading(map);
+                        self.send(&start_command());
+                        self.step = LoadStep::Start;
+                        self.until = now + self.cfg.hello_timeout;
+                    } else {
+                        self.say("the game loaded a map, so the addon stopped");
+                        self.state = GameState::Idle;
+                    }
                 }
                 _ => {}
             }
@@ -498,6 +545,18 @@ impl<T: Transport> App<T> {
         if buffered {
             return;
         }
+        if let Some(at) = levels::parse_transitioning(text) {
+            self.trans_at = Some(at);
+            return;
+        }
+        if let Some((map, landmark)) = levels::parse_changelevel(text) {
+            self.level_change(map, landmark, now);
+            return;
+        }
+        if levels::is_autosave(text) {
+            self.autosave();
+            return;
+        }
         let Some(t) = protocol::parse(text) else {
             return;
         };
@@ -521,6 +580,13 @@ impl<T: Transport> App<T> {
                     ));
                 }
                 self.say(&format!("the addon started in {map}"));
+                // The host follows its own game (a level change, a save it
+                // loaded): that map is the one everyone plays now.
+                if matches!(self.session, Session::Host(_))
+                    && !matches!(map.as_str(), "" | "unknown" | "startup")
+                {
+                    self.cfg.map = Some(map.clone());
+                }
                 self.running(map, false, now);
             }
             "PONG" => {
@@ -534,6 +600,7 @@ impl<T: Transport> App<T> {
                 if matches!(self.state, GameState::Running(_)) {
                     match LocalPose::from_tagged(&t) {
                         Ok(lp) => {
+                            self.own = Some(lp.pose);
                             self.world.set_hands(&lp.pose);
                             self.send_own_pose(lp.pose)
                         }
@@ -559,6 +626,34 @@ impl<T: Transport> App<T> {
                     cmds.len()
                 ));
                 self.send_all(&cmds);
+                self.arrive();
+            }
+            "SPOT" => self.spot(&t),
+            "DOWN" => self.respawn(),
+            "RESPAWN" => {
+                let hp = t.get("hp").unwrap_or("-").to_string();
+                let at = t.get("at").unwrap_or("-").to_string();
+                self.say(&format!("our player is back with {hp} health at {at}"));
+            }
+            "TP" => {
+                let why = t.get("why").unwrap_or("-").to_string();
+                let at = t.get("at").unwrap_or("-").to_string();
+                if t.get("ok") == Some("1") {
+                    self.say(&format!("moved our player ({why}) to {at}"));
+                } else {
+                    self.say(&format!("could not move our player ({why})"));
+                }
+            }
+            "FOLLOW" => {
+                let how = t.get("how").unwrap_or("-").to_string();
+                let name = t.get("name").unwrap_or("-").to_string();
+                self.say(&format!("our game follows the level change ({how} {name})"));
+            }
+            "WAITLEVEL" => {
+                let name = t.get("name").unwrap_or("-").to_string();
+                self.say(&format!(
+                    "our player is at the level change {name}: it waits there for the host's player, who leads level changes"
+                ));
             }
             "WSTRIP" => {
                 let n = t.get("count").unwrap_or("0").to_string();
@@ -759,6 +854,168 @@ impl<T: Transport> App<T> {
             let cmd = self.world.start(&map);
             self.send(&cmd);
         }
+        // HM-34: nobody dies (a death would load a save in that game), and
+        // the game saves in a folder of its own.
+        self.send(levels::NO_DEATH);
+        if let Some(slot) = self.slot() {
+            self.send(&levels::save_folder_command(slot));
+        }
+        match self.session {
+            Session::Client(_) => self.send(levels::NO_ARRIVAL_SAVE),
+            Session::Host(_) => {
+                if self.pending_cp {
+                    // Just arrived from a level change.
+                    self.autosave_back = Some(now + levels::ARRIVAL_SAVE_BACK);
+                } else {
+                    self.send(levels::ARRIVAL_SAVE);
+                }
+            }
+        }
+        if self.pending_cp && matches!(self.session, Session::Host(_)) {
+            self.pending_cp = false;
+            self.send("hlamp_spot cp");
+        }
+    }
+
+    // ---- level changes, checkpoints and respawn (HM-34) ----
+
+    /// Our game began a level change (`Changelevel <map> <landmark>`).
+    fn level_change(&mut self, map: String, landmark: String, now: Instant) {
+        let Session::Host(h) = &mut self.session else {
+            // A client's game changes level only when it follows the
+            // host's (its own triggers are off): already loading.
+            return;
+        };
+        if !matches!(self.state, GameState::Running(_)) {
+            return;
+        }
+        let at = self
+            .trans_at
+            .take()
+            .or_else(|| self.own.map(|p| levels::feet_of_head(&p.head)))
+            .unwrap_or(Transform {
+                pos: [0.0; 3],
+                ang: [0.0; 3],
+            });
+        h.level_change(&map, &landmark, QTransform::from_transform(&at));
+        self.cfg.map = Some(map.clone());
+        // Arriving is a checkpoint; the game's own save after the level
+        // change is off until then (`levels::NO_ARRIVAL_SAVE`).
+        self.pending_cp = true;
+        self.send(levels::NO_ARRIVAL_SAVE);
+        self.say(&format!(
+            "the game changes level to {map} ({landmark}); everyone follows"
+        ));
+        self.world.host_moved();
+        self.state = GameState::Loading(map);
+        self.step = LoadStep::Play;
+        self.until = now + self.cfg.map_timeout;
+    }
+
+    /// Our game made an autosave: on the host, a checkpoint.
+    fn autosave(&mut self) {
+        if !matches!(self.session, Session::Host(_)) {
+            return;
+        }
+        if matches!(self.state, GameState::Running(_)) {
+            self.send("hlamp_spot cp");
+        } else {
+            // The save after a level change comes before the addon is back.
+            self.pending_cp = true;
+        }
+    }
+
+    /// The addon said where our player stands (`SPOT`).
+    fn spot(&mut self, t: &protocol::Tagged) {
+        let Session::Host(h) = &mut self.session else {
+            return;
+        };
+        if t.get("why") != Some("cp") || t.get("map") != Some(h.map()) {
+            return;
+        }
+        let Some(at) = t
+            .get("at")
+            .and_then(|a| protocol::parse_transform(a).ok().flatten())
+        else {
+            return;
+        };
+        self.checkpoints += 1;
+        let name = format!("{} autosave {}", h.map(), self.checkpoints);
+        h.set_checkpoint(&name, QTransform::from_transform(&at));
+        self.say(&format!(
+            "checkpoint: {name} at {:.0} {:.0} {:.0}; every other player is moved there",
+            at.pos[0], at.pos[1], at.pos[2]
+        ));
+    }
+
+    /// Client: our game is in the host's map generation with the world up.
+    fn in_host_map(&self) -> bool {
+        match &self.session {
+            Session::Client(c) => {
+                self.world.is_ready()
+                    && matches!(&self.state, GameState::Running(m) if m == c.world().map())
+            }
+            Session::Host(_) => matches!(self.state, GameState::Running(_)),
+        }
+    }
+
+    /// Client: our world is up in a new map generation. Our player goes to
+    /// the host's checkpoint, or next to the host's player, once per
+    /// generation, so nobody arrives far from the others.
+    fn arrive(&mut self) {
+        let Session::Client(c) = &self.session else {
+            return;
+        };
+        let gen = c.world().gen();
+        if self.placed_gen == Some(gen) {
+            return;
+        }
+        let place = match c.world().checkpoint() {
+            Some(cp) => Some((cp.at.to_transform(), "cp")),
+            None => self
+                .latest
+                .get(&0)
+                .map(|p| (levels::feet_of_head(&p.head), "arrive")),
+        };
+        if let Some((at, why)) = place {
+            self.placed_gen = Some(gen);
+            self.send(&levels::tp_command(&at, why));
+        }
+    }
+
+    /// Our player is down (health 1 under `buddha`): back to full health at
+    /// the checkpoint, or next to another player. No game loads anything.
+    fn respawn(&mut self) {
+        let cp = match &self.session {
+            Session::Host(h) => h.world().checkpoint().cloned(),
+            Session::Client(c) if self.in_host_map() => c.world().checkpoint().cloned(),
+            Session::Client(_) => None,
+        };
+        let (at, said) = match cp {
+            Some(cp) => (
+                Some(cp.at.to_transform()),
+                format!("at the checkpoint {}", cp.name),
+            ),
+            None => {
+                // Next to another player: the host first, then anyone.
+                match self
+                    .latest
+                    .iter()
+                    .find(|(s, _)| **s == 0)
+                    .or_else(|| self.latest.iter().next())
+                {
+                    Some((slot, p)) => (
+                        Some(levels::feet_of_head(&p.head)),
+                        format!("next to slot {slot}"),
+                    ),
+                    None => (None, "where it is (nobody else to go to)".to_string()),
+                }
+            }
+        };
+        self.say(&format!(
+            "our player went down: back with full health {said}; no game reloads"
+        ));
+        self.send(&levels::respawn_command(at.as_ref()));
     }
 
     fn send_own_pose(&mut self, pose: Pose) {
@@ -933,6 +1190,13 @@ impl<T: Transport> App<T> {
                 self.say(&format!("the host moved to {map}"));
                 self.retry_at = None;
                 self.world.host_moved();
+                match &self.follow {
+                    Some((to, _, _)) if *to == map => {
+                        self.follow_at = Some(Instant::now() + levels::FOLLOW_AFTER);
+                    }
+                    Some(_) => self.follow = None,
+                    None => {}
+                }
                 // The host reloaded the map we are in: list again for the
                 // new generation (another map loads first and lists then).
                 if self.state == GameState::Running(map.clone()) {
@@ -966,7 +1230,42 @@ impl<T: Transport> App<T> {
                 }
             }
             ClientEvent::Checkpoint(cp) => {
-                self.say(&format!("the host reached checkpoint {}", cp.name));
+                if self.in_host_map() {
+                    self.say(&format!(
+                        "the host reached checkpoint {}: our player goes there",
+                        cp.name
+                    ));
+                    if let Session::Client(c) = &self.session {
+                        self.placed_gen = Some(c.world().gen());
+                    }
+                    self.send(&levels::tp_command(&cp.at.to_transform(), "cp"));
+                } else {
+                    self.say(&format!(
+                        "the host reached checkpoint {}; our player goes there once our game has the map",
+                        cp.name
+                    ));
+                }
+            }
+            ClientEvent::LevelChange { map, landmark, at } => {
+                let Session::Client(c) = &self.session else {
+                    return;
+                };
+                let old = c.world().map().to_string();
+                self.retry_at = None;
+                if matches!(&self.state, GameState::Running(m) if *m == old) {
+                    // Our game follows once the host's has loaded and
+                    // saved: two games on one PC share the files a level
+                    // change goes through (HM-34 runs).
+                    self.say(&format!(
+                        "the host's game changes level to {map}: ours follows from where the host's player was once the host's game has loaded, keeping our health, ammo and inventory"
+                    ));
+                    self.follow = Some((map, landmark, at.to_transform()));
+                    self.follow_at = None;
+                } else {
+                    self.say(&format!(
+                        "the host's game changes level to {map}; ours loads it"
+                    ));
+                }
             }
             ClientEvent::Refused(reason) => {
                 self.say(&format!("the host turned us away: {reason}"));
@@ -1040,12 +1339,30 @@ impl<T: Transport> App<T> {
             }
         }
 
+        if self.autosave_back.is_some_and(|t| now >= t) {
+            self.autosave_back = None;
+            self.send(levels::ARRIVAL_SAVE);
+        }
+        if let (Some(at), GameState::Running(_)) = (self.follow_at, &self.state) {
+            if now >= at {
+                self.follow_at = None;
+                if let Some((map, landmark, at)) = self.follow.take() {
+                    self.world.host_moved();
+                    let cmd = levels::follow_command(&at, &map, &landmark);
+                    self.send(&cmd);
+                    self.state = GameState::Loading(map);
+                    self.step = LoadStep::Play;
+                    self.until = now + self.cfg.map_timeout;
+                }
+            }
+        }
         if matches!(self.state, GameState::Idle | GameState::Running(_)) {
             match self.wanted_map() {
                 Some(want) => {
                     let here = matches!(&self.state, GameState::Running(m) if *m == want);
                     let may = self.retry_at.map_or(true, |t| now >= t);
-                    if !here && self.menu_seen && may {
+                    // A level change our game will follow is not loaded over.
+                    if !here && self.menu_seen && may && self.follow.is_none() {
                         self.load(want, now);
                     }
                 }
