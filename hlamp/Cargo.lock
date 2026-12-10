@@ -24,6 +24,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "hlamp-net"
+version = "0.1.0"
+
+[[package]]
 name = "hlamp-steam-probe"
 version = "0.1.0"
 dependencies = [

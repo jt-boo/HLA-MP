@@ -1,0 +1,25 @@
+//! The HLA-MP session: who is in the game, where their head and hands are,
+//! and which map the host is on.
+//!
+//! - [`msg`]: the session messages and their compact binary form.
+//! - [`transport`]: the [`Transport`] trait the session talks to, and
+//!   [`local`], an implementation over plain loopback TCP sockets so many
+//!   players can run on one PC (the Steam transport is a separate crate).
+//! - [`host`]: the host side. It hands out slots, refuses version
+//!   mismatches, keeps the latest pose of every player and relays it to
+//!   everyone else.
+//! - [`client`]: the joining side. It keeps the list of players and their
+//!   latest poses.
+//!
+//! The protocol is described in `net/README.md`.
+
+pub mod client;
+pub mod host;
+pub mod local;
+pub mod msg;
+pub mod transport;
+
+pub use client::{Client, ClientEvent, Player};
+pub use host::{Host, HostEvent};
+pub use msg::{DecodeError, Hand, Message, Pose, Transform, MAX_PLAYERS, PROTOCOL};
+pub use transport::{PeerId, Reliability, Transport, TransportEvent, HOST_PEER};
