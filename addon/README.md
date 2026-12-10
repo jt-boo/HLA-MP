@@ -66,6 +66,8 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 2 SLOT slot=<text> state=bad` | A slot that isn't a whole number from 0 to 15. |
 | `HLAMP 2 AVATAR slot=<n> name=<name> ok=<0\|1> head=<t> left=<t> right=<t>` | One per avatar from `hlamp_dump`, in slot order: where its props are drawn now (`none` before its first pose, and for a hand it has no pose for). `ok=0` if a prop is gone. |
 | `HLAMP 2 DUMP count=<n>` | Ends `hlamp_dump`'s answer. |
+| `HLAMP 2 ENT i=<index> n=<walk> class=<class> name=<name> model=<model> origin=<x,y,z> angles=<p,y,r> parent=<index> sg=<spawn group>` | One per entity from `hlamp_entdump`, in entity index order. `n` is the entity's place in the game's own walk (`Entities:First`/`Next`, the order entities were made), `-` stands for no name, model or parent. Names are cut at 128 characters, models at 160. |
+| `HLAMP 2 ENTDONE count=<n> map=<map> time=<game time>` | Ends `hlamp_entdump`'s answer. |
 | `HLAMP 2 POSE_BAD at=<i> args=<n>` | A `hlamp_pose` command didn't parse; the rest of it was skipped. |
 | `HLAMP 2 ERROR where=<smooth\|pose> what=<message>` | A Lua error inside the think, caught so the script keeps running. |
 
@@ -79,6 +81,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_remove <slot>` | Removes a slot's avatar. Prints `SLOT`. |
 | `hlamp_pose <slot> <head> <left> <right> [<slot> ...]` | Sets the newest pose of one or more slots; prints nothing when all is well. `<head>` is six numbers (`x y z pitch yaw roll`), each hand six numbers or `-` for no hand (a player without VR; that glove is parked out of sight). A full slot is 19 arguments, so one command takes up to 3 slots (the console keeps only 510 characters and 62 arguments of one command, `docs/research/hla-modding.md`). For more players, send several `hlamp_pose` commands joined with `;` in one console packet (`protocol::pose_commands` in Rust builds them). Slots with no avatar are ignored. |
 | `hlamp_dump` | Prints an `AVATAR` line per avatar, then `DUMP`. For checks. |
+| `hlamp_entdump` | A developer command: prints an `ENT` line for every entity in the map, then `ENTDONE`. Used by the `entdump` research tool (`cargo run -p hlamp-check --example entdump`) and `tools/entcompare.py` to find entity ids every game agrees on (`docs/research/chapter.md`). A map has 1,000 to 1,400 entities, so the answer is long. |
 
 **Smoothing.** Every frame (90 a second) each avatar part moves part of the
 way to its newest pose, halving the distance left every 20 ms, so it glides

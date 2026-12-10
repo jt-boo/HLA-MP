@@ -15,7 +15,8 @@
 --   default (HM-12's rate);
 -- - draws other players as avatars in numbered slots (a headset, two gloves
 --   and a name tag), moved by hlamp_pose and smoothed between updates;
--- - answers hlamp_ping and hlamp_dump for checks.
+-- - answers hlamp_ping and hlamp_dump for checks, and hlamp_entdump (every
+--   entity in the map) for research.
 
 HLAMP_VERSION = "0.2.0"
 HLAMP_PROTOCOL = 2
@@ -54,12 +55,13 @@ function Precache(context)
 end
 
 -- Makes a value safe for a tagged line: no spaces, no "=", no line breaks,
--- at most 64 characters.
-local function clean(value)
+-- at most `max` characters (64 unless given).
+local function clean(value, max)
+    max = max or 64
     local s = tostring(value)
     s = string.gsub(s, "[%s=]", "_")
-    if #s > 64 then
-        s = string.sub(s, 1, 64)
+    if #s > max then
+        s = string.sub(s, 1, max)
     end
     if s == "" then
         s = "_"
@@ -72,7 +74,7 @@ end
 local function emit(tag, fields)
     local parts = { "HLAMP", tostring(HLAMP_PROTOCOL), tag }
     for _, kv in ipairs(fields or {}) do
-        table.insert(parts, kv[1] .. "=" .. clean(kv[2]))
+        table.insert(parts, kv[1] .. "=" .. clean(kv[2], kv[3]))
     end
     print(table.concat(parts, " "))
 end
@@ -568,5 +570,62 @@ Convars:RegisterCommand("hlamp_dump", function()
     end
     emit("DUMP", { { "count", count } })
 end, "HLA-MP: print where every avatar is", 0)
+
+-- hlamp_entdump: a developer command (HM-26). Prints one ENT line for every
+-- entity the script can see, in entity index order, then ENTDONE
+-- count=<n>. Used to find entity ids every game agrees on
+-- (docs/research/chapter.md).
+local function vec3(v)
+    if v == nil then
+        return "none"
+    end
+    return string.format("%.2f,%.2f,%.2f", v.x, v.y, v.z)
+end
+
+local function call(e, method)
+    local f = e[method]
+    if f == nil then
+        return nil
+    end
+    local ok, value = pcall(f, e)
+    if ok then
+        return value
+    end
+    return nil
+end
+
+Convars:RegisterCommand("hlamp_entdump", function()
+    -- `n` is the entity's place in the game's own walk (Entities:Next),
+    -- kept because it can differ from index order.
+    local all = {}
+    local walk = {}
+    local e = Entities:First()
+    while e ~= nil do
+        table.insert(all, e)
+        walk[e] = #all
+        e = Entities:Next(e)
+    end
+    table.sort(all, function(a, b)
+        return a:GetEntityIndex() < b:GetEntityIndex()
+    end)
+    for _, ent in ipairs(all) do
+        local a = call(ent, "GetAngles")
+        local parent = call(ent, "GetMoveParent")
+        local name = call(ent, "GetName")
+        local model = call(ent, "GetModelName")
+        emit("ENT", {
+            { "i", ent:GetEntityIndex() },
+            { "n", walk[ent] },
+            { "class", call(ent, "GetClassname") or "?" },
+            { "name", (name ~= nil and name ~= "") and name or "-", 128 },
+            { "model", (model ~= nil and model ~= "") and model or "-", 160 },
+            { "origin", vec3(call(ent, "GetOrigin")) },
+            { "angles", a and string.format("%.2f,%.2f,%.2f", a.x, a.y, a.z) or "none" },
+            { "parent", parent and parent:GetEntityIndex() or "-" },
+            { "sg", call(ent, "GetSpawnGroupHandle") or "-" },
+        })
+    end
+    emit("ENTDONE", { { "count", #all }, { "map", mapName() }, { "time", string.format("%.2f", Time()) } })
+end, "HLA-MP: print every entity (index, class, name, model, origin, angles, parent)", 0)
 
 emit("HELLO", { { "version", HLAMP_VERSION }, { "map", mapName() } })

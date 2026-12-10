@@ -276,6 +276,26 @@ each rate step sends, default 2). The last line is `DONE` or `FAIL`. The
 numbers and what they mean are in `docs/research/hla-modding.md`, "Console
 throughput".
 
+## Dumping a map's entities (`entdump`)
+
+A research tool (HM-26), kept as an example of `hlamp-check`. It starts the
+game the way `hlamp-check` does (quiet, or the saved watch mode with input
+blocked), then runs a small script of steps over the console: `map NAME`,
+`start` (the addon), `dump LABEL` (the addon's `hlamp_entdump`, one line per
+entity), `wait SECONDS`, `cmd TEXT`, `expect SECONDS TEXT` and `ping`. With
+`--copies 2` a second copy starts while the first still runs and runs the
+same script. It writes `<tag>-<copy>-<label>.ent` per dump and
+`<tag>-<copy>.log` with every console line.
+
+```
+cargo run -p hlamp-check --example entdump -- --script steps.txt --out DIR --tag run1 [--copies 2]
+python tools/entcompare.py same A.ent B.ent    # also: change, spawned, order, keys, counts
+```
+
+The console log can show the Steam name and home folder, so `DIR` belongs
+outside the repo (the board's `.board/tmp/`). What the dumps showed is in
+`docs/research/chapter.md`.
+
 ## The launcher (`hlamp`)
 
 Run `hlamp` with no arguments for the launcher window:
