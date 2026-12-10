@@ -1,0 +1,28 @@
+map a2_pistol
+start
+wait 2
+cmd sv_cheats 1
+cmd hlamp_wlist client
+cmd hlamp_wids 2_2
+cmd hlamp_wready
+cmd setpos -2085 -994 436
+wait 2
+wait 3
+cmd hlamp_winfo 2
+cmd hlamp_wnamed 4464_139_verticaldoor_movelinear
+cmd hlamp_wturn 2 0.5 player
+wait 3.5
+cmd hlamp_wnamed 4464_139_verticaldoor_movelinear
+cmd hlamp_wturn 2 0.95 player
+wait 0.4
+cmd hlamp_wnamed 4464_139_verticaldoor_movelinear
+cmd hlamp_wturn 2 1 player
+wait 0.4
+cmd hlamp_wnamed 4464_139_verticaldoor_movelinear
+cmd hlamp_wtest 2 OnCompletionA player
+wait 0.5
+cmd hlamp_wnamed 4464_139_verticaldoor_movelinear
+wait 2
+cmd hlamp_wnamed 4464_139_verticaldoor_movelinear
+cmd hlamp_winfo 2
+wait 1

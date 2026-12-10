@@ -21,7 +21,7 @@
 --   reports what happens to them and takes world commands by id (the
 --   "shared world" section below).
 
-HLAMP_VERSION = "0.7.0"
+HLAMP_VERSION = "0.8.0"
 HLAMP_PROTOCOL = 3
 
 -- Models of an avatar. KCOM used the same ones (docs/research/kcom.md);
@@ -866,6 +866,12 @@ local function fire(e, input, param)
     pcall(DoEntFireByInstanceHandle, e, input, param or "", 0, nil, nil)
 end
 
+-- Whether e has a move parent (it moves with that, not by physics).
+S.parented = function(e)
+    local ok, parent = pcall(function() return e:GetMoveParent() end)
+    return ok and valid(parent)
+end
+
 -- Gives entity e the id; its present health and place are the baseline.
 local function assign(w, e, id)
     w.byId[id] = e
@@ -874,7 +880,9 @@ local function assign(w, e, id)
     w.classOf[id] = e:GetClassname()
     w.hp[id] = health(e)
     w.pos[id] = transformOf(e)
-    if w.prop ~= nil and S.newProp ~= nil and prefixed(w.classOf[id] or "", MOVING) then
+    -- A prop parented to something (a roller door's physbox) moves with
+    -- its parent, never by physics: not a shared prop (HM-33).
+    if w.prop ~= nil and S.newProp ~= nil and not S.parented(e) and prefixed(w.classOf[id] or "", MOVING) then
         S.newProp(w, id, e, w.role == "host" and "mine" or "host")
     end
     if S.newNpc ~= nil and S.kindOf(w.classOf[id]) ~= nil then
@@ -888,6 +896,12 @@ local function ready(w)
         local ok, err = pcall(S.setupKinds, w)
         if not ok then
             emit("ERROR", { { "where", "kinds" }, { "what", err } })
+        end
+    end
+    if S.setupPuzzles ~= nil then
+        local ok, err = pcall(S.setupPuzzles, w)
+        if not ok then
+            emit("ERROR", { { "where", "puzzles" }, { "what", err } })
         end
     end
     if S.setupProps ~= nil then
@@ -1360,6 +1374,267 @@ local function touchRequest(w, id, e, out, slot)
     fire(e, "TouchTest")
 end
 
+---------------------------------------------------------------------------
+-- Puzzles (HM-33; docs/research/puzzles-and-physics.md, "As built (HM-33)").
+--
+-- Each puzzle is STATE the host owns, never an event: solved (SOLVED), a
+-- wire path powered (ON), a wheel's or handle's turn (`count`, in
+-- thousandths). A game applies the host's state only when its own puzzle
+-- isn't already that way, and then fires the puzzle's own output once, so
+-- the map's wiring (the locker, the door, the tunnel, the roller door) does
+-- the rest in every game. A duplicate, a late copy, a repair or a late
+-- joiner's snapshot fires nothing twice, and a puzzle a client already
+-- solved by its own play is left alone. The puzzle's own outputs are read
+-- to know its local state (`w.puz`); a change our player made is reported
+-- (WEVENT, WPROG), which on a client is a request the host checks.
+--
+-- Kinds: holo hacking plugs (OnHackSuccess; a plug next to a crafting
+-- station is per player and left alone), the Combine console (OnCompleted),
+-- the wire puzzle's paths (OnPowerOn / OnPowerOff), wheels and handles
+-- (prop_animinteractable: OnCompletionA, and their turn, read from the
+-- cycle and replayed with SetCompletionValue and the Position output that
+-- drives what they move).
+--
+-- In a do-block: the main chunk may hold at most 200 locals at once.
+do
+local PUZZLES = {
+    info_hlvr_holo_hacking_plug = { kind = "hack", outs = { "OnHackSuccess" } },
+    item_combine_console = { kind = "console", outs = { "OnCompleted" } },
+    info_hlvr_toner_path = { kind = "path", outs = { "OnPowerOn", "OnPowerOff" } },
+    prop_animinteractable = { kind = "handle", outs = { "OnCompletionA" } },
+}
+local SOLVED_OUT = { hack = "OnHackSuccess", console = "OnCompleted", handle = "OnCompletionA" }
+local CRAFTING_NEAR = 256 -- units: a hacking plug this close to a crafting station is the station's (per player)
+local PUZZLE_NEAR = 192   -- units: our player this close to a plug, console or handle is the one playing it
+local PATH_NEAR = 2048    -- units: a wire path's power changes when our player turns a junction this close
+local PROG_STEP = 0.01    -- a handle's turn must change this much (0 to 1) to be reported
+local PROG_GRACE = 0.5    -- seconds a replayed turn may take before our own look counts again
+local HANDLE_MAX = 0.999 -- the furthest a handle is set: at 1 its cycle wraps to 0
+local PROG_WAIT = 3.0     -- seconds a client keeps its player's turn while the host's state catches up
+
+-- A handle's turn, 0 to 1. The cycle wraps to 0 at the end (1 reads 0).
+local function handleProg(e, puz)
+    local ok, c = pcall(function() return e:GetCycle() end)
+    if not ok or type(c) ~= "number" then
+        return puz.prog
+    end
+    if c < 0.005 and (puz.prog or 0) > 0.5 then
+        return 1
+    end
+    return math.max(0, math.min(1, c))
+end
+
+-- Whether our player is within `r` units of entity e.
+local function playerNear(e, r)
+    local okC, c = pcall(function() return e:GetCenter() end)
+    if not okC then
+        return false
+    end
+    for _, at in ipairs(playerPoints()) do
+        if (at - c):Length() <= r then
+            return true
+        end
+    end
+    return false
+end
+
+-- Who changed a puzzle in this game: the output's activator, or our player
+-- close by (a hack, a junction or a crank is played by hand; its outputs
+-- don't always name the player).
+local function puzzleBy(w, id, e, params)
+    if by(params, id) == "player" then
+        return "player"
+    end
+    local p = w.puz[id]
+    return playerNear(e, (p and p.kind == "path") and PATH_NEAR or PUZZLE_NEAR) and "player" or "world"
+end
+
+-- Stops a hacking plug whose solve was replayed here (the host's, or a
+-- client's on the host): its trigger is what a multitool starts a hack on,
+-- so without it the solved plug can't be hacked again (gate check: only a
+-- real multitool shows it).
+local function stopPlug(e)
+    local okN, name = pcall(function() return e:GetName() end)
+    local found = nil
+    if okN and name ~= nil and name ~= "" then
+        found = Entities:FindByName(nil, name .. "_trigger")
+    end
+    if not valid(found) then
+        local ok, list = pcall(Entities.FindAllByClassnameWithin, Entities,
+            "hlvr_holo_hacking_plug_trigger", e:GetAbsOrigin(), 64)
+        found = ok and list and list[1] or nil
+    end
+    fire(e, "Disable")
+    if valid(found) then
+        fire(found, "Disable")
+        fire(found, "Kill")
+        return true
+    end
+    return false
+end
+
+-- A puzzle's output fired in this game: its local state changes. Fired by
+-- a replay (or a repeat of what it already shows) it changes nothing and
+-- nothing is reported; otherwise it is reported.
+local function puzzleOutput(w, id, out, params)
+    local p = w.puz[id]
+    local e = w.byId[id]
+    if p == nil or not valid(e) then
+        return
+    end
+    if out == "OnPowerOn" or out == "OnPowerOff" then
+        local on = out == "OnPowerOn"
+        if p.on == on then
+            return
+        end
+        p.on = on
+    else
+        if p.solved then
+            return
+        end
+        p.solved = true
+        if p.kind == "handle" then
+            p.prog = 1
+        end
+    end
+    if w.replaying then
+        return
+    end
+    emit("WEVENT", { { "id", id }, { "out", out }, { "by", puzzleBy(w, id, e, params) } })
+end
+
+-- Sets up the puzzles once the ids are known (both roles).
+local function setupPuzzles(w)
+    w.puz = {}
+    local stations = {}
+    for id, e in pairs(w.byId) do
+        if string.sub(w.classOf[id] or "", 1, 26) == "prop_hlvr_crafting_station" then
+            table.insert(stations, e:GetAbsOrigin())
+        end
+    end
+    local counts = { hack = 0, console = 0, path = 0, handle = 0, own = 0 }
+    for id, e in pairs(w.byId) do
+        local spec = PUZZLES[w.classOf[id] or ""]
+        if spec ~= nil then
+            local mine = false
+            if spec.kind == "hack" then
+                for _, at in ipairs(stations) do
+                    if (e:GetAbsOrigin() - at):Length() <= CRAFTING_NEAR then
+                        mine = true
+                    end
+                end
+            end
+            if mine then
+                counts.own = counts.own + 1 -- the crafting station's: per player
+            else
+                local p = { kind = spec.kind, solved = false, on = false, prog = 0, grace = 0 }
+                w.puz[id] = p
+                if spec.kind == "handle" then
+                    p.prog = handleProg(e, p)
+                end
+                for _, out in ipairs(spec.outs) do
+                    hookOut(w, e, out, function(params) puzzleOutput(w, id, out, params) end)
+                end
+                counts[spec.kind] = counts[spec.kind] + 1
+            end
+        end
+    end
+    emit("WPUZZLES", { { "hacks", counts.hack }, { "consoles", counts.console },
+        { "paths", counts.path }, { "handles", counts.handle }, { "per_player", counts.own } })
+end
+S.setupPuzzles = setupPuzzles
+
+-- Turns a handle to `v` (0 to 1) in this game, as a hand would: the handle
+-- itself, then its Position output, which drives what it moves (a roller
+-- door's SetPosition).
+local function turnHandle(e, v, act)
+    -- Never quite 1: at 1 the cycle wraps to 0 (HM-33 runs).
+    fire(e, "SetCompletionValue", string.format("%.3f", math.min(v, HANDLE_MAX)))
+    e:FireOutput("Position", act, e, string.format("%.3f", v), 0)
+end
+
+-- Applies the host's state of a puzzle here, only where ours differs.
+local function applyPuzzle(w, id, e, flags, count, force)
+    local p = w.puz[id]
+    if SOLVED_OUT[p.kind] ~= nil and has(flags, WF_SOLVED) and not p.solved then
+        p.solved = true
+        if p.kind == "handle" then
+            p.prog = 1
+            p.grace = Time() + PROG_GRACE
+            turnHandle(e, 1, nil)
+        end
+        e:FireOutput(SOLVED_OUT[p.kind], nil, e, nil, 0)
+        if p.kind == "hack" then
+            p.stopped = stopPlug(e)
+        end
+    end
+    if p.kind == "path" and has(flags, WF_ON) ~= p.on then
+        p.on = has(flags, WF_ON)
+        e:FireOutput(p.on and "OnPowerOn" or "OnPowerOff", nil, e, nil, 0)
+    end
+    if p.kind == "handle" and not p.solved then
+        local v = math.max(0, math.min(1000, count or 0)) / 1000
+        if not force and p.want ~= nil and Time() < (p.wantUntil or 0) then
+            -- A client keeps the turn its player made until the host's state
+            -- has it: the host's game turns there in steps, and its earlier
+            -- steps must not turn ours back.
+            if math.abs(v - p.want) <= PROG_STEP then
+                p.want = nil
+            end
+            return
+        end
+        p.want = nil
+        if force or math.abs(v - (p.prog or 0)) > PROG_STEP / 2 then
+            p.prog = v
+            p.grace = Time() + PROG_GRACE
+            p.turns = (p.turns or 0) + 1
+            p.lastTurn = string.format("%.3f%s@%.1f", v, force and "f" or "", Time())
+            turnHandle(e, v, nil)
+        end
+    end
+end
+S.applyPuzzle = applyPuzzle
+
+-- One look at a handle: its turn, reported when our game turned it (the
+-- host: every change; a client: a change it didn't replay).
+local function puzzleLook(w, id, e, p)
+    if p.kind ~= "handle" or p.solved then
+        return
+    end
+    local v = handleProg(e, p)
+    if math.abs(v - (p.prog or 0)) < PROG_STEP then
+        return
+    end
+    if Time() < (p.grace or 0) then
+        return -- a replayed turn still on its way
+    end
+    p.prog = v
+    local who = puzzleBy(w, id, e, nil)
+    if w.role == "client" and who == "player" then
+        p.want, p.wantUntil = v, Time() + PROG_WAIT
+    end
+    emit("WPROG", { { "id", id }, { "value", math.floor(v * 1000 + 0.5) }, { "by", who } })
+end
+S.puzzleLook = puzzleLook
+
+-- Host: a client's request on a puzzle, done in our game as the player
+-- would: a solve fires the output (and stops a plug, whose own hack never
+-- ran here); a turn turns the handle.
+local function puzzleRequest(w, id, e, what, arg)
+    local p = w.puz[id]
+    if what == "progress" then
+        local v = math.max(0, math.min(1000, tonumber(arg) or 0)) / 1000
+        turnHandle(e, v, Entities:GetLocalPlayer())
+        return
+    end
+    e:FireOutput(arg, Entities:GetLocalPlayer(), e, nil, 0)
+    if p.kind == "hack" and arg == "OnHackSuccess" then
+        p.stopped = stopPlug(e)
+    end
+end
+S.puzzleRequest = puzzleRequest
+end -- puzzles
+
 S.pressOutput = pressOutput
 S.applyDoor = applyDoor
 S.applyPress = applyPress
@@ -1435,6 +1710,9 @@ Convars:RegisterCommand("hlamp_wset", function(_, idText, flagsText, hpText, cou
         end
         if w.press[id] ~= nil then
             S.applyPress(w, id, e, count, force)
+        end
+        if w.puz ~= nil and w.puz[id] ~= nil then
+            S.applyPuzzle(w, id, e, flags, count, force) -- HM-33
         end
         if hp ~= nil and w.npc[id] ~= nil and w.role == "client" then
             S.npcHealth(w, id, hp) -- kept above the host's (HM-32)
@@ -1514,7 +1792,8 @@ Convars:RegisterCommand("hlamp_wspawn", function(_, idText, class, model, x, y, 
     emit("WSPAWNED", { { "id", id }, { "ok", (ok and valid(e)) and 1 or 0 } })
 end, "HLA-MP: make an entity the host's game made", 0)
 
--- hlamp_wdo <id> remove | fire <output> [slot] | damage <n>: the host
+-- hlamp_wdo <id> remove | fire <output> [slot] | damage <n> | progress
+-- <thousandths>: the host
 -- applies a client's request in its own game. Not a replay: what changes is
 -- reported as usual, and goes to everyone. A door's OnOpen or OnClose is
 -- done with its Open or Close input (a locked door stays shut); a touch on
@@ -1550,6 +1829,9 @@ Convars:RegisterCommand("hlamp_wdo", function(_, idText, what, arg, slotText)
             -- pressed meanwhile (or just was), it is the same press, done
             -- once (two players pressing at once).
             w.pressWait[id] = { out = arg, asked = Time(), due = Time() + PRESS_MERGE }
+        elseif (what == "fire" or what == "progress") and arg ~= nil
+            and w.puz ~= nil and w.puz[id] ~= nil then
+            S.puzzleRequest(w, id, e, what, arg) -- HM-33
         elseif what == "fire" and arg ~= nil then
             e:FireOutput(arg, Entities:GetLocalPlayer(), e, nil, 0)
         elseif what == "damage" and w.npc[id] ~= nil then
@@ -1619,6 +1901,18 @@ Convars:RegisterCommand("hlamp_winfo", function(_, idText)
         { "fixes", (w.prop and w.prop[id]) and w.prop[id].fixes or "-" },
         { "moving", (w.prop and w.prop[id] and w.prop[id].moving) and 1 or 0 },
         { "held", (w.prop and w.prop[id] and w.prop[id].held) and 1 or 0 },
+        -- HM-33: a puzzle's local state, and a model's animation (what a
+        -- puzzle opened: a locker, a powered door).
+        { "puz", (w.puz and w.puz[id]) and w.puz[id].kind or "-" },
+        { "solved", (w.puz and w.puz[id] and w.puz[id].solved) and 1 or 0 },
+        { "on", (w.puz and w.puz[id] and w.puz[id].on) and 1 or 0 },
+        { "prog", (w.puz and w.puz[id]) and math.floor((w.puz[id].prog or 0) * 1000 + 0.5) or "-" },
+        { "stopped", (w.puz and w.puz[id] and w.puz[id].stopped) and 1 or 0 },
+        { "turns", (w.puz and w.puz[id]) and ((w.puz[id].turns or 0) .. "," .. (w.puz[id].lastTurn or "-")) or "-" },
+        { "seq", valid(e) and (function()
+            local ok, s = pcall(function() return e:GetSequence() end)
+            return ok and s ~= nil and tostring(s) or "-"
+        end)() or "-", 64 },
     })
 end, "HLA-MP: print what the addon knows of an entity", 0)
 
@@ -1810,6 +2104,46 @@ Convars:RegisterCommand("hlamp_wtest", function(_, idText, out, who)
         emit("ERROR", { { "where", "wtest" }, { "what", err } })
     end
 end, "HLA-MP: fire an entity's output as the player or the world (checks)", 0)
+
+-- hlamp_wnamed <name>: answers WNAMED name=<name> valid=<0|1> at=<t|none>
+-- seq=<sequence|-> for the first entity of that name, listed or not: what a
+-- puzzle opened (a locker, a door, a wall taken away) (HM-33, checks).
+Convars:RegisterCommand("hlamp_wnamed", function(_, name)
+    local e = name and Entities:FindByName(nil, name) or nil
+    local seq = "-"
+    if valid(e) then
+        local ok, s = pcall(function() return e:GetSequence() end)
+        if ok and s ~= nil then
+            seq = tostring(s)
+        end
+    end
+    emit("WNAMED", {
+        { "name", name or "-", 128 },
+        { "valid", valid(e) and 1 or 0 },
+        { "at", valid(e) and fmt(transformOf(e)) or "none" },
+        { "seq", seq, 64 },
+    })
+end, "HLA-MP: where an entity of this name is and what it plays (checks)", 0)
+
+-- hlamp_wturn <id> <0..1> player|world: turns a wheel or handle in this
+-- game as a hand would (its turn, and the Position output that moves what
+-- it drives) (HM-33). For checks: without VR no hand can turn one.
+Convars:RegisterCommand("hlamp_wturn", function(_, idText, valueText, who)
+    local w = W()
+    local e = w.byId[tonumber(idText)]
+    local v = tonumber(valueText)
+    if not valid(e) or v == nil then
+        return
+    end
+    local act = (who == "player") and localPlayer() or nil
+    local ok, err = pcall(function()
+        fire(e, "SetCompletionValue", string.format("%.3f", math.min(v, 0.999)))
+        e:FireOutput("Position", act, e, string.format("%.3f", v), 0)
+    end)
+    if not ok then
+        emit("ERROR", { { "where", "wturn" }, { "what", err } })
+    end
+end, "HLA-MP: turn a wheel or handle as the player or the world (checks)", 0)
 
 ---------------------------------------------------------------------------
 -- Physics props (HM-31). Each shared prop has a mode in this game:
@@ -2046,7 +2380,7 @@ local function setupProps(w)
     w.prop = {}
     local n = 0
     for id, e in pairs(w.byId) do
-        if prefixed(w.classOf[id] or "", MOVING) and valid(e) then
+        if prefixed(w.classOf[id] or "", MOVING) and valid(e) and not S.parented(e) then
             newProp(w, id, e, w.role == "host" and "mine" or "host")
             n = n + 1
         end
@@ -3151,6 +3485,10 @@ local function pollWorld(w)
             local tr = w.touch[id]
             if tr ~= nil and not has(k.flags, WF_REMOVED) then
                 S.touchLook(w, id, e, tr)
+            end
+            local pz = w.puz and w.puz[id]
+            if pz ~= nil then
+                S.puzzleLook(w, id, e, pz) -- HM-33
             end
             local hp = health(e)
             -- A client's copy of an enemy reports hits as WHIT (HM-32).

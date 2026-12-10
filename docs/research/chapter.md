@@ -324,7 +324,7 @@ fire hardly any wired outputs (`coup_gate`'s `_OnOpen`, once).
 | Cosmetic effects | sounds (`snd_event_point`, `StartSound`), particles, hints, speech, vis boxes | **Left local**: each game plays what its own inputs and outputs run. A sound or hint that only a trigger starts plays only in the host's game (see below) |
 | Changelevel and autosave triggers | `trigger_changelevel`, `trigger_autosave` | **Skipped here**: disabled on clients (rule 4); level changes and checkpoints are HM-34 |
 | Other triggers | `trigger_look` (14 to 23 a map), `trigger_detect_bullet_fire`, `trigger_player_out_of_ammo`, `trigger_xen_flora_intercept`, `trigger_resource_analyzer`, `trigger_traversal_tp_interrupt` | **Left local for now**: still running in every game (a look or a shot is per player). Their outputs that change shared entities become local drift and are put back; whether some (`trigger_look` scenes) should be host-only is left for the chapter run (HM-36) |
-| Wheels, handles, `func_movelinear` | `OnCompletion*`, `Position` | **Skipped here**: puzzles (HM-33); `func_movelinear` also moves the train (`@traincar_movelinear`) |
+| Wheels, handles, `func_movelinear` | `OnCompletionA`, `Position` | **State** since HM-33: a `prop_animinteractable`'s turn (thousandths) and done (solved), replayed with `SetCompletionValue` and its `Position` output, which moves what it drives in each game (`docs/research/puzzles-and-physics.md`, "As built (HM-33)"); `func_movelinear` itself is not shared (it also moves the train, `@traincar_movelinear`) |
 
 **Known limits.**
 

@@ -584,6 +584,38 @@ a2_hideout`) adds, after that (or after step 3 without `--world`):
 5. Every door and button must end the same in both games: the same door
    state, angles within 3 degrees, the same press count.
 
+**`--puzzles client|host`** (HM-33; with `--world`, on
+`a2_quarantine_entrance`, `a2_pistol` or `a2_hideout`) adds, after the
+world steps, the map's puzzles solved in the client's (`client`) or the
+host's (`host`) game. Without hands their steps are fired by console in the
+solver's game; with `client` the client player is first put next to each
+(each side tried until it stays standing, and with `god`, since some spots
+drop it out of the map or by a barnacle):
+
+1. Every holo hacking plug (`hlamp_wtest <id> OnHackSuccess player`), the
+   Combine console (`OnCompleted`) and each wire path in turn (`OnPowerOn`,
+   standing at the port's plug): the host's world must have it solved (or
+   powered), changed exactly once, from at least one client request with
+   `client`, and the other game's addon must show it solved (`hlamp_winfo
+   ... solved=1`, `on=1`); a plug's trigger must be found and removed in the
+   game that replayed it.
+2. Each crank wheel: turned half way (`hlamp_wturn <id> 0.5 player`): the
+   host's world must have it at 500 and the other game's wheel there too,
+   with the roller door at the same height in both (watched); then turned
+   all the way and done (`OnCompletionA`): solved in both.
+3. The winch panel (`a2_hideout`): its two right buttons pressed
+   (`8271_winch_buttons_c`, `_o`): every winch button's count the same in
+   both games.
+4. Every puzzle both games share must end the same (solved, powered, turn
+   within 10 thousandths), and what they open must be open in both
+   (`hlamp_wnamed`): the locker and the powered door playing `open`,
+   `block_quarantine_tunnel` gone, the roller doors and the eye door moved
+   from where they were and within 2 units of each other.
+
+`HLAMP_PAIR_CONSOLE=<folder>` writes every console line of each game to
+`<folder>/host_game.log` and `client_game.log`, to find out why a step
+failed (they can show the Steam name: keep them outside the repo).
+
 **`--props`** (HM-31; a map with many props: `--map
 a2_quarantine_entrance`) adds, after `--world`'s steps (or after step 3),
 checks of physics props, standing in for the hands with the addon's check
@@ -687,6 +719,17 @@ into a `trigger_once` (684, `trigger_headcrab_toss`) fired it in the host's
 game, one request, gone from both; all 18 doors and buttons ended the same.
 A `pair --world --map a2_quarantine_entrance --net bad --bots 2` run checked
 the HM-29 and HM-41 steps still pass with doors and triggers watched.
+
+What it measured (HM-33, release build, quiet, one run each): `pair --world
+--puzzles client` and `--puzzles host` passed on `a2_quarantine_entrance`
+(3 hacking plugs, the console, 7 wire paths: each solved in the other game,
+the host's state changed once each; the locker, the powered door and the
+tunnel open in both), `a2_pistol` and `a2_hideout` (the crank wheels
+watched half way, the roller doors at the same height, then done; the winch
+panel's counts the same and the eye door open in both), 64 to 112 s a run;
+`--puzzles client --net bad --bots 2` on `a2_quarantine_entrance` passed in
+120 s with no command dropped. Details in
+`docs/research/puzzles-and-physics.md` ("As built (HM-33)").
 
 What it measured (HM-41, release build, quiet, one run each): `pair --world`
 in `a1_intro_world` and `pair --world --map a2_quarantine_entrance --net

@@ -17,7 +17,7 @@ use crate::world::{
 
 /// Session protocol version. A host refuses a hello carrying any other one.
 /// Bump it whenever the encoding of any message changes.
-pub const PROTOCOL: u16 = 7;
+pub const PROTOCOL: u16 = 8;
 
 /// Slots 0..MAX_PLAYERS. Slot 0 is always the host's own player.
 pub const MAX_PLAYERS: usize = 16;
@@ -605,6 +605,10 @@ impl Message {
                         w.u8(2);
                         w.i32(*n);
                     }
+                    Action::Progress(v) => {
+                        w.u8(6);
+                        w.u32(*v);
+                    }
                     Action::Claim(e) => {
                         w.u8(3);
                         w.u16(*e);
@@ -787,6 +791,7 @@ impl Message {
                     2 => Action::Damage(r.i32()?),
                     3 => Action::Claim(r.u16()?),
                     4 => Action::Rest(r.u16()?, r.qt()?),
+                    6 => Action::Progress(r.u32()?),
                     5 => {
                         let e = r.u16()?;
                         let h = match r.u8()? {
@@ -1033,6 +1038,12 @@ mod tests {
                 id: 5,
                 ver: u32::MAX,
                 action: Action::Damage(25),
+            },
+            Message::Request {
+                gen: 3,
+                id: 12,
+                ver: 2,
+                action: Action::Progress(500),
             },
             Message::Match {
                 gen: 2,

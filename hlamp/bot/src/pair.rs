@@ -125,7 +125,43 @@ pub struct Options {
     pub props: bool,
     /// Also check enemies (`--enemies`, HM-32; `a2_pistol`).
     pub enemies: bool,
+    /// Also check the map's puzzles, solved in this game (`--puzzles
+    /// client|host`, HM-33).
+    pub puzzles: Option<Solver>,
 }
+
+/// Whose game solves the puzzles in the puzzles step (HM-33).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Solver {
+    Client,
+    Host,
+}
+
+/// How a puzzle's result shows on an entity (HM-33), read by name in both
+/// games at the end of the puzzles step.
+#[derive(Clone, Copy, Debug)]
+enum Effect {
+    /// Its model plays an animation whose name has this in it.
+    Plays(&'static str),
+    /// It is gone (a wall taken away).
+    Gone,
+    /// It moved from where it was before the puzzles (a roller door, the
+    /// eye door).
+    Moves,
+}
+
+/// What chapter 2's puzzles open (docs/research/puzzles-and-physics.md).
+const PUZZLE_EFFECTS: &[(&str, Effect)] = &[
+    ("27788_combine_locker", Effect::Plays("open")),
+    ("powered_combine_door", Effect::Plays("open")),
+    ("block_quarantine_tunnel", Effect::Gone),
+    ("4464_139_verticaldoor_movelinear", Effect::Moves),
+    ("4910_139_verticaldoor_movelinear", Effect::Moves),
+    ("eye_door_move_linear", Effect::Moves),
+];
+
+/// The winch panel's two right buttons (`a2_hideout`): pressing both solves it.
+const WINCH_SOLUTION: &[&str] = &["8271_winch_buttons_c", "8271_winch_buttons_o"];
 
 impl Default for Options {
     fn default() -> Options {
@@ -143,6 +179,7 @@ impl Default for Options {
             doors: false,
             props: false,
             enemies: false,
+            puzzles: None,
         }
     }
 }
@@ -354,7 +391,18 @@ impl<'a> Player<'a> {
     fn new(label: &'static str, app: &'a mut dyn Side) -> Player<'a> {
         let lines = Arc::new(Mutex::new(Vec::new()));
         let tap = lines.clone();
+        // HLAMP_PAIR_CONSOLE=<folder>: every console line of each game also
+        // goes to <folder>/<label>.log (for finding out why a step failed;
+        // the log can show the Steam name, so keep it out of the repo).
+        let mut file = std::env::var_os("HLAMP_PAIR_CONSOLE").and_then(|d| {
+            std::fs::File::create(std::path::Path::new(&d).join(format!("{}.log", label.replace(' ', "_")))).ok()
+        });
+        let t0 = Instant::now();
         app.tap_console(Box::new(move |l: &str| {
+            if let Some(f) = file.as_mut() {
+                use std::io::Write;
+                let _ = writeln!(f, "[{:8.2}] {}", t0.elapsed().as_secs_f32(), l.trim_end());
+            }
             tap.lock().unwrap().push(l.to_string())
         }));
         Player {
@@ -1591,6 +1639,452 @@ impl Rig<'_> {
         Ok(format!("props: {}", said.join("; ")))
     }
 
+    /// Puts the client player next to `p` where it stays: 40 units to one
+    /// side, then 1.5 s later its head must not have dropped more than 128
+    /// units (a side over a ledge, or in a wall, drops it out of the map),
+    /// trying each side in turn (HM-33).
+    /// With `avoid`, the sides farthest from it come first (a wheel's
+    /// roller door: our player's body is solid in its own game and stops
+    /// the door it stands under).
+    fn put_client_firm(
+        &mut self,
+        step: &'static str,
+        p: &[f32; 3],
+        avoid: Option<[f32; 3]>,
+        opts: &Options,
+    ) -> Result<(), Failure> {
+        let mut last = None;
+        let mut sides = vec![(40.0f32, 0.0f32), (-40.0, 0.0), (0.0, 40.0), (0.0, -40.0), (56.0, 56.0), (-56.0, -56.0)];
+        if let Some(a) = avoid {
+            let d = |(dx, dy): &(f32, f32)| (p[0] + dx - a[0]).powi(2) + (p[1] + dy - a[1]).powi(2);
+            sides.sort_by(|x, y| d(y).total_cmp(&d(x)));
+        }
+        for (dx, dy) in sides {
+            let at = [p[0] + dx, p[1] + dy, p[2] + LIFT];
+            match self.put_client(step, at, opts) {
+                Ok(()) => {
+                    self.run(step, Duration::from_millis(1500))?;
+                    let z = self.players[1].pose.map(|q| q.pose.head.pos[2]).unwrap_or(f32::MIN);
+                    if z >= at[2] + EYE_HEIGHT - 128.0 {
+                        return Ok(());
+                    }
+                    last = Some(fail(step, format!("the client player fell from {at:?} (head at z {z:.0})")));
+                }
+                Err(f) => last = Some(f),
+            }
+        }
+        Err(last.expect("tried every side"))
+    }
+
+    /// Answers `hlamp_wnamed <name>` from game `i` (HM-33).
+    fn named(
+        &mut self,
+        i: usize,
+        name: &str,
+        step: &'static str,
+        timeout: Duration,
+    ) -> Result<protocol::Tagged, Failure> {
+        self.ask(i, &format!("hlamp_wnamed {name}"), "WNAMED", None, step, timeout)
+    }
+
+    /// Waits until game `i`'s addon says `want` of puzzle `id`.
+    fn until_puzzle(
+        &mut self,
+        i: usize,
+        id: u32,
+        what: &str,
+        want: &dyn Fn(&protocol::Tagged) -> bool,
+        step: &'static str,
+        timeout: Duration,
+    ) -> Result<protocol::Tagged, Failure> {
+        let end = Instant::now() + timeout;
+        loop {
+            let t = self.winfo_all(i, id, step, timeout)?;
+            if want(&t) {
+                return Ok(t);
+            }
+            if Instant::now() >= end {
+                return Err(fail(
+                    step,
+                    format!(
+                        "the {}'s puzzle {id} never showed {what}: {}",
+                        self.players[i].label,
+                        t.fields
+                            .iter()
+                            .map(|(k, v)| format!("{k}={v}"))
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    ),
+                ));
+            }
+            self.run(step, Duration::from_millis(300))?;
+        }
+    }
+
+    /// The puzzles step (HM-33): every puzzle of the map both games share
+    /// is solved in the solver's game (its steps fired by console: no hands
+    /// without VR) and must be solved in the other, with what it opens the
+    /// same in both. A client's solve must be one request, applied once.
+    fn check_puzzles(&mut self, opts: &Options) -> Result<String, Failure> {
+        let step = "puzzles";
+        let solver = opts.puzzles.unwrap_or(Solver::Client);
+        let (s, o) = match solver {
+            Solver::Client => (1usize, 0usize),
+            Solver::Host => (0, 1),
+        };
+        self.until(
+            step,
+            opts.reply,
+            &|_| "the world is not ready in both games".to_string(),
+            &|r| {
+                r.players.iter().all(|p| p.app.world_stats().ready)
+                    && r.players[1].app.world().is_listed()
+            },
+        )?;
+        let stats = |r: &Rig| {
+            (
+                r.players[1].app.world_stats(),
+                r.players[0].app.world_stats(),
+            )
+        };
+        let state = |r: &Rig, id: u32| {
+            r.players[0]
+                .app
+                .world()
+                .get(id)
+                .map(|e| e.state.clone())
+                .unwrap_or_default()
+        };
+        let list = self.players[0].app.world().list().to_vec();
+        if s == 1 {
+            // The client player is put next to each puzzle, some by
+            // barnacles or drops: it must not die there (no POSE then).
+            self.players[1].app.command("sv_cheats 1;god");
+        }
+
+        // What the puzzles open, before.
+        let mut effects = Vec::new();
+        for (name, eff) in PUZZLE_EFFECTS {
+            let h = self.named(0, name, step, opts.reply)?;
+            if h.get("valid") == Some("1") {
+                effects.push((*name, *eff, h.get("at").unwrap_or("none").to_string()));
+            }
+        }
+
+        // The puzzles both games share (a crafting station's plug is per
+        // player: neither game shares it).
+        let mut puzzles = Vec::new();
+        let mut own = 0;
+        for l in list
+            .iter()
+            .filter(|l| hlamp_check::world::puzzle_kind(&l.class).is_some())
+        {
+            let h = self.winfo_all(0, l.id, step, opts.reply)?;
+            let c = self.winfo_all(1, l.id, step, opts.reply)?;
+            if h.get("valid") != Some("1") || c.get("valid") != Some("1") {
+                continue;
+            }
+            match (h.get("puz"), c.get("puz")) {
+                (Some(a), Some(b)) if a != "-" && a == b => {
+                    puzzles.push((l.clone(), a.to_string()))
+                }
+                (Some("-"), Some("-")) => own += 1,
+                (a, b) => {
+                    return Err(fail(
+                        step,
+                        format!("{} {} is puzzle {a:?} on the host, {b:?} on the client", l.class, l.name),
+                    ))
+                }
+            }
+        }
+        let rank = |k: &str| match k {
+            "hack" => 0,
+            "console" => 1,
+            "path" => 2,
+            _ => 3,
+        };
+        puzzles.sort_by(|a, b| (rank(&a.1), &a.0.name).cmp(&(rank(&b.1), &b.0.name)));
+        let port = list
+            .iter()
+            // The port's own plug: where a player stands to open the wire
+            // puzzle (setpos at the port itself drops the player out of
+            // the map).
+            .find(|l| l.name == "toner_port_plug")
+            .and_then(|l| self.players[0].app.world().place_of(l.id));
+
+        let mut solved = Vec::new();
+        let mut trace: Vec<String> = Vec::new();
+        for (l, kind) in &puzzles {
+            // Wheels are driven; other handles (train doors, the bell) only
+            // compared at the end.
+            if kind == "handle" && !l.name.contains("wheel") {
+                continue;
+            }
+            let place = self.players[0].app.world().place_of(l.id).unwrap_or([0.0; 3]);
+            if s == 1 {
+                let near = if kind == "path" { port.unwrap_or(place) } else { place };
+                let mut avoid = None;
+                if kind == "handle" {
+                    for (name, eff, _) in &effects {
+                        if matches!(eff, Effect::Moves) && name.contains("verticaldoor") {
+                            let t = self.named(0, name, step, opts.reply)?;
+                            avoid = protocol::parse_transform(t.get("at").unwrap_or("none"))
+                                .ok()
+                                .flatten()
+                                .map(|t| t.pos);
+                        }
+                    }
+                }
+                self.put_client_firm(step, &near, avoid, opts)?;
+            }
+            let before = stats(self);
+            let id = l.id;
+            let ver0 = self.players[0].app.world().get(id).map_or(0, |e| e.ver);
+            let fire = |r: &mut Rig, cmd: String| r.players[s].app.command(&cmd);
+            let done: String = match kind.as_str() {
+                "path" => {
+                    fire(self, format!("hlamp_wtest {id} OnPowerOn player"));
+                    self.until(
+                        step,
+                        opts.reply,
+                        &|r| format!("the host never had wire path {} powered: {:?}", l.name, state(r, id)),
+                        &|r| state(r, id).has(flags::ON),
+                    )?;
+                    self.until_puzzle(o, id, "power", &|t| t.get("on") == Some("1"), step, opts.reply)?;
+                    "powered".into()
+                }
+                "handle" => {
+                    fire(self, format!("hlamp_wturn {id} 0.5 player"));
+                    self.until(
+                        step,
+                        opts.reply,
+                        &|r| format!("the host's wheel {} never turned half way: {:?}", l.name, state(r, id)),
+                        &|r| state(r, id).count.abs_diff(500) <= 10,
+                    )?;
+                    let t = self.until_puzzle(
+                        o,
+                        id,
+                        "a half turn",
+                        &|t| t.get("prog").and_then(|p| p.parse::<u32>().ok()).is_some_and(|p| p.abs_diff(500) <= 10),
+                        step,
+                        opts.reply,
+                    )?;
+                    // Watched: what the wheel drives is at the same place
+                    // half way.
+                    self.run(step, Duration::from_secs(3))?;
+                    let mut half = String::new();
+                    for (name, eff, _) in &effects {
+                        if matches!(eff, Effect::Moves) && name.contains("verticaldoor") {
+                            let a = self.named(0, name, step, opts.reply)?;
+                            let b = self.named(1, name, step, opts.reply)?;
+                            let za = protocol::parse_transform(a.get("at").unwrap_or("none")).ok().flatten();
+                            let zb = protocol::parse_transform(b.get("at").unwrap_or("none")).ok().flatten();
+                            if let (Some(za), Some(zb)) = (za, zb) {
+                                half = format!(
+                                    ", {name} half way at z {:.1} (host) and {:.1} (client)",
+                                    za.pos[2], zb.pos[2]
+                                );
+                            }
+                        }
+                    }
+                    let _ = t;
+                    trace.push(half.clone());
+                    for v in ["0.95", "1"] {
+                        fire(self, format!("hlamp_wturn {id} {v} player"));
+                        self.run(step, Duration::from_millis(400))?;
+                        for (name, eff, _) in &effects {
+                            if matches!(eff, Effect::Moves) && name.contains("verticaldoor") {
+                                let b = self.named(s, name, step, opts.reply)?;
+                                trace.push(format!("after {v}: solver's {:?}", b.get("at")));
+                            }
+                        }
+                    }
+                    fire(self, format!("hlamp_wtest {id} OnCompletionA player"));
+                    for k in 0..4 {
+                        self.run(step, Duration::from_millis(500))?;
+                        for (name, eff, _) in &effects {
+                            if matches!(eff, Effect::Moves) && name.contains("verticaldoor") {
+                                let a = self.named(0, name, step, opts.reply)?;
+                                let b = self.named(1, name, step, opts.reply)?;
+                                trace.push(format!("{k}: host {:?} client {:?}", a.get("at"), b.get("at")));
+                            }
+                        }
+                    }
+                    self.until(
+                        step,
+                        opts.reply,
+                        &|r| format!("the host's wheel {} was never done: {:?}", l.name, state(r, id)),
+                        &|r| state(r, id).has(flags::SOLVED),
+                    )?;
+                    self.until_puzzle(o, id, "done", &|t| t.get("solved") == Some("1"), step, opts.reply)?;
+                    format!("turned half way (watched in the other game){half}, then all the way")
+                }
+                _ => {
+                    let out = if kind == "console" { "OnCompleted" } else { "OnHackSuccess" };
+                    fire(self, format!("hlamp_wtest {id} {out} player"));
+                    self.until(
+                        step,
+                        opts.reply,
+                        &|r| format!("the host never had {} {} solved: {:?}", l.class, l.name, state(r, id)),
+                        &|r| state(r, id).has(flags::SOLVED),
+                    )?;
+                    self.until_puzzle(o, id, "solved", &|t| t.get("solved") == Some("1"), step, opts.reply)?;
+                    "solved".into()
+                }
+            };
+            self.run(step, Duration::from_secs(1))?;
+            let after = stats(self);
+            let req = after.0.requests - before.0.requests;
+            // The host's state of it changed once per step: a solve once, a
+            // wheel's turn a few times (each look while it turned) and done.
+            let changes = self.players[0].app.world().get(id).map_or(0, |e| e.ver) - ver0;
+            let want = if kind == "handle" { 2..=8 } else { 1..=1 };
+            if !want.contains(&changes) || (s == 1 && req == 0) {
+                return Err(fail(
+                    step,
+                    format!(
+                        "{} {} solved in the {}'s game changed the host's state {changes} time(s) (want {want:?}); the client sent {req} request(s)",
+                        l.class, l.name, self.players[s].label
+                    ),
+                ));
+            }
+            let mut note = format!(", {changes} change(s) of the host's state");
+            if s == 1 {
+                note.push_str(&format!(" from {req} client request(s)"));
+            }
+            if kind == "hack" {
+                let t = self.winfo_all(o, id, step, opts.reply)?;
+                note.push_str(&format!(
+                    ", the plug's trigger {} in the {}",
+                    if t.get("stopped") == Some("1") { "removed" } else { "not found" },
+                    self.players[o].label
+                ));
+            }
+            solved.push(format!("{kind} {} {done}{note}", l.name));
+        }
+
+        // The winch panel: its two right buttons, pressed in the solver's game.
+        let mut pressed = Vec::new();
+        for name in WINCH_SOLUTION {
+            if let Some(l) = list.iter().find(|l| l.name == *name) {
+                if s == 1 {
+                    let place = self.players[0].app.world().place_of(l.id).unwrap_or([0.0; 3]);
+                    self.put_client_firm(step, &place, None, opts)?;
+                }
+                let id = l.id;
+                self.players[s].app.command(&format!("hlamp_wtest {id} OnIn player"));
+                self.until(
+                    step,
+                    opts.reply,
+                    &|r| format!("the host never counted the press of {name}: {:?}", state(r, id)),
+                    &|r| state(r, id).count >= 1,
+                )?;
+                pressed.push(l.clone());
+                self.run(step, Duration::from_secs(1))?;
+            }
+        }
+        if !pressed.is_empty() {
+            self.run(step, Duration::from_secs(3))?;
+            for l in list.iter().filter(|l| l.name.starts_with("8271_winch_buttons")) {
+                let c = self.winfo_all(1, l.id, step, opts.reply)?;
+                let host_count = state(self, l.id).count;
+                if c.get("count") != Some(&host_count.to_string()) {
+                    return Err(fail(
+                        step,
+                        format!("winch button {} counts {host_count} on the host, {:?} on the client", l.name, c.get("count")),
+                    ));
+                }
+            }
+            solved.push(format!(
+                "winch panel: {} pressed, every button's count the same in both games",
+                pressed.iter().map(|l| l.name.as_str()).collect::<Vec<_>>().join(" and ")
+            ));
+        }
+        if solved.is_empty() {
+            return Err(fail(step, format!("{} has no puzzle both games share", opts.map)));
+        }
+
+        // Every shared puzzle ends the same in both games.
+        self.run(step, Duration::from_secs(4))?;
+        for (l, _) in &puzzles {
+            let h = self.winfo_all(0, l.id, step, opts.reply)?;
+            let c = self.winfo_all(1, l.id, step, opts.reply)?;
+            let prog = |t: &protocol::Tagged| t.get("prog").and_then(|p| p.parse::<u32>().ok()).unwrap_or(0);
+            if h.get("solved") != c.get("solved") || h.get("on") != c.get("on") || prog(&h).abs_diff(prog(&c)) > 10 {
+                return Err(fail(
+                    step,
+                    format!(
+                        "{} {} differs: host solved {:?} on {:?} turn {}, client solved {:?} on {:?} turn {}",
+                        l.class, l.name, h.get("solved"), h.get("on"), prog(&h), c.get("solved"), c.get("on"), prog(&c)
+                    ),
+                ));
+            }
+        }
+
+        // What they open is open in both.
+        let mut opened = Vec::new();
+        for (name, eff, at0) in &effects {
+            let h = self.named(0, name, step, opts.reply)?;
+            let c = self.named(1, name, step, opts.reply)?;
+            let pos = |t: &protocol::Tagged| protocol::parse_transform(t.get("at").unwrap_or("none")).ok().flatten();
+            let ok = match eff {
+                Effect::Gone => h.get("valid") == Some("0") && c.get("valid") == Some("0"),
+                Effect::Plays(what) => {
+                    let (a, b) = (h.get("seq").unwrap_or("-"), c.get("seq").unwrap_or("-"));
+                    a.contains(what) && b.contains(what)
+                }
+                Effect::Moves => {
+                    let before = protocol::parse_transform(at0).ok().flatten();
+                    match (before, pos(&h), pos(&c)) {
+                        (Some(b0), Some(a), Some(b)) => apart(&b0, &a) > 4.0 && apart(&a, &b) < 2.0,
+                        _ => false,
+                    }
+                }
+            };
+            if !ok {
+                let wheels: Vec<String> = puzzles
+                    .iter()
+                    .filter(|(l, _)| l.name.contains("wheel"))
+                    .map(|(l, _)| l.id)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .map(|id| {
+                        let t = self.winfo_all(1, id, step, opts.reply);
+                        format!("client wheel {id}: {:?}", t.ok().map(|t| (t.get("prog").map(str::to_string), t.get("turns").map(str::to_string))))
+                    })
+                    .collect();
+                return Err(fail(
+                    step,
+                    format!(
+                        "{name} isn't opened the same in both games ({}; trace {trace:?}): before {at0}; host valid {:?} at {:?} playing {:?}; client valid {:?} at {:?} playing {:?}",
+                        wheels.join(", "), h.get("valid"), h.get("at"), h.get("seq"), c.get("valid"), c.get("at"), c.get("seq")
+                    ),
+                ));
+            }
+            opened.push(match eff {
+                Effect::Gone => format!("{name} gone"),
+                Effect::Plays(_) => format!("{name} playing {}", h.get("seq").unwrap_or("-")),
+                Effect::Moves => format!("{name} moved, the same place in both"),
+            });
+        }
+        let by = match solver {
+            Solver::Client => "client",
+            Solver::Host => "host",
+        };
+        // The client player stays where it last stood (setpos back to
+        // where it started can land in a teleport trigger there).
+        self.until_still(step, opts.reply)?;
+        let after = stats(self);
+        Ok(format!(
+            "puzzles solved in the {by}'s game: {}; {} shared puzzles end the same in both games ({own} per player); opened in both: {}; client drift {}, host refused {}",
+            solved.join("; "),
+            puzzles.len(),
+            if opened.is_empty() { "-".to_string() } else { opened.join(", ") },
+            after.0.drift,
+            after.1.refused
+        ))
+    }
+
     /// The doors step (HM-30): see [`Options::doors`].
     fn check_doors(&mut self, opts: &Options) -> Result<String, Failure> {
         let step = "doors";
@@ -2577,6 +3071,14 @@ pub fn run<'a>(
         world = Some(match world {
             Some(w) => format!("{w}; {e}"),
             None => e,
+        });
+    }
+    if opts.puzzles.is_some() {
+        let z = rig.check_puzzles(opts)?;
+        rig.say(&z);
+        world = Some(match world {
+            Some(w) => format!("{w}; {z}"),
+            None => z,
         });
     }
     if opts.doors {

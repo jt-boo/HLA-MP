@@ -208,6 +208,9 @@ pub enum Report {
     /// between its own consecutive looks, and whether the prop is held or
     /// thrown (sent 30 a second) (HM-31).
     Move(Vec<Sample>),
+    /// `WPROG id=<id> value=<thousandths> by=<player|world>` (HM-33): a
+    /// wheel or handle in this game is turned this far (0 to 1000).
+    Progress(u32, u32, Cause),
     /// `WCLAIM id=<id>` (HM-31): this game's player picked up, pulled or
     /// pushed a prop, and this game simulates it from now on (the app asks
     /// the host).
@@ -264,6 +267,7 @@ impl Report {
                     .collect::<Result<_, _>>()?,
             ),
             "WCLAIM" => Report::Claim(num(t, "id")?),
+            "WPROG" => Report::Progress(num(t, "id")?, num(t, "value")?, Cause::from_tagged(t)),
             "WNPC" => Report::Npc(
                 field(t, "list")?
                     .split('|')
@@ -387,6 +391,21 @@ pub fn press_output(class: &str) -> Option<&'static str> {
         Some("OnPressed")
     } else {
         None
+    }
+}
+
+/// The puzzle kind of a class (HM-33), if it is one: `hack` (a holo
+/// hacking plug), `console` (the Combine console), `path` (a wire puzzle's
+/// path) or `handle` (a wheel or handle, `prop_animinteractable`). Each is
+/// shared as state (solved, powered, how far turned); a plug next to a
+/// crafting station is per player (the addon leaves it alone).
+pub fn puzzle_kind(class: &str) -> Option<&'static str> {
+    match class {
+        "info_hlvr_holo_hacking_plug" => Some("hack"),
+        "item_combine_console" => Some("console"),
+        "info_hlvr_toner_path" => Some("path"),
+        "prop_animinteractable" => Some("handle"),
+        _ => None,
     }
 }
 
@@ -538,7 +557,8 @@ pub fn spawned_id_command(n: u32, id: u32) -> String {
     format!("hlamp_wid {n} {id}")
 }
 
-/// `hlamp_wdo <id> remove | fire <output> [slot] | damage <n>`: the host's
+/// `hlamp_wdo <id> remove | fire <output> [slot] | damage <n> | progress
+/// <thousandths>`: the host's
 /// app applies a client's request to its own game. Not a replay: the result
 /// is reported like any change, and goes to everyone. `slot` is the asking
 /// player's: for a touch the addon checks that player's avatar is inside
@@ -551,6 +571,7 @@ pub fn do_command(id: u32, action: &Action, slot: Option<u8>) -> String {
             None => format!("hlamp_wdo {id} fire {}", word(out)),
         },
         Action::Damage(n) => format!("hlamp_wdo {id} damage {n}"),
+        Action::Progress(v) => format!("hlamp_wdo {id} progress {v}"),
         // Prop ownership (HM-31) is the host app's business: its game is
         // told with `hlamp_wown` and `hlamp_wride`, never `hlamp_wdo`.
         Action::Claim(_) | Action::Rest(..) | Action::Hold(..) => String::new(),
@@ -573,7 +594,10 @@ pub fn output_flags(out: &str) -> (u16, u16) {
         "OnClose" | "OnFullyClosed" => (0, flags::OPEN),
         "OnLockedUse" => (flags::LOCKED, 0),
         "OnBreak" => (flags::BROKEN, 0),
-        "OnHackSuccess" | "OnCompleted" | "OnPowerOn" | "OnSolved" => (flags::SOLVED, 0),
+        "OnHackSuccess" | "OnCompleted" | "OnCompletionA" | "OnSolved" => (flags::SOLVED, 0),
+        // A wire puzzle's path (HM-33): power comes and goes as junctions turn.
+        "OnPowerOn" => (flags::ON, 0),
+        "OnPowerOff" => (0, flags::ON),
         "OnTrigger" | "OnStartTouch" | "OnUser1" => (flags::FIRED, 0),
         _ => (0, 0),
     }
@@ -789,6 +813,20 @@ mod tests {
         assert!(!is_touch_trigger("trigger_look"));
         assert!(is_action("OnStartTouch") && !is_action("OnOpen"));
         assert_eq!(output_flags("OnIn"), (0, 0));
+        assert_eq!(output_flags("OnPowerOn"), (flags::ON, 0));
+        assert_eq!(output_flags("OnPowerOff"), (0, flags::ON));
+        assert_eq!(output_flags("OnCompletionA"), (flags::SOLVED, 0));
+        assert_eq!(puzzle_kind("info_hlvr_holo_hacking_plug"), Some("hack"));
+        assert_eq!(puzzle_kind("prop_physics"), None);
+        assert_eq!(
+            do_command(4, &Action::Progress(250), Some(1)),
+            "hlamp_wdo 4 progress 250"
+        );
+        let t = parse("HLAMP 3 WPROG id=9 value=730 by=player").unwrap();
+        assert_eq!(
+            Report::from_tagged(&t).unwrap(),
+            Some(Report::Progress(9, 730, Cause::Player))
+        );
     }
 
     /// The addon's flag numbers are the session's.

@@ -96,7 +96,10 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 WNPCSPAWNED ok=<0\|1> i=<index\|->` | Answer to `hlamp_wnpcspawn`. |
 | `HLAMP 3 WSPAWN n=<n> i=<index> class=<class> name=<name\|-> model=<model\|-> at=<t>` | Host only, looked for once a second: a shared entity made after the map loaded. The app answers `hlamp_wid <n> <id>`. |
 | `HLAMP 3 WSPAWNED id=<id> ok=<0\|1>` | Answer to `hlamp_wspawn`. |
-| `HLAMP 3 WINFO id=<id> valid=<0\|1> known=<flags> hp=<n\|-> class=<class> door=<state\|-> at=<t\|none> count=<n\|-> opens=<n\|-> mode=<m\|-> frozen=<0\|1> rest=<t\|none> fixes=<n\|-> moving=<0\|1> held=<0\|1>` | Answer to `hlamp_winfo`. For checks. `door` is a door's own state as its outputs said (`closed`, `opening`, `open`, `closing`, `+locked` when a player found it locked), `at` where the entity is, `count` the host's presses a button was given (a client) or `0` (the host), `opens` how many times the door started opening; for a prop (HM-31) its `mode` (`mine`, `host`, `player`), whether we froze it, the rest it has, how many times it was put back there, whether this game is sending it as moving and whether our player holds it. |
+| `HLAMP 3 WINFO id=<id> valid=<0\|1> known=<flags> hp=<n\|-> class=<class> door=<state\|-> at=<t\|none> count=<n\|-> opens=<n\|-> mode=<m\|-> frozen=<0\|1> rest=<t\|none> fixes=<n\|-> moving=<0\|1> held=<0\|1> puz=<kind\|-> solved=<0\|1> on=<0\|1> prog=<n\|-> stopped=<0\|1> seq=<name\|->` | Answer to `hlamp_winfo`. For checks. `door` is a door's own state as its outputs said (`closed`, `opening`, `open`, `closing`, `+locked` when a player found it locked), `at` where the entity is, `count` the host's presses a button was given (a client) or `0` (the host), `opens` how many times the door started opening; for a prop (HM-31) its `mode` (`mine`, `host`, `player`), whether we froze it, the rest it has, how many times it was put back there, whether this game is sending it as moving and whether our player holds it; for a puzzle (HM-33) its kind (`hack`, `console`, `path`, `handle`), whether this game's puzzle is solved or powered, a handle's turn in thousandths and whether a hacking plug's trigger was taken away here; `seq` the model's animation. |
+| `HLAMP 3 WPUZZLES hacks=<n> consoles=<n> paths=<n> handles=<n> per_player=<n>` | HM-33: the puzzles set up when the addon became ready; `per_player` hacking plugs next to a crafting station, left alone. |
+| `HLAMP 3 WPROG id=<id> value=<0-1000> by=<player\|world>` | HM-33: a wheel or handle in this game turned (by at least 10 thousandths), not by a replay. The host: every change. A client: a request when `by=player`. |
+| `HLAMP 3 WNAMED name=<name> valid=<0\|1> at=<t\|none> seq=<name\|->` | Answer to `hlamp_wnamed` (checks, HM-33). |
 | `HLAMP 3 WKINDS doors=<n> buttons=<n> triggers=<n>` | HM-30: the addon set up this many doors, buttons and touch triggers once ready. |
 | `HLAMP 3 WDOOR id=<id> flags=<f> at=<t\|none> by=<player\|world>` | HM-30: a door's state as this game sees it (flags 2 open, 4 locked, 128 moving; `at` where it stopped, `none` while it moves). The host: every change. A client: only a settled door that is open where the host's is closed or the other way, not while a replayed `Open` or `Close` still moves it; once per host state. |
 | `HLAMP 3 WBACK id=<id> why=no_answer` | HM-30, a client: the host never followed our player's door push (2.5 s), so our door went back to the host's state. |
@@ -129,10 +132,12 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_wnpcinfo <id>`, `hlamp_whealth` | Print `WNPCINFO`, `WHEALTH`. For checks. |
 | `hlamp_wnpcspawn <class> <x> <y> <z> <yaw> <name>` | Makes an enemy in this game as a map's maker would (checks, on the host). |
 | `hlamp_wspawn <id> <class> <model\|-> <x y z pitch yaw roll> <name\|->` | Makes an entity the host's game made (`SpawnEntityFromTableSynchronous`) and gives it the id. Prints `WSPAWNED`. |
-| `hlamp_wdo <id> remove\|fire <output> [slot]\|damage <n>` | On the host: applies a client's request in the host's own game. Not a replay, so what changes is reported and goes to everyone. HM-30: a door's `OnOpen`/`OnClose` is done with `Open`/`Close`; a trigger's `OnStartTouch`/`OnEndTouch` is checked first (the avatar of `slot` inside, the trigger enabled) and answered with `WTOUCH`; a button's press waits 0.3 s and is answered with `WPRESS`; anything else fires the output with the host's player as its activator. |
+| `hlamp_wdo <id> remove\|fire <output> [slot]\|damage <n>\|progress <n>` | On the host: applies a client's request in the host's own game. Not a replay, so what changes is reported and goes to everyone. HM-30: a door's `OnOpen`/`OnClose` is done with `Open`/`Close`; a trigger's `OnStartTouch`/`OnEndTouch` is checked first (the avatar of `slot` inside, the trigger enabled) and answered with `WTOUCH`; a button's press waits 0.3 s and is answered with `WPRESS`; HM-33: a puzzle's solve fires its output (a hacking plug's trigger is then taken away) and `progress` turns a handle to `n` thousandths; anything else fires the output with the host's player as its activator. |
 | `hlamp_whook <id> <output>` | Reports the entity's output as `WEVENT` (`RedirectOutput`). The door, button and puzzle tickets hook what they share. |
 | `hlamp_wtest <id> <output> player\|world` | For checks: fires the entity's output in this game with the local player (or nothing) as its activator, as a player's press or the map's own logic would (`hlamp-bot pair --world`). |
 | `hlamp_winfo <id>` | Prints `WINFO`. For checks. |
+| `hlamp_wturn <id> <0..1> player\|world` | For checks without VR (`hlamp-bot pair --puzzles`, HM-33): turns a wheel or handle as a hand would (`SetCompletionValue`, then its `Position` output with that value, which moves what it drives). |
+| `hlamp_wnamed <name>` | Prints `WNAMED` for the first entity of that name, listed or not (what a puzzle opened). For checks. |
 | `hlamp_entdump` | A developer command: prints an `ENT` line for every entity in the map, then `ENTDONE`. Used by the `entdump` research tool (`cargo run -p hlamp-check --example entdump`) and `tools/entcompare.py` to find entity ids every game agrees on (`docs/research/chapter.md`). A map has 1,000 to 1,400 entities, so the answer is long. |
 
 **Smoothing.** Every frame (90 a second) each avatar part moves part of the
@@ -226,7 +231,9 @@ addon's part of them.
     reports `OnStartTouch` when the player walks in (and `OnEndTouch` when
     it leaves a `trigger_multiple`), always `by=player`.
 - **Physics props (HM-31).** The rules are in `docs/projects/P-1.md`
-  ("Physics props"). Each prop (`prop_physics`, `func_physbox`, `item_`) has
+  ("Physics props"). Each prop (`prop_physics`, `func_physbox`, `item_`;
+  not one parented to something, such as a roller door's physbox, which
+  moves with its parent: HM-33) has
   a mode in each game (`mode=` in `WINFO`): `mine` (this game simulates it:
   the host's for every prop nobody holds), `host` (a client's view of those)
   or `player` (another player's game has it). Every 1/30 s the addon looks
@@ -264,6 +271,28 @@ addon's part of them.
     break by its player is a removal request; the host's game breaks its
     copy (`Break`, removed if it doesn't break), and `hlamp_wdo <id> damage`
     that takes a prop's health to 0 breaks it too.
+- **Puzzles (HM-33).** Set up when the addon becomes ready (`WPUZZLES`);
+  the evidence and what is shared how are in
+  `docs/research/puzzles-and-physics.md` ("As built (HM-33)"). Each puzzle
+  is STATE, never an event: solved (flag 16), a wire path powered (flag
+  64), a handle's turn (`count`, thousandths). The addon keeps each
+  puzzle's own state from its outputs (`OnHackSuccess` of a holo hacking
+  plug, `OnCompleted` of the Combine console, `OnPowerOn`/`OnPowerOff` of a
+  wire path, `OnCompletionA` of a `prop_animinteractable`) and a handle's
+  turn from its cycle (every look; the cycle reads 0 at the very end). A
+  change it didn't replay is reported (`WEVENT`, `WPROG`), `by=player` when
+  the output names the player or the player is close (192 units; 2,048 for
+  a wire path, which can run far from the junction turned). `hlamp_wset`
+  applies the host's state only where this game's puzzle differs, then
+  fires the puzzle's own output once (a handle is turned with
+  `SetCompletionValue` and its `Position` output), so duplicates, late
+  copies, repairs and snapshots fire nothing twice, and a puzzle our player
+  already solved is left alone. A client keeps a turn its player made
+  (up to 3 s) until the host's state reaches it, since the host's game
+  turns there in steps that must not turn the client's back. A hacking plug whose solve was replayed
+  (in a client, or on the host for a client's solve) has its trigger
+  (`<plug>_trigger`) disabled and removed, so it can't be hacked again. A
+  plug within 256 units of a crafting station is per player: not hooked.
 - **Flags** in `hlamp_wset` and `WINFO` are the session's
   (`hlamp_net::world::flags`, `WF_*` in the script; a test keeps them equal):
   1 removed, 2 open, 4 locked, 8 fired, 16 solved, 32 broken, 64 on, 128

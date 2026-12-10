@@ -82,6 +82,14 @@ problem. Both games are closed and the addon taken out afterwards.
                    going after the client's avatar and followed there with
                    its animation, its hit reaching the client's player, and
                    five quick hits by the client's player killing it once
+  --puzzles WHO    also check the map's puzzles (HM-33; with --world, on
+                   a2_quarantine_entrance, a2_pistol or a2_hideout), solved
+                   in the client's (client) or the host's (host) game, their
+                   steps fired by console: each must be solved in the other
+                   game too, a client's solve one request applied once, the
+                   wheels watched half way, and what they open (the locker,
+                   the powered door, the tunnel, the roller doors, the eye
+                   door) open in both games
   --bots N         bots that join afterwards (0 to 13, default 2)
   --map NAME       the map to load (default: a1_intro_world)
   --setpos CMD     the command that moves a player, before X Y Z
@@ -449,6 +457,13 @@ fn pair(argv: &[String]) -> ExitCode {
                 "--doors" => opts.doors = true,
                 "--props" => opts.props = true,
                 "--enemies" => opts.enemies = true,
+                "--puzzles" => {
+                    opts.puzzles = Some(match value("--puzzles")?.as_str() {
+                        "client" => pair::Solver::Client,
+                        "host" => pair::Solver::Host,
+                        _ => return Err("--puzzles takes client or host".into()),
+                    })
+                }
                 "--setpos" => opts.setpos = value("--setpos")?,
                 "--game-dir" => game_dir = value("--game-dir")?.into(),
                 "--addon" => addon_dir = value("--addon")?.into(),

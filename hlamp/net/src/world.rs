@@ -45,11 +45,12 @@ pub mod flags {
     pub const LOCKED: u16 = 4;
     /// One-shot logic has fired (a trigger_once, a relay that runs once).
     pub const FIRED: u16 = 8;
-    /// A puzzle is solved.
+    /// A puzzle is solved (HM-33: a hack, the Combine console, a wheel
+    /// turned all the way).
     pub const SOLVED: u16 = 16;
     /// A breakable is broken.
     pub const BROKEN: u16 = 32;
-    /// A button is pressed, a switch is on.
+    /// A switch is on; a wire puzzle's path carries power (HM-33).
     pub const ON: u16 = 64;
     /// A door is on its way (HM-30): with [`OPEN`] opening, without it
     /// closing. A settled door has it clear and its `rest` set.
@@ -144,7 +145,8 @@ pub struct EntState {
     /// Set for entities the host's game made after the map loaded.
     pub spawn: Option<Spawn>,
     /// How many times the host's game pressed it (a button, HM-30). Each
-    /// step is replayed once in every other game; 0 for everything else.
+    /// step is replayed once in every other game. For a wheel or handle
+    /// (HM-33) how far it is turned, in thousandths. 0 for everything else.
     pub count: u32,
     /// A physics prop's ownership epoch (HM-31): bumped by the host each
     /// time ownership is granted or a rest is taken, so a claim or motion
@@ -240,6 +242,10 @@ pub enum Action {
     /// The owner's player holds the prop in a hand (`Some`) or let go of
     /// it (`None`) (HM-31).
     Hold(u16, Option<Hold>),
+    /// The player turned a wheel or handle this far, in thousandths of its
+    /// whole turn (HM-33): the host's game turns its own, and the result is
+    /// the entity's `count`.
+    Progress(u32),
 }
 
 /// A client's summary of matching its entities to the host's list, so a

@@ -122,6 +122,15 @@ pub const REACH_SHOT: f32 = 4096.0;
 /// check is loose; the host's addon checks that the asking player's avatar
 /// is inside the trigger before it fires anything.
 pub const REACH_TOUCH: f32 = 4096.0;
+/// A wire puzzle's path (HM-33): its origin can be far from the junction
+/// the player turned (path 5 of `a2_quarantine_entrance` is about 1,270
+/// units from its port).
+pub const REACH_PATH: f32 = 2048.0;
+
+/// A client's turn of a wheel or handle within this many thousandths of the
+/// host's is the host's own turn replayed (HM-33): the addon reports a turn
+/// only once it moved 10.
+pub const PROGRESS_SAME: u32 = 5;
 
 /// Classes a player can make go away (break, pick up for good).
 const REMOVABLE: &[&str] = &[
@@ -159,6 +168,9 @@ pub fn action_fits(class: &str, action: &Action) -> Result<(), String> {
         Action::Event(_) if class.starts_with("logic_") || class.starts_with("math_") => Err(
             format!("a {class} runs only in the host's game, as a result of what the player did"),
         ),
+        Action::Progress(_) if wl::puzzle_kind(class) != Some("handle") => {
+            Err(format!("a {class} is never turned by a player"))
+        }
         _ => Ok(()),
     }
 }
@@ -167,7 +179,10 @@ pub fn action_fits(class: &str, action: &Action) -> Result<(), String> {
 pub fn reach(action: &Action) -> f32 {
     match action {
         Action::Event(out) if out == "OnStartTouch" || out == "OnEndTouch" => REACH_TOUCH,
-        Action::Event(_) => REACH_USE,
+        // A wire puzzle's path can run far from the junction the player
+        // turned (HM-33).
+        Action::Event(out) if out == "OnPowerOn" || out == "OnPowerOff" => REACH_PATH,
+        Action::Event(_) | Action::Progress(_) => REACH_USE,
         Action::Remove => REACH_THROW,
         Action::Damage(_) => REACH_SHOT,
         // A claim can be a glove pull from across a room; rests and holds
@@ -1083,6 +1098,12 @@ impl WorldLink {
                 }
                 changed(self, id, s);
             }
+            Report::Progress(id, v, _) => {
+                // A wheel or handle turned in the host's game (HM-33).
+                let mut s = world_state(id);
+                s.count = v.min(1000);
+                changed(self, id, s);
+            }
             Report::Door {
                 id, flags: f, at, ..
             } => {
@@ -1219,6 +1240,15 @@ impl WorldLink {
                     None // what the host's state already says
                 } else {
                     Some((id, Some(Action::Event(out.clone())), out, by))
+                }
+            }
+            Report::Progress(id, v, by) => {
+                // A wheel or handle (HM-33): within a step of the host's
+                // turn is the host's own, replayed.
+                if host(id).count.abs_diff(v) <= PROGRESS_SAME {
+                    None
+                } else {
+                    Some((id, Some(Action::Progress(v.min(1000))), format!("turned to {v}"), by))
                 }
             }
             // Clients don't report spawns; props go through `client_prop`,
@@ -1669,5 +1699,51 @@ mod tests {
         assert!(action_fits("npc_headcrab", &Action::Damage(3)).is_ok());
         assert!(action_fits("func_button", &Action::Event("OnPressed".into())).is_ok());
         assert!(action_fits("math_counter", &Action::Event("OnHitMax".into())).is_err());
+        // HM-33: only a wheel or handle is turned.
+        assert!(action_fits("prop_animinteractable", &Action::Progress(500)).is_ok());
+        assert!(action_fits("func_door", &Action::Progress(500)).is_err());
+        assert_eq!(reach(&Action::Event("OnPowerOn".into())), REACH_PATH);
+        assert_eq!(reach(&Action::Event("OnHackSuccess".into())), REACH_USE);
+    }
+
+    #[test]
+    fn host_puzzles_become_state() {
+        let mut link = WorldLink::new(true);
+        let mut states: BTreeMap<u32, EntState> = BTreeMap::new();
+        let report = |link: &mut WorldLink, r: Report, states: &mut BTreeMap<u32, EntState>| {
+            let snapshot = states.clone();
+            link.host_report(
+                r,
+                |id| snapshot.get(&id).cloned().unwrap_or_default(),
+                |id, s| {
+                    if states.get(&id) == Some(&s) {
+                        None
+                    } else {
+                        states.insert(id, s);
+                        Some(1)
+                    }
+                },
+                |_, _| 0,
+            );
+        };
+        // A hack solved, twice: one change.
+        for _ in 0..2 {
+            report(&mut link, Report::Event(1, "OnHackSuccess".into(), Cause::Player), &mut states);
+        }
+        assert_eq!(states[&1].flags, flags::SOLVED);
+        assert_eq!(link.stats().changes, 1);
+        // A wire path's power comes and goes.
+        report(&mut link, Report::Event(2, "OnPowerOn".into(), Cause::World), &mut states);
+        assert_eq!(states[&2].flags, flags::ON);
+        report(&mut link, Report::Event(2, "OnPowerOff".into(), Cause::World), &mut states);
+        assert_eq!(states[&2].flags, 0);
+        // A wheel's turn is its count, at most the whole turn; done is solved.
+        report(&mut link, Report::Progress(3, 500, Cause::Player), &mut states);
+        assert_eq!(states[&3].count, 500);
+        report(&mut link, Report::Progress(3, 4000, Cause::Player), &mut states);
+        assert_eq!(states[&3].count, 1000);
+        report(&mut link, Report::Event(3, "OnCompletionA".into(), Cause::Player), &mut states);
+        assert_eq!(states[&3].flags, flags::SOLVED);
+        assert_eq!(states[&3].count, 1000);
     }
 }

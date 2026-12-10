@@ -51,7 +51,7 @@ use vconsole::Event;
 /// The addon version this app goes with (`HLAMP_VERSION` in the addon; a
 /// test keeps them equal). The session host refuses players whose version
 /// differs.
-pub const ADDON_VERSION: &str = "0.7.0";
+pub const ADDON_VERSION: &str = "0.8.0";
 
 /// Lines the game prints when it drops commands (`docs/research/hla-modding.md`,
 /// "Console throughput"). They are reported, never hidden.

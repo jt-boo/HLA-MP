@@ -372,12 +372,79 @@ gloves' pull and catch, and pushes by a player's hands or body.
 - **Crafting station per player**, and checks without VR never start its
   point search hack (it crashes the game, p7, p10).
 
+## As built (HM-33)
+
+HM-33 built the puzzle recommendation above, with one change asked for in
+review: a puzzle is never sent as "fire this output" but as **state** the
+host owns, versioned like a door (`docs/projects/P-1.md`, "Puzzles are state
+the host owns"). The code is the addon's "Puzzles" section
+(`addon/README.md`), `app/src/world.rs` and `hlamp_check::world`
+(`puzzle_kind`, `output_flags`).
+
+| Kind | State | How a game applies the host's state |
+| --- | --- | --- |
+| Holo hacking plug (`OnHackSuccess`) | solved | fires `OnHackSuccess` once, then disables and removes the plug's trigger (`<plug>_trigger`) so it can't be hacked again |
+| Combine console (`OnCompleted`) | solved | fires `OnCompleted` once |
+| Wire path (`OnPowerOn`, `OnPowerOff`) | powered (flag `ON`) | fires `OnPowerOn` or `OnPowerOff` when its own path differs |
+| Wheel or handle (`prop_animinteractable`) | turn in thousandths (`count`), solved at `OnCompletionA` | `SetCompletionValue` (at most 0.999) and its `Position` output, which moves what it drives; when solved, `OnCompletionA` once |
+| Winch buttons | press counts (HM-30) | each new press replayed once |
+| Crafting station's plug | per player | left alone |
+
+A game fires an output only when its own puzzle isn't already in that state,
+so a duplicate, a late copy, a repair or a snapshot fires nothing twice, and
+a puzzle a client already solved by its own play is left alone. A client's
+solve or turn is a request (`Event`, or `Progress`: protocol 8); while it
+waits, the client keeps what it shows (a turn for up to 3 s, since the
+host's game turns there in steps that must not turn the client's back).
+
+**What two-game runs showed** (`hlamp-bot pair --world --puzzles
+client|host --map <map>`, both games quiet, no VR; each puzzle's steps fired
+by console in the solver's game: `hlamp_wtest` for a solve or power,
+`hlamp_wturn` for a turn; every map both ways):
+
+| Map | Solved in | Result |
+| --- | --- | --- |
+| `a2_quarantine_entrance` | the client's game, then (another run) the host's | The three hacking plugs, the console and all 7 wire paths: each solved or powered in the other game, the host's state changed exactly once each (from one client request each when the client solved); each replayed plug's trigger found and removed; all 16 puzzles the same in both; the locker and the powered door playing `open` and `block_quarantine_tunnel` gone in both |
+| `a2_pistol` | both | The crank wheel half way: 500 in both, the roller door at z 429.0 in both (watched); then done: solved in both, the door open (z 474) in both; 4 changes of the host's state; the 4 train doors and the wheel the same in both; the crafting station's plug left per player |
+| `a2_hideout` | both | The crank wheel as above (door at z 45.0 half way in both); the winch panel's `_c` and `_o` pressed: every button's count the same, and the eye door moved to the same place in both |
+| `a2_quarantine_entrance`, `--net bad --bots 2` | the client's game | The same as the first row, 0 commands dropped |
+
+Each run took 64 to 120 s with both games. One thing seen and not fixed
+here: after the client's player solves the locker, its game keeps claiming
+the ammo the host's game spawned, from about 2,200 units away (each claim
+refused by the host; HM-42).
+
+**What the runs taught**, each now handled:
+
+- **A wheel set to exactly 1 wraps.** `SetCompletionValue 1` reads back as
+  cycle 0 (p13), and in a client's game a turn sent there took its roller
+  door back to a quarter (z 406.5 instead of 474) while the host's opened
+  (the same steps in one game opened it fully, p14: why only the two-game
+  run did is not known).
+  Handles are set to at most 0.999; the `Position` output still carries 1,
+  so the door opens fully. A cycle that reads 0 after more than half a turn
+  counts as done.
+- **A handle turns in steps in the other game.** The host's game reports
+  each look while its wheel follows a client's turn; those earlier steps
+  must not turn the client's wheel back, so the client keeps its own turn
+  until the host's state reaches it.
+- **A physbox parented to a door is not a prop.** The roller doors carry a
+  `func_physbox` (`..._physbox_blocksound`); it moves with its door, so it is
+  no longer shared as a physics prop (HM-31's rules would freeze and place
+  it in a client's game).
+- **Wire paths are far from the junctions.** `toner_path_5`'s origin is
+  about 1,270 units from its port, so a request for a path's power is
+  checked within 2,048 units of the player (256 for other puzzles).
+- **Map logic in the solver's game runs as usual.** The console's solve
+  removes `block_quarantine_tunnel` in each game by its own wiring; the
+  winch panel's counters run the same steps in each game from the presses.
+
 ## What can be shared, for the tester at the gate
 
 | Thing | Shared | Watched |
 | --- | --- | --- |
-| Locker hack, console, wire puzzle | Solved for everyone | Only the result (the wire puzzle's lights too) |
-| Winch buttons, crank wheels | Solved for everyone | Yes |
+| Locker hack, console, wire puzzle | Solved for everyone (HM-33) | Only the result (the wire puzzle's lights too) |
+| Winch buttons, crank wheels | Solved for everyone (HM-33) | Yes: the buttons press by press, a wheel's turn as it goes |
 | Crates, battery, bottles, glass | Positions, breaking | Yes |
 | Crafting station | Per player | No |
 
@@ -389,7 +456,11 @@ gloves' pull and catch, and pushes by a player's hands or body.
 - Whether the winch buttons visibly go in on other games, and how a frozen
   copy of a prop looks while the host's player carries it.
 - Whether disabling a hacked plug's trigger stops a client from hacking it
-  again.
+  again (HM-33 removes it; the runs found it in every game and removed it,
+  but only a real multitool can try it).
+- Which outputs a real hack, crank and junction fire with a hand, and
+  whether they name the player as activator (the addon also counts a
+  player within 192 units, 2,048 for a wire path, as the one playing).
 
 ## What wasn't tried
 

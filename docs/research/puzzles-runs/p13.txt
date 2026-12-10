@@ -1,0 +1,26 @@
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd ent_create logic_script {targetname hlamp_puzzles vscripts hlamp_puzzles}
+expect 10 HLPHELLO
+cmd god
+cmd notarget
+cmd hlp_hook 4464_135_interactive_wheel OnCompletionA Position PositionRaw OnInteractStart
+cmd hle_try 4464_135_interactive_wheel GetCycle
+cmd hle_fire 4464_135_interactive_wheel SetCompletionValue 0.5
+wait 2
+cmd hle_try 4464_135_interactive_wheel GetCycle
+cmd hle_try 4464_135_interactive_wheel GetPoseParameter
+cmd hle_fire 4464_135_interactive_wheel SetCompletionValue 0.99
+wait 2
+cmd hle_try 4464_135_interactive_wheel GetCycle
+cmd hle_fire 4464_135_interactive_wheel SetCompletionValue 1
+wait 2
+cmd hle_try 4464_135_interactive_wheel GetCycle
+cmd hle_fire 4464_135_interactive_wheel SetCompletionValue 0.25
+wait 2
+cmd hle_try 4464_135_interactive_wheel GetCycle
+cmd ent_create logic_script {targetname hlamp vscripts hlamp_main}
+wait 2
+cmd hle_class hlvr_holo_hacking_plug_trigger
