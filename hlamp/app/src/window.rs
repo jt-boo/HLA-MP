@@ -2,6 +2,9 @@
 //! Join, then the status of Steam, the game and the session, the join code
 //! with Copy and Invite buttons, and who is connected with their ping.
 //!
+//! Before a launch the host picks where to start from a drop-down list
+//! ([`crate::launcher::START_MAPS`], plus the `--map` given, if another).
+//!
 //! Plain Win32 controls through `windows-sys`. A GUI crate such as
 //! eframe/egui was tried first, but today's builds of its Windows crates
 //! (`windows-link`) need `dlltool.exe` on the PATH under the GNU toolchain,
@@ -40,6 +43,7 @@ const ID_WAIT_INVITE: i32 = 105;
 const ID_COPY: i32 = 106;
 const ID_INVITE: i32 = 107;
 const ID_LEAVE: i32 = 108;
+const ID_MAP: i32 = 109;
 const TIMER: usize = 1;
 /// Tests only: closes the window when it fires.
 const TIMER_CLOSE: usize = 2;
@@ -49,6 +53,10 @@ const CF_UNICODETEXT: u32 = 13;
 const EM_SETSEL: u32 = 0x00B1;
 const EM_SCROLLCARET: u32 = 0x00B7;
 const COLOR_BTNFACE: i32 = 15;
+const CB_ADDSTRING: u32 = 0x0143;
+const CB_GETCURSEL: u32 = 0x0147;
+const CB_SETCURSEL: u32 = 0x014E;
+const CBS_DROPDOWNLIST: u32 = 0x0003;
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -78,6 +86,8 @@ struct Controls {
     /// Shown during one.
     running: Vec<HWND>,
     name: HWND,
+    /// The host's start map (a drop-down list).
+    map: HWND,
     code: HWND,
     info: HWND,
     copy: HWND,
@@ -93,11 +103,15 @@ struct Gui {
     echo: bool,
     hwnd: HWND,
     c: Controls,
+    /// The map of each row of the start map list.
+    maps: Vec<String>,
     run: Option<Running>,
     /// What the controls show now, so they are only rewritten on change.
     shown: (String, Vec<String>, usize, Option<String>, bool),
-    /// Tests only: what the status box showed when the window closed.
+    /// Tests only: what the status box and the log showed when the window
+    /// closed.
     last_info: String,
+    last_log: String,
 }
 
 thread_local! {
@@ -215,25 +229,55 @@ impl Gui {
             (16, 84, 420, 20),
         );
         let host = button(self, "Host a game", (16, 106, 140, 30), ID_HOST);
+        let lm = label(self, "Start at:", (16, 146, 60, 20));
+        // The drop-down's height includes its open list.
+        self.c.map = self.control(
+            "COMBOBOX",
+            "",
+            WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST,
+            0,
+            (80, 142, 366, 200),
+            ID_MAP,
+        );
+        let (rows, pick) = start_rows(self.template.map.as_deref());
+        for (_, text) in &rows {
+            let w = wide(text);
+            // SAFETY: messages to our own drop-down; w outlives the call.
+            unsafe { SendMessageW(self.c.map, CB_ADDSTRING, 0, w.as_ptr() as LPARAM) };
+        }
+        // SAFETY: as above.
+        unsafe { SendMessageW(self.c.map, CB_SETCURSEL, pick, 0) };
+        self.maps = rows.into_iter().map(|(m, _)| m).collect();
         let l3 = label(
             self,
             "Join: paste the join code your friend gave you.",
-            (16, 156, 420, 20),
+            (16, 192, 420, 20),
         );
-        self.c.code = edit(self, "", (16, 180, 140, 24), ID_CODE);
-        let join = button(self, "Join", (164, 178, 80, 28), ID_JOIN);
+        self.c.code = edit(self, "", (16, 216, 140, 24), ID_CODE);
+        let join = button(self, "Join", (164, 214, 80, 28), ID_JOIN);
         let wait = button(
             self,
             "Wait for a Steam invite",
-            (16, 216, 180, 30),
+            (16, 252, 180, 30),
             ID_WAIT_INVITE,
         );
-        let mut start = vec![l1, self.c.name, l2, host, l3, self.c.code, join, wait];
+        let mut start = vec![
+            l1,
+            self.c.name,
+            l2,
+            host,
+            lm,
+            self.c.map,
+            l3,
+            self.c.code,
+            join,
+            wait,
+        ];
         if !self.template.vr {
             start.push(label(
                 self,
                 "Started with --novr: the game runs without VR.",
-                (16, 260, 420, 20),
+                (16, 296, 420, 20),
             ));
         }
         self.c.start = start;
@@ -296,8 +340,28 @@ impl Gui {
         }
     }
 
+    /// The map picked in the start map list.
+    fn picked_map(&self) -> Option<String> {
+        // SAFETY: a message to our own drop-down.
+        let i = unsafe { SendMessageW(self.c.map, CB_GETCURSEL, 0, 0) };
+        usize::try_from(i)
+            .ok()
+            .and_then(|i| self.maps.get(i).cloned())
+    }
+
+    /// Tests only: picks `map` in the start map list, as a click would.
+    #[cfg(test)]
+    fn pick_map(&mut self, map: &str) {
+        let i = self.maps.iter().position(|m| m == map).expect("map listed");
+        // SAFETY: a message to our own drop-down.
+        unsafe { SendMessageW(self.c.map, CB_SETCURSEL, i, 0) };
+    }
+
     fn start(&mut self, role: Role) {
         let mut plan = self.template.clone();
+        if matches!(role, Role::Host { .. }) {
+            plan.map = self.picked_map().or(plan.map);
+        }
         plan.role = role;
         plan.name = text_of(self.c.name).trim().to_string();
         let file = match &self.status_log {
@@ -475,6 +539,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_TIMER if wp == TIMER_CLOSE => {
                 gui.refresh();
                 gui.last_info = text_of(gui.c.info);
+                gui.last_log = text_of(gui.c.log);
                 // Closed through the queue: destroying it here would run
                 // WM_DESTROY while the state is still borrowed.
                 PostMessageW(hwnd, WM_CLOSE, 0, 0);
@@ -500,6 +565,27 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     }
 }
 
+/// The start map list's rows (map, text) and which is picked: `given` (the
+/// `--map`) if any, added at the end when it isn't one of
+/// [`START_MAPS`](crate::launcher::START_MAPS), else the first.
+fn start_rows(given: Option<&str>) -> (Vec<(String, String)>, usize) {
+    let mut rows: Vec<(String, String)> = crate::launcher::START_MAPS
+        .iter()
+        .map(|(m, t)| (m.to_string(), t.to_string()))
+        .collect();
+    let pick = match given {
+        None => 0,
+        Some(m) => match rows.iter().position(|(r, _)| r == m) {
+            Some(i) => i,
+            None => {
+                rows.push((m.to_string(), format!("{m} (given with --map)")));
+                rows.len() - 1
+            }
+        },
+    };
+    (rows, pick)
+}
+
 /// Opens the window; returns when it is closed. With `start`, the template's
 /// launch begins at once.
 pub fn open(
@@ -511,16 +597,25 @@ pub fn open(
     run_window(template, start, status_log, echo, None).map(|_| ())
 }
 
-/// The window's life. With `close_after` (tests) it is never shown, so it
+/// Tests only: what the hidden window does by itself.
+#[allow(dead_code)]
+struct Script {
+    /// Closes it after this many milliseconds.
+    close_after: u32,
+    /// Picks this start map and clicks Host a game.
+    host_at: Option<String>,
+}
+
+/// The window's life. With a `script` (tests) it is never shown, so it
 /// can't take the focus, and closes by itself; returns what its status box
-/// said last.
+/// and its log said last.
 fn run_window(
     template: Plan,
     start: bool,
     status_log: Option<PathBuf>,
     echo: bool,
-    close_after: Option<u32>,
-) -> Result<String, String> {
+    script: Option<Script>,
+) -> Result<(String, String), String> {
     let class = wide("hlamp_launcher");
     let title = wide("HLA-MP");
     // SAFETY: standard Win32 window set-up and message loop on this thread;
@@ -566,9 +661,11 @@ fn run_window(
             echo,
             hwnd,
             c: Controls::default(),
+            maps: Vec::new(),
             run: None,
             shown: Default::default(),
             last_info: String::new(),
+            last_log: String::new(),
         };
         gui.build();
         GUI.with(|g| *g.borrow_mut() = Some(gui));
@@ -580,9 +677,18 @@ fn run_window(
             });
         }
         SetTimer(hwnd, TIMER, 250, None);
-        match close_after {
-            Some(ms) => {
-                SetTimer(hwnd, TIMER_CLOSE, ms, None);
+        match script {
+            Some(script) => {
+                #[cfg(test)]
+                if let Some(map) = &script.host_at {
+                    GUI.with(|g| {
+                        if let Some(gui) = g.borrow_mut().as_mut() {
+                            gui.pick_map(map);
+                            gui.command(ID_HOST);
+                        }
+                    });
+                }
+                SetTimer(hwnd, TIMER_CLOSE, script.close_after, None);
             }
             None => {
                 ShowWindow(hwnd, SW_SHOW);
@@ -596,7 +702,7 @@ fn run_window(
                 DispatchMessageW(&msg);
             }
         }
-        let last = GUI.with(|g| g.borrow_mut().take().map(|g| g.last_info));
+        let last = GUI.with(|g| g.borrow_mut().take().map(|g| (g.last_info, g.last_log)));
         Ok(last.unwrap_or_default())
     }
 }
@@ -612,11 +718,54 @@ mod tests {
         // 2 s), and the hidden
         // window must show that in its status box.
         let plan = Plan::new(Net::Local, Role::JoinAddr("127.0.0.1:9".parse().unwrap()));
-        let info = run_window(plan, true, None, false, Some(6000)).unwrap();
+        let script = Script {
+            close_after: 6000,
+            host_at: None,
+        };
+        let (info, _) = run_window(plan, true, None, false, Some(script)).unwrap();
         assert!(
             info.contains("Ended: failed: could not reach the host"),
             "{info:?}"
         );
         assert!(info.contains("Steam: not used"), "{info:?}");
+    }
+
+    #[test]
+    fn the_host_starts_at_the_map_picked_in_the_window() {
+        // The local transport and a game folder that isn't one: the launch
+        // says where it starts, then fails at once without starting a game.
+        let mut plan = Plan::new(
+            Net::Local,
+            Role::Host {
+                listen: "127.0.0.1:0".parse().unwrap(),
+            },
+        );
+        plan.game_dir = Some(std::env::temp_dir().join("hlamp-no-game-here"));
+        let script = Script {
+            close_after: 1500,
+            host_at: Some("a2_quarantine_entrance".into()),
+        };
+        let (info, log) = run_window(plan, false, None, false, Some(script)).unwrap();
+        assert!(
+            log.contains("host: starting at a2_quarantine_entrance"),
+            "{log:?}"
+        );
+        assert!(
+            info.contains("Ended: failed: the game is not in"),
+            "{info:?}"
+        );
+    }
+
+    #[test]
+    fn the_start_map_list_offers_the_chapters_and_a_given_map() {
+        let (rows, pick) = start_rows(None);
+        assert_eq!(rows[pick].0, crate::launcher::DEFAULT_MAP);
+        assert!(rows.iter().any(|(m, _)| m == "a2_quarantine_entrance"));
+        let (rows, pick) = start_rows(Some("a2_pistol"));
+        assert_eq!(rows[pick].0, "a2_pistol");
+        assert_eq!(rows.len(), crate::launcher::START_MAPS.len());
+        let (rows, pick) = start_rows(Some("a3_station_street"));
+        assert_eq!(rows.len(), crate::launcher::START_MAPS.len() + 1);
+        assert_eq!(rows[pick].0, "a3_station_street");
     }
 }

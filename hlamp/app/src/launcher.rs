@@ -37,6 +37,31 @@ use crate::setup::{self, AddonAction};
 /// The map a host loads when none is given.
 pub const DEFAULT_MAP: &str = "a1_intro_world";
 
+/// Where the window's host can start: (map, what the list shows). The first
+/// is [`DEFAULT_MAP`]; chapter 2 is the chapter m3 shares
+/// (`docs/projects/P-1.md`), so its maps are all here, a later one for
+/// picking up where a session ended.
+pub const START_MAPS: &[(&str, &str)] = &[
+    (
+        "a1_intro_world",
+        "Chapter 1, Entry Point: start (a1_intro_world)",
+    ),
+    (
+        "a2_quarantine_entrance",
+        "Chapter 2, The Quarantine Zone: start (a2_quarantine_entrance)",
+    ),
+    (
+        "a2_pistol",
+        "Chapter 2: second map, the tunnels (a2_pistol)",
+    ),
+    ("a2_hideout", "Chapter 2: third map (a2_hideout)"),
+];
+
+/// The map a host plays: the plan's, else [`DEFAULT_MAP`].
+pub fn host_map(plan: &Plan) -> String {
+    plan.map.clone().unwrap_or_else(|| DEFAULT_MAP.to_string())
+}
+
 /// The VConsole port the launcher starts the game with.
 pub const DEFAULT_PORT: u16 = 29000;
 
@@ -299,6 +324,9 @@ impl Extra for NoExtra {
 
 fn launch(plan: &Plan, report: &Reporter, cmds: &Receiver<Cmd>) -> Result<String, String> {
     let deadline = plan.stop_after.map(|d| Instant::now() + d);
+    if plan.is_host() {
+        report.line(&format!("host: starting at {}", host_map(plan)));
+    }
     match plan.net {
         Net::Local => {
             report.steam("not used (local transport, for checks)");
@@ -527,7 +555,7 @@ fn play<T: Transport>(
     };
     let mut cfg = Config::new(console, &name);
     if plan.is_host() {
-        cfg.map = Some(plan.map.clone().unwrap_or_else(|| DEFAULT_MAP.to_string()));
+        cfg.map = Some(host_map(plan));
     }
     let app_log = report.clone();
     let log = Box::new(move |l: &str| app_log.line(&format!("app: {l}")));

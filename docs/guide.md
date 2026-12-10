@@ -2,8 +2,10 @@
 
 HLA-MP lets friends play Half-Life: Alyx together in VR. This early version
 puts two or more players in the same map, where each sees the others' head
-and hands. Nothing else is shared yet (enemies, doors, objects and the story
-are still your own).
+and hands, and shares the world of chapter 2, The Quarantine Zone: doors,
+objects, enemies, puzzles, checkpoints and level changes (see
+[Play a chapter](#play-a-chapter)). Other chapters load and show the other
+players, but only chapter 2 has been checked from start to end.
 
 Players connect through Steam. Nobody needs to open ports on their router.
 
@@ -35,18 +37,23 @@ because the program isn't signed. Click **More info**, then **Run anyway**.
 1. Put on or connect your headset, and close Half-Life: Alyx if it is open.
 2. Open `hlamp.exe`. The window **HLA-MP: co-op Half-Life: Alyx** opens.
 3. Type **Your name** (or leave it empty to use your Steam name).
-4. Click **Host a game**.
-5. The status at the top shows, in turn:
+4. Under **Start at**, pick where to start. The first choice is the start
+   of the game (chapter 1); to play chapter 2 together, pick
+   **Chapter 2, The Quarantine Zone: start**.
+5. Click **Host a game**.
+6. The status at the top shows, in turn:
    - `Steam: starting`, then `relays ready`, then `lobby ready, join code ABC-DEFG`;
    - `Game: found in ...`, `addon installed` (or `addon up to date`), then
-     `started in VR`, then `loading a1_intro_world with the addon`, then
-     `playing a1_intro_world`;
+     `started in VR`, then `loading <map> with the addon`, then
+     `playing <map>` (for example `playing a1_intro_world`);
    - `Session: hosting: share the join code`.
-6. Click **Copy code** and send the code to your friend (Steam chat,
+
+   The **Log** starts with `host: starting at <map>`, the map you picked.
+7. Click **Copy code** and send the code to your friend (Steam chat,
    Discord, anything). Or click **Invite friends (Steam)** and pick them in
    Steam's invite dialog (in this version it may not open; the code always
    works).
-7. Put on the headset. You start in the first map. When a friend joins,
+8. Put on the headset. You start in the map you picked. When a friend joins,
    they appear in the **Players** list with their ping, and you see their
    head and hands in the game.
 
@@ -65,12 +72,101 @@ Keep the HLA-MP window open while you play. Closing it, or clicking
    works).
 5. The status shows `Steam: in the host's lobby`, then
    `Session: joined as player 1` (or another number). The game starts in VR
-   and loads the host's map: `Game: playing a1_intro_world`.
+   and loads the host's map (for example `Game: playing a1_intro_world`).
+   Joining after the host has started playing is fine: you get the world
+   as it is now.
 6. Put on the headset. You see the host's head and hands, and they see
    yours.
 
 Keep the HLA-MP window open while you play. **Leave** takes you out of the
 game; Half-Life: Alyx stays open.
+
+## Play a chapter
+
+Chapter 2, The Quarantine Zone, is the chapter HLA-MP shares. It has three
+maps (`a2_quarantine_entrance`, `a2_pistol`, `a2_hideout`) and ends where
+chapter 3 starts (`a2_headcrabs_tunnel`).
+
+### Start
+
+1. The host picks **Chapter 2, The Quarantine Zone: start** under
+   **Start at** and clicks **Host a game** (see [Host a game](#host-a-game)).
+2. Everyone else joins with the join code. They can join before the host
+   has moved or later; a player who joins late, or joins again after a
+   crash, gets the world as the host's game has it.
+3. To carry on another day, the host picks the map the group had reached
+   (**Chapter 2: second map** or **third map**). That map starts fresh:
+   doors and puzzles are as the map begins, and you have what the game
+   gives when that map is loaded directly, not what you carried before.
+   Don't load a save from the game's menu in a session.
+
+### What is shared
+
+The host's game decides; everyone else's game follows it.
+
+- **Doors, buttons and triggers.** A door one player opens opens for
+  everyone. A trigger (a place that starts something when you walk in)
+  works for any player.
+- **Physics objects.** Whoever picks up, pulls or throws an object moves
+  it for everyone until it lands; then it rests in the same place in every
+  game. Glass and other breakables break for everyone.
+- **Enemies** (headcrabs and zombies). Only the host's game runs them; the
+  others see the host's enemies, and can shoot and kill them. They chase and
+  attack any player.
+- **Puzzles.** A solved hacking puzzle, the multitool wire puzzle, the
+  Combine console, crank wheels and the winch buttons are solved for
+  everyone, and whatever they open opens everywhere.
+- **Checkpoints.** When the host's game autosaves, everyone else is moved
+  to where the host stands.
+- **Level changes.** The host leads (see below).
+
+### What stays each player's own
+
+- Your health, ammo, weapons, items and resin.
+- The crafting station (weapon upgrades): each player upgrades their own
+  weapons.
+- The hacking puzzle itself: whoever hacks plays it in their own game; the
+  others see it solved.
+- Barnacles, ragdolls and the pieces of broken things.
+- Saves: in a session each game saves in a folder of its own, so HLA-MP
+  never replaces your own saves.
+
+### When someone falls behind
+
+- **Checkpoints bring everyone together.** Each time the host's game
+  autosaves, every other player is moved to the host. If a friend is lost,
+  the host can carry on to the next checkpoint and they come along.
+- **The host leads level changes.** If you reach the end of a map before the
+  host, you wait there: nothing happens until the host gets there too. When
+  the host's game changes map, every other game follows about a second after
+  the host's has loaded, and you arrive where the host did, with your own
+  health and items. A level change takes about half a minute for everyone.
+
+### When someone dies
+
+Nobody dies in a session. When your health runs out it stops at 1, and
+HLA-MP brings you back with full health at the last checkpoint (or next to
+another player, if there hasn't been one yet in this map). Nobody's game
+loads a save, so the shared world stays as it is. To do this HLA-MP turns
+the game's cheats on, so Steam achievements don't count during a session.
+
+### Known limits
+
+- **Not yet played in VR with friends.** Everything above was checked with
+  games running without VR on one PC; some parts done with the hands
+  (holding objects, the multitool, how enemies fight several players) are
+  first tried in VR now. Tell whoever gave you HLA-MP what went wrong, with
+  the **Log**.
+- **Only chapter 2 is shared fully.** Other chapters load and you see each
+  other, but their doors, enemies and puzzles have not been checked.
+- **Small differences can appear** (for example nailed wooden boards in
+  `a2_pistol` that fall in one game only, or crank wheels after a level
+  change). HLA-MP checks every few seconds and puts most of them back to how
+  the host's game has them.
+- **Scripted scenes and voices** play in each game on its own, so they may
+  not line up between players.
+- **The host leaving ends the game for everyone.** Choose a host who will
+  stay to the end of the chapter.
 
 ## If something goes wrong
 

@@ -313,6 +313,11 @@ outside the repo (the board's `.board/tmp/`). What the dumps showed is in
 Run `hlamp` with no arguments for the launcher window:
 
 - **Your name** (empty: your Steam name).
+- **Start at**: the host's map, from a drop-down list
+  (`launcher::START_MAPS`: chapter 1's start, then chapter 2's three maps,
+  the chapter m3 shares; a `--map` given to `hlamp launch` that isn't one of
+  them is added and picked). The status log's first line for a host is
+  `host: starting at <map>`.
 - **Host a game**: starts Steam (as Half-Life: Alyx, App ID 546560, or
   `HLAMP_STEAM_APP_ID`), waits for the relay network, makes a friends-only
   lobby and shows its **join code** with a **Copy code** button and an
@@ -324,8 +329,8 @@ Run `hlamp` with no arguments for the launcher window:
 - Then, either way: finds the game, installs or updates the addon in
   `game/hlvr_addons/hlamp`, starts the game **in VR** with
   `-console -vconsole -vconport 29000 -novid`, waits for its console, loads
-  the map with the addon (the host's `a1_intro_world` by default; a joining
-  player loads the host's map) and shows **Steam**, **Game**, **Session**,
+  the map with the addon (the host's **Start at** map, `a1_intro_world`
+  unless another is picked; a joining player loads the host's map) and shows **Steam**, **Game**, **Session**,
   the **players** (slot, name, ping to the host) and a log. **Leave** ends
   the session; the game stays open.
 
@@ -369,7 +374,8 @@ line also goes to FILE), `--secs N` (stop after N seconds) and
 `--remove-addon` (take the addon out at the end). A `--novr` game is closed
 when the launch ends; a VR game is left running.
 
-The status log has one line per change: `steam: ...`, `game: ...`,
+The status log has one line per change: `host: starting at <map>` (a
+host), `steam: ...`, `game: ...`,
 `session: ...`, `players: 0 host (0 ms, you), 1 bot_1 (3 ms)` (written when
 someone comes or goes, or their ping is first measured), the app core's own
 lines (`app: ...`) and `finished: <why>`. A one-PC check with a bot:
