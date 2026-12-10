@@ -153,6 +153,13 @@ In watch mode:
   `--copy` with a number above 1 also lets the tool start while another copy
   runs; the second copy still needs the first one's instance lock closed
   (`tools/close_instance_lock.py`, see `docs/research/testing-without-vr.md`);
+- the copies share the game's addon folder: a copy started with `--copy`
+  (N above 1) while another copy runs keeps the addon that copy already put
+  there (and fails at setup if a different addon is there), and a copy that
+  ends while another still runs leaves the addon in place, so the last one to
+  close removes it. Replacing or removing the addon under a running copy
+  breaks that copy's check. If two copies close at the same moment, the
+  addon may be left behind; the next run replaces it;
 - the game saves the window size in its `game\hlvr\cfg\video.txt`, so a
   watch run keeps the player's own copy (`video.txt.hlamp-saved`) and puts it
   back when the last copy closes.
@@ -168,7 +175,7 @@ Options (`--help` lists them):
 | `--port N` | VConsole port (default 29000). |
 | `--show` | Watch this run (window and sound), whatever the remembered mode. Also `--watch`. |
 | `--quiet` | Keep this run hidden, whatever the remembered mode. |
-| `--copy I/N` | This is copy I of N copies of the game in one test: sets its place in the window layout and mutes all but copy 1 (watch mode only). Default `1/1`. |
+| `--copy I/N` | This is copy I of N copies of the game in one test: sets its place in the window layout and mutes all but copy 1 (watch mode only); with N above 1 the copies also share the addon (see above). Default `1/1`. |
 | `--attach` | Use a game already running with `-vconsole` instead of starting one; it is left running. |
 | `--keep-addon` | Leave the addon in the game folder afterwards. |
 | `--addon DIR` | Test another copy of the addon (default `addon/hlamp` in this repo). |

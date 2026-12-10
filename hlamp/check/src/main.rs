@@ -152,14 +152,30 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
 
-    let installed = match addon::install(&args.addon, &addon::addons_dir(&args.game_dir)) {
+    // With several copies in one test they share the game's addon folder:
+    // a copy that starts while another runs keeps the addon that one loaded.
+    let several = args.copy.count > 1 && !args.attach;
+    let addons_dir = addon::addons_dir(&args.game_dir);
+    let installed = if several && game::already_running() {
+        addon::install_shared(&args.addon, &addons_dir)
+    } else {
+        addon::install(&args.addon, &addons_dir)
+    };
+    let installed = match installed {
         Ok(i) => i,
         Err(e) => {
             println!("FAIL: setup: could not copy the addon into the game: {e}");
             return ExitCode::from(2);
         }
     };
-    say(&format!("addon copied to {}", installed.path.display()));
+    if installed.reused {
+        say(&format!(
+            "addon already in {} for the other copies; left as it is",
+            installed.path.display()
+        ));
+    } else {
+        say(&format!("addon copied to {}", installed.path.display()));
+    }
 
     let mut game = None;
     if !args.attach {
@@ -215,6 +231,9 @@ fn main() -> ExitCode {
 
     if args.keep_addon {
         say(&format!("addon left in {}", installed.path.display()));
+    } else if several && game::already_running() {
+        // Another copy still runs on it: the last one to close removes it.
+        say("addon left in the game folder for the copies still running");
     } else {
         match installed.remove() {
             Ok(()) => say("addon removed from the game folder"),
