@@ -170,7 +170,11 @@ From KCOM's writer (`KiwisCoOpMod/VConsole.cs`, `WriteCommand`) and reader
   a cap on connected clients; the default is unknown. Whether the
   `vconsole2.exe` window and our app can both be connected at once is
   **untested**; KCOM's README had users open VConsole and run KCOM together,
-  which suggests at least two clients work. [KCOM, untested]
+  which suggests at least two clients work. [KCOM] **Tested (HM-4): only one
+  client at a time by default.** A second client's TCP connection is accepted,
+  but it gets no output and its commands are ignored, while the first keeps
+  working. So the `vconsole2.exe` window must be closed while our app is
+  connected (or `-vconmaxlisten` tried; untested).
 - **"Command buffer full"**: the full message in `engine2.dll` is
   `WARNING: Command buffer full... ignoring!`. So when commands arrive faster
   than the engine runs them, the extra ones are **dropped**, not queued. [game]
@@ -186,24 +190,23 @@ From KCOM's writer (`KiwisCoOpMod/VConsole.cs`, `WriteCommand`) and reader
 
 | Option | What it is | Source |
 | --- | --- | --- |
-| `-novr` | Run without VR. `engine2.dll` says: "Mod enables VR by default. You can opt out of VR using the -novr command line arg." Whether the campaign maps are playable this way is untested. | [game] |
+| `-novr` | Run without VR. `engine2.dll` says: "Mod enables VR by default. You can opt out of VR using the -novr command line arg." **Tested (HM-4):** the game starts without SteamVR or a headset, loads `a1_intro_world` and runs VScript (`MovementType: Non-VR Walk`). See `testing-without-vr.md`. | [game, tested] |
 | `-console` | Opens the in-game console. | [game, KCOM README] |
 | `-vconsole` | Enables the VConsole link. | [game, KCOM README] |
 | `-vconport N` | VConsole port (default 29000). | [game, KCOM] |
-| `-condebug`, `-consolelog`, `-con_logfile`, `-conrotate`, `-consolelog_notimestamp` | Write the console to a log file. Exact file name and folder untested. | [game] |
-| `-allowmultiple` | In `tier0.dll` next to `%s_singleton_mutex`: skips the one-copy-only lock, so two copies may run on one machine. Untested. | [game] |
+| `-condebug`, `-consolelog`, `-con_logfile`, `-conrotate`, `-consolelog_notimestamp` | Write the console to a log file. **Tested `-condebug` (HM-4):** writes `game/hlvr/console.log`, rewritten at each start, lines like `12/09 23:43:08 [VScript] ...`. Others untested. | [game, tested] |
+| `-allowmultiple` | In `tier0.dll` next to `%s_singleton_mutex`. **Tested (HM-4): not enough.** A second copy still shows "Only one instance of the game can be running at one time." (`engine2.dll`). `tools/close_instance_lock.py` gets past it; see `testing-without-vr.md`. | [game, tested] |
 | `-addon NAME` | Names the addon for tools mode ("tools mode requires a single addon specified on the commandline via -addon"). `-addon_path` also exists. | [game] |
 | `-tools`, `-toolsvr` | Start the Workshop Tools (needs them installed). | [game] |
 | `-insecure` | Present in `engine2.dll`; behaviour untested. | [game] |
 | `-netconport N`, `-netconpassword` | Plain-text network console. | [game] |
 | `-novid` | Present in `client.dll` (skip intro video, by Source convention). | [game, untested] |
-| `+command` | Source engines run `+map x` and similar after start-up. Untested here. | [docs, untested] |
+| `+command` | Runs a console command after start-up. **Tested (HM-4):** `+map a1_intro_world` works. `+addon_play <map>` loads the map but does **not** mount the addon; send `addon_play` over VConsole after the main menu instead. | [tested] |
 | `-language english` | Used by KCOM's README. | [KCOM] |
 
-- Starting `hlvr.exe` directly (not through Steam) may need the Steam client
-  running and may relaunch through Steam. Launching through
-  `steam://run/546560//<options>` or Steam's launch options is the safe
-  route. [untested]
+- Starting `hlvr.exe` directly (not through Steam) works while the Steam
+  client is running: it does not relaunch through Steam, and
+  `SteamAPI_Init succeeded ... AppID is 546560`. [tested, HM-4]
 
 ### Console commands for addons
 
@@ -232,12 +235,12 @@ From `client.dll` help text: [game]
   the base game already has `AddonRoot hlvr_addons`, the `-addon` option and
   `addon_enable` / `addon_play`, and Lua is not compiled. They **are** needed
   to compile anything else (maps, models, sounds). KCOM shipped a compiled test
-  map (`mp_kiwitest`), which needed them. [game, KCOM, untested]
-- To test: create `game/hlvr_addons/hlamp_test/scripts/vscripts/` with one Lua
-  file and an `addoninfo.txt`, start with `-novr -console -vconsole`, run
-  `addon_enable hlamp_test`, load a map, then spawn a `logic_script` for the
-  file (or use a map entity) and look for its `Msg` line. That is the m1
-  "run and check the game without VR" ticket's job.
+  map (`mp_kiwitest`), which needed them. [game, KCOM]
+- **Tested (HM-4): a script-only addon loads without the Workshop Tools.**
+  With no `content/` or `sdktools` folder installed, `addon_enable` +
+  `addon_play a1_intro_world` mounted a local addon and
+  `ent_create logic_script {... vscripts <file>}` ran its Lua (no cheats
+  needed). Exact steps: `testing-without-vr.md`, section 4.
 
 ## 5. Other co-op attempts
 
@@ -264,9 +267,10 @@ From `client.dll` help text: [game]
 ## Open questions this doc leaves
 
 - The exact VScript API list: run `script_help` / `script_dump_all` in game.
-- Is a script-only addon loaded without the Workshop Tools? (test above)
-- Does the campaign run with `-novr`, and do two copies run with
-  `-allowmultiple`?
+- Answered by `testing-without-vr.md` (HM-4): a script-only addon loads
+  without the Workshop Tools; the campaign's first map runs with `-novr`; two
+  copies run on one machine, but only after closing the first copy's
+  instance lock (`-allowmultiple` alone is not enough).
 - How many VConsole clients may connect, and how fast can commands go before
   "Command buffer full"?
 - What is `addon_init`, and does `-vscript_allow_local_disk_access` give Lua

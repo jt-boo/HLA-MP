@@ -381,8 +381,8 @@ author's view after v3:
 
 ## What broke with game updates
 
-Known and suspected causes, best evidence first. Nothing here has been run in
-the game yet; the "run and check the game without VR" ticket should confirm.
+Known and suspected causes, best evidence first. Cause 1 has since been
+checked in the real game (HM-4) and ruled out; the others are still untested.
 
 1. **The start-up trigger text does not exist in today's game files.**
    KCOM starts its in-game half only when it sees a console line containing
@@ -396,6 +396,12 @@ the game yet; the "run and check the game without VR" ticket should confirm.
    proven. If the game no longer prints that line, KCOM never starts: no
    `INIT`, no Lua, no sync, and no error. Text could also be built at run
    time from pieces, so only a real run settles it. [game, KCOM, untested]
+   **Settled by a real run (HM-4): the line is still printed.** Today's game
+   prints `Player <name> has joined the game` on every map load, over VConsole
+   and in the `-condebug` log (`testing-without-vr.md`, section 3). So this is
+   **not** what broke KCOM; the causes below are the stronger leads. Note the
+   log file can glue it onto the previous line (`** Duplicate Hammer Node IDs:
+   Player <name> has joined the game`), so match it anywhere in a line.
 2. **VConsole framing breaks on long lines.** KCOM's reader uses one byte of
    the 16-bit length (`hla-modding.md`, section 2). Any `PRNT` packet of 256
    bytes or more desynchronises the stream, and every later packet is
