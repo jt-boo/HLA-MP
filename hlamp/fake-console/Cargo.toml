@@ -1,0 +1,10 @@
+[package]
+name = "fake-console"
+description = "A fake Half-Life: Alyx VConsole server for tests"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+vconsole = { path = "../vconsole" }

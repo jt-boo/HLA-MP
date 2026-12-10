@@ -1,0 +1,9 @@
+[package]
+name = "vconsole"
+description = "Client for the Source 2 VConsole protocol (Half-Life: Alyx, port 29000)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
