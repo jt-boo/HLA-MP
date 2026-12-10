@@ -337,6 +337,23 @@ hlamp-bot join 127.0.0.1:27150 --count 1 --seconds 12   # once the log says "gam
 Pings: the host times every player's round trip once a second and shares the
 list (session protocol 2, `net/README.md`).
 
+### The player bundle
+
+`python tools/make_bundle.py` (from the repo root) builds what players get:
+it runs `cargo build --release -p hlamp --features steam`, then puts
+`hlamp.exe`, `steam_api64.dll` (from the steamworks crate's build), the addon
+(`addon/hlamp`), the player guide (`docs/guide.md`, as `README.txt`) and
+`LICENSE.txt` (this folder's MIT license, KCOM's `LICENSE.md` and a note on
+the Steam DLL) into `target/bundle/HLA-MP/`, and zips that folder as
+`target/bundle/HLA-MP-<version>-<commit>.zip`. It refuses to finish if the
+folder holds anything else (never any game files), or if `hlamp.exe` needs a
+DLL other than Windows' own and `steam_api64.dll`. Options: `--out DIR`,
+`--no-build`, `--no-zip`.
+
+Checked by unzipping it into an empty folder and running the one-PC check
+above from there: the bundled `hlamp.exe` found the game, installed the
+bundled addon and listed the bot.
+
 ## Running the app (`hlamp`)
 
 `hlamp` bridges the local game and a session. One player hosts, the others
