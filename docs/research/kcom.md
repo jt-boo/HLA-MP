@@ -366,6 +366,12 @@ author's view after v3:
 
 - Sync heads and hands; **do not sync enemy positions** ("to avoid issues"),
   only damage and death (ragdoll for all).
+  **HLA-MP note:** HLA-MP does not follow this choice. Enemies must be kept
+  in sync (positions, animation and state, damage and death) so every player
+  sees the same fight; it is a requirement in `docs/projects/P-1.md`
+  (milestone m3). It is harder than v4's plan: the game runs its AI
+  separately in every copy, so the host must own the enemies and the other
+  games must stop their own AI and follow the host's.
 - Ammo and resin pooled or multiplied, weapons and upgrades shared or per
   player, chosen in an options file per gamemode.
 - Host-only saving; players identified by SteamID; a joining player gets the
@@ -457,7 +463,8 @@ nothing resyncs a late joiner.
 - An API version in the first line (`MAPN ... 4`) so app and addon can refuse
   a mismatch.
 - From v4: the game's autosaves as checkpoints, SteamID identity, host-only
-  saves, not syncing enemy positions, a `K>...<KCOM` style framing.
+  saves, a `K>...<KCOM` style framing. (Not v4's "don't sync enemy
+  positions": HLA-MP keeps enemies in sync, see the note above.)
 
 ## Avoid
 
