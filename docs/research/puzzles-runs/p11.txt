@@ -1,0 +1,17 @@
+map a2_quarantine_entrance
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd ent_create logic_script {targetname hlamp_puzzles vscripts hlamp_puzzles}
+expect 10 HLPHELLO
+cmd god
+cmd notarget
+cmd hlp_hook class=info_hlvr_holo_hacking_plug OnHackStarted OnHackSuccess OnHackFailed OnHackStopped OnPuzzleCompleted
+cmd hlp_hook class=item_combine_console OnCompleted OnBatteryPlaced OnPuzzleSolved OnOpened OnClosed
+cmd setpos -2560 2800 200
+wait 1
+cmd hle_fire 17670_console_hacking_plug BeginHack
+wait 4
+cmd hle_near -2588 2790 222 60
+cmd hle_fire 17670_console_hacking_plug EndHack
+wait 1

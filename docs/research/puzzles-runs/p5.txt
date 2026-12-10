@@ -1,0 +1,58 @@
+map a2_quarantine_entrance
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd ent_create logic_script {targetname hlamp_puzzles vscripts hlamp_puzzles}
+expect 10 HLPHELLO
+cmd god
+cmd notarget
+cmd hlp_events
+cmd hlp_hook class=info_hlvr_holo_hacking_plug OnHackStarted OnHackSuccess OnHackFailed OnHackStopped OnPuzzleCompleted OnPuzzleSuccess OnPuzzleFailed OnHackSuccessAnimationComplete
+cmd hlp_hook class=item_combine_console OnCompleted OnBatteryPlaced OnPuzzleSolved OnTankAdded OnOpened OnClosed OnRackMissingTankOpen OnTimeout OnLerpTriggerStarted OnLerpTriggerFinished
+cmd hlp_hook class=info_hlvr_toner_path OnPowerOn OnPowerOff
+cmd hlp_hook class=info_hlvr_toner_port OnPowerOn OnComplete OnPass OnPlugRotated
+cmd help vr_hacking_autocomplete
+cmd find vr_hacking
+cmd hle_info 27788_combine_locker
+cmd hle_info 27788_locker_hack_plug
+cmd setpos -2393 2740 200
+wait 1
+cmd hle_fire 27788_locker_hack_plug BeginHack
+wait 3
+cmd hle_near -2393 2814 232 100
+cmd hle_info 27788_locker_hack_plug
+cmd hle_fire 27788_locker_hack_plug EndHack
+wait 2
+cmd hle_info 27788_locker_hack_plug
+cmd vr_hacking_autocomplete 1
+cmd hle_fire 27788_locker_hack_plug BeginHack
+wait 6
+cmd hle_info 27788_combine_locker
+cmd hle_info 27788_locker_hack_plug
+cmd hle_near -2393 2814 232 100
+cmd vr_hacking_autocomplete 0
+cmd hle_info 17670_combine_console
+cmd hle_info block_quarantine_tunnel
+cmd hle_fire 17670_combine_console HackingPlugSuccess
+wait 4
+cmd hle_info 17670_combine_console
+cmd hle_info block_quarantine_tunnel
+cmd setpos -1000 1150 100
+wait 1
+cmd hle_fire toner_trigger Trigger
+cmd hle_fire toner_port Enable
+cmd hle_fire toner_port SetPortVisible 1
+wait 1
+cmd hle_info toner_port_plug
+cmd hle_info powered_combine_door
+cmd vr_hacking_autocomplete 1
+cmd hle_fire toner_port_plug BeginHack
+wait 5
+cmd hle_fire toner_port OnPlugRotated
+wait 2
+cmd hle_fire toner_junction_1 Use
+wait 2
+cmd vr_hacking_autocomplete 0
+cmd hle_info powered_combine_door
+cmd hle_info toner_port_plug
+wait 1

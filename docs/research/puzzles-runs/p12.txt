@@ -1,0 +1,21 @@
+map a2_hideout
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd ent_create logic_script {targetname hlamp_puzzles vscripts hlamp_puzzles}
+expect 10 HLPHELLO
+cmd god
+cmd notarget
+cmd hlp_events
+cmd hlp_hook zombie_shatterglass_target OnBroken OnBreak
+cmd hle_info zombie_shatterglass_target
+cmd hle_fire zombie_shatterglass_target Shatter
+wait 2
+cmd hle_info zombie_shatterglass_target
+cmd hle_fire zombie_shatterglass_target Break
+wait 2
+cmd hle_info zombie_shatterglass_target
+cmd hle_damage zombie_shatterglass_target 200 1
+wait 2
+cmd hle_info zombie_shatterglass_target
+wait 1

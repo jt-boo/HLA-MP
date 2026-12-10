@@ -1,0 +1,26 @@
+map a2_quarantine_entrance
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd ent_create logic_script {targetname hlamp_puzzles vscripts hlamp_puzzles}
+expect 10 HLPHELLO
+cmd hlp_globals time
+cmd hlp_globals clock
+cmd hle_floor -2100 2700 240
+cmd hle_floor -2150 2700 240
+cmd hle_floor -2050 2700 240
+cmd hle_floor -2100 2650 240
+cmd hle_floor -2100 2600 240
+cmd hle_scan -2250 2550 -1950 2850 25 200
+cmd hle_near -2100 2792 200 300
+wait 1
+cmd hlp_bench prop_physics 30 20000 read
+wait 1
+cmd hlp_bench prop_physics 30 20000 write
+wait 1
+cmd hlp_bench prop_physics 125 5000 read
+wait 1
+cmd hlp_bench prop_physics 125 5000 write
+wait 1
+cmd hlp_bench prop_physics 30 1 none
+wait 1

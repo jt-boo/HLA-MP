@@ -1,0 +1,60 @@
+map a2_quarantine_entrance
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd ent_create logic_script {targetname hlamp_puzzles vscripts hlamp_puzzles}
+expect 10 HLPHELLO
+cmd god
+cmd notarget
+cmd setpos -2240 2560 190
+cmd hlp_spawnprop c6 models/props/plastic_container_1.vmdl -2210 2700 260
+cmd hlp_spawnprop c7 models/props/plastic_container_1.vmdl -2170 2700 260
+cmd hlp_spawnprop c8 models/props/plastic_container_1.vmdl -2130 2700 260
+cmd hle_try c6 DisableMotion
+cmd hle_try c7 DisableMotion
+cmd hle_try c8 DisableMotion
+cmd hlp_hook c6 OnAsleep OnAwakened OnMotionEnabled
+cmd hlp_hook c7 OnAsleep OnAwakened OnMotionEnabled
+cmd hlp_hook c8 OnAsleep OnAwakened OnMotionEnabled
+wait 1
+cmd hlp_set c8 -2130 2700 250
+cmd hle_try c6 EnableMotion
+cmd hle_fire c7 EnableMotion
+cmd hle_try c8 EnableMotion
+cmd hlp_track 5 c6 c7 c8
+wait 2
+cmd hle_fire c8 Wake
+wait 2
+cmd hle_fire c6 Wake
+wait 2
+cmd hlp_track 0
+cmd hlp_phys c6 c7 c8
+cmd hlp_spawnprop c9 models/props/plastic_container_1.vmdl -2200 2600 200
+wait 3
+cmd hlp_phys c9
+cmd hle_fire c9 DisableMotion
+cmd hlp_track 10 c9
+cmd hlp_sweep c9 -2200 2600 200.7 -2160 2640 200.7 1
+wait 2
+cmd hle_fire c9 EnableMotion
+wait 2
+cmd hlp_track 0
+cmd setpos -2160 2560 185
+wait 1
+cmd hlp_phys class=player
+cmd hle_fire c9 DisableMotion
+cmd hlp_set c9 -2235 2560 200.7
+cmd hlp_track 10 class=player c9
+cmd hlp_sweep c9 -2235 2560 200.7 -2100 2560 200.7 2
+wait 3
+cmd hlp_track 0
+cmd hlp_bench prop_physics 125 1 none
+wait 1
+cmd hlp_bench prop_physics 125 20000 read
+wait 6
+cmd hlp_bench prop_physics 125 20000 write
+wait 8
+cmd hlp_bench prop_physics 30 50000 read
+wait 6
+cmd hlp_bench prop_physics 30 50000 write
+wait 8

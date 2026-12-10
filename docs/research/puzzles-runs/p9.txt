@@ -1,0 +1,27 @@
+map a2_hideout
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd ent_create logic_script {targetname hlamp_puzzles vscripts hlamp_puzzles}
+expect 10 HLPHELLO
+cmd god
+cmd notarget
+cmd hlp_events
+cmd hlp_hook class=func_physical_button OnIn OnOut OnPressed OnReachedPosition
+cmd hlp_hook 8271_relay_puzzle_success OnTrigger
+cmd hlp_hook 8271_relay_puzzle_fail OnTrigger
+cmd hlp_hook relay_open_eye_door OnTrigger
+cmd hle_fire 8271_winch_buttons_a SetPositionImmediately 1
+wait 2
+cmd hlp_phys 8271_winch_buttons_a
+cmd hle_fire 8271_winch_buttons_b SetPosition 1
+wait 3
+cmd hlp_phys 8271_winch_buttons_b
+cmd hle_fire 8271_relay_reset_buttons Trigger
+wait 4
+cmd hlp_fireout 8271_winch_buttons_c OnIn
+cmd hlp_fireout 8271_winch_buttons_o OnIn
+wait 3
+cmd hle_info 8271_puzzle_success
+cmd hle_info 8271_puzzle_neutral
+wait 1

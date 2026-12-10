@@ -1,0 +1,26 @@
+map a2_quarantine_entrance
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd ent_create logic_script {targetname hlamp_puzzles vscripts hlamp_puzzles}
+expect 10 HLPHELLO
+cmd god
+cmd notarget
+cmd hle_methods toner_port
+cmd hle_methods toner_junction_1
+cmd hle_methods toner_path_1
+cmd hle_methods toner_port_plug
+cmd hle_methods 17670_combine_console
+cmd hle_methods 17670_console_hacking_plug
+cmd hle_methods battery_for_puzzle
+cmd hle_methods puzzle_crate
+cmd hle_api physics
+cmd hle_api prop
+cmd hlp_phys puzzle_crate battery_for_puzzle
+cmd hle_class info_hlvr_holo_hacking_plug
+cmd hle_class item_combine_console
+cmd hle_class item_hlvr_prop_battery
+cmd hlp_bench prop_physics 30 200
+cmd hlp_bench prop_physics 125 50
+cmd hlp_moving prop_physics
+wait 2

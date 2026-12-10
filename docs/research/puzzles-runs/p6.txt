@@ -1,0 +1,39 @@
+map a2_quarantine_entrance
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd ent_create logic_script {targetname hlamp_puzzles vscripts hlamp_puzzles}
+expect 10 HLPHELLO
+cmd god
+cmd notarget
+cmd hlp_events
+cmd hlp_hook class=info_hlvr_holo_hacking_plug OnHackStarted OnHackSuccess OnHackFailed OnHackStopped OnPuzzleCompleted OnPuzzleSuccess OnPuzzleFailed
+cmd hlp_hook class=item_combine_console OnCompleted OnBatteryPlaced OnPuzzleSolved OnOpened OnClosed
+cmd hlp_hook class=info_hlvr_toner_path OnPowerOn OnPowerOff
+cmd hle_info 27788_combine_locker
+cmd hlp_fireout 27788_locker_hack_plug OnHackSuccess
+wait 3
+cmd hle_info 27788_combine_locker
+cmd hle_info 27788_locker_hack_plug
+cmd hle_class item_hlvr_clip_energygun
+cmd hlp_fireout 27788_locker_hack_plug OnHackSuccess
+wait 1
+cmd hle_class item_hlvr_clip_energygun
+cmd hle_fire 27788_locker_hack_plug Disable
+cmd setpos -2393 2740 200
+wait 1
+cmd hle_fire 27788_locker_hack_plug BeginHack
+wait 3
+cmd hle_class prop_hlvr_holo_hacking_sphere_trace
+cmd hle_info powered_combine_door
+cmd hle_info toner_light
+cmd hlp_fireout toner_path_3 OnPowerOn
+cmd hlp_fireout toner_path_5 OnPowerOn
+wait 3
+cmd hle_info powered_combine_door
+cmd hle_info block_quarantine_tunnel
+cmd hlp_fireout 17670_combine_console OnCompleted
+wait 3
+cmd hle_info block_quarantine_tunnel
+cmd hle_class prop_animinteractable
+wait 1

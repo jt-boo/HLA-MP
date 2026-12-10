@@ -1,0 +1,43 @@
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd ent_create logic_script {targetname hlamp_puzzles vscripts hlamp_puzzles}
+expect 10 HLPHELLO
+cmd god
+cmd notarget
+cmd hlp_events
+cmd hle_class prop_animinteractable
+cmd hle_class func_movelinear
+cmd hlp_hook 4464_135_interactive_wheel OnCompletionA OnCompletionA_Forward OnCompletionB Position OnInteractStart OnInteractStop
+cmd hlp_hook class=info_hlvr_holo_hacking_plug OnHackStarted OnHackSuccess OnHackFailed OnHackStopped OnPuzzleCompleted
+cmd hlp_hook 7939_crafting_station OnPlayerNear OnCraftingStarted OnHacked OnUnlocked
+cmd hlp_phys 4464_139_verticaldoor_movelinear
+cmd hle_fire 4464_135_interactive_wheel SetCompletionValue 0.5
+wait 2
+cmd hlp_phys 4464_139_verticaldoor_movelinear
+cmd hle_info 4464_135_interactive_wheel
+cmd hle_fire 4464_135_interactive_wheel SetCompletionValueA 1
+wait 3
+cmd hlp_phys 4464_139_verticaldoor_movelinear
+cmd hle_info 4464_135_interactive_wheel
+cmd hle_fire 4464_139_verticaldoor_movelinear SetPosition 0.25
+wait 3
+cmd hlp_phys 4464_139_verticaldoor_movelinear
+cmd hle_info 7939_crafting_station
+cmd setpos 150 1250 384
+wait 1
+cmd hle_fire 7939_crafting_hacking_plug BeginHack
+wait 4
+cmd hle_class prop_hlvr_holo_hacking_point_match
+cmd hle_class prop_hlvr_holo_hacking_sphere_trace
+cmd hle_class prop_hlvr_holo_hacking_rod_pull
+cmd hle_class prop_hlvr_holo_hacking_point_drag
+cmd hle_fire 7939_crafting_hacking_plug EndHack
+wait 1
+cmd hle_info 7939_crafting_station
+cmd hlp_fireout 7939_crafting_hacking_plug OnHackSuccess
+wait 2
+cmd hle_info 7939_crafting_station
+cmd hle_info Crafting1
+wait 1

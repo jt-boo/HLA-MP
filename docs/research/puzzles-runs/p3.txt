@@ -1,0 +1,86 @@
+map a2_quarantine_entrance
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd ent_create logic_script {targetname hlamp_puzzles vscripts hlamp_puzzles}
+expect 10 HLPHELLO
+cmd god
+cmd notarget
+cmd setpos -2240 2560 190
+cmd hlp_events
+cmd hlp_spawnprop c1 models/props/plastic_container_1.vmdl -2150 2700 260
+cmd hlp_hook c1 OnAwakened OnAsleep OnMotionEnabled OnPlayerPickup OnPhysGunPickup OnPhysGunDrop OnGlovePulled OnAttachedToHand OnDetachedFromHand OnPlayerUse OnTakeDamage OnBreak OnWake OnSleep OnDamaged
+cmd hlp_track 10 c1
+wait 3
+cmd hlp_track 0
+cmd hlp_vel c1 0 -200 300 SetVelocity
+cmd hlp_track 10 c1
+wait 2
+cmd hlp_vel c1 0 200 300 ApplyAbsVelocityImpulse
+wait 3
+cmd hlp_track 0
+cmd hlp_spawnprop c2 models/props/plastic_container_1.vmdl -2200 2700 260
+cmd hle_try c2 DisableMotion
+cmd hlp_track 10 c2
+wait 2
+cmd hlp_set c2 -2200 2650 250
+wait 1
+cmd hle_try c2 EnableMotion
+wait 3
+cmd hle_fire c2 DisableMotion
+cmd hlp_set c2 -2200 2700 250
+wait 1
+cmd hle_fire c2 EnableMotion
+wait 3
+cmd hlp_track 0
+cmd hlp_spawnprop c3 models/props/plastic_container_1.vmdl -2150 2625 200
+cmd hlp_spawnprop c4 models/props/plastic_container_1.vmdl -2235 2625 200
+cmd hle_try c4 DisableMotion
+wait 2
+cmd hlp_phys c3 c4
+cmd hlp_track 10 c3 c4
+cmd hlp_sweep c4 -2235 2625 200 -2100 2625 200 2
+wait 3
+cmd hlp_track 0
+cmd hlp_phys c3 c4
+cmd setpos -2160 2600 190
+wait 1
+cmd hlp_set c4 -2235 2600 210
+cmd hlp_track 10 class=player c4
+cmd hlp_sweep c4 -2235 2600 210 -2100 2600 210 2
+wait 3
+cmd hlp_track 0
+cmd setpos -2240 2560 190
+cmd hlp_spawnprop c5 models/props/plastic_container_1.vmdl -2200 2675 200
+wait 3
+cmd hlp_phys c5
+cmd hlp_track 10 c5
+cmd hlp_set c5 -2170 2675 190
+wait 2
+cmd hlp_set c5 -2170 2675 260
+wait 3
+cmd hlp_track 0
+cmd hlp_spawnprop b1 models/breakable_props/bottle_o_gin.vmdl -2180 2580 200
+wait 2
+cmd hlp_hook b1 OnBreak OnTakeDamage OnHealthChanged
+cmd hlp_phys b1
+cmd hle_fire b1 Break
+wait 1
+cmd hle_near -2180 2580 190 60
+cmd hlp_spawnprop b2 models/breakable_props/bottle_o_gin.vmdl -2190 2580 200
+wait 2
+cmd hlp_hook b2 OnBreak OnTakeDamage OnHealthChanged
+cmd hle_damage b2 100 1
+wait 1
+cmd setang 60 90 0
+cmd setpos -2150 2640 190
+cmd +use
+wait 1
+cmd -use
+wait 1
+cmd hle_fire c1 Use
+wait 1
+cmd hlp_bench prop_physics 125 25000 read
+wait 1
+cmd hlp_bench prop_physics 125 25000 write
+wait 1

@@ -10,6 +10,7 @@ addon/hlamp/addoninfo.txt                     name and version
 addon/hlamp/scripts/vscripts/hlamp_main.lua   the script
 addon/hlamp/scripts/vscripts/hlamp_bench.lua  a measuring script, only for hlamp-bench
 addon/hlamp/scripts/vscripts/hlamp_enemies.lua  an enemy research probe (HM-27), only for research runs
+addon/hlamp/scripts/vscripts/hlamp_puzzles.lua  a puzzle and physics research probe (HM-28), only for research runs
 ```
 
 ## Loading it
@@ -136,6 +137,23 @@ entities (`hle_spawn`, `hle_spawnabs`, `hle_move`, `hle_go`, `hle_fire`,
 (`hle_mirror`, `hle_puppetseq`, `hle_steer`, printing `HLEMIR` and
 `HLESTEERST` once a second), and watching damage and deaths (`hle_damage`,
 `hle_outputs`, `hle_events`). Its lines are tagged `HLAMP 1 HLE<kind>`.
+
+## The puzzle and physics research probe (`hlamp_puzzles.lua`)
+
+Not part of normal play: the HM-28 research runs
+(`docs/research/puzzles-and-physics.md`, steps in
+`docs/research/puzzles-runs/`) start it next to the enemy probe with
+`ent_create logic_script {targetname hlamp_puzzles vscripts hlamp_puzzles}`.
+It prints `HLAMP 1 HLPHELLO` and registers `hlp_*` commands: reporting an
+entity's or a whole class's outputs (`hlp_hook`, printing `HLPOUT`) and
+pickup, glove, break and save events (`hlp_events`, `HLPEVENT`), firing an
+output as the game would (`hlp_fireout`), reading physics state once or
+several times a second (`hlp_phys`, `hlp_track`, `hlp_moving`), spawning,
+placing and throwing props (`hlp_spawnprop`, `hlp_set`, `hlp_vel`), moving a
+prop along a line with `SetAbsOrigin` every frame (`hlp_sweep`), timing
+reads and moves of many props (`hlp_bench`, `HLPBENCHSTART`/`END`) and
+listing global functions (`hlp_globals`). Its lines are tagged
+`HLAMP 1 HLP<kind>`.
 
 ## License
 

@@ -1,0 +1,23 @@
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd ent_create logic_script {targetname hlamp_puzzles vscripts hlamp_puzzles}
+expect 10 HLPHELLO
+cmd god
+cmd notarget
+cmd hlp_events
+cmd hlp_hook class=info_hlvr_holo_hacking_plug OnHackStarted OnHackSuccess OnHackFailed OnHackStopped OnPuzzleCompleted
+cmd hle_info 7939_crafting_station
+cmd hle_info Crafting1
+cmd hlp_fireout 7939_crafting_hacking_plug OnHackSuccess
+wait 2
+cmd hle_info 7939_crafting_station
+cmd hle_info Crafting1
+cmd setpos 150 1250 400
+cmd noclip
+wait 1
+cmd hle_fire 7939_crafting_hacking_plug BeginHack
+wait 8
+cmd hle_class prop_hlvr_holo_hacking_point_search
+wait 1
