@@ -11,6 +11,7 @@ It is a cargo workspace. So far it has:
 | `bench` (`hlamp-bench`) | Measures what the game's console carries: commands per second, bursts, line length, arguments, lines printed per think, and the cost of moving props. See "Measuring the console" below. |
 | `net` (`hlamp-net`) | The players' session: the session protocol (hello with versions, slots for up to 16 players, poses, join and leave, map), the `Transport` trait the session talks to, a local transport over loopback sockets for many players on one PC, and the host that relays poses. No Steam code. See `net/README.md`. |
 | `steam` (`hlamp-steam`) | The session over Steam: a `Transport` over Steam Networking Messages (relays, no port forwarding), friends-only lobbies with the session version and host in their data, short join codes, Steam invites, and `hlamp-steam-try` to try it under a real account. The Steam parts are behind the cargo feature `steam`, so `cargo test` needs no Steam. See `steam/README.md`. |
+| `app` (`hlamp`) | The app players run (no window yet): it connects the local game's console to a session, sends this player's head and hands, draws everyone else as avatars, and makes a joining player's game load the host's map with the addon. See "Running the app" below. |
 
 ## Setting up
 
@@ -259,6 +260,50 @@ Options: `--game-dir DIR`, `--port N`, `--map MAP`, `--seconds N` (how long
 each rate step sends, default 2). The last line is `DONE` or `FAIL`. The
 numbers and what they mean are in `docs/research/hla-modding.md`, "Console
 throughput".
+
+## Running the app (`hlamp`)
+
+`hlamp` bridges the local game and a session. One player hosts, the others
+join; each runs their own copy next to their own game (started with
+`-vconsole`, so the console link is open). For now players connect over the
+local transport (loopback sockets, for testing on one PC); Steam comes with
+the launcher (HM-19).
+
+```
+cargo run --release -p hlamp -- host --map a1_intro_world --name alice
+cargo run --release -p hlamp -- join 127.0.0.1:27100 --name bob --vconport 29001
+```
+
+Options: `--name NAME`, `--vconport N` or `--console ADDR` (the game's
+VConsole, default 127.0.0.1:29000), `--transport local`, and for `host`
+`--listen ADDR` (default 127.0.0.1:27100) and `--map MAP`. It prints one
+line per thing that happens (connected, who joined, map loads, dropped
+commands) and runs until closed.
+
+What it does, over and over:
+- reads the addon's `POSE` lines (30 a second) and sends them to the session;
+- writes the other players' newest poses to the game at most 30 times a
+  second, every moved player in one console packet (`hlamp_pose` commands
+  joined with `;`, the format HM-12 measured);
+- adds an avatar (`hlamp_add`) when a player joins and removes it
+  (`hlamp_remove`) when they leave, and takes all of them out when it stops;
+- loads the wanted map with the addon when the game isn't in it
+  (`addon_enable hlamp`, `addon_play <map>`, then starting the script, as
+  `hlamp-check` does): the host's `--map`, or on a client the host's map.
+  Without `--map` the host uses whatever map its addon reports, and clients
+  follow when it changes;
+- survives the console dropping: on every reconnect it pings the addon. An
+  answer means only the link dropped, so the avatars are put back in line;
+  no answer means the game restarted, so the map is loaded again and the
+  avatars added once the addon starts. If the addon goes quiet for 5 seconds
+  it pings again;
+- reports `Command buffer full` and `Command too long` from the game instead
+  of hiding them.
+
+`cargo test -p hlamp` runs two and more app instances, each on its own fake
+game console, in one session over the local transport: poses crossing
+between the games, join and leave, the client loading and following the
+host's map, console drops and game restarts.
 
 ## License
 

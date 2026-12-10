@@ -16,6 +16,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hlamp"
+version = "0.1.0"
+dependencies = [
+ "fake-console",
+ "hlamp-check",
+ "hlamp-net",
+ "vconsole",
+]
+
+[[package]]
 name = "hlamp-bench"
 version = "0.1.0"
 dependencies = [

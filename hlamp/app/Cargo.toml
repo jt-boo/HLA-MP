@@ -1,0 +1,22 @@
+[package]
+name = "hlamp"
+description = "The HLA-MP app: connects the local Half-Life: Alyx console to a multiplayer session"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "hlamp_app"
+
+[[bin]]
+name = "hlamp"
+path = "src/main.rs"
+
+[dependencies]
+vconsole = { path = "../vconsole" }
+hlamp-net = { path = "../net" }
+hlamp-check = { path = "../check" }
+
+[dev-dependencies]
+fake-console = { path = "../fake-console" }

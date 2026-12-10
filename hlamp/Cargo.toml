@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["vconsole", "fake-console", "check", "steam-probe", "bench", "net", "steam"]
+members = ["vconsole", "fake-console", "check", "steam-probe", "bench", "net", "steam", "app"]
 
 [workspace.package]
 version = "0.1.0"
