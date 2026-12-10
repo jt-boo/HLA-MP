@@ -7,6 +7,7 @@ It is a cargo workspace. So far it has:
 | --- | --- |
 | `vconsole` | The link to the game's developer console (VConsole, TCP 127.0.0.1:29000). `codec` frames packets (`CMND` out, `PRNT` in, every other kind passed through); `client` is a threaded client that reconnects on its own and turns console output into events. |
 | `fake-console` | A fake game console for tests: a TCP server that speaks the same protocol, sends game-like startup packets and buffered output, replays scripted lines, answers commands and records every command it gets. |
+| `check` (`hlamp-check`) | The scripted in-game check: copies the addon (`addon/hlamp`) into the game, starts the game without VR and without disturbing whoever is using the PC, loads a map with the addon, pings it over VConsole and prints PASS or FAIL. See "Running the in-game check" below. |
 
 ## Setting up
 
@@ -47,6 +48,16 @@ console on a free local port. A run takes a few seconds and ends with every
   - reconnecting after the game drops the connection or sends bad data;
   - waiting for the game to start, and closing cleanly.
 - The example in `fake-console/src/lib.rs` runs as a doc test.
+- `check/src/` (unit tests): the addon's tagged lines (`protocol.rs`),
+  copying the addon in and out of a game folder (`addon.rs`), the game's
+  launch options and command line, and starting and ending a process on the
+  hidden desktop (`game.rs`); and that the Lua addon and the Rust side agree
+  on the protocol and addon version (`lib.rs`).
+- `check/tests/fake_game.rs` (integration tests): every step of the in-game
+  check against a fake console playing the game, passing, and failing at the
+  right step when the addon isn't mounted, no PONG comes, the addon speaks
+  another protocol, the PONG names another map, the game has exited, or the
+  main menu never comes.
 
 Also worth running before a commit:
 
@@ -71,6 +82,63 @@ The game must be started with `-vconsole`, and it serves one VConsole client
 at a time, so close the `vconsole2.exe` window first. See
 `docs/research/testing-without-vr.md` and `docs/research/hla-modding.md`
 (section 2) for what the game sends.
+
+## Running the in-game check
+
+`hlamp-check` runs the real game once, end to end. It needs Half-Life: Alyx
+installed and Steam running and signed in; no headset, no SteamVR and no
+Workshop Tools. The game must not be running already (close it first).
+
+From this folder:
+
+```
+cargo run --release -p hlamp-check
+```
+
+or build once (`cargo build --release -p hlamp-check`) and run
+`target\release\hlamp-check.exe`. It takes about 15 to 30 seconds and prints:
+
+```
+hlamp-check: addon copied to <game folder>\game\hlvr_addons\hlamp
+hlamp-check: started the game (no window, no sound), process 23092
+hlamp-check: connected to the game's console
+hlamp-check: main menu is up
+hlamp-check: addon enabled
+hlamp-check: map a1_intro_world loaded with the addon
+hlamp-check: addon 0.1.0 said hello
+hlamp-check: pong 806545 from a1_intro_world in 30 ms
+hlamp-check: closed the game
+hlamp-check: addon removed from the game folder
+PASS: addon 0.1.0 answered ping 806545 on a1_intro_world in 30 ms (24s in all)
+```
+
+The last line starts with `PASS` (exit code 0) or `FAIL: <step>: <why>`
+(exit code 1; 2 for a setup problem such as the game already running). The
+game it started is closed either way, and the addon is taken out of the game
+folder again (along with `game\hlvr_addons` if the check created it).
+
+**It stays out of the way.** By default the game runs with `-nosound` and
+`-nowindow`, on a separate hidden Windows desktop, so it plays no sound, shows
+no window and never takes the keyboard focus: the PC can be used normally
+while it runs. (With `-nowindow` alone the game still took the focus with an
+invisible window; the hidden desktop is what stops that. See
+`docs/research/testing-without-vr.md`, section 5.) The game's own start-up
+output, which contains the Steam ID, is not passed through.
+
+Options (`--help` lists them):
+
+| Option | Does |
+| --- | --- |
+| `--game-dir DIR` | The game folder. Default: `HLAMP_GAME_DIR`, else Steam's default `C:\Program Files (x86)\Steam\steamapps\common\Half-Life Alyx`. |
+| `--map NAME` | The map to load (default `a1_intro_world`). |
+| `--port N` | VConsole port (default 29000). |
+| `--show` | Show the game window and play sound (normal desktop). |
+| `--attach` | Use a game already running with `-vconsole` instead of starting one; it is left running. |
+| `--keep-addon` | Leave the addon in the game folder afterwards. |
+| `--addon DIR` | Test another copy of the addon (default `addon/hlamp` in this repo). |
+
+The steps it runs are in `check/src/check.rs`; the addon and its tagged lines
+are described in `addon/README.md`.
 
 ## License
 

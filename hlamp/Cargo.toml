@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["vconsole", "fake-console"]
+members = ["vconsole", "fake-console", "check"]
 
 [workspace.package]
 version = "0.1.0"

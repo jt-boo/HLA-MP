@@ -1,0 +1,20 @@
+[package]
+name = "hlamp-check"
+description = "Scripted in-game check: starts Half-Life: Alyx without VR, loads the HLA-MP addon and pings it over VConsole"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "hlamp_check"
+
+[[bin]]
+name = "hlamp-check"
+path = "src/main.rs"
+
+[dependencies]
+vconsole = { path = "../vconsole" }
+
+[dev-dependencies]
+fake-console = { path = "../fake-console" }

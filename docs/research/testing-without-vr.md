@@ -19,6 +19,7 @@ Paths below are relative to the game folder,
 | How do we read results? | VConsole on port 29000 (`tools/vconsole_probe.py`), and/or `-condebug`, which writes `game/hlvr/console.log`. |
 | How do we know a map has loaded? | The line `Player <name> has joined the game`. |
 | Does a local addon load without the Workshop Tools? | **Yes**, for a script-only addon: `addon_enable` + `addon_play` over VConsole, then `ent_create logic_script`. The Workshop Tools were not installed. |
+| Can it run without disturbing someone using the PC? | **Yes** (HM-6): `-nowindow -nosound`, started on a separate hidden desktop: no window, no sound, never the keyboard focus. See section 5. |
 
 ## 1. Running without VR
 
@@ -224,11 +225,49 @@ What didn't work:
 
 So the Workshop Tools are only needed later, for maps, models or sounds.
 
+## 5. Running quietly while someone uses the PC
+
+Added by HM-6 (2026-12-10, same PC and build). The tester uses the PC while
+checks run, and a normal `-novr` start opens a window, plays sound and takes
+the keyboard focus. What a real run showed:
+
+- `engine2.dll` knows `-nosound` and `-nowindow` (both are in its strings),
+  and both work in this game.
+- **`-nowindow`**: the game starts, loads `a1_intro_world` with the addon,
+  runs VScript and answers on VConsole exactly as before, with no visible
+  window (`MainWindowHandle` 0, no visible top-level window of the process).
+  It still renders with DirectX 11 (`CRenderMicroBenchmark` lines), about the
+  same 2.5 GB of memory.
+- **`-nosound`**: the game still opens a Windows audio session, but it stays
+  *inactive* (Core Audio session state 0) for the whole run, while a browser
+  playing at the same time showed *active* (1). So nothing is played.
+- **But `-nowindow` alone still takes the focus.** Watching
+  `GetForegroundWindow()` every half second during a run: the foreground
+  window belonged to the game for 22 of 25 samples, although none of its
+  windows was visible. Keys typed elsewhere would have gone to the game.
+- **Fix that worked: a separate desktop.** Started with
+  `STARTUPINFO.lpDesktop` set to a desktop made with `CreateDesktopW`
+  (`hlamp_check`), the game ran the whole check the same way, and in 44
+  samples the foreground window was never the game's, it had no visible
+  window, and its audio session stayed inactive. The desktop is never shown
+  or switched to. `hlamp-check` does this by default (`--show` turns it, and
+  the two options, off).
+- **Start-up order matters.** The game loads a `startup` map for the main
+  menu after VConsole already answers. `addon_enable` / `addon_play` sent
+  before that map's `has joined the game` line were lost (the next map loaded
+  with `addons []`). Wait for that first `has joined the game` (it may
+  arrive in the buffered replay when connecting late), then send them.
+- The game writes some start-up lines to its standard output, including the
+  Steam ID. Start it with no standard handles (as `hlamp-check` does) so they
+  can't end up in a tool's output or a log.
+- From start to PASS took 14 to 24 s.
+
 ## What was added to the game folder, and how to remove it
 
 | Added | By | State now | To remove |
 | --- | --- | --- | --- |
 | `game/hlvr_addons/` with `hlamp_probe/` | HM-4 | **Removed** after the test (`addon_disable hlamp_probe` first) | Delete the folder |
+| `game/hlvr_addons/hlamp/` | `hlamp-check` (HM-6), each run | **Removed** at the end of each run, with `game/hlvr_addons/` if the run created it (`--keep-addon` leaves it) | Delete the folder |
 | `game/hlvr/console.log` | the game, because of `-condebug` | Left (rewritten each start) | Delete the file |
 | `game/hlvr/save/autosave.*`, `a1_intro_world.hl1..3` | the game's own autosave in the intro map | Left (the game's normal save files; slot `s0` untouched) | Leave them; the game manages them |
 | `game/hlvr/cfg/video.txt` (re-saved) | the game at every start | Normal | Nothing to do |
@@ -239,8 +278,10 @@ dialog was ended by its process id).
 
 ## What this means for automated checks
 
-- The check runner can: start `hlvr.exe -novr -console -vconsole -novid`, wait
-  for VConsole to answer, send `addon_enable hlamp` and `addon_play <map>`,
+- Built as `hlamp-check` (HM-6, `hlamp/README.md`). The check runner can:
+  start `hlvr.exe -novr -console -vconsole -novid` (plus `-nowindow
+  -nosound` on a hidden desktop, section 5), wait for VConsole to answer and
+  the main menu's `has joined the game`, send `addon_enable hlamp` and `addon_play <map>`,
   wait for `has joined the game`, spawn the addon's script with
   `ent_create logic_script`, read tagged lines back over VConsole, then send
   `quit`.
