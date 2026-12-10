@@ -62,17 +62,17 @@ impl FakeGame {
                     "ent_create" if cmd.contains("hlamp_main") => {
                         let map = s.map.clone()?;
                         s.running = true;
-                        Some(vec![format!("HLAMP 2 HELLO version=0.2.0 map={map}")])
+                        Some(vec![format!("HLAMP 3 HELLO version=0.3.0 map={map}")])
                     }
                     "hlamp_ping" if s.running => {
                         let map = s.map.clone().unwrap_or_default();
-                        Some(vec![format!("HLAMP 2 PONG id={} map={map}", arg(1))])
+                        Some(vec![format!("HLAMP 3 PONG id={} map={map}", arg(1))])
                     }
                     "hlamp_add" if s.running => {
                         let slot: u8 = arg(1).parse().ok()?;
                         s.avatars.insert(slot, arg(2).to_string());
                         Some(vec![format!(
-                            "HLAMP 2 SLOT slot={slot} state=added name={}",
+                            "HLAMP 3 SLOT slot={slot} state=added name={}",
                             arg(2)
                         )])
                     }
@@ -80,7 +80,7 @@ impl FakeGame {
                         let slot: u8 = arg(1).parse().ok()?;
                         let had = s.avatars.remove(&slot).is_some();
                         let what = if had { "removed" } else { "missing" };
-                        Some(vec![format!("HLAMP 2 SLOT slot={slot} state={what}")])
+                        Some(vec![format!("HLAMP 3 SLOT slot={slot} state={what}")])
                     }
                     "hlamp_pose" if s.running => Some(vec![]),
                     _ => None,
@@ -116,7 +116,7 @@ impl FakeGame {
     /// The addon printing the local player's pose.
     fn print_pose(&self, seq: u32, x: f32) {
         let line = format!(
-            "HLAMP 2 POSE seq={seq} vr=1 head={x:.2},2.00,64.00,0.00,90.00,0.00 \
+            "HLAMP 3 POSE seq={seq} vr=1 head={x:.2},2.00,64.00,0.00,90.00,0.00 \
              left={x:.2},-10.00,40.00,0.00,0.00,0.00 right=none"
         );
         let _ = self.fake.print(&line);
@@ -337,7 +337,7 @@ fn the_client_loads_the_hosts_map_and_follows_it() {
     }
     a.fake.print("Player has joined the game").unwrap();
     a.fake
-        .print("HLAMP 2 HELLO version=0.2.0 map=a2_hideout")
+        .print("HLAMP 3 HELLO version=0.3.0 map=a2_hideout")
         .unwrap();
     wait_until("client follows", || {
         b.map().as_deref() == Some("a2_hideout")

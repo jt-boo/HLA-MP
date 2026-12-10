@@ -8,8 +8,8 @@
 //! 2. `addon_enable hlamp`, then `addon_play <map>`: the map loads with the
 //!    addon mounted;
 //! 3. `ent_create logic_script {... vscripts hlamp_main}` starts the addon,
-//!    which prints `HLAMP 2 HELLO version=... map=...`;
-//! 4. `hlamp_ping <id>` must answer `HLAMP 2 PONG id=<id> map=<map>`.
+//!    which prints `HLAMP 3 HELLO version=... map=...`;
+//! 4. `hlamp_ping <id>` must answer `HLAMP 3 PONG id=<id> map=<map>`.
 //!
 //! [`avatars`] then runs in the same game: the local player's `POSE` lines,
 //! adding two avatars, moving them with `hlamp_pose`, reading where they are

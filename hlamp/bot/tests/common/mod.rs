@@ -80,21 +80,21 @@ impl FakeGame {
                     "ent_create" if cmd.contains("hlamp_main") => {
                         let map = s.map.clone()?;
                         s.running = true;
-                        Some(vec![format!("HLAMP 2 HELLO version={ADDON_VERSION} map={map}")])
+                        Some(vec![format!("HLAMP 3 HELLO version={ADDON_VERSION} map={map}")])
                     }
                     "hlamp_ping" if s.running => {
                         let map = s.map.clone().unwrap_or_default();
-                        Some(vec![format!("HLAMP 2 PONG id={} map={map}", arg(1))])
+                        Some(vec![format!("HLAMP 3 PONG id={} map={map}", arg(1))])
                     }
                     "hlamp_add" if s.running => {
                         let slot: u8 = arg(1).parse().ok()?;
                         s.avatars.insert(slot, (arg(2).to_string(), None));
-                        Some(vec![format!("HLAMP 2 SLOT slot={slot} state=added name={}", arg(2))])
+                        Some(vec![format!("HLAMP 3 SLOT slot={slot} state=added name={}", arg(2))])
                     }
                     "hlamp_remove" if s.running => {
                         let slot: u8 = arg(1).parse().ok()?;
                         let what = if s.avatars.remove(&slot).is_some() { "removed" } else { "missing" };
-                        Some(vec![format!("HLAMP 2 SLOT slot={slot} state={what}")])
+                        Some(vec![format!("HLAMP 3 SLOT slot={slot} state={what}")])
                     }
                     "hlamp_pose" if s.running => {
                         let mut i = 1;
@@ -125,13 +125,13 @@ impl FakeGame {
                         for (slot, (name, pose)) in &s.avatars {
                             let t = |x: Option<&Transform>| protocol::format_transform(x);
                             out.push(format!(
-                                "HLAMP 2 AVATAR slot={slot} name={name} ok=1 head={} left={} right={}",
+                                "HLAMP 3 AVATAR slot={slot} name={name} ok=1 head={} left={} right={}",
                                 t(pose.as_ref().map(|p| &p.head)),
                                 t(pose.as_ref().and_then(|p| p.left.as_ref())),
                                 t(pose.as_ref().and_then(|p| p.right.as_ref())),
                             ));
                         }
-                        out.push(format!("HLAMP 2 DUMP count={}", s.avatars.len()));
+                        out.push(format!("HLAMP 3 DUMP count={}", s.avatars.len()));
                         Some(out)
                     }
                     _ => None,
@@ -152,7 +152,7 @@ impl FakeGame {
                 if running {
                     seq += 1;
                     let _ = f.print(&format!(
-                        "HLAMP 2 POSE seq={seq} vr=0 head={:.2},{:.2},{:.2},0.00,90.00,0.00 left=none right=none",
+                        "HLAMP 3 POSE seq={seq} vr=0 head={:.2},{:.2},{:.2},0.00,90.00,0.00 left=none right=none",
                         h[0], h[1], h[2]
                     ));
                 }

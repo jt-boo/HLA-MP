@@ -2,12 +2,18 @@
 //!
 //! A client says hello once its transport is connected, then keeps the list
 //! of players (by slot) and each one's latest pose, as the host reports them.
+//!
+//! It also keeps the host's [`World`] as last received: a world message from
+//! another map generation, or a state or motion no newer than what it has,
+//! is dropped, so duplicates and late copies change nothing. Only what is
+//! new comes out as an event.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
 
 use crate::msg::{Message, Pose, PROTOCOL};
 use crate::transport::{Reliability, Transport, TransportEvent, HOST_PEER};
+use crate::world::{Action, Applied, Checkpoint, EntState, MatchReport, QTransform, World};
 
 /// Another player as this client knows them.
 #[derive(Clone, Debug, PartialEq)]
@@ -36,8 +42,22 @@ pub enum ClientEvent {
         slot: u8,
         pose: Pose,
     },
-    /// The host's game moved to this map.
+    /// The host's game moved to this map (a new map generation: the world
+    /// was emptied).
     Map(String),
+    /// The host's load-time entity list for the current generation is
+    /// complete ([`Client::world`] has it).
+    WorldListed,
+    /// An entity's state is newer than what we had.
+    State {
+        id: u32,
+        ver: u32,
+        state: EntState,
+    },
+    /// Newer positions for these entities.
+    Motion(Vec<(u32, QTransform)>),
+    /// A newer checkpoint.
+    Checkpoint(Checkpoint),
     /// The host turned us away; it closes the connection next.
     Refused(String),
     /// The connection to the host is gone.
@@ -58,6 +78,9 @@ pub struct Client<T: Transport> {
     seq: u32,
     connected: bool,
     pings: BTreeMap<u8, u16>,
+    world: World,
+    /// World messages dropped as stale or from another generation.
+    dropped_world: u64,
 }
 
 impl<T: Transport> Client<T> {
@@ -74,6 +97,52 @@ impl<T: Transport> Client<T> {
             seq: 0,
             connected: false,
             pings: BTreeMap::new(),
+            world: World::new(),
+            dropped_world: 0,
+        }
+    }
+
+    /// The host's world as last received.
+    pub fn world(&self) -> &World {
+        &self.world
+    }
+
+    /// World messages dropped so far: duplicates, late copies and ones from
+    /// another map generation.
+    pub fn dropped_world(&self) -> u64 {
+        self.dropped_world
+    }
+
+    /// Asks the host to do something to an entity (for this map
+    /// generation). Nothing changes here until the host's result comes.
+    pub fn request(&mut self, id: u32, action: Action) {
+        let msg = Message::Request {
+            gen: self.world.gen(),
+            id,
+            action,
+        };
+        let _ = self
+            .transport
+            .send(HOST_PEER, &msg.encode(), Reliability::Reliable);
+    }
+
+    /// Tells the host how matching its list went.
+    pub fn send_match(&mut self, report: MatchReport) {
+        let msg = Message::Match {
+            gen: self.world.gen(),
+            report,
+        };
+        let _ = self
+            .transport
+            .send(HOST_PEER, &msg.encode(), Reliability::Reliable);
+    }
+
+    fn counted(&mut self, a: Applied) -> bool {
+        if a == Applied::New {
+            true
+        } else {
+            self.dropped_world += 1;
+            false
         }
     }
 
@@ -166,9 +235,15 @@ impl<T: Transport> Client<T> {
             }
         };
         match msg {
-            Message::Welcome { slot, map, players } => {
+            Message::Welcome {
+                slot,
+                map,
+                gen,
+                players,
+            } => {
                 self.slot = Some(slot);
                 self.map = Some(map.clone());
+                self.world.enter(gen, &map);
                 out.push(ClientEvent::Welcomed { slot, map });
                 for (s, name) in players {
                     self.joined(s, name, out);
@@ -200,9 +275,51 @@ impl<T: Transport> Client<T> {
                     out.push(ClientEvent::Pose { slot, pose });
                 }
             }
-            Message::Map { name } => {
+            Message::Map { gen, name } => {
                 self.map = Some(name.clone());
+                self.world.enter(gen, &name);
                 out.push(ClientEvent::Map(name));
+            }
+            Message::WorldList {
+                gen,
+                part,
+                parts,
+                ents,
+            } => {
+                let was = self.world.is_listed();
+                let a = self.world.take_list_part(gen, part, parts, ents);
+                if self.counted(a) && !was && self.world.is_listed() {
+                    out.push(ClientEvent::WorldListed);
+                }
+            }
+            Message::WorldState {
+                gen,
+                id,
+                ver,
+                state,
+            } => {
+                let a = self.world.apply(gen, id, ver, state.clone());
+                if self.counted(a) {
+                    out.push(ClientEvent::State { id, ver, state });
+                }
+            }
+            Message::Motion { gen, tick, list } => {
+                let mut new = Vec::new();
+                for (id, at) in list {
+                    let a = self.world.apply_motion(gen, tick, id, at);
+                    if self.counted(a) {
+                        new.push((id, at));
+                    }
+                }
+                if !new.is_empty() {
+                    out.push(ClientEvent::Motion(new));
+                }
+            }
+            Message::Checkpoint { gen, cp } => {
+                let a = self.world.apply_checkpoint(gen, cp.clone());
+                if self.counted(a) {
+                    out.push(ClientEvent::Checkpoint(cp));
+                }
             }
             Message::Ping { id } => {
                 let _ = self.transport.send(
@@ -212,7 +329,11 @@ impl<T: Transport> Client<T> {
                 );
             }
             Message::Pings { list } => self.pings = list.into_iter().collect(),
-            Message::Hello { .. } | Message::Bye | Message::Pong { .. } => {}
+            Message::Hello { .. }
+            | Message::Bye
+            | Message::Pong { .. }
+            | Message::Request { .. }
+            | Message::Match { .. } => {}
         }
     }
 

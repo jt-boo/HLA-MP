@@ -12,6 +12,9 @@
 //!   everyone else.
 //! - [`client`]: the joining side. It keeps the list of players and their
 //!   latest poses.
+//! - [`world`] (protocol 3): the shared world, by state the host owns:
+//!   entity ids, versions, map generations and fixed-point transforms; and
+//!   [`matching`], how a game matches its entities to the host's list.
 //!
 //! The protocol is described in `net/README.md`.
 
@@ -19,11 +22,14 @@ pub mod client;
 pub mod conditions;
 pub mod host;
 pub mod local;
+pub mod matching;
 pub mod msg;
 pub mod transport;
+pub mod world;
 
 pub use client::{Client, ClientEvent, Player};
 pub use conditions::Conditions;
 pub use host::{Host, HostEvent};
 pub use msg::{DecodeError, Hand, Message, Pose, Transform, MAX_PLAYERS, PROTOCOL};
 pub use transport::{PeerId, Reliability, Transport, TransportEvent, HOST_PEER};
+pub use world::{Action, Applied, EntState, Listed, MatchReport, QTransform, Spawn, World};

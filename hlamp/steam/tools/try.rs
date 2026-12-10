@@ -108,6 +108,7 @@ fn host(a: &Args) -> Result<bool, String> {
                     pose.head.pos[0]
                 )),
                 HostEvent::Refused { reason, .. } => say(format!("session: refused one: {reason}")),
+                HostEvent::Request { .. } | HostEvent::Match { .. } => {}
             }
         }
         let m = steam.members(lobby);

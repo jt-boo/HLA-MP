@@ -1,7 +1,7 @@
 # hlamp-net: the session protocol
 
 The players' session: who is in the game, in which slot, where their head and
-hands are, and which map the host is on. It has no Steam code: the session
+hands are, which map the host is on, and (protocol 3) the shared world. It has no Steam code: the session
 talks to a `Transport` trait, so the same code runs over Steam for real play
 and over plain loopback sockets for tests on one PC (see
 `docs/projects/P-1.md`, "Networking sits behind a transport layer").
@@ -13,13 +13,18 @@ and over plain loopback sockets for tests on one PC (see
 | `local` | `LocalHost` and `LocalClient`: a `Transport` over loopback TCP, for any number of players on one PC. |
 | `conditions` | `Conditions` and the `Shaper`: optional latency, jitter, loss, reordering and duplication for the local transport, seeded. |
 | `host` | `Host`: accepts players, hands out slots, keeps everyone's latest pose and relays it to everyone else. |
-| `client` | `Client`: says hello, then keeps the player list and each player's latest pose. |
+| `client` | `Client`: says hello, then keeps the player list and each player's latest pose, and a copy of the host's world. |
+| `world` | The shared world (HM-29): `World` (map generation, load-time list, every entity's version and state), `EntState`, fixed-point `QTransform`, `Action` (a client's request), `MatchReport`. |
+| `matching` | Matching a game's own entities to the host's load-time list (HM-26's scheme). |
 
 `cargo test -p hlamp-net` runs, among others, a host and 10 clients in one
 process that exchange poses, leave (on purpose and by dropping the
 connection), rejoin and churn, checking that every player agrees who is in
 which slot and no two share one; a full session (16) refusing the next
-player; and refusals of a different addon version and a different protocol.
+player; refusals of a different addon version and a different protocol; and
+(`tests/world.rs`) a host changing hundreds of entity states, sending motion
+and moving to a new map while clients join, over a bad network, with every
+client ending on exactly the host's world.
 
 ## Players and slots
 
@@ -76,19 +81,26 @@ UTF-8 (at most 255).
 | Tag | Message | Direction | Fields |
 | --- | --- | --- | --- |
 | 1 | `Hello` | client to host | protocol u16, addon string, name string |
-| 2 | `Welcome` | host to the newcomer | slot u8, map string, count u8, then count x (slot u8, name string) |
+| 2 | `Welcome` | host to the newcomer | slot u8, map string, gen u32, count u8, then count x (slot u8, name string) |
 | 3 | `Refused` | host to a client it won't take | reason string |
 | 4 | `Joined` | host to everyone else | slot u8, name string |
 | 5 | `Left` | host to everyone else | slot u8 |
 | 6 | `Pose` | client to host, host to everyone else | slot u8, seq u32, hands u8 (bit 0 left, bit 1 right), head, then left and right if present |
-| 7 | `Map` | host to everyone | map string |
+| 7 | `Map` | host to everyone | gen u32, map string |
 | 8 | `Bye` | client to host | none |
 | 9 | `Ping` | host to each client, once a second | id u32 |
 | 10 | `Pong` | client to host, answering `Ping` | id u32 |
 | 11 | `Pings` | host to everyone, once a second | count u8, then count x (slot u8, round trip ms u16) |
+| 12 | `WorldList` | host to everyone | gen u32, part u16, parts u16, count u16, then count x (id u32, class string, name string, pos 3 x i32) |
+| 13 | `WorldState` | host to everyone | gen u32, id u32, ver u32, state |
+| 14 | `Motion` | host to everyone | gen u32, tick u32, count u8, then count x (id u32, qtransform) |
+| 15 | `Request` | client to host | gen u32, id u32, action u8 (0 remove, 1 event + output string, 2 damage + i32) |
+| 16 | `Match` | client to host | gen u32, matched, client leftovers, host leftovers, ties (u32 each), count u8, then count x sample string |
+| 17 | `Checkpoint` | host to everyone | gen u32, ver u32, name string, qtransform |
 
 All are reliable except `Pose` (reliable only for the poses sent with a
-`Welcome`), `Ping`, `Pong` and `Pings`.
+`Welcome`), `Ping`, `Pong`, `Pings` and `Motion` (reliable only for the
+motion sent with a `Welcome`).
 
 **Pings** (protocol 2, HM-19): about once a second the host sends every
 client a `Ping`, times the matching `Pong` (an older unanswered ping no longer
@@ -101,7 +113,49 @@ yaw and roll as three u16 (degrees times 65536/360; read back in
 (-180, 180], about 0.0055 degrees a step). A pose with both hands is 61
 bytes; head only (no VR) is 25.
 
-`PROTOCOL` is 2 (2 added the pings). Change it whenever any message's encoding changes.
+`PROTOCOL` is 3 (2 added the pings; 3 the world messages and `gen` in
+`Welcome` and `Map`). Change it whenever any message's encoding changes.
+
+## The world (protocol 3, HM-29)
+
+The rules behind it are in `docs/projects/P-1.md`, "Replication rules".
+
+- **One structure.** The host's `World` holds the map generation (`gen`),
+  the load-time list of shared entities and every entity's version and
+  state; a client's `Client::world()` is its copy of the host's. The routing
+  reads it, and so will the snapshot (HM-35) and the desync digest (HM-40).
+- **Map generations.** `Host::new_map` (every map load, level change or
+  reload) bumps `gen`, empties the world and sends `Map`; `Host::set_list`
+  sends the host game's list in parts of 200 (`WorldList`). Every world
+  message carries `gen`; a client drops anything from another one, and the
+  host drops requests for another one (`Host::stale_requests`).
+- **STATE, reliable.** `Host::set_state(id, state)` bumps the entity's `ver`
+  only when the state differs, and sends the whole state once
+  (`WorldState`). A client takes it only when `ver` is newer than its own,
+  so duplicates, late copies and repeats change nothing; each new one comes
+  out once as `ClientEvent::State`. `Host::spawn` gives an entity the host's
+  game made later the next id (after the list's) and sends its state with
+  how to make it (`Spawn`: class, name, model, place, template). Checkpoints
+  are versioned the same way (`Checkpoint`).
+- **MOTION, unreliable.** `Host::send_motion` stamps a batch with the next
+  host tick and sends it in messages of at most 48 entities (one packet
+  under Steam's 1,200-byte limit). A client takes a position only when its
+  tick is newer than the last one it took for that entity.
+- **Requests.** A client never changes the world itself:
+  `Client::request(id, Action)` asks the host (`HostEvent::Request`); the
+  host's app applies it to the host's game, and the result comes back to
+  everyone as a state.
+- **Fixed point.** `QTransform`: positions in 1/32 units (i32), angles in
+  hundredths of a degree (i16, in (-180, 180]). The host stores its state
+  quantised, so every game ends on the same numbers.
+- **A newcomer** gets, right after `Welcome`: the list, every state, the
+  checkpoint and the newest motion, all reliable and in that order.
+
+An entity state is: flags u16 (`world::flags`: 1 removed, 2 open, 4 locked,
+8 fired, 16 solved, 32 broken, 64 on), owner u8 (255 none), has u8 (bit 0
+health, bit 1 rest, bit 2 spawn), then health i32, rest qtransform, spawn
+(class, name, model strings, qtransform, template string) if present. A
+qtransform is 18 bytes: position 3 x i32, angles 3 x i16.
 
 ## The local transport
 

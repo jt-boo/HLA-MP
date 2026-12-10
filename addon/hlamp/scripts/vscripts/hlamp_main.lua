@@ -17,9 +17,12 @@
 --   and a name tag), moved by hlamp_pose and smoothed between updates;
 -- - answers hlamp_ping and hlamp_dump for checks, and hlamp_entdump (every
 --   entity in the map) for research.
+-- - shares the world (protocol 3): lists the shared entities at map load,
+--   reports what happens to them and takes world commands by id (the
+--   "shared world" section below).
 
-HLAMP_VERSION = "0.2.0"
-HLAMP_PROTOCOL = 2
+HLAMP_VERSION = "0.3.0"
+HLAMP_PROTOCOL = 3
 
 -- Models of an avatar. KCOM used the same ones (docs/research/kcom.md);
 -- they are precached below, so they load even in maps that don't use them.
@@ -409,6 +412,12 @@ local function think()
             emit("ERROR", { { "where", "pose" }, { "what", errP } })
         end
     end
+    if S.worldThink ~= nil then
+        local okW2, errW2 = pcall(S.worldThink, now)
+        if not okW2 then
+            emit("ERROR", { { "where", "world" }, { "what", errW2 } })
+        end
+    end
     return 0
 end
 
@@ -420,7 +429,7 @@ thisEntity:SetContextThink("hlamp_think", think, 0)
 -- ent_create) replaces them: the game prints "RegisterCommand replacing
 -- command already registered", which is harmless.
 
--- hlamp_ping <id>: answers "HLAMP 2 PONG id=<id> map=<map>". The desktop side
+-- hlamp_ping <id>: answers "HLAMP 3 PONG id=<id> map=<map>". The desktop side
 -- uses it to check the addon is running and answering.
 Convars:RegisterCommand("hlamp_ping", function(_, id)
     emit("PONG", { { "id", id or "" }, { "map", mapName() } })
@@ -627,5 +636,488 @@ Convars:RegisterCommand("hlamp_entdump", function()
     end
     emit("ENTDONE", { { "count", #all }, { "map", mapName() }, { "time", string.format("%.2f", Time()) } })
 end, "HLA-MP: print every entity (index, class, name, model, origin, angles, parent)", 0)
+
+---------------------------------------------------------------------------
+-- The shared world (protocol 3, HM-29). The rules are in
+-- docs/projects/P-1.md ("Replication rules"); the lines and commands are in
+-- addon/README.md.
+--
+-- hlamp_wlist host|client lists the entities HLA-MP shares (WENT lines,
+-- then WLIST). The host's addon gives each its id (its place n in the
+-- game's walk order) and is ready at once; a client's app matches the list
+-- to the host's and gives the ids (hlamp_wids, then hlamp_wready). A client
+-- also takes away the authority of shared logic, so the same logic never
+-- runs in two games: its changelevel and one-shot triggers are disabled,
+-- its autosaves, NPC makers and templates removed (the host's game runs
+-- them and the results come as state).
+--
+-- Once ready the addon reports what happens to listed entities: WGONE (gone
+-- from the game), WHP (health), WEVENT (a hooked output), and on the host
+-- WMOVE (moving props, 10 a second) and WSPAWN (a shared entity made after
+-- the map loaded). Each report is made only when the entity's state differs
+-- from the last state the host gave it (`known`), so a state replayed into
+-- this game (hlamp_wset, hlamp_wmove) is never reported back, even when its
+-- effects come frames later; `replaying` also covers what fires at once.
+
+-- Flag bits, the same numbers as hlamp_net::world::flags (a test checks).
+local WF_REMOVED = 1
+local WF_OPEN = 2
+local WF_LOCKED = 4
+local WF_FIRED = 8
+local WF_SOLVED = 16
+local WF_BROKEN = 32
+local WF_ON = 64
+
+-- Classes HLA-MP shares (by prefix): props, doors, buttons, breakables,
+-- triggers and logic, NPCs and their makers, items, puzzle entities. Only
+-- these are listed and matched (fewer entries, fewer ties).
+local SHARED = {
+    "prop_physics", "prop_door_rotating", "prop_dynamic", "prop_ragdoll",
+    "prop_animinteractable", "prop_hlvr_", "func_door", "func_button",
+    "func_physical_button", "func_physbox", "func_breakable",
+    "func_shatterglass", "func_tracktrain", "func_movelinear", "func_rotating",
+    "trigger_", "logic_", "math_", "npc_", "point_template",
+    "env_entity_maker", "item_", "info_hlvr_",
+}
+
+-- What a client's game must not run by itself (rule 4): triggers that move
+-- the story are disabled, and autosaves, makers and templates are removed.
+local CLIENT_DISABLE = {
+    trigger_changelevel = true, trigger_once = true, trigger_multiple = true,
+    trigger_autosave = true,
+}
+local CLIENT_REMOVE = {
+    logic_autosave = true, npc_maker = true, npc_template_maker = true,
+    point_template = true, env_entity_maker = true,
+}
+
+-- Moving props the host reports with WMOVE, and how far one must move
+-- (units, degrees) to be reported again.
+local MOVING = { "prop_physics", "func_physbox", "item_" }
+local MOVE_STEP = 0.5
+local TURN_STEP = 1.0
+local POLL = 0.1        -- seconds between looks at the listed entities
+local SCAN = 1.0        -- seconds between looks for new entities (host)
+local MOVES_PER_LINE = 8
+local SPAWN_N = 1000000 -- `n` of spawned entities starts here
+
+local function has(flags, bit)
+    return math.floor((flags or 0) / bit) % 2 == 1
+end
+
+local function prefixed(class, list)
+    for _, p in ipairs(list) do
+        if string.sub(class, 1, #p) == p then
+            return true
+        end
+    end
+    return false
+end
+
+local function listable(e)
+    local ok, class = pcall(function() return e:GetClassname() end)
+    if not ok or class == nil or not prefixed(class, SHARED) then
+        return false
+    end
+    local okN, name = pcall(function() return e:GetName() end)
+    if okN and name ~= nil and string.sub(name, 1, 5) == "hlamp" then
+        return false -- our own avatars and scripts
+    end
+    return true
+end
+
+local function freshWorld(role)
+    return {
+        role = role, ready = false,
+        byN = {},       -- n -> entity (listed, or spawned and waiting for an id)
+        byId = {},      -- id -> entity
+        idOf = {},      -- entity -> id
+        classOf = {},   -- id -> class
+        known = {},     -- id -> {flags, hp}: the last state the host gave
+        hp = {},        -- id -> last health seen
+        pos = {},       -- id -> last transform reported or placed
+        gone = {},      -- id -> true once reported or replayed gone
+        stripped = {},  -- id or entity -> true: removed by rule 4, never reported
+        seen = {},      -- entity -> true: already listed or reported as spawned
+        hooks = 0,
+        nextPoll = 0, nextScan = 0, nextN = SPAWN_N,
+        replaying = false,
+    }
+end
+
+S.world = S.world or freshWorld(nil)
+
+local function W()
+    return S.world
+end
+
+local function health(e)
+    local ok, v = pcall(function() return e:GetHealth() end)
+    if ok then
+        return v
+    end
+    return nil
+end
+
+local function moved(a, b)
+    if a == nil or b == nil then
+        return true
+    end
+    for k = 1, 3 do
+        if math.abs(a[k] - b[k]) > MOVE_STEP then
+            return true
+        end
+    end
+    for k = 4, 6 do
+        if math.abs(wrap(a[k] - b[k])) > TURN_STEP then
+            return true
+        end
+    end
+    return false
+end
+
+local function fire(e, input, param)
+    pcall(DoEntFireByInstanceHandle, e, input, param or "", 0, nil, nil)
+end
+
+-- Gives entity e the id; its present health and place are the baseline.
+local function assign(w, e, id)
+    w.byId[id] = e
+    w.idOf[e] = id
+    w.seen[e] = true
+    w.classOf[id] = e:GetClassname()
+    w.hp[id] = health(e)
+    w.pos[id] = transformOf(e)
+end
+
+local function ready(w)
+    w.ready = true
+    local count = 0
+    for _ in pairs(w.byId) do
+        count = count + 1
+    end
+    emit("WREADY", { { "ids", count }, { "role", w.role } })
+end
+
+-- hlamp_wlist host|client: lists the shared entities. Answers one WENT line
+-- each, then WLIST count=<n> map=<map> role=<role> (and on the host WREADY).
+Convars:RegisterCommand("hlamp_wlist", function(_, role)
+    role = (role == "host") and "host" or "client"
+    S.world = freshWorld(role)
+    local w = S.world
+    local n = 0
+    local count = 0
+    local e = Entities:First()
+    while e ~= nil do
+        n = n + 1
+        w.seen[e] = true
+        if listable(e) then
+            count = count + 1
+            w.byN[n] = e
+            local name = e:GetName()
+            local p = e:GetAbsOrigin()
+            local id = "-"
+            if role == "host" then
+                id = n
+                assign(w, e, n)
+            end
+            emit("WENT", {
+                { "n", n },
+                { "id", id },
+                { "i", e:GetEntityIndex() },
+                { "class", e:GetClassname() },
+                { "name", (name ~= nil and name ~= "") and name or "-", 128 },
+                { "pos", string.format("%.2f,%.2f,%.2f", p.x, p.y, p.z) },
+            })
+        end
+        e = Entities:Next(e)
+    end
+    emit("WLIST", { { "count", count }, { "map", mapName() }, { "role", role } })
+    if role == "host" then
+        ready(w)
+        return
+    end
+    -- Rule 4: this game doesn't run shared logic by itself.
+    local stripped = 0
+    for _, ent in pairs(w.byN) do
+        local class = ent:GetClassname()
+        if CLIENT_DISABLE[class] then
+            fire(ent, "Disable")
+            stripped = stripped + 1
+        elseif CLIENT_REMOVE[class] then
+            w.stripped[ent] = true
+            UTIL_Remove(ent)
+            stripped = stripped + 1
+        end
+    end
+    emit("WSTRIP", { { "count", stripped } })
+end, "HLA-MP: list the shared entities (host or client)", 0)
+
+-- hlamp_wids n_id,n_id,...: gives a client's listed entities the host's ids.
+-- (Not n:id: the console splits arguments at ":".)
+Convars:RegisterCommand("hlamp_wids", function(_, pairsText)
+    local w = W()
+    for n, id in string.gmatch(pairsText or "", "(%d+)_(%d+)") do
+        local e = w.byN[tonumber(n)]
+        id = tonumber(id)
+        if w.stripped[e] then
+            w.stripped[id] = true
+        elseif valid(e) then
+            assign(w, e, id)
+        end
+    end
+end, "HLA-MP: give listed entities the host's ids", 0)
+
+-- hlamp_wready: a client's ids are all given; reports start. Answers WREADY.
+Convars:RegisterCommand("hlamp_wready", function()
+    ready(W())
+end, "HLA-MP: start reporting the shared entities", 0)
+
+-- hlamp_wid <n> <id>: the host's app gives a spawned entity its id.
+Convars:RegisterCommand("hlamp_wid", function(_, n, id)
+    local w = W()
+    local e = w.byN[tonumber(n)]
+    id = tonumber(id)
+    if valid(e) and id ~= nil then
+        assign(w, e, id)
+        w.byN[tonumber(n)] = nil
+    end
+end, "HLA-MP: give a spawned entity its id", 0)
+
+-- hlamp_wset <id> <flags> <hp|->: the host's state for an entity, replayed
+-- here. It becomes the entity's known state, so it is not reported back.
+Convars:RegisterCommand("hlamp_wset", function(_, idText, flagsText, hpText)
+    local w = W()
+    local id = tonumber(idText)
+    local flags = tonumber(flagsText) or 0
+    local hp = tonumber(hpText)
+    if id == nil then
+        return
+    end
+    local old = w.known[id] or { flags = 0 }
+    w.known[id] = { flags = flags, hp = hp }
+    local e = w.byId[id]
+    if not valid(e) then
+        return
+    end
+    w.replaying = true
+    local ok, err = pcall(function()
+        if has(flags, WF_REMOVED) and not has(old.flags, WF_REMOVED) then
+            w.gone[id] = true
+            w.byId[id] = nil
+            UTIL_Remove(e)
+            return
+        end
+        if has(flags, WF_BROKEN) and not has(old.flags, WF_BROKEN) then
+            fire(e, "Break")
+        end
+        if has(flags, WF_OPEN) ~= has(old.flags, WF_OPEN) then
+            fire(e, has(flags, WF_OPEN) and "Open" or "Close")
+        end
+        if has(flags, WF_LOCKED) ~= has(old.flags, WF_LOCKED) then
+            fire(e, has(flags, WF_LOCKED) and "Lock" or "Unlock")
+        end
+        if hp ~= nil and health(e) ~= hp then
+            e:SetHealth(hp)
+            w.hp[id] = hp
+        end
+    end)
+    w.replaying = false
+    if not ok then
+        emit("ERROR", { { "where", "wset" }, { "what", err } })
+    end
+end, "HLA-MP: replay the host's state of an entity", 0)
+
+-- hlamp_wmove <id> <x y z pitch yaw roll>: places an entity where the host
+-- has it.
+Convars:RegisterCommand("hlamp_wmove", function(_, idText, x, y, z, p, yw, r)
+    local w = W()
+    local e = w.byId[tonumber(idText)]
+    local t = { tonumber(x), tonumber(y), tonumber(z), tonumber(p), tonumber(yw), tonumber(r) }
+    if not valid(e) or t[6] == nil then
+        return
+    end
+    w.replaying = true
+    pcall(function()
+        e:SetAbsOrigin(Vector(t[1], t[2], t[3]))
+        e:SetAngles(t[4], t[5], t[6])
+    end)
+    w.replaying = false
+    w.pos[tonumber(idText)] = t
+end, "HLA-MP: place an entity where the host has it", 0)
+
+-- hlamp_wspawn <id> <class> <model|-> <x y z pitch yaw roll> <name|->: makes
+-- an entity the host's game made. Answers WSPAWNED id=<id> ok=<0|1>.
+Convars:RegisterCommand("hlamp_wspawn", function(_, idText, class, model, x, y, z, p, yw, r, name)
+    local w = W()
+    local id = tonumber(idText)
+    if id == nil or class == nil then
+        return
+    end
+    local kv = {
+        origin = string.format("%s %s %s", x or 0, y or 0, z or 0),
+        angles = string.format("%s %s %s", p or 0, yw or 0, r or 0),
+    }
+    if model ~= nil and model ~= "-" then
+        kv.model = model
+    end
+    if name ~= nil and name ~= "-" then
+        kv.targetname = name
+    end
+    w.replaying = true
+    local ok, e = pcall(SpawnEntityFromTableSynchronous, class, kv)
+    w.replaying = false
+    if ok and valid(e) then
+        assign(w, e, id)
+        w.known[id] = { flags = 0 }
+    end
+    emit("WSPAWNED", { { "id", id }, { "ok", (ok and valid(e)) and 1 or 0 } })
+end, "HLA-MP: make an entity the host's game made", 0)
+
+-- hlamp_wdo <id> remove | fire <output> | damage <n>: the host applies a
+-- client's request in its own game. Not a replay: what changes is reported
+-- as usual, and goes to everyone.
+Convars:RegisterCommand("hlamp_wdo", function(_, idText, what, arg)
+    local w = W()
+    local e = w.byId[tonumber(idText)]
+    if not valid(e) then
+        return
+    end
+    local ok, err = pcall(function()
+        if what == "remove" then
+            UTIL_Remove(e)
+        elseif what == "fire" and arg ~= nil then
+            e:FireOutput(arg, Entities:GetLocalPlayer(), e, nil, 0)
+        elseif what == "damage" then
+            local n = tonumber(arg) or 0
+            local hp = health(e)
+            if hp ~= nil then
+                e:SetHealth(hp - n)
+            end
+        end
+    end)
+    if not ok then
+        emit("ERROR", { { "where", "wdo" }, { "what", err } })
+    end
+end, "HLA-MP: apply a player's request to an entity", 0)
+
+-- hlamp_whook <id> <output>: reports the entity's output as WEVENT (the
+-- door, button and puzzle tickets hook what they share).
+Convars:RegisterCommand("hlamp_whook", function(_, idText, out)
+    local w = W()
+    local id = tonumber(idText)
+    local e = w.byId[id]
+    if not valid(e) or out == nil then
+        return
+    end
+    w.hooks = w.hooks + 1
+    local fname = "HLAMP_W" .. w.hooks
+    local scope = e:GetOrCreatePrivateScriptScope()
+    scope[fname] = function()
+        if not S.world.replaying then
+            emit("WEVENT", { { "id", id }, { "out", out } })
+        end
+    end
+    local ok, err = pcall(function() e:RedirectOutput(out, fname, e) end)
+    if not ok then
+        emit("ERROR", { { "where", "whook" }, { "what", err } })
+    end
+end, "HLA-MP: report an entity's output", 0)
+
+-- hlamp_winfo <id>: answers WINFO id=<id> valid=<0|1> known=<flags>
+-- hp=<n|-> class=<class>, for checks.
+Convars:RegisterCommand("hlamp_winfo", function(_, idText)
+    local w = W()
+    local id = tonumber(idText) or -1
+    local e = w.byId[id]
+    local k = w.known[id] or { flags = 0 }
+    emit("WINFO", {
+        { "id", id },
+        { "valid", valid(e) and 1 or 0 },
+        { "known", k.flags },
+        { "hp", valid(e) and (health(e) or "-") or "-" },
+        { "class", w.classOf[id] or "-" },
+    })
+end, "HLA-MP: print what the addon knows of an entity", 0)
+
+-- One look at the listed entities: gone, health, and on the host motion.
+local function pollWorld(w)
+    local moves = {}
+    for id, e in pairs(w.byId) do
+        local k = w.known[id] or { flags = 0 }
+        if not valid(e) then
+            w.byId[id] = nil
+            if not w.gone[id] and not w.stripped[id]
+                and not has(k.flags, WF_REMOVED) and not has(k.flags, WF_BROKEN) then
+                w.gone[id] = true
+                w.known[id] = { flags = k.flags + WF_REMOVED, hp = k.hp }
+                emit("WGONE", { { "id", id } })
+            end
+        else
+            local hp = health(e)
+            if hp ~= w.hp[id] then
+                w.hp[id] = hp
+                if hp ~= nil and hp ~= k.hp then
+                    emit("WHP", { { "id", id }, { "hp", hp } })
+                end
+            end
+            if w.role == "host" and prefixed(w.classOf[id] or "", MOVING) then
+                local t = transformOf(e)
+                if moved(t, w.pos[id]) then
+                    w.pos[id] = t
+                    table.insert(moves, id .. ":" .. fmt(t))
+                end
+            end
+        end
+    end
+    for i = 1, #moves, MOVES_PER_LINE do
+        local part = {}
+        for j = i, math.min(i + MOVES_PER_LINE - 1, #moves) do
+            table.insert(part, moves[j])
+        end
+        emit("WMOVE", { { "list", table.concat(part, "|"), 4000 } })
+    end
+end
+
+-- The host looks for shared entities made after the map loaded.
+local function scanWorld(w)
+    local e = Entities:First()
+    while e ~= nil do
+        if not w.seen[e] then
+            w.seen[e] = true
+            if listable(e) then
+                w.nextN = w.nextN + 1
+                w.byN[w.nextN] = e
+                local name = e:GetName()
+                local model = e:GetModelName()
+                emit("WSPAWN", {
+                    { "n", w.nextN },
+                    { "i", e:GetEntityIndex() },
+                    { "class", e:GetClassname() },
+                    { "name", (name ~= nil and name ~= "") and name or "-", 128 },
+                    { "model", (model ~= nil and model ~= "") and model or "-", 160 },
+                    { "at", fmt(transformOf(e)) },
+                })
+            end
+        end
+        e = Entities:Next(e)
+    end
+end
+
+local function worldThink(now)
+    local w = S.world
+    if w == nil or not w.ready then
+        return
+    end
+    if now >= w.nextPoll then
+        w.nextPoll = now + POLL
+        pollWorld(w)
+    end
+    if w.role == "host" and now >= w.nextScan then
+        w.nextScan = now + SCAN
+        scanWorld(w)
+    end
+end
+S.worldThink = worldThink
 
 emit("HELLO", { { "version", HLAMP_VERSION }, { "map", mapName() } })

@@ -24,6 +24,11 @@
 //! 6. the bots leave (each game draws 1 other again), then the client leaves
 //!    (the host game draws none).
 //!
+//! With [`Options::world`] (HM-29), after step 3 both games must have listed
+//! and matched the map's shared entities; then an entity is removed in the
+//! host's game and must be removed in the client's, with nothing coming back
+//! to the host (no request, no second change).
+//!
 //! The game takes one console client at a time and the app is it, so the
 //! check reads each game through its app ([`App::tap_console`]).
 
@@ -32,11 +37,12 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use hlamp_app::{App, ConsoleStats, ConsoleTap, GameState};
+use hlamp_app::{App, ConsoleStats, ConsoleTap, GameState, WorldStats};
 use hlamp_check::check::{self, Failure, AVATAR_FAIL_ON};
 use hlamp_check::protocol::{self, Avatar, LocalPose};
 use hlamp_net::local::{LocalClient, LocalHost};
-use hlamp_net::{Conditions, Transport};
+use hlamp_net::world::flags;
+use hlamp_net::{Conditions, Transport, World};
 
 use crate::bot::Bot;
 use crate::scenario::{best_match, FOLLOW_TOLERANCE, FOLLOW_WINDOW};
@@ -82,6 +88,8 @@ pub struct Options {
     /// Network conditions for the bots' end of each connection (the apps'
     /// ends are set where their transports are made): `--net bad`.
     pub net: Conditions,
+    /// Also check the shared world (`--world`).
+    pub world: bool,
 }
 
 impl Default for Options {
@@ -96,6 +104,7 @@ impl Default for Options {
             join_after: Duration::from_secs(2),
             setpos: "sv_cheats 1;setpos".into(),
             net: Conditions::none(),
+            world: false,
         }
     }
 }
@@ -116,6 +125,8 @@ pub struct Report {
     pub worst_bot: f32,
     /// Lines from the games saying they dropped commands (fails the check).
     pub dropped: u64,
+    /// What the world step saw (with [`Options::world`]).
+    pub world: Option<String>,
 }
 
 impl Report {
@@ -133,6 +144,9 @@ impl Report {
                 self.worst_bot
             ));
         }
+        if let Some(w) = &self.world {
+            s.push_str(&format!("; {w}"));
+        }
         s.push_str(&format!("; {} commands dropped", self.dropped));
         s
     }
@@ -148,6 +162,8 @@ pub trait Side {
     fn stats(&self) -> ConsoleStats;
     fn tap_console(&mut self, tap: ConsoleTap);
     fn shutdown(&mut self);
+    fn world_stats(&self) -> WorldStats;
+    fn world(&self) -> &World;
 }
 
 impl<T: Transport> Side for App<T> {
@@ -174,6 +190,12 @@ impl<T: Transport> Side for App<T> {
     }
     fn shutdown(&mut self) {
         App::shutdown(self)
+    }
+    fn world_stats(&self) -> WorldStats {
+        App::world_stats(self).clone()
+    }
+    fn world(&self) -> &World {
+        App::world(self)
     }
 }
 
@@ -256,6 +278,10 @@ impl Rig<'_> {
                     }
                     continue;
                 };
+                if t.is("ERROR") {
+                    // A Lua error the addon caught: still a failure.
+                    return Err(fail(step, format!("the {} said: {}", p.label, line.trim())));
+                }
                 if t.is("POSE") {
                     let lp = LocalPose::from_tagged(&t).map_err(|e| fail(step, e))?;
                     let moved = p.pose.map_or(true, |old| {
@@ -424,6 +450,191 @@ impl Rig<'_> {
                 ));
             }
         }
+    }
+
+    /// Sends `hlamp_winfo <id>` to game `i` and reads its answer:
+    /// (valid, known flags).
+    fn winfo(
+        &mut self,
+        i: usize,
+        id: u32,
+        step: &'static str,
+        timeout: Duration,
+    ) -> Result<(bool, u16), Failure> {
+        self.players[i].inbox.clear();
+        self.players[i]
+            .app
+            .command(&hlamp_check::world::info_command(id));
+        let until = Instant::now() + timeout;
+        loop {
+            self.once(step)?;
+            for line in std::mem::take(&mut self.players[i].inbox) {
+                let Some(t) = protocol::parse(&line) else {
+                    continue;
+                };
+                if t.is("ERROR") {
+                    return Err(fail(
+                        step,
+                        format!("the {} said: {}", self.players[i].label, line.trim()),
+                    ));
+                }
+                if t.is("WINFO") && t.get("id") == Some(&id.to_string()) {
+                    let valid = t.get("valid") == Some("1");
+                    let known = t.get("known").and_then(|k| k.parse().ok()).unwrap_or(0);
+                    return Ok((valid, known));
+                }
+            }
+            if Instant::now() >= until {
+                return Err(fail(
+                    step,
+                    format!(
+                        "no answer to hlamp_winfo from the {}",
+                        self.players[i].label
+                    ),
+                ));
+            }
+        }
+    }
+
+    /// The world step: both games list and match the shared entities; an
+    /// entity removed in the host's game goes from the client's, and nothing
+    /// comes back.
+    fn check_world(&mut self, opts: &Options) -> Result<String, Failure> {
+        let step = "world";
+        self.until(
+            step,
+            opts.reply,
+            &|r| {
+                format!(
+                    "the world is not ready in both games: host {:?}, client {:?}",
+                    r.players[0].app.world_stats(),
+                    r.players[1].app.world_stats()
+                )
+            },
+            &|r| {
+                r.players.iter().all(|p| p.app.world_stats().ready)
+                    && r.players[1].app.world().is_listed()
+            },
+        )?;
+        let listed = self.players[0].app.world().list().len();
+        let m = self.players[1]
+            .app
+            .world_stats()
+            .matched
+            .ok_or_else(|| fail(step, "the client never matched its entities"))?;
+        if listed == 0 || m.matched == 0 {
+            return Err(fail(
+                step,
+                format!("nothing to share: {listed} listed, {} matched", m.matched),
+            ));
+        }
+        self.say(&format!(
+            "both games share the world: the host listed {listed}, the client matched {} ({} of its own and {} of the host's left over, {} ties)",
+            m.matched, m.client_left, m.host_left, m.ties
+        ));
+
+        // A prop both games have, best with a name only it has, so the host
+        // game can remove it the way a map does (`ent_fire <name> kill`).
+        let list = self.players[0].app.world().list().to_vec();
+        let unique =
+            |name: &str| !name.is_empty() && list.iter().filter(|l| l.name == name).count() == 1;
+        let mut picks: Vec<&hlamp_net::Listed> = list
+            .iter()
+            .filter(|l| l.class.starts_with("prop_physics"))
+            .collect();
+        picks.sort_by_key(|l| (!unique(&l.name), l.id));
+        picks.extend(
+            list.iter()
+                .filter(|l| l.class.starts_with("prop_") && !l.class.starts_with("prop_physics")),
+        );
+        let mut target = None;
+        for l in picks.into_iter().take(12) {
+            let (host_has, _) = self.winfo(0, l.id, step, opts.reply)?;
+            let (client_has, _) = self.winfo(1, l.id, step, opts.reply)?;
+            if host_has && client_has {
+                target = Some(l.clone());
+                break;
+            }
+        }
+        let target = target.ok_or_else(|| fail(step, "no prop that both games have"))?;
+        let before = (
+            self.players[1].app.world_stats(),
+            self.players[0].app.world_stats(),
+        );
+        let how = if unique(&target.name) {
+            self.players[0]
+                .app
+                .command(&format!("ent_fire {} kill", target.name));
+            format!("ent_fire {} kill", target.name)
+        } else {
+            // No name to fire at: the addon removes it in the host's game.
+            self.players[0].app.command(&hlamp_check::world::do_command(
+                target.id,
+                &hlamp_net::Action::Remove,
+            ));
+            "hlamp_wdo remove".to_string()
+        };
+        let id = target.id;
+        self.say(&format!(
+            "removing {} {} (id {id}) in the host game with {how}",
+            target.class,
+            if target.name.is_empty() {
+                "-"
+            } else {
+                &target.name
+            }
+        ));
+        self.until(
+            step,
+            opts.reply,
+            &|_| format!("the host's world never marked entity {id} removed"),
+            &|r| {
+                r.players[0]
+                    .app
+                    .world()
+                    .get(id)
+                    .is_some_and(|e| e.state.has(flags::REMOVED))
+            },
+        )?;
+        let until = Instant::now() + opts.reply;
+        loop {
+            let (has, known) = self.winfo(1, id, step, opts.reply)?;
+            if !has && known & flags::REMOVED != 0 {
+                break;
+            }
+            if Instant::now() >= until {
+                return Err(fail(step, format!("the client game still has entity {id}")));
+            }
+            self.run(step, Duration::from_millis(200))?;
+        }
+        // Give anything coming back time to arrive.
+        self.run(step, Duration::from_secs(2))?;
+        let after = (
+            self.players[1].app.world_stats(),
+            self.players[0].app.world_stats(),
+        );
+        let ver = self.players[0].app.world().get(id).map_or(0, |e| e.ver);
+        if after.0.requests != before.0.requests || after.1.applied != before.1.applied {
+            return Err(fail(
+                step,
+                format!(
+                    "something came back: the client sent {} request(s), the host applied {}",
+                    after.0.requests - before.0.requests,
+                    after.1.applied - before.1.applied
+                ),
+            ));
+        }
+        if ver != 1 {
+            return Err(fail(
+                step,
+                format!("entity {id} changed {ver} times in the host's world, not once"),
+            ));
+        }
+        let echoes = after.0.echoes - before.0.echoes;
+        Ok(format!(
+            "world: {listed} listed, {} matched; entity {id} removed in the host game was removed in the client game, nothing came back ({echoes} echo(es) stopped by the client app)",
+            m.matched
+        ))
     }
 
     /// Dumps both games; each must draw exactly the other players, the
@@ -691,6 +902,13 @@ pub fn run<'a>(
     rig.say(&format!(
         "each game draws the other player where it stands (within {worst_player:.2} units)"
     ));
+    let world = if opts.world {
+        let w = rig.check_world(opts)?;
+        rig.say(&w);
+        Some(w)
+    } else {
+        None
+    };
 
     // 4. Both players move; each game's avatar of the other follows.
     let mut shortest = f32::INFINITY;
@@ -776,5 +994,6 @@ pub fn run<'a>(
         bots: opts.bots,
         worst_bot,
         dropped,
+        world,
     })
 }

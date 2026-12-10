@@ -1,0 +1,431 @@
+//! The addon's world lines and commands (console protocol 3, HM-29).
+//!
+//! The addon lists the shared entities of a map once it loaded
+//! (`hlamp_wlist host|client`: one `WENT` line each, then `WLIST`), reports
+//! what happens to them (`WGONE`, `WHP`, `WEVENT`, on the host also `WMOVE`
+//! and `WSPAWN`), and takes world commands by id. See `addon/README.md`.
+//!
+//! On the host the addon gives each listed entity its id (its place in the
+//! game's walk order) and is ready at once. On a client the app matches the
+//! list to the host's and gives the ids with `hlamp_wids`, then
+//! `hlamp_wready`; the addon answers `WREADY`.
+
+use hlamp_net::matching::Local;
+use hlamp_net::world::{flags, QTransform};
+use hlamp_net::{Action, Transform};
+
+use crate::protocol::{parse_transform, Tagged};
+
+/// Longest single console command the game runs (510 characters; see
+/// `docs/research/hla-modding.md`), with room to spare.
+pub const MAX_COMMAND: usize = 480;
+
+/// A listed entity, from `WENT n=<n> id=<id|-> i=<index> class=<c>
+/// name=<name|-> pos=<x,y,z>`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Went {
+    pub n: u32,
+    /// Given by the host's addon; `None` on a client until the app gives it.
+    pub id: Option<u32>,
+    pub index: i32,
+    pub class: String,
+    pub name: String,
+    pub pos: [f32; 3],
+}
+
+fn field<'a>(t: &'a Tagged, key: &str) -> Result<&'a str, String> {
+    t.get(key)
+        .ok_or_else(|| format!("{} line has no {key}", t.tag))
+}
+
+fn num<T: std::str::FromStr>(t: &Tagged, key: &str) -> Result<T, String> {
+    let v = field(t, key)?;
+    v.parse()
+        .map_err(|_| format!("{} {key}: {v:?} is not a number", t.tag))
+}
+
+fn name_field(t: &Tagged) -> Result<String, String> {
+    let n = field(t, "name")?;
+    Ok(if n == "-" {
+        String::new()
+    } else {
+        n.to_string()
+    })
+}
+
+fn point(text: &str) -> Result<[f32; 3], String> {
+    let v: Vec<f32> = text
+        .split(',')
+        .map(|n| {
+            n.parse::<f32>()
+                .map_err(|_| format!("{n:?} is not a number"))
+        })
+        .collect::<Result<_, _>>()?;
+    if v.len() != 3 || v.iter().any(|x| !x.is_finite()) {
+        return Err(format!("{text:?} is not three numbers"));
+    }
+    Ok([v[0], v[1], v[2]])
+}
+
+impl Went {
+    pub fn from_tagged(t: &Tagged) -> Result<Went, String> {
+        let id = match field(t, "id")? {
+            "-" => None,
+            v => Some(v.parse().map_err(|_| format!("WENT id: {v:?}"))?),
+        };
+        Ok(Went {
+            n: num(t, "n")?,
+            id,
+            index: num(t, "i")?,
+            class: field(t, "class")?.to_string(),
+            name: name_field(t)?,
+            pos: point(field(t, "pos")?).map_err(|e| format!("WENT pos: {e}"))?,
+        })
+    }
+
+    pub fn local(&self) -> Local {
+        Local {
+            n: self.n,
+            class: self.class.clone(),
+            name: self.name.clone(),
+            pos: self.pos,
+        }
+    }
+}
+
+/// What the addon reports about a listed entity.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Report {
+    /// `WGONE id=<id>`: it is gone from this game.
+    Gone(u32),
+    /// `WHP id=<id> hp=<n>`: its health changed.
+    Health(u32, i32),
+    /// `WEVENT id=<id> out=<output>`: it fired an output a player caused
+    /// (pressed, used, touched, solved).
+    Event(u32, String),
+    /// `WMOVE list=<id>:<x,y,z,p,y,r>|...`: where moving entities are (the
+    /// host only).
+    Move(Vec<(u32, Transform)>),
+    /// `WSPAWN n=<n> i=<index> class=<c> name=<name|-> model=<m|-> at=<t>`:
+    /// the host's game made a shared entity after the map loaded.
+    Spawn {
+        n: u32,
+        class: String,
+        name: String,
+        model: String,
+        at: Transform,
+    },
+}
+
+impl Report {
+    /// Reads a world report line; `Ok(None)` for any other tag.
+    pub fn from_tagged(t: &Tagged) -> Result<Option<Report>, String> {
+        Ok(Some(match t.tag.as_str() {
+            "WGONE" => Report::Gone(num(t, "id")?),
+            "WHP" => Report::Health(num(t, "id")?, num(t, "hp")?),
+            "WEVENT" => Report::Event(num(t, "id")?, field(t, "out")?.to_string()),
+            "WMOVE" => {
+                let mut list = Vec::new();
+                for part in field(t, "list")?.split('|').filter(|p| !p.is_empty()) {
+                    let (id, tr) = part
+                        .split_once(':')
+                        .ok_or_else(|| format!("WMOVE part {part:?} has no ':'"))?;
+                    let id: u32 = id.parse().map_err(|_| format!("WMOVE id {id:?}"))?;
+                    let tr = parse_transform(tr)?.ok_or("WMOVE transform is none")?;
+                    list.push((id, tr));
+                }
+                Report::Move(list)
+            }
+            "WSPAWN" => {
+                let model = field(t, "model")?;
+                Report::Spawn {
+                    n: num(t, "n")?,
+                    class: field(t, "class")?.to_string(),
+                    name: name_field(t)?,
+                    model: if model == "-" {
+                        String::new()
+                    } else {
+                        model.to_string()
+                    },
+                    at: parse_transform(field(t, "at")?)?.ok_or("WSPAWN at is none")?,
+                }
+            }
+            _ => return Ok(None),
+        }))
+    }
+}
+
+/// `hlamp_wlist host|client`: list the shared entities (and on a client,
+/// take away the authority of shared logic).
+pub fn list_command(host: bool) -> String {
+    format!("hlamp_wlist {}", if host { "host" } else { "client" })
+}
+
+/// `hlamp_wids n_id,n_id,...` commands giving a client's entities the
+/// host's ids, each under the game's length limit, then `hlamp_wready`.
+/// (Not `n:id`: the game's console splits arguments at `:`.)
+pub fn ids_commands(ids: &[(u32, u32)]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::from("hlamp_wids ");
+    let empty = cur.len();
+    for (n, id) in ids {
+        let pair = format!("{n}_{id}");
+        if cur.len() + pair.len() + 1 > MAX_COMMAND {
+            out.push(std::mem::replace(&mut cur, String::from("hlamp_wids ")));
+        }
+        if cur.len() > empty {
+            cur.push(',');
+        }
+        cur.push_str(&pair);
+    }
+    if cur.len() > empty {
+        out.push(cur);
+    }
+    out.push("hlamp_wready".to_string());
+    out
+}
+
+fn health_arg(hp: Option<i32>) -> String {
+    hp.map_or("-".to_string(), |h| h.to_string())
+}
+
+/// `hlamp_wset <id> <flags> <hp|->`: the host's state for an entity, applied
+/// in a client's game as a replay (the addon records it and doesn't report
+/// it back).
+pub fn set_command(id: u32, flags: u16, health: Option<i32>) -> String {
+    format!("hlamp_wset {id} {flags} {}", health_arg(health))
+}
+
+/// A number with no more digits than it needs (fixed-point values are
+/// exact: 1/32 steps have at most five decimals).
+fn exact(v: f32) -> String {
+    let s = format!("{v:.5}");
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    if s == "-0" {
+        "0".to_string()
+    } else {
+        s.to_string()
+    }
+}
+
+fn transform_args(t: &QTransform) -> String {
+    let f = t.to_transform();
+    format!(
+        "{} {} {} {} {} {}",
+        exact(f.pos[0]),
+        exact(f.pos[1]),
+        exact(f.pos[2]),
+        exact(f.ang[0]),
+        exact(f.ang[1]),
+        exact(f.ang[2])
+    )
+}
+
+/// `hlamp_wmove <id> <x y z pitch yaw roll>`: one command per entity (all
+/// joined with `;` into one packet by the caller).
+pub fn move_commands(list: &[(u32, QTransform)]) -> Vec<String> {
+    list.iter()
+        .map(|(id, t)| format!("hlamp_wmove {id} {}", transform_args(t)))
+        .collect()
+}
+
+fn word(s: &str) -> String {
+    if s.is_empty() {
+        "-".to_string()
+    } else {
+        s.chars()
+            .map(|c| {
+                if c.is_whitespace() || c == ';' || c == '"' {
+                    '_'
+                } else {
+                    c
+                }
+            })
+            .collect()
+    }
+}
+
+/// `hlamp_wspawn <id> <class> <model|-> <x y z pitch yaw roll> <name|->`:
+/// make an entity the host's game made.
+pub fn spawn_command(id: u32, class: &str, model: &str, at: &QTransform, name: &str) -> String {
+    format!(
+        "hlamp_wspawn {id} {} {} {} {}",
+        word(class),
+        word(model),
+        transform_args(at),
+        word(name)
+    )
+}
+
+/// `hlamp_wid <n> <id>`: the host's addon gives a spawned entity its id.
+pub fn spawned_id_command(n: u32, id: u32) -> String {
+    format!("hlamp_wid {n} {id}")
+}
+
+/// `hlamp_wdo <id> remove | fire <output> | damage <n>`: the host's app
+/// applies a client's request to its own game. Not a replay: the result is
+/// reported like any change, and goes to everyone.
+pub fn do_command(id: u32, action: &Action) -> String {
+    match action {
+        Action::Remove => format!("hlamp_wdo {id} remove"),
+        Action::Event(out) => format!("hlamp_wdo {id} fire {}", word(out)),
+        Action::Damage(n) => format!("hlamp_wdo {id} damage {n}"),
+    }
+}
+
+/// `hlamp_winfo <id>`: the addon answers `WINFO id=<id> valid=<0|1>
+/// known=<flags> hp=<n|->`, for checks.
+pub fn info_command(id: u32) -> String {
+    format!("hlamp_winfo {id}")
+}
+
+/// What a player's output means for the entity's shared state: the flags it
+/// sets and clears. Outputs not named here change no flag (they still go to
+/// the host as a request on a client).
+pub fn output_flags(out: &str) -> (u16, u16) {
+    match out {
+        "OnOpen" | "OnFullyOpen" => (flags::OPEN, 0),
+        "OnClose" | "OnFullyClosed" => (0, flags::OPEN),
+        "OnLockedUse" => (flags::LOCKED, 0),
+        "OnPressed" | "OnIn" => (flags::ON, 0),
+        "OnOut" => (0, flags::ON),
+        "OnBreak" => (flags::BROKEN, 0),
+        "OnHackSuccess" | "OnCompleted" | "OnPowerOn" | "OnSolved" => (flags::SOLVED, 0),
+        "OnTrigger" | "OnStartTouch" | "OnUser1" => (flags::FIRED, 0),
+        _ => (0, 0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protocol::parse;
+
+    #[test]
+    fn reads_went_lines() {
+        let t =
+            parse("HLAMP 3 WENT n=12 id=12 i=301 class=prop_physics name=- pos=1.50,-2.00,64.00")
+                .unwrap();
+        let w = Went::from_tagged(&t).unwrap();
+        assert_eq!(w.n, 12);
+        assert_eq!(w.id, Some(12));
+        assert_eq!(w.index, 301);
+        assert_eq!(w.name, "");
+        assert_eq!(w.pos, [1.5, -2.0, 64.0]);
+        let t = parse("HLAMP 3 WENT n=3 id=- i=4 class=c name=door pos=0,0,0").unwrap();
+        assert_eq!(Went::from_tagged(&t).unwrap().id, None);
+        let bad = parse("HLAMP 3 WENT n=3 id=- i=4 class=c name=door pos=0,0").unwrap();
+        assert!(Went::from_tagged(&bad).is_err());
+    }
+
+    #[test]
+    fn reads_reports() {
+        let r = |l: &str| Report::from_tagged(&parse(l).unwrap()).unwrap();
+        assert_eq!(r("HLAMP 3 WGONE id=4"), Some(Report::Gone(4)));
+        assert_eq!(r("HLAMP 3 WHP id=4 hp=-3"), Some(Report::Health(4, -3)));
+        assert_eq!(
+            r("HLAMP 3 WEVENT id=9 out=OnPressed"),
+            Some(Report::Event(9, "OnPressed".into()))
+        );
+        match r("HLAMP 3 WMOVE list=1:1.00,2.00,3.00,0.00,90.00,0.00|2:0,0,0,0,0,0").unwrap() {
+            Report::Move(l) => {
+                assert_eq!(l.len(), 2);
+                assert_eq!(l[0].0, 1);
+                assert_eq!(l[0].1.ang[1], 90.0);
+            }
+            other => panic!("{other:?}"),
+        }
+        match r("HLAMP 3 WSPAWN n=990 i=991 class=npc_headcrab name=- model=- at=1,2,3,0,0,0")
+            .unwrap()
+        {
+            Report::Spawn { n, name, model, .. } => {
+                assert_eq!((n, name.as_str(), model.as_str()), (990, "", ""));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(r("HLAMP 3 PONG id=1"), None);
+        assert!(Report::from_tagged(&parse("HLAMP 3 WHP id=x hp=1").unwrap()).is_err());
+    }
+
+    #[test]
+    fn ids_commands_fit_the_console_and_end_with_ready() {
+        let ids: Vec<(u32, u32)> = (0..1400).map(|n| (n, 100_000 + n)).collect();
+        let cmds = ids_commands(&ids);
+        assert_eq!(cmds.last().unwrap(), "hlamp_wready");
+        let mut back = Vec::new();
+        for c in &cmds[..cmds.len() - 1] {
+            assert!(c.len() <= MAX_COMMAND, "{} characters", c.len());
+            assert_eq!(c.split_whitespace().count(), 2, "one argument");
+            for pair in c["hlamp_wids ".len()..].split(',') {
+                let (n, id) = pair.split_once('_').unwrap();
+                back.push((n.parse().unwrap(), id.parse().unwrap()));
+            }
+        }
+        assert_eq!(back, ids);
+        assert_eq!(ids_commands(&[]), vec!["hlamp_wready".to_string()]);
+    }
+
+    #[test]
+    fn transforms_go_to_the_game_exactly() {
+        let q = QTransform {
+            pos: [1, -33, 0],
+            ang: [-1, 18000, 4550],
+        };
+        let c = move_commands(&[(7, q)]);
+        assert_eq!(
+            c,
+            vec!["hlamp_wmove 7 0.03125 -1.03125 0 -0.01 180 45.5".to_string()]
+        );
+        // What the game is told quantises back to the same numbers.
+        let words: Vec<f32> = c[0]
+            .split_whitespace()
+            .skip(2)
+            .map(|w| w.parse().unwrap())
+            .collect();
+        let t = Transform {
+            pos: [words[0], words[1], words[2]],
+            ang: [words[3], words[4], words[5]],
+        };
+        assert_eq!(QTransform::from_transform(&t), q);
+    }
+
+    #[test]
+    fn commands_are_single_words_where_needed() {
+        assert_eq!(set_command(3, 5, None), "hlamp_wset 3 5 -");
+        assert_eq!(set_command(3, 0, Some(-2)), "hlamp_wset 3 0 -2");
+        assert_eq!(do_command(3, &Action::Remove), "hlamp_wdo 3 remove");
+        assert_eq!(
+            do_command(3, &Action::Event("On Pressed;quit".into())),
+            "hlamp_wdo 3 fire On_Pressed_quit"
+        );
+        assert_eq!(
+            spawn_command(9, "npc_headcrab", "", &QTransform::default(), "a b"),
+            "hlamp_wspawn 9 npc_headcrab - 0 0 0 0 0 0 a_b"
+        );
+    }
+
+    /// The addon's flag numbers are the session's.
+    #[test]
+    fn flag_numbers_match_lua() {
+        let lua = std::fs::read_to_string(
+            crate::repo_addon_dir().join("scripts/vscripts/hlamp_main.lua"),
+        )
+        .unwrap();
+        for (name, v) in [
+            ("REMOVED", flags::REMOVED),
+            ("OPEN", flags::OPEN),
+            ("LOCKED", flags::LOCKED),
+            ("FIRED", flags::FIRED),
+            ("SOLVED", flags::SOLVED),
+            ("BROKEN", flags::BROKEN),
+            ("ON", flags::ON),
+        ] {
+            let want = format!("WF_{name} = {v}\n");
+            assert!(
+                lua.contains(&want),
+                "hlamp_main.lua should say `{}`",
+                want.trim()
+            );
+        }
+    }
+}

@@ -204,7 +204,12 @@ impl<T: Transport> Bot<T> {
                         self.anchor = Some(pose.head.pos);
                     }
                 }
-                ClientEvent::Map(_) => {}
+                // Bots have no game: the world messages are not for them.
+                ClientEvent::Map(_)
+                | ClientEvent::WorldListed
+                | ClientEvent::State { .. }
+                | ClientEvent::Motion(_)
+                | ClientEvent::Checkpoint(_) => {}
                 ClientEvent::Refused(reason) => {
                     log.push(format!("{} was turned away: {reason}", self.name));
                     self.ended = Some(format!("refused: {reason}"));

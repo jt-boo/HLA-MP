@@ -7,7 +7,7 @@
 //! HLAMP <protocol> <TAG> key=value key=value ...
 //! ```
 //!
-//! for example `HLAMP 2 PONG id=42 map=a1_intro_world`. Values never contain
+//! for example `HLAMP 3 PONG id=42 map=a1_intro_world`. Values never contain
 //! spaces or `=` (the addon replaces them with `_`). See `addon/README.md`.
 //!
 //! Poses go both ways: the addon prints the local player's as `POSE` lines
@@ -17,8 +17,9 @@
 use hlamp_net::{Pose, Transform};
 
 /// The protocol version this side speaks. The addon's `HLAMP_PROTOCOL` must
-/// match. 2 added poses and avatars (HM-15).
-pub const PROTOCOL: u32 = 2;
+/// match. 2 added poses and avatars (HM-15); 3 the world lines and
+/// commands (HM-29, [`crate::world`]).
+pub const PROTOCOL: u32 = 3;
 
 /// Slots the addon draws: 0 to `MAX_SLOT`.
 pub const MAX_SLOT: u8 = 15;
@@ -257,12 +258,12 @@ mod tests {
 
     #[test]
     fn parses_hello_and_pong() {
-        let t = parse("HLAMP 2 HELLO version=0.1.0 map=a1_intro_world").unwrap();
+        let t = parse("HLAMP 3 HELLO version=0.1.0 map=a1_intro_world").unwrap();
         assert!(t.is("HELLO"));
         assert_eq!(t.get("version"), Some("0.1.0"));
         assert_eq!(t.get("map"), Some("a1_intro_world"));
 
-        let t = parse("HLAMP 2 PONG id=42 map=a1_intro_world").unwrap();
+        let t = parse("HLAMP 3 PONG id=42 map=a1_intro_world").unwrap();
         assert!(t.is("PONG"));
         assert_eq!(t.get("id"), Some("42"));
         assert_eq!(t.get("missing"), None);
@@ -270,7 +271,7 @@ mod tests {
 
     #[test]
     fn keeps_field_order_and_tolerates_trailing_space() {
-        let t = parse("HLAMP 2 X b=2 a=1  ").unwrap();
+        let t = parse("HLAMP 3 X b=2 a=1  ").unwrap();
         assert_eq!(
             t.fields,
             vec![("b".into(), "2".into()), ("a".into(), "1".into())]
@@ -279,7 +280,7 @@ mod tests {
 
     #[test]
     fn a_line_with_no_fields_is_fine() {
-        let t = parse("HLAMP 2 BYE").unwrap();
+        let t = parse("HLAMP 3 BYE").unwrap();
         assert!(t.is("BYE"));
         assert!(t.fields.is_empty());
     }
@@ -313,7 +314,7 @@ mod tests {
 
     #[test]
     fn empty_value_is_allowed() {
-        let t = parse("HLAMP 2 PONG id= map=m").unwrap();
+        let t = parse("HLAMP 3 PONG id= map=m").unwrap();
         assert_eq!(t.get("id"), Some(""));
     }
 
@@ -323,7 +324,7 @@ mod tests {
 
     #[test]
     fn reads_a_pose_line_without_vr() {
-        let line = "HLAMP 2 POSE seq=7 vr=0 head=-12.50,300.00,64.06,10.00,-90.00,0.00 left=none right=none";
+        let line = "HLAMP 3 POSE seq=7 vr=0 head=-12.50,300.00,64.06,10.00,-90.00,0.00 left=none right=none";
         let p = LocalPose::from_tagged(&parse(line).unwrap()).unwrap();
         assert!(!p.vr);
         assert_eq!(p.pose.seq, 7);
@@ -335,7 +336,7 @@ mod tests {
     #[test]
     fn reads_a_pose_line_with_hands() {
         let line =
-            "HLAMP 2 POSE seq=1 vr=1 head=1,2,3,4,5,6 left=7,8,9,10,11,12 right=0,0,0,0,180,0";
+            "HLAMP 3 POSE seq=1 vr=1 head=1,2,3,4,5,6 left=7,8,9,10,11,12 right=0,0,0,0,180,0";
         let p = LocalPose::from_tagged(&parse(line).unwrap()).unwrap();
         assert!(p.vr);
         assert_eq!(p.pose.left, Some(t([7.0, 8.0, 9.0], [10.0, 11.0, 12.0])));
@@ -345,15 +346,15 @@ mod tests {
     #[test]
     fn refuses_broken_pose_lines() {
         for line in [
-            "HLAMP 2 POSE seq=1 vr=0 head=none left=none right=none",
-            "HLAMP 2 POSE seq=1 vr=0 head=1,2,3,4,5 left=none right=none",
-            "HLAMP 2 POSE seq=1 vr=0 head=1,2,3,4,5,x left=none right=none",
-            "HLAMP 2 POSE seq=1 vr=0 head=1,2,3,4,5,nan left=none right=none",
-            "HLAMP 2 POSE seq=1 vr=2 head=1,2,3,4,5,6 left=none right=none",
-            "HLAMP 2 POSE seq=x vr=0 head=1,2,3,4,5,6 left=none right=none",
-            "HLAMP 2 POSE vr=0 head=1,2,3,4,5,6 left=none right=none",
-            "HLAMP 2 POSE seq=1 vr=0 head=1,2,3,4,5,6 right=none",
-            "HLAMP 2 PONG id=1 map=x",
+            "HLAMP 3 POSE seq=1 vr=0 head=none left=none right=none",
+            "HLAMP 3 POSE seq=1 vr=0 head=1,2,3,4,5 left=none right=none",
+            "HLAMP 3 POSE seq=1 vr=0 head=1,2,3,4,5,x left=none right=none",
+            "HLAMP 3 POSE seq=1 vr=0 head=1,2,3,4,5,nan left=none right=none",
+            "HLAMP 3 POSE seq=1 vr=2 head=1,2,3,4,5,6 left=none right=none",
+            "HLAMP 3 POSE seq=x vr=0 head=1,2,3,4,5,6 left=none right=none",
+            "HLAMP 3 POSE vr=0 head=1,2,3,4,5,6 left=none right=none",
+            "HLAMP 3 POSE seq=1 vr=0 head=1,2,3,4,5,6 right=none",
+            "HLAMP 3 PONG id=1 map=x",
         ] {
             assert!(
                 LocalPose::from_tagged(&parse(line).unwrap()).is_err(),
@@ -364,7 +365,7 @@ mod tests {
 
     #[test]
     fn reads_avatar_lines() {
-        let line = "HLAMP 2 AVATAR slot=3 name=bot_3 ok=1 head=1.00,2.00,3.00,0.00,45.00,0.00 left=none right=4,5,6,0,0,0";
+        let line = "HLAMP 3 AVATAR slot=3 name=bot_3 ok=1 head=1.00,2.00,3.00,0.00,45.00,0.00 left=none right=4,5,6,0,0,0";
         let a = Avatar::from_tagged(&parse(line).unwrap()).unwrap();
         assert_eq!(a.slot, 3);
         assert_eq!(a.name, "bot_3");
@@ -373,12 +374,12 @@ mod tests {
         assert_eq!(a.left, None);
         assert_eq!(a.right, Some(t([4.0, 5.0, 6.0], [0.0; 3])));
 
-        let fresh = "HLAMP 2 AVATAR slot=0 name=x ok=0 head=none left=none right=none";
+        let fresh = "HLAMP 3 AVATAR slot=0 name=x ok=0 head=none left=none right=none";
         let a = Avatar::from_tagged(&parse(fresh).unwrap()).unwrap();
         assert!(!a.ok);
         assert_eq!(a.head, None);
         assert!(Avatar::from_tagged(
-            &parse("HLAMP 2 AVATAR slot=x name=a ok=1 head=none left=none right=none").unwrap()
+            &parse("HLAMP 3 AVATAR slot=x name=a ok=1 head=none left=none right=none").unwrap()
         )
         .is_err());
     }

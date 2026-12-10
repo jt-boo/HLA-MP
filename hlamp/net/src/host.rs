@@ -14,12 +14,24 @@
 //! **Pings.** About once a second ([`PING_EVERY`]) the host sends each
 //! client a `Ping`, times its `Pong`, and sends everyone the list of round
 //! trips (`Pings`), so every player's window can show everyone's ping.
+//!
+//! **The world (protocol 3).** The host keeps the one [`World`]: the map
+//! generation, its load-time entity list and every entity's versioned state.
+//! Its own game's changes go in through [`Host::set_state`] and friends, and
+//! each change goes to everyone once (reliable); motion goes unreliable in
+//! batches. Clients only send requests ([`HostEvent::Request`]), which the
+//! host's app applies to its own game; the result comes back through
+//! `set_state` like any other change. A newcomer gets the map, the list and
+//! every state right after its welcome.
 
 use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
 
-use crate::msg::{clip_name, hello_protocol, Message, Pose, MAX_PLAYERS, PROTOCOL};
+use crate::msg::{
+    clip_name, hello_protocol, Message, Pose, LIST_PART, MAX_MOTION, MAX_PLAYERS, PROTOCOL,
+};
 use crate::transport::{PeerId, Reliability, Transport, TransportEvent};
+use crate::world::{Action, EntState, Listed, MatchReport, QTransform, Spawn, World};
 
 /// How often the host times each client's round trip.
 pub const PING_EVERY: Duration = Duration::from_secs(1);
@@ -43,6 +55,18 @@ pub enum HostEvent {
     Refused {
         peer: PeerId,
         reason: String,
+    },
+    /// A client asks for something to be done to an entity (this map
+    /// generation only; requests for another are dropped).
+    Request {
+        slot: u8,
+        id: u32,
+        action: Action,
+    },
+    /// A client matched its entities to the host's list.
+    Match {
+        slot: u8,
+        report: MatchReport,
     },
 }
 
@@ -71,6 +95,10 @@ pub struct Host<T: Transport> {
     ping_sent: HashMap<PeerId, (u32, Instant)>,
     ping_id: u32,
     next_ping: Instant,
+    world: World,
+    tick: u32,
+    /// Requests dropped because they were for another map generation.
+    stale_requests: u64,
 }
 
 /// Whether `new` comes after `old`, allowing for wrap-around.
@@ -99,6 +127,13 @@ impl<T: Transport> Host<T> {
             ping_sent: HashMap::new(),
             ping_id: 0,
             next_ping: Instant::now(),
+            world: {
+                let mut w = World::new();
+                w.new_gen(map);
+                w
+            },
+            tick: 0,
+            stale_requests: 0,
         }
     }
 
@@ -108,6 +143,179 @@ impl<T: Transport> Host<T> {
 
     pub fn map(&self) -> &str {
         &self.map
+    }
+
+    /// The shared world as the host owns it.
+    pub fn world(&self) -> &World {
+        &self.world
+    }
+
+    /// Requests dropped so far because they named another map generation.
+    pub fn stale_requests(&self) -> u64 {
+        self.stale_requests
+    }
+
+    /// The host's game loaded a map (a new one, a level change or a reload
+    /// of the same one): a new map generation starts and everyone is told.
+    /// Its entity list follows with [`Host::set_list`].
+    pub fn new_map(&mut self, map: &str) -> u32 {
+        self.map = map.to_string();
+        let gen = self.world.new_gen(map);
+        self.broadcast(
+            None,
+            &Message::Map {
+                gen,
+                name: self.map.clone(),
+            },
+            Reliability::Reliable,
+        );
+        gen
+    }
+
+    /// The host game's load-time list of shared entities for this map
+    /// generation (ids as the host's addon gave them). Sent to everyone.
+    pub fn set_list(&mut self, list: Vec<Listed>) {
+        self.world.set_list(list);
+        for m in self.list_messages() {
+            self.broadcast(None, &m, Reliability::Reliable);
+        }
+    }
+
+    fn list_messages(&self) -> Vec<Message> {
+        let list = self.world.list();
+        let chunks: Vec<&[Listed]> = list.chunks(LIST_PART).collect();
+        let parts = chunks.len().max(1) as u16;
+        if chunks.is_empty() {
+            return vec![Message::WorldList {
+                gen: self.world.gen(),
+                part: 0,
+                parts,
+                ents: Vec::new(),
+            }];
+        }
+        chunks
+            .into_iter()
+            .enumerate()
+            .map(|(i, c)| Message::WorldList {
+                gen: self.world.gen(),
+                part: i as u16,
+                parts,
+                ents: c.to_vec(),
+            })
+            .collect()
+    }
+
+    /// An entity's state in the host's game. When it differs from what the
+    /// world has, its version goes up and everyone gets the whole state
+    /// once. Returns the new version, or `None` when nothing changed.
+    pub fn set_state(&mut self, id: u32, state: EntState) -> Option<u32> {
+        let ver = self.world.set(id, state)?;
+        let state = self.world.state_of(id);
+        self.broadcast(
+            None,
+            &Message::WorldState {
+                gen: self.world.gen(),
+                id,
+                ver,
+                state,
+            },
+            Reliability::Reliable,
+        );
+        Some(ver)
+    }
+
+    /// The host's game made an entity after the map loaded: it gets the
+    /// next id, and everyone is told how to make it. Returns the id.
+    pub fn spawn(&mut self, state: EntState, spawn: Spawn) -> u32 {
+        let (id, ver) = self.world.spawn(state, spawn);
+        let state = self.world.state_of(id);
+        self.broadcast(
+            None,
+            &Message::WorldState {
+                gen: self.world.gen(),
+                id,
+                ver,
+                state,
+            },
+            Reliability::Reliable,
+        );
+        id
+    }
+
+    /// Where moving entities are now in the host's game: one host tick,
+    /// sent unreliable in batches (newest wins on every client).
+    pub fn send_motion(&mut self, list: &[(u32, QTransform)]) {
+        if list.is_empty() {
+            return;
+        }
+        self.tick = self.tick.wrapping_add(1);
+        for (id, at) in list {
+            self.world.set_motion(*id, self.tick, *at);
+        }
+        for chunk in list.chunks(MAX_MOTION) {
+            let m = Message::Motion {
+                gen: self.world.gen(),
+                tick: self.tick,
+                list: chunk.to_vec(),
+            };
+            self.broadcast(None, &m, Reliability::Unreliable);
+        }
+    }
+
+    /// The host reached a checkpoint: everyone is told (reliable).
+    pub fn set_checkpoint(&mut self, name: &str, at: QTransform) {
+        self.world.set_checkpoint(name, at);
+        if let Some(cp) = self.world.checkpoint().cloned() {
+            self.broadcast(
+                None,
+                &Message::Checkpoint {
+                    gen: self.world.gen(),
+                    cp,
+                },
+                Reliability::Reliable,
+            );
+        }
+    }
+
+    /// Everything a newcomer needs to know about the world, in order: the
+    /// list, every state, the checkpoint and the newest motion.
+    fn world_messages(&self) -> Vec<Message> {
+        let gen = self.world.gen();
+        let mut out = Vec::new();
+        if self.world.is_listed() {
+            out.extend(self.list_messages());
+        }
+        for (id, e) in self.world.entries() {
+            out.push(Message::WorldState {
+                gen,
+                id: *id,
+                ver: e.ver,
+                state: e.state.clone(),
+            });
+        }
+        if let Some(cp) = self.world.checkpoint() {
+            out.push(Message::Checkpoint {
+                gen,
+                cp: cp.clone(),
+            });
+        }
+        let motion: Vec<(u32, (u32, QTransform))> = self
+            .world
+            .motion()
+            .iter()
+            .map(|(id, m)| (*id, *m))
+            .collect();
+        for chunk in motion.chunks(MAX_MOTION) {
+            // Each entity's own tick is kept: send them one tick at a time.
+            let mut by_tick: BTreeMap<u32, Vec<(u32, QTransform)>> = BTreeMap::new();
+            for (id, (tick, at)) in chunk {
+                by_tick.entry(*tick).or_default().push((*id, *at));
+            }
+            for (tick, list) in by_tick {
+                out.push(Message::Motion { gen, tick, list });
+            }
+        }
+        out
     }
 
     /// Everyone in the session, the host included: (slot, name, latest pose).
@@ -152,16 +360,10 @@ impl<T: Transport> Host<T> {
         );
     }
 
-    /// The host's game changed map: tell everyone.
+    /// The host's game changed map: tell everyone. The same as
+    /// [`Host::new_map`] (a new map generation).
     pub fn set_map(&mut self, map: &str) {
-        self.map = map.to_string();
-        self.broadcast(
-            None,
-            &Message::Map {
-                name: self.map.clone(),
-            },
-            Reliability::Reliable,
-        );
+        self.new_map(map);
     }
 
     /// Handles what the transport has: waits up to `timeout` for the first
@@ -269,6 +471,18 @@ impl<T: Transport> Host<T> {
                 });
             }
             Ok(Message::Bye) => self.leave(peer, out),
+            Ok(Message::Request { gen, id, action }) => {
+                if gen == self.world.gen() {
+                    out.push(HostEvent::Request { slot, id, action });
+                } else {
+                    self.stale_requests += 1;
+                }
+            }
+            Ok(Message::Match { gen, report }) => {
+                if gen == self.world.gen() {
+                    out.push(HostEvent::Match { slot, report });
+                }
+            }
             Ok(Message::Pong { id }) => {
                 if let Some((want, sent)) = self.ping_sent.get(&peer).copied() {
                     if want == id {
@@ -279,7 +493,7 @@ impl<T: Transport> Host<T> {
                 }
             }
             // Anything else from an accepted client is ignored: clients only
-            // send poses and bye.
+            // send poses, requests, match summaries, pongs and bye.
             Ok(_) | Err(_) => {}
         }
     }
@@ -352,9 +566,13 @@ impl<T: Transport> Host<T> {
         let welcome = Message::Welcome {
             slot,
             map: self.map.clone(),
+            gen: self.world.gen(),
             players: others,
         };
         self.send(peer, &welcome, Reliability::Reliable);
+        for m in self.world_messages() {
+            self.send(peer, &m, Reliability::Reliable);
+        }
         for (s, pose) in poses {
             self.send(
                 peer,

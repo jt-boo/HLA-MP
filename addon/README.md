@@ -38,7 +38,7 @@ new copy answers.
 Once started it prints a `POSE` line 30 times a second (the player's head and
 hands) and waits for commands to draw other players.
 
-## Tagged lines (protocol 2)
+## Tagged lines (protocol 3)
 
 Every line meant for the desktop app looks like
 
@@ -46,8 +46,9 @@ Every line meant for the desktop app looks like
 HLAMP <protocol> <TAG> key=value key=value ...
 ```
 
-- `<protocol>` is `HLAMP_PROTOCOL` in `hlamp_main.lua`, now `2` (1 had only
-  HELLO and PONG; 2 added poses and avatars, HM-15). The Rust side
+- `<protocol>` is `HLAMP_PROTOCOL` in `hlamp_main.lua`, now `3` (1 had only
+  HELLO and PONG; 2 added poses and avatars, HM-15; 3 the shared world,
+  HM-29: the `W...` lines and commands below). The Rust side
   (`hlamp/check/src/protocol.rs`, `PROTOCOL`) must match; a `cargo test`
   checks that they do. Change both together when the format changes.
 - `<TAG>` is upper case.
@@ -59,19 +60,30 @@ HLAMP <protocol> <TAG> key=value key=value ...
 
 | Line | When |
 | --- | --- |
-| `HLAMP 2 HELLO version=<addon version> map=<map>` | The script has started. `version` is `HLAMP_VERSION`, which matches `addonversion` in `addoninfo.txt` (a test checks this too). |
-| `HLAMP 2 PONG id=<id> map=<map>` | Answer to `hlamp_ping <id>`. |
-| `HLAMP 2 POSE seq=<n> vr=<0\|1> head=<t> left=<t> right=<t>` | The local player's head and hands, 30 times a second (see `hlamp_rate`). `seq` counts up from 1. In VR: the headset (`GetHMDAvatar`) and each hand's glove (`GetVRHand(0)` left, `GetVRHand(1)` right). Without VR: `vr=0`, the head is the eyes (`EyePosition`, `EyeAngles`) and both hands are `none`. A VR part that is missing is `none`; the script never stops on one. |
-| `HLAMP 2 RATE rate=<n>` | Answer to `hlamp_rate`. |
-| `HLAMP 2 SLOT slot=<n> state=added name=<name>` | Answer to `hlamp_add`. `state=broken` if a prop could not be made. |
-| `HLAMP 2 SLOT slot=<n> state=removed\|missing` | Answer to `hlamp_remove` (`missing`: that slot had no avatar). |
-| `HLAMP 2 SLOT slot=<text> state=bad` | A slot that isn't a whole number from 0 to 15. |
-| `HLAMP 2 AVATAR slot=<n> name=<name> ok=<0\|1> head=<t> left=<t> right=<t>` | One per avatar from `hlamp_dump`, in slot order: where its props are drawn now (`none` before its first pose, and for a hand it has no pose for). `ok=0` if a prop is gone. |
-| `HLAMP 2 DUMP count=<n>` | Ends `hlamp_dump`'s answer. |
-| `HLAMP 2 ENT i=<index> n=<walk> class=<class> name=<name> model=<model> origin=<x,y,z> angles=<p,y,r> parent=<index> sg=<spawn group>` | One per entity from `hlamp_entdump`, in entity index order. `n` is the entity's place in the game's own walk (`Entities:First`/`Next`, the order entities were made), `-` stands for no name, model or parent. Names are cut at 128 characters, models at 160. |
-| `HLAMP 2 ENTDONE count=<n> map=<map> time=<game time>` | Ends `hlamp_entdump`'s answer. |
-| `HLAMP 2 POSE_BAD at=<i> args=<n>` | A `hlamp_pose` command didn't parse; the rest of it was skipped. |
-| `HLAMP 2 ERROR where=<smooth\|pose> what=<message>` | A Lua error inside the think, caught so the script keeps running. |
+| `HLAMP 3 HELLO version=<addon version> map=<map>` | The script has started. `version` is `HLAMP_VERSION`, which matches `addonversion` in `addoninfo.txt` (a test checks this too). |
+| `HLAMP 3 PONG id=<id> map=<map>` | Answer to `hlamp_ping <id>`. |
+| `HLAMP 3 POSE seq=<n> vr=<0\|1> head=<t> left=<t> right=<t>` | The local player's head and hands, 30 times a second (see `hlamp_rate`). `seq` counts up from 1. In VR: the headset (`GetHMDAvatar`) and each hand's glove (`GetVRHand(0)` left, `GetVRHand(1)` right). Without VR: `vr=0`, the head is the eyes (`EyePosition`, `EyeAngles`) and both hands are `none`. A VR part that is missing is `none`; the script never stops on one. |
+| `HLAMP 3 RATE rate=<n>` | Answer to `hlamp_rate`. |
+| `HLAMP 3 SLOT slot=<n> state=added name=<name>` | Answer to `hlamp_add`. `state=broken` if a prop could not be made. |
+| `HLAMP 3 SLOT slot=<n> state=removed\|missing` | Answer to `hlamp_remove` (`missing`: that slot had no avatar). |
+| `HLAMP 3 SLOT slot=<text> state=bad` | A slot that isn't a whole number from 0 to 15. |
+| `HLAMP 3 AVATAR slot=<n> name=<name> ok=<0\|1> head=<t> left=<t> right=<t>` | One per avatar from `hlamp_dump`, in slot order: where its props are drawn now (`none` before its first pose, and for a hand it has no pose for). `ok=0` if a prop is gone. |
+| `HLAMP 3 DUMP count=<n>` | Ends `hlamp_dump`'s answer. |
+| `HLAMP 3 ENT i=<index> n=<walk> class=<class> name=<name> model=<model> origin=<x,y,z> angles=<p,y,r> parent=<index> sg=<spawn group>` | One per entity from `hlamp_entdump`, in entity index order. `n` is the entity's place in the game's own walk (`Entities:First`/`Next`, the order entities were made), `-` stands for no name, model or parent. Names are cut at 128 characters, models at 160. |
+| `HLAMP 3 ENTDONE count=<n> map=<map> time=<game time>` | Ends `hlamp_entdump`'s answer. |
+| `HLAMP 3 POSE_BAD at=<i> args=<n>` | A `hlamp_pose` command didn't parse; the rest of it was skipped. |
+| `HLAMP 3 ERROR where=<smooth\|pose\|world\|wset\|wdo\|whook> what=<message>` | A Lua error inside the think or a world command, caught so the script keeps running. |
+| `HLAMP 3 WENT n=<walk> id=<id\|-> i=<index> class=<class> name=<name\|-> pos=<x,y,z>` | One per shared entity from `hlamp_wlist`, in the game's walk order (`n` is the place in it). On the host `id` is the entity's id (its `n`); on a client `-` until the app gives the host's ids. |
+| `HLAMP 3 WLIST count=<n> map=<map> role=<host\|client>` | Ends `hlamp_wlist`'s answer. |
+| `HLAMP 3 WSTRIP count=<n>` | A client's game took away the authority of this many shared logic entities (see "The shared world"). |
+| `HLAMP 3 WREADY ids=<n> role=<role>` | The addon has its ids and reports from now on (at once on the host; after `hlamp_wready` on a client). |
+| `HLAMP 3 WGONE id=<id>` | A shared entity is gone from this game (killed, broken apart, picked up for good), and the host never said so. |
+| `HLAMP 3 WHP id=<id> hp=<n>` | A shared entity's health changed to something the host never said. |
+| `HLAMP 3 WEVENT id=<id> out=<output>` | A hooked output fired (`hlamp_whook`), not during a replay. |
+| `HLAMP 3 WMOVE list=<id>:<t>\|<id>:<t>...` | Host only, 10 times a second: moving props (`prop_physics`, `func_physbox`, `item_`) that moved more than 0.5 units or 1 degree, up to 8 a line. |
+| `HLAMP 3 WSPAWN n=<n> i=<index> class=<class> name=<name\|-> model=<model\|-> at=<t>` | Host only, looked for once a second: a shared entity made after the map loaded. The app answers `hlamp_wid <n> <id>`. |
+| `HLAMP 3 WSPAWNED id=<id> ok=<0\|1>` | Answer to `hlamp_wspawn`. |
+| `HLAMP 3 WINFO id=<id> valid=<0\|1> known=<flags> hp=<n\|-> class=<class>` | Answer to `hlamp_winfo`. For checks. |
 
 ## Console commands
 
@@ -83,6 +95,16 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_remove <slot>` | Removes a slot's avatar. Prints `SLOT`. |
 | `hlamp_pose <slot> <head> <left> <right> [<slot> ...]` | Sets the newest pose of one or more slots; prints nothing when all is well. `<head>` is six numbers (`x y z pitch yaw roll`), each hand six numbers or `-` for no hand (a player without VR; that glove is parked out of sight). A full slot is 19 arguments, so one command takes up to 3 slots (the console keeps only 510 characters and 62 arguments of one command, `docs/research/hla-modding.md`). For more players, send several `hlamp_pose` commands joined with `;` in one console packet (`protocol::pose_commands` in Rust builds them). Slots with no avatar are ignored. |
 | `hlamp_dump` | Prints an `AVATAR` line per avatar, then `DUMP`. For checks. |
+| `hlamp_wlist host\|client` | Lists the shared entities (`WENT` lines, then `WLIST`) and starts the world over for this map. The host's addon gives each its id and is ready (`WREADY`); a client's takes away the authority of shared logic (`WSTRIP`) and waits for its ids. |
+| `hlamp_wids <n>_<id>,<n>_<id>,...` | A client's ids, from the app's matching. Not `n:id`: the console splits arguments at `:`. At most about 480 characters a command; the app sends several. |
+| `hlamp_wready` | A client's ids are all given: report from now on. Prints `WREADY`. |
+| `hlamp_wid <n> <id>` | The host's app gives an entity reported by `WSPAWN` its id. |
+| `hlamp_wset <id> <flags> <hp\|->` | The host's state of an entity, replayed in a client's game: removed, broken (`Break`), open (`Open`/`Close`), locked (`Lock`/`Unlock`), health (`SetHealth`). It becomes the entity's known state, so its effects are never reported back. |
+| `hlamp_wmove <id> <x y z pitch yaw roll>` | Places an entity where the host has it (`SetAbsOrigin`, `SetAngles`). |
+| `hlamp_wspawn <id> <class> <model\|-> <x y z pitch yaw roll> <name\|->` | Makes an entity the host's game made (`SpawnEntityFromTableSynchronous`) and gives it the id. Prints `WSPAWNED`. |
+| `hlamp_wdo <id> remove\|fire <output>\|damage <n>` | On the host: applies a client's request in the host's own game. Not a replay, so what changes is reported and goes to everyone. |
+| `hlamp_whook <id> <output>` | Reports the entity's output as `WEVENT` (`RedirectOutput`). The door, button and puzzle tickets hook what they share. |
+| `hlamp_winfo <id>` | Prints `WINFO`. For checks. |
 | `hlamp_entdump` | A developer command: prints an `ENT` line for every entity in the map, then `ENTDONE`. Used by the `entdump` research tool (`cargo run -p hlamp-check --example entdump`) and `tools/entcompare.py` to find entity ids every game agrees on (`docs/research/chapter.md`). A map has 1,000 to 1,400 entities, so the answer is long. |
 
 **Smoothing.** Every frame (90 a second) each avatar part moves part of the
@@ -105,6 +127,35 @@ second (HM-22).
 `HLAMP`) and only the newest copy's think runs, so poses aren't printed
 twice. After a map change the old props are gone; their slots are forgotten
 and must be added again.
+
+## The shared world (HM-29)
+
+The rules are in `docs/projects/P-1.md` ("Replication rules"); this is the
+addon's part of them.
+
+- **Ids.** After each map load the app sends `hlamp_wlist`. Only classes
+  HLA-MP shares are listed (props, doors, buttons, breakables, triggers,
+  logic, NPCs and makers, items, puzzle entities; `SHARED` in the script),
+  never our own `hlamp*` entities. The host's ids are its walk order; a
+  client's app matches its list to the host's (class and name, nearest place
+  within 16 units, then walk order; `hlamp_net::matching`) and gives the ids
+  with `hlamp_wids`.
+- **Clients don't run shared logic** (rule 4). A client's `hlamp_wlist`
+  disables its `trigger_changelevel`, `trigger_once`, `trigger_multiple` and
+  `trigger_autosave`, and removes its `logic_autosave`, `npc_maker`,
+  `npc_template_maker`, `point_template` and `env_entity_maker` (after they
+  are listed, so the ids still match, and never reported as gone). The
+  host's game runs them, and what they do comes as state.
+- **Reports only what differs from the host's state** (rule 5). Each listed
+  entity has a known state: the last one the host gave (`hlamp_wset`), or
+  what the addon last reported. A change is reported only when it differs, so
+  a replayed removal or health is never reported back, even when it takes
+  effect frames later. A `replaying` flag also covers outputs that fire at
+  once during a replay. The app checks again against the host's state
+  before it sends a request.
+- **Flags** in `hlamp_wset` and `WINFO` are the session's
+  (`hlamp_net::world::flags`, `WF_*` in the script; a test keeps them equal):
+  1 removed, 2 open, 4 locked, 8 fired, 16 solved, 32 broken, 64 on.
 
 ## The measuring script (`hlamp_bench.lua`)
 

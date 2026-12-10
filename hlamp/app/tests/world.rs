@@ -1,0 +1,430 @@
+//! The shared world end to end on fake games (HM-29): a host app and a
+//! client app, each on a fake game console that plays the addon's world
+//! part, over the local transport with a bad network (HM-39).
+//!
+//! The client's fake addon is "leaky": unlike the real one, it reports a
+//! removal even when the removal was the host's state replayed into it. So
+//! these tests show that the app's own guard (rule 5: report only what
+//! differs from the host's state) stops echoes by itself.
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use fake_console::FakeConsole;
+use hlamp_app::{App, Config, WorldStats};
+use hlamp_net::local::{LocalClient, LocalHost};
+use hlamp_net::{Conditions, Transport};
+
+const MAP: &str = "a2_quarantine_entrance";
+const WAIT: Duration = Duration::from_secs(20);
+const REMOVED: u16 = 1;
+
+#[derive(Clone, Debug, PartialEq)]
+struct Ent {
+    class: String,
+    name: String,
+    pos: [f32; 3],
+    alive: bool,
+    hp: i32,
+    moved_to: Option<String>,
+}
+
+#[derive(Default)]
+struct FakeWorld {
+    map: Option<String>,
+    running: bool,
+    host: bool,
+    ready: bool,
+    /// n (walk order) -> entity.
+    ents: BTreeMap<u32, Ent>,
+    /// id -> n.
+    ids: BTreeMap<u32, u32>,
+    /// What the host last gave, by id: (flags, hp).
+    known: BTreeMap<u32, (u16, Option<i32>)>,
+}
+
+impl FakeWorld {
+    fn n_of(&self, id: u32) -> Option<u32> {
+        self.ids.get(&id).copied()
+    }
+}
+
+struct FakeGame {
+    fake: FakeConsole,
+    state: Arc<Mutex<FakeWorld>>,
+}
+
+fn line(s: &str) -> String {
+    format!("HLAMP 3 {s}")
+}
+
+impl FakeGame {
+    /// A game at the main menu whose maps hold `ents` (walk order = key).
+    fn start(ents: BTreeMap<u32, Ent>) -> FakeGame {
+        let state = Arc::new(Mutex::new(FakeWorld::default()));
+        let st = state.clone();
+        let fake = FakeConsole::builder()
+            .buffered(["Player has joined the game"])
+            .respond(move |cmd| {
+                let mut s = st.lock().unwrap();
+                let words: Vec<&str> = cmd.split_whitespace().collect();
+                let arg = |i: usize| words.get(i).copied().unwrap_or("");
+                match arg(0) {
+                    "addon_enable" => Some(vec![format!("Addon '{}' enabled", arg(1))]),
+                    "addon_play" => {
+                        s.map = Some(arg(1).to_string());
+                        s.running = false;
+                        s.ents = ents.clone();
+                        s.ids.clear();
+                        s.known.clear();
+                        s.ready = false;
+                        Some(vec!["Player has joined the game".to_string()])
+                    }
+                    "ent_create" if cmd.contains("hlamp_main") => {
+                        let map = s.map.clone()?;
+                        s.running = true;
+                        Some(vec![line(&format!("HELLO version=0.3.0 map={map}"))])
+                    }
+                    "hlamp_ping" if s.running => {
+                        let map = s.map.clone().unwrap_or_default();
+                        Some(vec![line(&format!("PONG id={} map={map}", arg(1)))])
+                    }
+                    "hlamp_wlist" if s.running => {
+                        s.host = arg(1) == "host";
+                        s.ids.clear();
+                        let mut out = Vec::new();
+                        let list: Vec<(u32, Ent)> =
+                            s.ents.iter().map(|(n, e)| (*n, e.clone())).collect();
+                        for (n, e) in &list {
+                            let id = if s.host { n.to_string() } else { "-".into() };
+                            out.push(line(&format!(
+                                "WENT n={n} id={id} i={} class={} name={} pos={:.2},{:.2},{:.2}",
+                                n + 100,
+                                e.class,
+                                if e.name.is_empty() { "-" } else { &e.name },
+                                e.pos[0],
+                                e.pos[1],
+                                e.pos[2]
+                            )));
+                            if s.host {
+                                s.ids.insert(*n, *n);
+                            }
+                        }
+                        let map = s.map.clone().unwrap_or_default();
+                        out.push(line(&format!(
+                            "WLIST count={} map={map} role={}",
+                            list.len(),
+                            arg(1)
+                        )));
+                        if s.host {
+                            s.ready = true;
+                            out.push(line(&format!("WREADY ids={} role=host", list.len())));
+                        }
+                        Some(out)
+                    }
+                    "hlamp_wids" => {
+                        for pair in arg(1).split(',') {
+                            if let Some((n, id)) = pair.split_once('_') {
+                                s.ids.insert(id.parse().ok()?, n.parse().ok()?);
+                            }
+                        }
+                        Some(vec![])
+                    }
+                    "hlamp_wready" => {
+                        s.ready = true;
+                        Some(vec![line(&format!(
+                            "WREADY ids={} role=client",
+                            s.ids.len()
+                        ))])
+                    }
+                    "hlamp_wset" => {
+                        let id: u32 = arg(1).parse().ok()?;
+                        let flags: u16 = arg(2).parse().ok()?;
+                        let hp: Option<i32> = arg(3).parse().ok();
+                        s.known.insert(id, (flags, hp));
+                        let n = s.n_of(id)?;
+                        let e = s.ents.get_mut(&n)?;
+                        let mut out = vec![];
+                        if flags & REMOVED != 0 && e.alive {
+                            e.alive = false;
+                            // Leaky: reports the replayed removal anyway.
+                            out.push(line(&format!("WGONE id={id}")));
+                        }
+                        if let Some(hp) = hp {
+                            e.hp = hp;
+                        }
+                        Some(out)
+                    }
+                    "hlamp_wmove" => {
+                        let id: u32 = arg(1).parse().ok()?;
+                        let n = s.n_of(id)?;
+                        let at = words[2..].join(" ");
+                        s.ents.get_mut(&n)?.moved_to = Some(at);
+                        Some(vec![])
+                    }
+                    "hlamp_wdo" => {
+                        let id: u32 = arg(1).parse().ok()?;
+                        let n = s.n_of(id)?;
+                        let e = s.ents.get_mut(&n)?;
+                        match arg(2) {
+                            "remove" if e.alive => {
+                                e.alive = false;
+                                Some(vec![line(&format!("WGONE id={id}"))])
+                            }
+                            "damage" => {
+                                e.hp -= arg(3).parse::<i32>().ok()?;
+                                Some(vec![line(&format!("WHP id={id} hp={}", e.hp))])
+                            }
+                            _ => Some(vec![]),
+                        }
+                    }
+                    "hlamp_add" | "hlamp_remove" | "hlamp_pose" => Some(vec![]),
+                    _ => None,
+                }
+            })
+            .start()
+            .unwrap();
+        FakeGame { fake, state }
+    }
+
+    fn ready(&self) -> bool {
+        self.state.lock().unwrap().ready
+    }
+
+    /// The entity this game has for `id`.
+    fn ent(&self, id: u32) -> Option<Ent> {
+        let s = self.state.lock().unwrap();
+        s.n_of(id).and_then(|n| s.ents.get(&n).cloned())
+    }
+
+    /// The game itself changes an entity and the addon reports it.
+    fn change(&self, id: u32, f: impl FnOnce(&mut Ent) -> String) {
+        let out = {
+            let mut s = self.state.lock().unwrap();
+            let n = s.n_of(id).expect("listed");
+            f(s.ents.get_mut(&n).unwrap())
+        };
+        self.fake.print(&line(&out)).unwrap();
+    }
+
+    fn commands(&self) -> Vec<String> {
+        self.fake
+            .commands()
+            .iter()
+            .flat_map(|c| c.split(';').map(|p| p.trim().to_string()))
+            .collect()
+    }
+
+    fn count(&self, f: impl Fn(&str) -> bool) -> usize {
+        self.commands().iter().filter(|c| f(c)).count()
+    }
+}
+
+fn wait_until(what: &str, mut ok: impl FnMut() -> bool) {
+    let end = Instant::now() + WAIT;
+    while !ok() {
+        assert!(Instant::now() < end, "timed out waiting for {what}");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn config(game: &FakeGame, name: &str) -> Config {
+    let mut cfg = Config::new(game.fake.addr(), name);
+    cfg.console.retry_delay = Duration::from_millis(50);
+    cfg.probe_timeout = Duration::from_millis(400);
+    cfg.retry = Duration::from_millis(300);
+    cfg.stale = Duration::from_secs(60);
+    cfg.pose_interval = Duration::from_millis(10);
+    cfg
+}
+
+struct Running {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<String>>,
+    stats: Arc<Mutex<WorldStats>>,
+    log: Arc<Mutex<Vec<String>>>,
+}
+
+impl Running {
+    fn spawn<T: Transport + Send + 'static>(
+        make: impl FnOnce(Box<dyn FnMut(&str) + Send>) -> App<T> + Send + 'static,
+    ) -> Running {
+        let stop = Arc::new(AtomicBool::new(false));
+        let stats = Arc::new(Mutex::new(WorldStats::default()));
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let (s, st, l) = (stop.clone(), stats.clone(), log.clone());
+        let thread = thread::spawn(move || {
+            let sink = Box::new(move |line: &str| l.lock().unwrap().push(line.to_string()));
+            let mut app = make(sink);
+            while !s.load(Ordering::SeqCst) {
+                app.step(Duration::from_millis(2));
+                *st.lock().unwrap() = app.world_stats().clone();
+            }
+            app.shutdown();
+            "stopped".to_string()
+        });
+        Running {
+            stop,
+            thread: Some(thread),
+            stats,
+            log,
+        }
+    }
+
+    fn stats(&self) -> WorldStats {
+        self.stats.lock().unwrap().clone()
+    }
+
+    fn logged(&self, part: &str) -> bool {
+        self.log.lock().unwrap().iter().any(|l| l.contains(part))
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+/// The host's map: 40 entities. The client's copy of the same map: walked
+/// in another order, each a little off (things settle differently), and
+/// one extra entity only it has (a random variant).
+fn maps() -> (BTreeMap<u32, Ent>, BTreeMap<u32, Ent>) {
+    let ent = |k: u32, dx: f32| Ent {
+        class: if k % 4 == 0 {
+            "prop_door_rotating"
+        } else {
+            "prop_physics"
+        }
+        .into(),
+        name: if k % 3 == 0 {
+            format!("door_{}", k % 5)
+        } else {
+            String::new()
+        },
+        pos: [k as f32 * 40.0 + dx, 10.0, 0.0],
+        alive: true,
+        hp: 100,
+        moved_to: None,
+    };
+    let host: BTreeMap<u32, Ent> = (1..=40).map(|k| (k, ent(k, 0.0))).collect();
+    let mut client: BTreeMap<u32, Ent> = (1..=40).map(|k| (41 - k, ent(k, 1.5))).collect();
+    client.insert(
+        41,
+        Ent {
+            class: "baseanimating".into(),
+            name: "Console2".into(),
+            ..ent(41, 0.0)
+        },
+    );
+    (host, client)
+}
+
+fn start_pair(net: Conditions) -> (FakeGame, FakeGame, Running, Running) {
+    let (hm, cm) = maps();
+    let a = FakeGame::start(hm);
+    let b = FakeGame::start(cm);
+    let transport = LocalHost::bind_with("127.0.0.1:0", net.for_end(0)).unwrap();
+    let addr = transport.local_addr();
+    let mut cfg = config(&a, "alice");
+    cfg.map = Some(MAP.into());
+    let host = Running::spawn(move |log| App::host(transport, cfg, log));
+    let ct = LocalClient::connect_with(addr, net.for_end(1)).unwrap();
+    let ccfg = config(&b, "bob");
+    let client = Running::spawn(move |log| App::join(ct, ccfg, log));
+    wait_until("both worlds ready", || {
+        a.ready() && b.ready() && client.stats().ready
+    });
+    (a, b, host, client)
+}
+
+#[test]
+fn the_client_matches_the_host_s_entities() {
+    let (a, b, host, client) = start_pair(Conditions::none());
+    let m = client.stats().matched.expect("matched");
+    assert_eq!((m.matched, m.client_left, m.host_left), (40, 1, 0));
+    assert!(m.samples.iter().any(|s| s.contains("Console2")));
+    // Every id names the same entity in both games.
+    for id in 1..=40 {
+        let (ea, eb) = (a.ent(id).unwrap(), b.ent(id).unwrap());
+        assert_eq!((ea.class, ea.name), (eb.class, eb.name), "id {id}");
+        assert!((ea.pos[0] - eb.pos[0]).abs() < 2.0, "id {id}");
+    }
+    wait_until("the host logs the summary", || {
+        host.logged("slot 1 matched 40 entities; 1 of theirs and 0 of ours left over")
+    });
+}
+
+/// The m3 core in one run, over a bad network: what happens in the host's
+/// game reaches the client's once, a client's change goes through the host,
+/// nothing echoes back, and both end the same.
+#[test]
+fn host_changes_reach_the_client_and_nothing_comes_back() {
+    let (a, b, host, client) = start_pair(Conditions::bad(29));
+
+    // An entity removed in the host's game is removed in the client's.
+    a.change(3, |e| {
+        e.alive = false;
+        "WGONE id=3".into()
+    });
+    a.change(5, |e| {
+        e.hp = 40;
+        "WHP id=5 hp=40".into()
+    });
+    a.change(7, |_| {
+        "WMOVE list=7:100.00,20.00,30.00,0.00,90.00,0.00".into()
+    });
+    wait_until("the client follows", || {
+        let e3 = b.ent(3).unwrap();
+        let e5 = b.ent(5).unwrap();
+        let e7 = b.ent(7).unwrap();
+        !e3.alive && e5.hp == 40 && e7.moved_to.as_deref() == Some("100 20 30 0 90 0")
+    });
+
+    // A player breaks something in the client's game: it becomes a request,
+    // the host's game does it, and the result comes back.
+    b.change(10, |_| "WGONE id=10".into());
+    wait_until("the host's game removed it", || !a.ent(10).unwrap().alive);
+    wait_until("the client has the host's result", || {
+        b.count(|c| c == "hlamp_wset 10 1 -") == 1
+    });
+    // A hit in the client's game: damage goes to the host as a request.
+    b.change(5, |e| {
+        e.hp = 25;
+        "WHP id=5 hp=25".into()
+    });
+    wait_until("the host applied the damage", || a.ent(5).unwrap().hp == 25);
+
+    // Let anything still on its way arrive.
+    thread::sleep(Duration::from_millis(800));
+
+    // Nothing came back: the host's game was asked to do something only for
+    // the client's own two changes, once each.
+    let asked: Vec<String> = a
+        .commands()
+        .into_iter()
+        .filter(|c| c.starts_with("hlamp_wdo"))
+        .collect();
+    assert_eq!(asked, vec!["hlamp_wdo 10 remove", "hlamp_wdo 5 damage 15"]);
+    let c = client.stats();
+    assert_eq!(c.requests, 2, "{c:?}");
+    // The leaky addon reported the replayed removals of 3 and 10, and the
+    // health it was given: the app stopped every one.
+    assert!(c.echoes >= 2, "{c:?}");
+    assert_eq!(host.stats().applied, 2);
+
+    // Both games end the same.
+    for id in 1..=40 {
+        let (ea, eb) = (a.ent(id).unwrap(), b.ent(id).unwrap());
+        assert_eq!((ea.alive, ea.hp), (eb.alive, eb.hp), "id {id}");
+    }
+    // Each removal was written into the client's game exactly once.
+    assert_eq!(b.count(|c| c == "hlamp_wset 3 1 -"), 1);
+    assert_eq!(b.count(|c| c == "hlamp_wset 10 1 -"), 1);
+}

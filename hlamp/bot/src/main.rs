@@ -62,6 +62,10 @@ each game must draw the other where it stands; then bots join and both games
 must draw every other player. Prints PASS or FAIL; exit code 0, 1, or 2 for a setup
 problem. Both games are closed and the addon taken out afterwards.
   --moves N        moves of both players before the bots join (default 3)
+  --world          also check the shared world (HM-29): both games list and
+                   match the map's shared entities, an entity removed in the
+                   host's game is removed in the client's, and nothing comes
+                   back to the host
   --bots N         bots that join afterwards (0 to 13, default 2)
   --map NAME       the map to load (default: a1_intro_world)
   --setpos CMD     the command that moves a player, before X Y Z
@@ -425,6 +429,7 @@ fn pair(argv: &[String]) -> ExitCode {
                         .ok_or("--bots takes 0 to 13")?
                 }
                 "--map" => opts.map = value("--map")?,
+                "--world" => opts.world = true,
                 "--setpos" => opts.setpos = value("--setpos")?,
                 "--game-dir" => game_dir = value("--game-dir")?.into(),
                 "--addon" => addon_dir = value("--addon")?.into(),

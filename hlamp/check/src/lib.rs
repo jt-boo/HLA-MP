@@ -11,12 +11,15 @@
 //! - [`check`]: the steps over VConsole (tested against the fake console).
 //! - [`view`]: watch mode, the remembered switch between hidden and watched
 //!   runs, and the side-by-side window layout.
+//! - [`world`]: the addon's world lines and commands (protocol 3): listed
+//!   entities, reports, and world commands by id.
 
 pub mod addon;
 pub mod check;
 pub mod game;
 pub mod protocol;
 pub mod view;
+pub mod world;
 
 use std::path::PathBuf;
 

@@ -1,0 +1,330 @@
+//! The shared world over the local transport under a bad network (HM-29):
+//! every client ends on exactly the host's world, whatever the network did.
+
+use std::time::{Duration, Instant};
+
+use hlamp_net::local::{LocalClient, LocalHost};
+use hlamp_net::world::flags;
+use hlamp_net::{
+    Action, Client, ClientEvent, Conditions, EntState, Host, HostEvent, Listed, QTransform,
+};
+
+const ADDON: &str = "0.3.0";
+
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+}
+
+fn list(n: u32, map: &str) -> Vec<Listed> {
+    (1..=n)
+        .map(|id| Listed {
+            id,
+            class: if id % 3 == 0 {
+                "prop_door_rotating"
+            } else {
+                "prop_physics"
+            }
+            .into(),
+            name: format!("{map}_{}", id % 7),
+            pos: [id as i32 * 32, -(id as i32), 0],
+        })
+        .collect()
+}
+
+struct Sim {
+    host: Host<LocalHost>,
+    host_events: Vec<HostEvent>,
+    clients: Vec<Client<LocalClient>>,
+    net: Conditions,
+}
+
+impl Sim {
+    fn new(net: Conditions) -> Sim {
+        let t = LocalHost::bind_with("127.0.0.1:0", net.for_end(0)).unwrap();
+        Sim {
+            host: Host::new(t, "host", ADDON, "a2_quarantine_entrance"),
+            host_events: Vec::new(),
+            clients: Vec::new(),
+            net,
+        }
+    }
+
+    fn join(&mut self) {
+        let k = self.clients.len() as u64 + 1;
+        let t = LocalClient::connect_with(self.host.transport().local_addr(), self.net.for_end(k))
+            .unwrap();
+        self.clients.push(Client::new(t, &format!("c{k}"), ADDON));
+    }
+
+    fn pump(&mut self) {
+        let ev = self.host.pump(Duration::from_millis(1));
+        self.host_events.extend(ev);
+        for c in &mut self.clients {
+            c.pump(Duration::ZERO);
+        }
+    }
+
+    fn until(&mut self, what: &str, mut done: impl FnMut(&Sim) -> bool) {
+        let end = Instant::now() + Duration::from_secs(20);
+        while !done(self) {
+            assert!(Instant::now() < end, "timed out waiting for: {what}");
+            self.pump();
+        }
+    }
+
+    /// Every client has the host's world: map generation, list, every
+    /// entity's version and state, the checkpoint.
+    fn converged(&self) -> bool {
+        let h = self.host.world();
+        self.clients.iter().all(|c| {
+            let w = c.world();
+            c.slot().is_some()
+                && w.gen() == h.gen()
+                && w.map() == h.map()
+                && w.list() == h.list()
+                && w.entries() == h.entries()
+                && w.checkpoint() == h.checkpoint()
+        })
+    }
+
+    fn describe(&self) -> String {
+        let h = self.host.world();
+        self.clients
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                let w = c.world();
+                format!(
+                    "client {i}: gen {} (host {}), {} listed (host {}), {} states (host {})",
+                    w.gen(),
+                    h.gen(),
+                    w.list().len(),
+                    h.list().len(),
+                    w.entries().len(),
+                    h.entries().len()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+}
+
+fn random_state(rng: &mut Rng) -> EntState {
+    let bits = [
+        flags::OPEN,
+        flags::LOCKED,
+        flags::FIRED,
+        flags::BROKEN,
+        flags::ON,
+        flags::REMOVED,
+    ];
+    let mut s = EntState::default();
+    for b in bits {
+        if rng.below(3) == 0 {
+            s.flags |= b;
+        }
+    }
+    if rng.below(2) == 0 {
+        s.health = Some(rng.below(100) as i32);
+    }
+    if rng.below(4) == 0 {
+        s.owner = rng.below(4) as u8;
+    }
+    if rng.below(4) == 0 {
+        s.rest = Some(QTransform {
+            pos: [rng.below(1000) as i32, 0, 0],
+            ang: [0, (rng.below(36000) as i32 - 17999) as i16, 0],
+        });
+    }
+    s
+}
+
+/// The host changes a lot of states, sends motion, moves to a new map
+/// midway (a new generation with new ids) and takes a late joiner, all over
+/// a bad network; every client ends on the host's world exactly.
+fn converges_under(net: Conditions, seed: u64) {
+    let mut sim = Sim::new(net);
+    let mut rng = Rng(seed | 1);
+    sim.host.set_list(list(300, "a"));
+    sim.join();
+    sim.join();
+    sim.until("two clients welcomed", |s| {
+        s.clients.iter().all(|c| c.slot().is_some())
+    });
+
+    for round in 0..600 {
+        let id = 1 + rng.below(300) as u32;
+        sim.host.set_state(id, random_state(&mut rng));
+        if round % 10 == 0 {
+            let moving: Vec<(u32, QTransform)> = (0..60)
+                .map(|k| {
+                    (
+                        1 + k,
+                        QTransform {
+                            pos: [round, k as i32, 0],
+                            ang: [0; 3],
+                        },
+                    )
+                })
+                .collect();
+            sim.host.send_motion(&moving);
+        }
+        if round == 200 {
+            sim.host
+                .set_checkpoint("save_top_of_train", QTransform::default());
+        }
+        if round == 300 {
+            // A level change: new map generation, new list.
+            sim.host.new_map("a2_pistol");
+            sim.host.set_list(list(250, "b"));
+        }
+        if round == 400 {
+            sim.join(); // joins in the middle of it all
+        }
+        sim.pump();
+    }
+    sim.until("every client on the host's world", |s| s.converged());
+    assert!(!sim.host.world().entries().is_empty());
+    assert_eq!(sim.host.world().map(), "a2_pistol");
+    for c in &sim.clients {
+        // Motion from the first map never lands in the second.
+        assert!(c.world().motion().keys().all(|id| *id <= 250));
+    }
+}
+
+#[test]
+fn clients_converge_on_a_good_network() {
+    converges_under(Conditions::none(), 7);
+}
+
+#[test]
+fn clients_converge_on_a_bad_network() {
+    converges_under(Conditions::bad(29), 29);
+    converges_under(Conditions::bad(4), 4);
+}
+
+/// A client asks for a removal; the host applies it once, and every client
+/// (the asker too) learns the result from the host, once.
+#[test]
+fn a_request_comes_back_as_the_host_s_result() {
+    let mut sim = Sim::new(Conditions::bad(3));
+    sim.host.set_list(list(10, "a"));
+    sim.join();
+    sim.join();
+    sim.until("listed", |s| {
+        s.clients.iter().all(|c| c.world().is_listed())
+    });
+    sim.clients[0].request(4, Action::Remove);
+    sim.until("the request", |s| {
+        s.host_events
+            .iter()
+            .any(|e| matches!(e, HostEvent::Request { id: 4, .. }))
+    });
+    let reqs: Vec<HostEvent> = sim
+        .host_events
+        .iter()
+        .filter(|e| matches!(e, HostEvent::Request { .. }))
+        .cloned()
+        .collect();
+    assert_eq!(
+        reqs,
+        vec![HostEvent::Request {
+            slot: 1,
+            id: 4,
+            action: Action::Remove
+        }]
+    );
+    // The host's app applies it; its game reports the removal (twice, as a
+    // game might): one version, one message.
+    let removed = EntState {
+        flags: flags::REMOVED,
+        ..EntState::default()
+    };
+    assert_eq!(sim.host.set_state(4, removed.clone()), Some(1));
+    assert_eq!(sim.host.set_state(4, removed.clone()), None);
+    sim.until("converged", |s| s.converged());
+    for c in &mut sim.clients {
+        let states = c.pump(Duration::from_millis(50));
+        assert!(states.is_empty(), "nothing more comes: {states:?}");
+        assert_eq!(c.world().get(4).unwrap().state, removed);
+    }
+}
+
+/// A request made for the old map generation, arriving after the host moved
+/// on, is dropped: an id of the old map never reaches the new map's entity.
+#[test]
+fn a_request_from_another_generation_is_dropped() {
+    let mut sim = Sim::new(Conditions::none());
+    sim.host.set_list(list(10, "a"));
+    sim.join();
+    sim.until("listed", |s| s.clients[0].world().is_listed());
+    // The host moves on before the client hears of it.
+    sim.host.new_map("a2_pistol");
+    sim.clients[0].request(4, Action::Remove);
+    sim.until("the client moved too", |s| {
+        s.clients[0].world().map() == "a2_pistol"
+    });
+    let end = Instant::now() + Duration::from_millis(200);
+    while Instant::now() < end {
+        sim.pump();
+    }
+    assert!(!sim
+        .host_events
+        .iter()
+        .any(|e| matches!(e, HostEvent::Request { .. })));
+    assert_eq!(sim.host.stale_requests(), 1);
+}
+
+/// The client's events: each state change once, in version order per
+/// entity, even when the network duplicates and the host repeats.
+#[test]
+fn each_change_reaches_a_client_once() {
+    let mut sim = Sim::new(Conditions::bad(11));
+    sim.host.set_list(list(5, "a"));
+    sim.join();
+    sim.until("listed", |s| s.clients[0].world().is_listed());
+    let mut seen = Vec::new();
+    for hp in (0..50).rev() {
+        sim.host.set_state(
+            2,
+            EntState {
+                health: Some(hp),
+                ..EntState::default()
+            },
+        );
+        sim.host.set_state(
+            2,
+            EntState {
+                health: Some(hp),
+                ..EntState::default()
+            },
+        );
+        sim.host.pump(Duration::ZERO);
+        for ev in sim.clients[0].pump(Duration::ZERO) {
+            if let ClientEvent::State { id: 2, ver, .. } = ev {
+                seen.push(ver);
+            }
+        }
+    }
+    let end = Instant::now() + Duration::from_secs(10);
+    while seen.last() != Some(&50) {
+        assert!(Instant::now() < end, "{}", sim.describe());
+        sim.host.pump(Duration::from_millis(1));
+        for ev in sim.clients[0].pump(Duration::ZERO) {
+            if let ClientEvent::State { id: 2, ver, .. } = ev {
+                seen.push(ver);
+            }
+        }
+    }
+    assert_eq!(seen, (1..=50).collect::<Vec<u32>>());
+}

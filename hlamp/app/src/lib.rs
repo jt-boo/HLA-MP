@@ -4,6 +4,9 @@
 //!
 //! - [`app`]: the bridge itself ([`App`]): our poses out, other players'
 //!   poses and avatars in, loading the host's map, surviving console drops.
+//! - [`world`]: the shared world between the addon and the session (HM-29):
+//!   lists and ids at map load, reports in, host states out, echoes
+//!   stopped.
 //! - [`setup`]: finding the game through Steam's library folders, installing
 //!   the addon, the game's launch options.
 //! - [`launcher`]: Host or Join from start to play (Steam lobby or the local
@@ -20,7 +23,9 @@ pub mod launcher;
 pub mod setup;
 #[cfg(all(feature = "gui", windows))]
 pub mod window;
+pub mod world;
 
 pub use app::{
     App, Config, ConsoleStats, ConsoleTap, GameState, PlayerRow, Session, ADDON_VERSION,
 };
+pub use world::WorldStats;

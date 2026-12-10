@@ -3,12 +3,19 @@
 //! Every message is one transport packet: a tag byte, then its fields.
 //! Numbers are little-endian; strings are a length byte then UTF-8 (at most
 //! 255 bytes). A pose is 61 bytes at most. See `net/README.md` for the table.
+//!
+//! Protocol 3 adds the world messages ([`crate::world`]): the host's
+//! load-time entity list, entity states, motion batches, a client's
+//! requests and match summary, and checkpoints. Every one carries the map
+//! generation (`gen`).
 
 use std::fmt;
 
+use crate::world::{Action, Checkpoint, EntState, Listed, MatchReport, QTransform, Spawn};
+
 /// Session protocol version. A host refuses a hello carrying any other one.
 /// Bump it whenever the encoding of any message changes.
-pub const PROTOCOL: u16 = 2;
+pub const PROTOCOL: u16 = 3;
 
 /// Slots 0..MAX_PLAYERS. Slot 0 is always the host's own player.
 pub const MAX_PLAYERS: usize = 16;
@@ -27,6 +34,20 @@ const T_BYE: u8 = 8;
 const T_PING: u8 = 9;
 const T_PONG: u8 = 10;
 const T_PINGS: u8 = 11;
+const T_WLIST: u8 = 12;
+const T_WSTATE: u8 = 13;
+const T_WMOTION: u8 = 14;
+const T_WREQUEST: u8 = 15;
+const T_WMATCH: u8 = 16;
+const T_WCHECKPOINT: u8 = 17;
+
+/// Most entities in one motion message, so it stays one unreliable packet
+/// under Steam's 1,200-byte limit (22 bytes each).
+pub const MAX_MOTION: usize = 48;
+
+/// Most entities in one part of the load-time list (each at most about 150
+/// bytes, so a part stays well under the transports' limits).
+pub const LIST_PART: usize = 200;
 
 /// A position (game units) and angles (degrees: pitch, yaw, roll).
 ///
@@ -79,6 +100,8 @@ pub enum Message {
     Welcome {
         slot: u8,
         map: String,
+        /// The host's map generation (see [`crate::world`]).
+        gen: u32,
         players: Vec<(u8, String)>,
     },
     /// Host to a client it won't take, just before closing: a reason a
@@ -92,8 +115,9 @@ pub enum Message {
     /// A player's head and hands. Client to host: `slot` is ignored (the host
     /// uses the sender's own slot). Host to clients: whose pose it is.
     Pose { slot: u8, pose: Pose },
-    /// Host to everyone: the host's game is on this map now.
-    Map { name: String },
+    /// Host to everyone: the host's game is on this map now, as map
+    /// generation `gen` (bumped on every load, level change or reload).
+    Map { gen: u32, name: String },
     /// Client to host: leaving on purpose.
     Bye,
     /// Host to a client, about once a second: answer with `Pong` and the
@@ -104,6 +128,34 @@ pub enum Message {
     /// Host to everyone: each player's round trip to the host in
     /// milliseconds (slot, ms), the host's own slot 0 included as 0.
     Pings { list: Vec<(u8, u16)> },
+    /// Host to everyone (reliable): part `part` of `parts` of the host's
+    /// load-time entity list for `gen`.
+    WorldList {
+        gen: u32,
+        part: u16,
+        parts: u16,
+        ents: Vec<Listed>,
+    },
+    /// Host to everyone (reliable): an entity's whole state, version `ver`.
+    WorldState {
+        gen: u32,
+        id: u32,
+        ver: u32,
+        state: EntState,
+    },
+    /// Host to everyone (unreliable, newest wins): where moving entities
+    /// are at host tick `tick`.
+    Motion {
+        gen: u32,
+        tick: u32,
+        list: Vec<(u32, QTransform)>,
+    },
+    /// Client to host (reliable): please do this to an entity.
+    Request { gen: u32, id: u32, action: Action },
+    /// Client to host (reliable): how matching the host's list went.
+    Match { gen: u32, report: MatchReport },
+    /// Host to everyone (reliable): the newest checkpoint.
+    Checkpoint { gen: u32, cp: Checkpoint },
 }
 
 /// Why bytes couldn't be read as a message.
@@ -192,6 +244,41 @@ impl W {
             self.u16(angle_to_u16(a));
         }
     }
+    fn i32(&mut self, v: i32) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
+    fn pos(&mut self, p: &[i32; 3]) {
+        for v in p {
+            self.i32(*v);
+        }
+    }
+    fn qt(&mut self, t: &QTransform) {
+        self.pos(&t.pos);
+        for a in t.ang {
+            self.0.extend_from_slice(&a.to_le_bytes());
+        }
+    }
+    fn state(&mut self, s: &EntState) {
+        self.u16(s.flags);
+        self.u8(s.owner);
+        let has = (s.health.is_some() as u8)
+            | ((s.rest.is_some() as u8) << 1)
+            | ((s.spawn.is_some() as u8) << 2);
+        self.u8(has);
+        if let Some(h) = s.health {
+            self.i32(h);
+        }
+        if let Some(r) = &s.rest {
+            self.qt(r);
+        }
+        if let Some(sp) = &s.spawn {
+            self.str(&sp.class);
+            self.str(&sp.name);
+            self.str(&sp.model);
+            self.qt(&sp.at);
+            self.str(&sp.template);
+        }
+    }
 }
 
 struct R<'a>(&'a [u8]);
@@ -234,6 +321,46 @@ impl<'a> R<'a> {
         ];
         Ok(Transform { pos, ang })
     }
+    fn i32(&mut self) -> Result<i32, DecodeError> {
+        Ok(self.u32()? as i32)
+    }
+    fn pos(&mut self) -> Result<[i32; 3], DecodeError> {
+        Ok([self.i32()?, self.i32()?, self.i32()?])
+    }
+    fn qt(&mut self) -> Result<QTransform, DecodeError> {
+        let pos = self.pos()?;
+        let ang = [self.u16()? as i16, self.u16()? as i16, self.u16()? as i16];
+        Ok(QTransform { pos, ang })
+    }
+    fn state(&mut self) -> Result<EntState, DecodeError> {
+        let flags = self.u16()?;
+        let owner = self.u8()?;
+        let has = self.u8()?;
+        let health = if has & 1 != 0 {
+            Some(self.i32()?)
+        } else {
+            None
+        };
+        let rest = if has & 2 != 0 { Some(self.qt()?) } else { None };
+        let spawn = if has & 4 != 0 {
+            Some(Spawn {
+                class: self.str()?,
+                name: self.str()?,
+                model: self.str()?,
+                at: self.qt()?,
+                template: self.str()?,
+            })
+        } else {
+            None
+        };
+        Ok(EntState {
+            flags,
+            owner,
+            health,
+            rest,
+            spawn,
+        })
+    }
 }
 
 impl Message {
@@ -252,10 +379,16 @@ impl Message {
                 w.str(addon);
                 w.str(name);
             }
-            Message::Welcome { slot, map, players } => {
+            Message::Welcome {
+                slot,
+                map,
+                gen,
+                players,
+            } => {
                 w.u8(T_WELCOME);
                 w.u8(*slot);
                 w.str(map);
+                w.u32(*gen);
                 w.u8(players.len() as u8);
                 for (s, n) in players {
                     w.u8(*s);
@@ -289,8 +422,9 @@ impl Message {
                     w.transform(t);
                 }
             }
-            Message::Map { name } => {
+            Message::Map { gen, name } => {
                 w.u8(T_MAP);
+                w.u32(*gen);
                 w.str(name);
             }
             Message::Bye => w.u8(T_BYE),
@@ -311,6 +445,84 @@ impl Message {
                     w.u16(*ms);
                 }
             }
+            Message::WorldList {
+                gen,
+                part,
+                parts,
+                ents,
+            } => {
+                w.u8(T_WLIST);
+                w.u32(*gen);
+                w.u16(*part);
+                w.u16(*parts);
+                let ents = &ents[..ents.len().min(u16::MAX as usize)];
+                w.u16(ents.len() as u16);
+                for e in ents {
+                    w.u32(e.id);
+                    w.str(&e.class);
+                    w.str(&e.name);
+                    w.pos(&e.pos);
+                }
+            }
+            Message::WorldState {
+                gen,
+                id,
+                ver,
+                state,
+            } => {
+                w.u8(T_WSTATE);
+                w.u32(*gen);
+                w.u32(*id);
+                w.u32(*ver);
+                w.state(state);
+            }
+            Message::Motion { gen, tick, list } => {
+                w.u8(T_WMOTION);
+                w.u32(*gen);
+                w.u32(*tick);
+                let list = &list[..list.len().min(255)];
+                w.u8(list.len() as u8);
+                for (id, t) in list {
+                    w.u32(*id);
+                    w.qt(t);
+                }
+            }
+            Message::Request { gen, id, action } => {
+                w.u8(T_WREQUEST);
+                w.u32(*gen);
+                w.u32(*id);
+                match action {
+                    Action::Remove => w.u8(0),
+                    Action::Event(out) => {
+                        w.u8(1);
+                        w.str(out);
+                    }
+                    Action::Damage(n) => {
+                        w.u8(2);
+                        w.i32(*n);
+                    }
+                }
+            }
+            Message::Match { gen, report } => {
+                w.u8(T_WMATCH);
+                w.u32(*gen);
+                w.u32(report.matched);
+                w.u32(report.client_left);
+                w.u32(report.host_left);
+                w.u32(report.ties);
+                let samples = &report.samples[..report.samples.len().min(255)];
+                w.u8(samples.len() as u8);
+                for s in samples {
+                    w.str(s);
+                }
+            }
+            Message::Checkpoint { gen, cp } => {
+                w.u8(T_WCHECKPOINT);
+                w.u32(*gen);
+                w.u32(cp.ver);
+                w.str(&cp.name);
+                w.qt(&cp.at);
+            }
         }
         w.0
     }
@@ -327,12 +539,18 @@ impl Message {
             T_WELCOME => {
                 let slot = r.u8()?;
                 let map = r.str()?;
+                let gen = r.u32()?;
                 let n = r.u8()? as usize;
                 let mut players = Vec::with_capacity(n);
                 for _ in 0..n {
                     players.push((r.u8()?, r.str()?));
                 }
-                Message::Welcome { slot, map, players }
+                Message::Welcome {
+                    slot,
+                    map,
+                    gen,
+                    players,
+                }
             }
             T_REFUSED => Message::Refused { reason: r.str()? },
             T_JOINED => Message::Joined {
@@ -365,7 +583,10 @@ impl Message {
                     },
                 }
             }
-            T_MAP => Message::Map { name: r.str()? },
+            T_MAP => Message::Map {
+                gen: r.u32()?,
+                name: r.str()?,
+            },
             T_BYE => Message::Bye,
             T_PING => Message::Ping { id: r.u32()? },
             T_PONG => Message::Pong { id: r.u32()? },
@@ -377,6 +598,77 @@ impl Message {
                 }
                 Message::Pings { list }
             }
+            T_WLIST => {
+                let gen = r.u32()?;
+                let part = r.u16()?;
+                let parts = r.u16()?;
+                let n = r.u16()? as usize;
+                let mut ents = Vec::with_capacity(n.min(LIST_PART));
+                for _ in 0..n {
+                    ents.push(Listed {
+                        id: r.u32()?,
+                        class: r.str()?,
+                        name: r.str()?,
+                        pos: r.pos()?,
+                    });
+                }
+                Message::WorldList {
+                    gen,
+                    part,
+                    parts,
+                    ents,
+                }
+            }
+            T_WSTATE => Message::WorldState {
+                gen: r.u32()?,
+                id: r.u32()?,
+                ver: r.u32()?,
+                state: r.state()?,
+            },
+            T_WMOTION => {
+                let gen = r.u32()?;
+                let tick = r.u32()?;
+                let n = r.u8()? as usize;
+                let mut list = Vec::with_capacity(n);
+                for _ in 0..n {
+                    list.push((r.u32()?, r.qt()?));
+                }
+                Message::Motion { gen, tick, list }
+            }
+            T_WREQUEST => {
+                let gen = r.u32()?;
+                let id = r.u32()?;
+                let action = match r.u8()? {
+                    0 => Action::Remove,
+                    1 => Action::Event(r.str()?),
+                    2 => Action::Damage(r.i32()?),
+                    t => return Err(DecodeError::UnknownTag(t)),
+                };
+                Message::Request { gen, id, action }
+            }
+            T_WMATCH => {
+                let gen = r.u32()?;
+                let mut report = MatchReport {
+                    matched: r.u32()?,
+                    client_left: r.u32()?,
+                    host_left: r.u32()?,
+                    ties: r.u32()?,
+                    samples: Vec::new(),
+                };
+                let n = r.u8()? as usize;
+                for _ in 0..n {
+                    report.samples.push(r.str()?);
+                }
+                Message::Match { gen, report }
+            }
+            T_WCHECKPOINT => Message::Checkpoint {
+                gen: r.u32()?,
+                cp: Checkpoint {
+                    ver: r.u32()?,
+                    name: r.str()?,
+                    at: r.qt()?,
+                },
+            },
             t => return Err(DecodeError::UnknownTag(t)),
         };
         if !r.0.is_empty() {
@@ -422,6 +714,7 @@ mod tests {
             Message::Welcome {
                 slot: 3,
                 map: "a1_intro_world".into(),
+                gen: 9,
                 players: vec![(0, "host".into()), (1, "Alyx".into())],
             },
             Message::Refused {
@@ -433,6 +726,7 @@ mod tests {
             },
             Message::Left { slot: 2 },
             Message::Map {
+                gen: 4,
                 name: "a2_quarantine_entrance".into(),
             },
             Message::Bye,
@@ -442,9 +736,113 @@ mod tests {
                 list: vec![(0, 0), (3, 45), (15, 65535)],
             },
         ];
-        for m in msgs {
+        for m in msgs.into_iter().chain(world_messages()) {
             assert_eq!(Message::decode(&m.encode()).unwrap(), m);
         }
+    }
+
+    fn qt(x: i32) -> QTransform {
+        QTransform {
+            pos: [x, -x, i32::MAX],
+            ang: [18000, -17999, 0],
+        }
+    }
+
+    fn world_messages() -> Vec<Message> {
+        let full = EntState {
+            flags: crate::world::flags::OPEN | crate::world::flags::LOCKED,
+            owner: 3,
+            health: Some(-12),
+            rest: Some(qt(5)),
+            spawn: Some(Spawn {
+                class: "npc_headcrab".into(),
+                name: "hc".into(),
+                model: "models/creatures/headcrab_classic/headcrab_classic.vmdl".into(),
+                at: qt(-40),
+                template: "template_room_headcrab".into(),
+            }),
+        };
+        vec![
+            Message::WorldList {
+                gen: 2,
+                part: 1,
+                parts: 3,
+                ents: vec![
+                    Listed {
+                        id: 1,
+                        class: "prop_physics".into(),
+                        name: String::new(),
+                        pos: [1, -2, 3],
+                    },
+                    Listed {
+                        id: 900,
+                        class: "trigger_changelevel".into(),
+                        name: "to_pistol".into(),
+                        pos: [i32::MIN, 0, i32::MAX],
+                    },
+                ],
+            },
+            Message::WorldState {
+                gen: 2,
+                id: 77,
+                ver: u32::MAX,
+                state: EntState::default(),
+            },
+            Message::WorldState {
+                gen: 2,
+                id: 78,
+                ver: 3,
+                state: full,
+            },
+            Message::Motion {
+                gen: 2,
+                tick: 44,
+                list: (0..MAX_MOTION as u32).map(|i| (i, qt(i as i32))).collect(),
+            },
+            Message::Request {
+                gen: 2,
+                id: 5,
+                action: Action::Remove,
+            },
+            Message::Request {
+                gen: 2,
+                id: 5,
+                action: Action::Event("OnPressed".into()),
+            },
+            Message::Request {
+                gen: 2,
+                id: 5,
+                action: Action::Damage(25),
+            },
+            Message::Match {
+                gen: 2,
+                report: MatchReport {
+                    matched: 980,
+                    client_left: 1,
+                    host_left: 2,
+                    ties: 72,
+                    samples: vec!["client:baseanimating/Console2".into()],
+                },
+            },
+            Message::Checkpoint {
+                gen: 2,
+                cp: Checkpoint {
+                    ver: 2,
+                    name: "save_top_of_train".into(),
+                    at: qt(1),
+                },
+            },
+        ]
+    }
+
+    #[test]
+    fn a_full_motion_message_fits_one_unreliable_packet() {
+        let m = Message::Motion {
+            gen: 1,
+            tick: 1,
+            list: (0..MAX_MOTION as u32).map(|i| (i, qt(1))).collect(),
+        };
+        assert!(m.encode().len() <= 1100, "{} bytes", m.encode().len());
     }
 
     #[test]
@@ -510,7 +908,7 @@ mod tests {
             Err(DecodeError::TrailingBytes)
         );
         assert_eq!(
-            Message::decode(&[T_MAP, 2, 0xff, 0xfe]),
+            Message::decode(&[T_REFUSED, 2, 0xff, 0xfe]),
             Err(DecodeError::BadUtf8)
         );
         let pose = Message::Pose {
@@ -521,6 +919,19 @@ mod tests {
         assert_eq!(
             Message::decode(&pose[..pose.len() - 1]),
             Err(DecodeError::Truncated)
+        );
+        for m in world_messages() {
+            let b = m.encode();
+            assert_eq!(
+                Message::decode(&b[..b.len() - 1]),
+                Err(DecodeError::Truncated),
+                "{m:?}"
+            );
+        }
+        let bad_action = [T_WREQUEST, 0, 0, 0, 0, 0, 0, 0, 0, 9];
+        assert_eq!(
+            Message::decode(&bad_action),
+            Err(DecodeError::UnknownTag(9))
         );
     }
 

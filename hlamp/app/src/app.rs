@@ -15,7 +15,12 @@
 //!   one interval after the last one was due, so a late wake-up doesn't
 //!   lower the rate);
 //! - loads the wanted map with the addon when the game isn't in it: the
-//!   host's `--map`, or on a client the host's map.
+//!   host's `--map`, or on a client the host's map;
+//! - shares the world ([`crate::world`]): after each map load the addon
+//!   lists the shared entities; on the host that list starts a new map
+//!   generation and the addon's reports become the world's state, on a
+//!   client the list is matched to the host's, the host's states are
+//!   written into the game, and reports that aren't echoes become requests.
 //!
 //! **Console drops.** The VConsole client reconnects by itself. On every
 //! (re)connect the app asks `hlamp_ping`: a `PONG` means the addon survived,
@@ -33,13 +38,16 @@ use std::time::{Duration, Instant};
 use hlamp_check::addon::NAME as ADDON_NAME;
 use hlamp_check::check::{start_command, JOINED};
 use hlamp_check::protocol::{self, LocalPose, MAX_SLOT, PROTOCOL};
-use hlamp_net::{Client, ClientEvent, Host, HostEvent, Pose, Transport};
+use hlamp_check::world::Report;
+use hlamp_net::{Client, ClientEvent, Host, HostEvent, Pose, Transport, World};
+
+use crate::world::{packets, WorldLink, WorldStats};
 use vconsole::Event;
 
 /// The addon version this app goes with (`HLAMP_VERSION` in the addon; a
 /// test keeps them equal). The session host refuses players whose version
 /// differs.
-pub const ADDON_VERSION: &str = "0.2.0";
+pub const ADDON_VERSION: &str = "0.3.0";
 
 /// Lines the game prints when it drops commands (`docs/research/hla-modding.md`,
 /// "Console throughput"). They are reported, never hidden.
@@ -175,6 +183,7 @@ pub struct App<T: Transport> {
     log: Box<dyn FnMut(&str) + Send>,
     stats: ConsoleStats,
     tap: Option<ConsoleTap>,
+    world: WorldLink,
 }
 
 impl<T: Transport> App<T> {
@@ -197,6 +206,7 @@ impl<T: Transport> App<T> {
 
     fn new(session: Session<T>, cfg: Config, log: Box<dyn FnMut(&str) + Send>) -> App<T> {
         let now = Instant::now();
+        let world = WorldLink::new(matches!(session, Session::Host(_)));
         let game = vconsole::Client::connect(cfg.console.clone());
         let mut app = App {
             cfg,
@@ -219,6 +229,7 @@ impl<T: Transport> App<T> {
             log,
             stats: ConsoleStats::default(),
             tap: None,
+            world,
         };
         let addr = app.cfg.console.addr;
         app.say(&format!("waiting for the game's console at {addr}"));
@@ -228,6 +239,21 @@ impl<T: Transport> App<T> {
     /// What the app knows about the local game.
     pub fn state(&self) -> &GameState {
         &self.state
+    }
+
+    /// What the world link has done (lists, matching, reports, requests,
+    /// echoes stopped).
+    pub fn world_stats(&self) -> &WorldStats {
+        self.world.stats()
+    }
+
+    /// The shared world: the host's own, or on a client the host's as last
+    /// received.
+    pub fn world(&self) -> &World {
+        match &self.session {
+            Session::Host(h) => h.world(),
+            Session::Client(c) => c.world(),
+        }
     }
 
     /// Other players drawn in the game (or to be drawn once the addon runs).
@@ -506,7 +532,114 @@ impl<T: Transport> App<T> {
                     }
                 }
             }
-            _ => {}
+            "WENT" => {
+                if let Err(e) = self.world.went(&t) {
+                    self.warn_once(format!("unreadable WENT line: {e}"));
+                }
+            }
+            "WLIST" => self.world_listed(&t),
+            "WREADY" => {
+                let cmds = match &self.session {
+                    Session::Host(_) => self.world.ready::<T>(None),
+                    Session::Client(c) => self.world.ready(Some(c)),
+                };
+                let s = self.world.stats().clone();
+                self.say(&format!(
+                    "the world is shared: {} entities listed, {} host states written",
+                    s.listed,
+                    cmds.len()
+                ));
+                self.send_all(&cmds);
+            }
+            "WSTRIP" => {
+                let n = t.get("count").unwrap_or("0").to_string();
+                self.say(&format!(
+                    "this game leaves shared logic to the host ({n} triggers, saves and makers off)"
+                ));
+            }
+            "WSPAWNED" if t.get("ok") == Some("0") => {
+                let id = t.get("id").unwrap_or("?").to_string();
+                self.warn_once(format!("could not make the host's entity {id} here"));
+            }
+            _ => match Report::from_tagged(&t) {
+                Ok(Some(r)) => self.world_report(r),
+                Ok(None) => {}
+                Err(e) => self.warn_once(format!("unreadable world line: {e}")),
+            },
+        }
+    }
+
+    /// Sends commands to the game, at most [`crate::world::COMMANDS_PER_PACKET`]
+    /// to a packet.
+    fn send_all(&mut self, cmds: &[String]) {
+        for p in packets(cmds) {
+            self.send(&p);
+        }
+    }
+
+    /// Our addon finished listing the shared entities.
+    fn world_listed(&mut self, t: &protocol::Tagged) {
+        let mut said = None;
+        match &mut self.session {
+            Session::Host(h) => {
+                if let Some(list) = self.world.list_done(t) {
+                    let n = list.len();
+                    if t.get("map") == Some(h.map()) {
+                        h.set_list(list);
+                        let gen = h.world().gen();
+                        said = Some(format!("listed {n} shared entities (map generation {gen})"));
+                    }
+                }
+            }
+            Session::Client(_) => {
+                self.world.list_done(t);
+                said = Some(format!(
+                    "listed {} shared entities",
+                    self.world.stats().listed
+                ));
+            }
+        }
+        if let Some(line) = said {
+            self.say(&line);
+        }
+        self.try_match();
+    }
+
+    /// Client: match our list to the host's once both are here.
+    fn try_match(&mut self) {
+        let Session::Client(c) = &mut self.session else {
+            return;
+        };
+        let Some((cmds, report)) = self.world.try_match(c) else {
+            return;
+        };
+        c.send_match(report.clone());
+        self.say(&format!(
+            "matched {} entities to the host's; {} of ours and {} of the host's left over, {} ties",
+            report.matched, report.client_left, report.host_left, report.ties
+        ));
+        self.send_all(&cmds);
+    }
+
+    /// A report from our addon about a shared entity.
+    fn world_report(&mut self, r: Report) {
+        if !self.world.is_ready() {
+            return;
+        }
+        match &mut self.session {
+            Session::Host(h) => {
+                let snapshot = h.world().clone();
+                let h = std::cell::RefCell::new(h);
+                let cmds = self.world.host_report(
+                    r,
+                    |id| snapshot.state_of(id),
+                    |id, s| h.borrow_mut().set_state(id, s),
+                    |list| h.borrow_mut().send_motion(list),
+                    |s, sp| h.borrow_mut().spawn(s, sp),
+                );
+                self.send_all(&cmds);
+            }
+            Session::Client(c) => self.world.client_report(r, c),
         }
     }
 
@@ -542,10 +675,25 @@ impl<T: Transport> App<T> {
         // Everyone's newest pose goes to the fresh avatars at the next write.
         self.dirty = self.latest.keys().copied().collect();
         let follow = self.cfg.map.as_deref().map_or(true, |w| w == map);
-        if let Session::Host(h) = &mut self.session {
-            if follow && h.map() != map {
-                h.set_map(&map);
+        let mut list = true;
+        match &mut self.session {
+            Session::Host(h) => {
+                // A fresh addon means a map load (a new one or a reload): a
+                // new map generation. A surviving addon keeps its world.
+                if follow && (!resync || h.map() != map) {
+                    h.new_map(&map);
+                } else if !follow {
+                    list = false;
+                }
             }
+            Session::Client(_) => {}
+        }
+        if resync && self.world.is_ready_in(&map) {
+            list = false;
+        }
+        if list {
+            let cmd = self.world.start(&map);
+            self.send(&cmd);
         }
     }
 
@@ -620,6 +768,26 @@ impl<T: Transport> App<T> {
             HostEvent::Refused { reason, .. } => {
                 self.say(&format!("turned a player away: {reason}"))
             }
+            HostEvent::Request { slot, id, action } => {
+                if self.world.is_ready() {
+                    let cmd = self.world.host_request(id, &action);
+                    self.send(&cmd);
+                } else {
+                    self.say(&format!(
+                        "slot {slot} asked for {action:?} on entity {id} before the world was listed"
+                    ));
+                }
+            }
+            HostEvent::Match { slot, report } => {
+                let mut line = format!(
+                    "slot {slot} matched {} entities; {} of theirs and {} of ours left over, {} ties",
+                    report.matched, report.client_left, report.host_left, report.ties
+                );
+                if !report.samples.is_empty() {
+                    line.push_str(&format!(" ({})", report.samples.join(", ")));
+                }
+                self.say(&line);
+            }
         }
     }
 
@@ -648,6 +816,22 @@ impl<T: Transport> App<T> {
             ClientEvent::Map(map) => {
                 self.say(&format!("the host moved to {map}"));
                 self.retry_at = None;
+                self.world.host_moved();
+                // The host reloaded the map we are in: list again for the
+                // new generation (another map loads first and lists then).
+                if self.state == GameState::Running(map.clone()) {
+                    let cmd = self.world.start(&map);
+                    self.send(&cmd);
+                }
+            }
+            ClientEvent::WorldListed => self.try_match(),
+            ClientEvent::State { id, ver, state } => {
+                let cmds = self.world.state(id, ver, &state);
+                self.send_all(&cmds);
+            }
+            ClientEvent::Motion(list) => self.world.motion(&list),
+            ClientEvent::Checkpoint(cp) => {
+                self.say(&format!("the host reached checkpoint {}", cp.name));
             }
             ClientEvent::Refused(reason) => {
                 self.say(&format!("the host turned us away: {reason}"));
@@ -745,7 +929,7 @@ impl<T: Transport> App<T> {
         }
 
         if matches!(self.state, GameState::Running(_))
-            && !self.dirty.is_empty()
+            && (!self.dirty.is_empty() || self.world.has_motion())
             && now >= self.next_flush
         {
             self.flush(now);
@@ -767,9 +951,11 @@ impl<T: Transport> App<T> {
         if self.next_flush <= now {
             self.next_flush = now + self.cfg.pose_interval;
         }
-        let cmds = protocol::pose_commands(&poses);
+        let mut cmds = protocol::pose_commands(&poses);
+        // The host's moving entities go in the same beat.
+        cmds.extend(self.world.take_motion());
         if !cmds.is_empty() {
-            self.send(&cmds.join(";"));
+            self.send_all(&cmds);
         }
     }
 }

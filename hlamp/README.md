@@ -425,12 +425,28 @@ What it does, over and over:
   avatars added once the addon starts. If the addon goes quiet for 5 seconds
   it pings again;
 - reports `Command buffer full` and `Command too long` from the game instead
-  of hiding them.
+  of hiding them;
+- shares the world (HM-29, `app/src/world.rs`): after each map load it asks
+  the addon for the shared entities (`hlamp_wlist`). On the host that list
+  starts a new map generation in the session, and the addon's reports
+  (gone, health, outputs, moving props, new entities) become the entities'
+  states, sent to everyone once; a client's request is applied to the host's
+  game (`hlamp_wdo`). A client matches its list to the host's, gives its
+  addon the host's ids (`hlamp_wids`), writes every host state into its game
+  (`hlamp_wset`, `hlamp_wspawn`) and moving props at the pose beat
+  (`hlamp_wmove`); what its game reports goes to the host as a request only
+  when it differs from the host's state, so nothing echoes. The log says how
+  many entities were listed and matched, and the host logs each client's
+  match summary.
 
 `cargo test -p hlamp` runs two and more app instances, each on its own fake
 game console, in one session over the local transport: poses crossing
 between the games, join and leave, the client loading and following the
-host's map, console drops and game restarts.
+host's map, console drops and game restarts; and (`app/tests/world.rs`) a
+host and a client sharing the world over a bad network: matching, a removal
+and a health change reaching the client, a client's removal and damage going
+through the host, and no echo even from an addon that reports replayed
+changes.
 
 For checks, `App::tap_console` sees every line the game prints and
 `App::command` sends a command through the app (the game takes one console
@@ -528,13 +544,21 @@ host adds the client's avatar well after its addon started (HM-22). Then:
 5. the bots leave (each game draws 1 other again), then the client leaves
    (the host game draws nobody).
 
+**`--world`** (HM-29) adds the shared world after step 2: both games must
+list the map's shared entities and the client must match them to the host's
+list; then a prop both games have is removed in the host's game (`ent_fire
+<name> kill` when it has a name only it has, otherwise `hlamp_wdo <id>
+remove`), and the client's game must lose it (`hlamp_winfo`), with nothing
+coming back: no request from the client, nothing applied in the host's game,
+and the entity changed once in the host's world.
+
 If a player turns during a dump, the dump is taken again once it stands
 still, up to 5 times. (Watch mode games ignore the tester's mouse and keyboard
 since HM-24, so this should now be rare.)
 Both games are then closed, the addon taken out, and the tool checks that no
 copy of the game is left and the addon folder is gone. It prints PASS or
 FAIL; exit code 0, 1, or 2 for a setup problem. Other options: `--moves N`
-(default 3), `--map`, `--game-dir`, `--addon`, `--port N` (the host's; the
+(default 3), `--world`, `--map`, `--game-dir`, `--addon`, `--port N` (the host's; the
 client's is N+1), `--show`, `--quiet`, `--keep-addon`, `--net NET`.
 
 **A bad network (`--net`).** Both checks run over a perfect loopback by
@@ -548,6 +572,19 @@ latency=80,...,seed=76840`); passing that back replays the same losses and
 delays. Each end of each connection (the host app, the client app, every bot)
 gets its own share, so both directions are affected. See `net/README.md`,
 "Network conditions". World checks (HM-29 on) are run under `--net bad` too.
+
+What it measured (HM-29, release build, quiet, one run each): `pair --world`
+in `a1_intro_world` listed and matched 976 shared entities (250 had a second
+candidate in range, none left over); `ent_fire 205_3366_antique_globe kill`
+in the host's game removed it from the client's, nothing came back.
+`pair --world --map a2_quarantine_entrance --net bad`: 526 listed and
+matched (55 ties, none left over), `stairs_drum` removed the same way. Both
+also passed every player and bot step (each game drew the other within 0.00
+units, bots within 0.21 units), 0 commands dropped, about a minute a run:
+
+```
+PASS: two games: each drew the other player within 0.00 units after 4 moves (each at least 32 units); with 2 bots both drew 3 others, bots within 0.10 units of their patterns; world: 526 listed, 526 matched; entity 103 removed in the host game was removed in the client game, nothing came back (0 echo(es) stopped by the client app); 0 commands dropped; both games closed and the addon removed (59s in all)
+```
 
 What it measured (HM-39, debug build, one quiet run each): `pair --net bad`
 passed, each game drawing the other within 0.00 units after 4 moves and the
