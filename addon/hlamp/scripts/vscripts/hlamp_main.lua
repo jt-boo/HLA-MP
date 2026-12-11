@@ -841,6 +841,12 @@ local function freshWorld(role)
         pushed = 0,     -- props that moved here by themselves and were frozen
         corrected = 0,  -- props put back at their rest while asleep
         lost = 0,       -- props our player took that another player had first
+        -- HM-62 (client): props that started moving next to our player and
+        -- were taken as its push, and of those that also had a puppet
+        -- touching them (frozen instead: the puppet's shove, not ours).
+        taken = 0,
+        pupHeld = 0,
+        pupSolid = "1", -- the puppets' collision: "1" solid, "0" off, "auto" (hlamp_wpupsolid)
         -- HM-32
         npc = {},       -- id -> enemy tracking (see newNpc)
         npcName = {},   -- id -> an enemy's name, kept after it died (its ragdoll has it)
@@ -2724,6 +2730,45 @@ local function nearPlayer(t)
     return false
 end
 
+-- HM-62 (client): whether one of the host's enemies' puppets touches prop
+-- e: the prop's box, grown by PUP_TOUCH, meets the puppet's box. A puppet
+-- is moved by setting its place, so it can shove a prop the host's enemy
+-- never touched; such a shove is this game's own drift, even next to our
+-- player, and is never taken as our player's push.
+-- (Fields, not locals: the main chunk may hold at most 200 locals.)
+S.nearPuppet = function(w, e)
+    local PUP_TOUCH = 12
+    if w.npc == nil or next(w.npc) == nil or not valid(e) then
+        return false
+    end
+    -- The prop's box may be turned: a cube around its middle as big as its
+    -- longest half side covers it however it lies.
+    local okA, c = pcall(function() return e:GetCenter() end)
+    local okB, mins = pcall(function() return e:GetBoundingMins() end)
+    local okR, maxs = pcall(function() return e:GetBoundingMaxs() end)
+    if not (okA and okB and okR) then
+        return false
+    end
+    local r = math.max(math.abs(mins.x), math.abs(mins.y), math.abs(mins.z), math.abs(maxs.x), math.abs(maxs.y),
+        math.abs(maxs.z))
+    local amin = c - Vector(r, r, r)
+    local amax = c + Vector(r, r, r)
+    for _, n in pairs(w.npc) do
+        local pup = n.puppet
+        if valid(pup) then
+            local okC, bmin = pcall(function() return pup:GetAbsOrigin() + pup:GetBoundingMins() end)
+            local okD, bmax = pcall(function() return pup:GetAbsOrigin() + pup:GetBoundingMaxs() end)
+            if okC and okD
+                and amin.x - PUP_TOUCH <= bmax.x and amax.x + PUP_TOUCH >= bmin.x
+                and amin.y - PUP_TOUCH <= bmax.y and amax.y + PUP_TOUCH >= bmin.y
+                and amin.z - PUP_TOUCH <= bmax.z and amax.z + PUP_TOUCH >= bmin.z then
+                return true
+            end
+        end
+    end
+    return false
+end
+
 -- A copy set at its rest can wake and slide a little (on a slope it may
 -- start sliding when its motion is turned back on). That is only settling:
 -- it is put back at the rest once still, and never becomes a new rest.
@@ -2738,6 +2783,16 @@ end
 -- One look at the props (every PROP_FAST seconds).
 local function propsLook(w, now)
     local moves = {}
+    for id, due in pairs(w.placeLater or {}) do
+        -- hlamp_wplace (checks): motion back on where it was set.
+        if now >= due then
+            w.placeLater[id] = nil
+            local e = w.byId[id]
+            if valid(e) then
+                setMotion(e, true)
+            end
+        end
+    end
     for id, p in pairs(w.prop) do
         local e = w.byId[id]
         if valid(e) and p.enableAt ~= nil and now >= p.enableAt then
@@ -2818,7 +2873,17 @@ local function propsLook(w, now)
                 elseif not isStill and drifting(p, t, now) and not S.causedBy(id) then
                     -- settling after its rest was set: put back once still
                 elseif not isStill then
-                    if S.causedBy(id) or nearPlayer(t) then
+                    -- HM-62: next to our player, but a puppet touches it:
+                    -- the puppet's shove, frozen like any other.
+                    local near = not S.causedBy(id) and nearPlayer(t)
+                    local pupShove = near and S.nearPuppet(w, e)
+                    if pupShove then
+                        w.pupHeld = w.pupHeld + 1
+                    end
+                    if S.causedBy(id) or (near and not pupShove) then
+                        if near then
+                            w.taken = w.taken + 1
+                        end
                         takeProp(w, id)
                         p.releasedAt = Time()
                     else
@@ -3138,8 +3203,41 @@ Convars:RegisterCommand("hlamp_wprops", function()
         end
     end
     emit("WPROPSINFO", { { "props", n }, { "mine", mine }, { "frozen", frozen },
-        { "pushed", w.pushed }, { "corrected", w.corrected }, { "lost", w.lost } })
+        { "pushed", w.pushed }, { "corrected", w.corrected }, { "lost", w.lost },
+        { "taken", w.taken }, { "pupheld", w.pupHeld }, { "pupsolid", w.pupSolid } })
 end, "HLA-MP: count the props by mode (checks)", 0)
+
+-- HM-62: hlamp_wplace <id> <x> <y> <z>: sets a prop there, upright and
+-- still, and lets it fall asleep a moment later, as nobody (checks; on the
+-- host, whose game owns the props, so the move is shared).
+Convars:RegisterCommand("hlamp_wplace", function(_, idText, x, y, z)
+    local w = W()
+    local id = tonumber(idText)
+    local e = id and w.byId[id]
+    local p = w.prop and w.prop[id]
+    local ok = valid(e) and p ~= nil and p.mode == "mine" and tonumber(z) ~= nil
+    if ok then
+        setMotion(e, false)
+        local a = e:GetAnglesAsVector()
+        setAt(e, { tonumber(x), tonumber(y), tonumber(z), 0, a.y, 0 })
+        w.placeLater = w.placeLater or {}
+        w.placeLater[id] = Time() + 0.1
+    end
+    emit("WPLACED", { { "id", id or "-" }, { "ok", ok and 1 or 0 } })
+end, "HLA-MP: set a prop somewhere, as nobody (checks)", 0)
+
+-- HM-62: hlamp_wpupsolid 1|0|auto (client): the puppets' collision. 1:
+-- solid (HM-53: shots meet their hitboxes, and they can shove props). 0:
+-- DisableCollision (props and shots pass through). auto: off, and on only
+-- while our player is within PUP_NEAR of the puppet or a hand (or, without
+-- hands, the eyes) points at it. Answers WPUPSOLID.
+Convars:RegisterCommand("hlamp_wpupsolid", function(_, mode)
+    local w = W()
+    if mode == "1" or mode == "0" or mode == "auto" then
+        w.pupSolid = mode -- the puppets follow at the next look
+    end
+    emit("WPUPSOLID", { { "mode", w.pupSolid } })
+end, "HLA-MP: the puppets' collision (checks)", 0)
 
 ---------------------------------------------------------------------------
 -- Enemies (HM-32; docs/projects/P-1.md, "Enemies"; the measurements are in
@@ -3901,6 +3999,65 @@ local function npcSend(w, now)
     flush()
 end
 
+-- HM-62 (client, every NPC_POLL): the puppets' collision, as
+-- hlamp_wpupsolid set it. In "auto" a puppet is solid only while our player
+-- is within PUP_NEAR of it or a hand (or, without hands, the eyes) points
+-- within PUP_AIM of its middle: the only times a shot or a body can meet it.
+S.pupCollideTick = function(w)
+    local PUP_NEAR, PUP_AIM = 150, 48
+    local mode = w.pupSolid or "1"
+    local spots, rays = {}, {}
+    if mode == "auto" then
+        local player = localPlayer()
+        if player ~= nil then
+            table.insert(spots, player:GetAbsOrigin())
+            table.insert(spots, player:EyePosition())
+            local okA, avatar = pcall(function() return player:GetHMDAvatar() end)
+            if okA and valid(avatar) then
+                for i = 0, 1 do
+                    local okH, hand = pcall(function() return avatar:GetVRHand(i) end)
+                    if okH and valid(hand) then
+                        table.insert(spots, hand:GetAbsOrigin())
+                        table.insert(rays, { hand:GetAbsOrigin(), hand:GetForwardVector() })
+                    end
+                end
+            end
+            if #rays == 0 then
+                local okF, fwd = pcall(function() return player:EyeAngles():Forward() end)
+                table.insert(rays, { player:EyePosition(), okF and fwd or player:GetForwardVector() })
+            end
+        end
+    end
+    for _, n in pairs(w.npc) do
+        local pup = n.puppet
+        if valid(pup) then
+            local want = mode ~= "0"
+            if mode == "auto" then
+                want = false
+                local c = pup:GetCenter()
+                for _, s in ipairs(spots) do
+                    if (s - c):Length() <= PUP_NEAR then
+                        want = true
+                    end
+                end
+                for _, r in ipairs(rays) do
+                    local v = c - r[1]
+                    local along = v:Dot(r[2])
+                    if along > 0 and (v - r[2] * along):Length() <= PUP_AIM then
+                        want = true
+                    end
+                end
+            end
+            if n.collide == nil and want and mode == "1" then
+                n.collide = true -- made solid (newNpc): nothing to fire
+            elseif n.collide ~= want then
+                n.collide = want
+                fire(pup, want and "EnableCollision" or "DisableCollision")
+            end
+        end
+    end
+end
+
 -- Client, every NPC_POLL: a hit on a copy is reported and put back.
 local function npcHits(w)
     for id, n in pairs(w.npc) do
@@ -3940,6 +4097,7 @@ S.npcLook = function(w, now)
         end
     else
         npcHits(w)
+        S.pupCollideTick(w)
     end
 end
 S.NPC_POLL = NPC_POLL

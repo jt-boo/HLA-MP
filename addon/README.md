@@ -86,7 +86,9 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 WREST id=<id> at=<t>` | A prop this game simulates has settled (still for 0.5 s, or 5 s after our player let go of it): where it rests (HM-31). |
 | `HLAMP 3 WHOLD id=<id> hand=<0\|1\|-> at=<t\|none>` | Our player holds a prop in a VR hand (0 left, 1 right) with the prop at `t`, or let go of it (`-`); other games draw it riding that hand (HM-31). Never without VR. |
 | `HLAMP 3 WPROPS count=<n> events=<n>` | The props are set up when the addon becomes ready (HM-31): `n` props, and the pickup, glove and (host) break events listened to. |
-| `HLAMP 3 WPROPSINFO props=<n> mine=<n> frozen=<n> pushed=<n> corrected=<n> lost=<n>` | Answer to `hlamp_wprops`. For checks: props by mode, how many moved here by themselves and were frozen, were put back at their rest while asleep, and were taken by our player while another player had them first. |
+| `HLAMP 3 WPROPSINFO props=<n> mine=<n> frozen=<n> pushed=<n> corrected=<n> lost=<n> taken=<n> pupheld=<n> pupsolid=<1\|0\|auto>` | Answer to `hlamp_wprops`. For checks: props by mode, how many moved here by themselves and were frozen, were put back at their rest while asleep, and were taken by our player while another player had them first. HM-62: how many started moving next to our player and were taken as its push, how many of those had one of the host's enemies' puppets touching them and were frozen instead, and the puppets' collision (`hlamp_wpupsolid`). |
+| `HLAMP 3 WPLACED id=<prop> ok=<0\|1>` | Answer to `hlamp_wplace` (checks, HM-62). |
+| `HLAMP 3 WPUPSOLID mode=<1\|0\|auto>` | Answer to `hlamp_wpupsolid` (checks, HM-62). |
 | `HLAMP 3 WNPC list=<id>:<x>,<y>,<z>,<pitch>,<yaw>,<roll>,<anim>\|...` | Host, every 0.05 s (HM-32): each living enemy (zombies, headcrabs) and its animation code (0 idle, 1 walk, 2 run, 3 attack, 4 second attack, 5 flinch, 6 threat), up to 6 a line; one a second when nothing changed. |
 | `HLAMP 3 WLOOK id=<id> look=<hash>,<mask>,<scale>,<r>,<g>,<b>[,<model>...]` | Host (HM-52): how our enemy looks (material group, mesh group mask for its body parts, scale in hundredths, render colour, and the clothing models its model attached), from the first look after it gets its id, when it changes (looked at every 2 s) and again every 10 s (the app keeps an unchanged one as it was); at most 255 characters. The app keeps it in the enemy's state. |
 | `HLAMP 3 WSCRIPT id=<id> s=<script>\|-` | Host (HM-55): a scripted animation our enemy plays: `<idle\|act>,<loop>,<age-ms>,<yaw>,<x>,<y>,<z>,<a>,<b>,<c>` (`idle`: `a` is the idle a map's `scripted_sequence` holds it in; `act`: `a` the entry, `b` the action, `c` the idle after it, `-` for none; how many ms ago it began, the yaw and place it stood at), when it begins, again every 10 s, and `-` when it ended (the sequence's `OnEndSequence` or `OnCancelSequence`, its death, or it attacked). The app keeps it in the enemy's state with the start on the host's clock. |
@@ -153,6 +155,8 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_whit <id> <n> player\|world` | For checks without a gun: our copy of an enemy takes `n` damage from our player or the world (reported as plain damage). |
 | `hlamp_wshoot <id> <head\|chest\|center> <n>` | For checks without a gun (`hlamp-bot pair --enemies`, HM-53): our player shoots enemy `id`'s puppet as a gun would: a ray from its eyes at that part (`head`: the eyes attachment; `center`: the middle; `chest`: the stomach, shot level from at least 48 units out, since from eye height a close zombie's head is in front of its body), traced as a bullet is (`MASK_SHOT`), and the game's bullet damage `n` on what it meets; the hit is then placed like a VR shot. Answers `WSHOT`. |
 | `hlamp_wthrowat <prop> <id> <speed> <dist>` | For checks without hands (`hlamp-bot pair --thrown`, HM-56): our player throws a prop it holds at enemy `id`'s puppet. The prop is set (frozen) between the puppet's middle and our player, at most `dist` units from the puppet and at least 48 from our player, and a tenth of a second later let go at the puppet's middle at `speed`, a little upward for the drop; it is then followed like any thrown prop. Answers `WTHROWN`. |
+| `hlamp_wplace <prop> <x> <y> <z>` | For checks (`hlamp-bot pair --shove`, HM-62; on the host, whose game owns the props): sets a prop there upright and still, motion back on a tenth of a second later, as nobody; the move is shared like any other. Answers `WPLACED`. |
+| `hlamp_wpupsolid 1\|0\|auto` | Client, for checks (HM-62): the host's enemies' puppets' collision. `1` solid (the default: shots meet their hitboxes, and they can shove props); `0` off (`DisableCollision`: props and shots pass through); `auto` off, and on only while our player is within 150 units of the puppet or a hand (without hands, the eyes) points within 48 units of its middle. Answers `WPUPSOLID`. |
 | `hlamp_wnpcinfo <id>`, `hlamp_whealth` | Print `WNPCINFO`, `WHEALTH`. For checks. |
 | `hlamp_wnpcspawn <class> <x> <y> <z> <yaw> <name>` | Makes an enemy in this game as a map's maker would (checks, on the host). |
 | `hlamp_wspawn <id> <class> <model\|-> <x y z pitch yaw roll> <name\|->` | Makes an entity the host's game made (`SpawnEntityFromTableSynchronous`) and gives it the id. Prints `WSPAWNED`. |
@@ -276,7 +280,11 @@ addon's part of them.
     tries it stays frozen there until the host moves it). An unfrozen prop
     that starts moving by itself is frozen at once, unless our player
     caused it (holds it, hit or threw it lately, or is within 72 units),
-    which makes it ours (`WCLAIM`). A still prop more than 0.1 units or 0.1
+    which makes it ours (`WCLAIM`). HM-62: within 72 units is not enough
+    while one of the host's enemies' puppets touches it (its box, grown by
+    12 units, meets the puppet's): a puppet is moved by setting its place
+    and can shove props the host's enemy never touched, so that shove is
+    frozen like any other. A still prop more than 0.1 units or 0.1
     degree off its rest is put back there while asleep (up to 3 times per
     rest), as is a prop of ours that settled a little off the rest it was
     given. A client copy that still won't stay is kept frozen at the rest

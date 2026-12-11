@@ -90,6 +90,12 @@ problem. Both games are closed and the addon taken out afterwards.
                    zombie's puppet, slowly then fast; the host's zombie
                    loses what one game deals at the speed it struck, once
                    per throw, and the fast one kills it in both games
+  --shove SOLID    props a puppet walks through (HM-62; with --world, on
+                   a2_pistol): props set in a zombie's way, the zombie
+                   walking through them to the client's player, with the
+                   client's puppets' collision SOLID (1, 0 or auto); counts
+                   the props the client's game froze, put back, took or
+                   left elsewhere than the host's
   --shots DIR      with --enemies in watch mode (HM-52): pictures of up to
                    three of the host's enemies from the same place in both
                    games, saved in DIR as <id>-host.jpg and <id>-client.jpg
@@ -500,7 +506,7 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
             let mut value = |name: &str| it.next().ok_or(format!("{name} needs a value"));
             match arg.as_str() {
                 "--moves" | "--map" | "--world" | "--doors" | "--props" | "--enemies" | "--thrown"
-                | "--shots" | "--levels" | "--late" | "--puzzles" | "--desync"
+                | "--shove" | "--shots" | "--levels" | "--late" | "--puzzles" | "--desync"
                     if chapter =>
                 {
                     return Err(format!("{arg} is for hlamp-bot pair, not chapter"))
@@ -523,6 +529,13 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
                 "--props" => opts.props = true,
                 "--enemies" => opts.enemies = true,
                 "--thrown" => opts.thrown = true,
+                "--shove" => {
+                    let v = value("--shove")?;
+                    if !matches!(v.as_str(), "1" | "0" | "auto") {
+                        return Err("--shove takes 1, 0 or auto".into());
+                    }
+                    opts.shove = Some(v);
+                }
                 "--shots" => shots = Some(PathBuf::from(value("--shots")?)),
                 "--levels" => opts.levels = true,
                 "--late" => opts.late = true,

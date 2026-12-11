@@ -164,6 +164,10 @@ pub struct Options {
     /// Also check thrown objects on enemies (`--thrown`, HM-56; with
     /// `--world`, on `a2_pistol`): see [`Rig::check_thrown`].
     pub thrown: bool,
+    /// Measure props a puppet walks through (`--shove 1|0|auto`, HM-62;
+    /// with `--world`, on `a2_pistol`), with the client's puppets'
+    /// collision set so: see [`Rig::check_shove`].
+    pub shove: Option<String>,
     /// With `--enemies` (HM-52, `--shots DIR`): after the enemies step,
     /// each game's player is put in front of up to three of the host's
     /// living enemies and each game takes a picture (`jpeg_screenshot`),
@@ -256,6 +260,7 @@ impl Default for Options {
             props: false,
             enemies: false,
             thrown: false,
+            shove: None,
             shots: None,
             puzzles: None,
             levels: false,
@@ -2473,6 +2478,217 @@ impl Rig<'_> {
             opts,
         )?;
         Ok(format!("thrown: {}", said.join("; ")))
+    }
+
+    /// HM-62 (`--shove MODE`): how much a zombie's puppet, moved by setting
+    /// its place, disturbs props in the client's game. The client's
+    /// puppets' collision is set to `mode` (`hlamp_wpupsolid`: 1 solid, 0
+    /// off, auto). The client's player waits at `CLIENT_WAITS`; the host's
+    /// game sets props in the way from `ZOMBIE_AT` and beside the player
+    /// (`hlamp_wplace`, shared like any move of the host's); then a zombie
+    /// walks through them to the player and stays a while. A measurement:
+    /// it fails only when the run can't be set up. Says what the host's
+    /// zombie moved, and what the client's game did that the host's didn't:
+    /// props frozen (and of them next to the player with a puppet touching:
+    /// the HM-62 rule), put back, taken as its player's push, the requests
+    /// and desync repairs meanwhile, and how far its props ever were from
+    /// the host's places.
+    fn check_shove(&mut self, opts: &Options, mode: &str) -> Result<String, Failure> {
+        let step = "shove";
+        self.until(
+            step,
+            opts.reply,
+            &|_| "the world is not ready in both games".to_string(),
+            &|r| {
+                r.players.iter().all(|p| p.app.world_stats().ready)
+                    && r.players[1].app.world().is_listed()
+            },
+        )?;
+        self.run(step, Duration::from_millis(1500))?;
+        let t = self.ask(1, &format!("hlamp_wpupsolid {mode}"), "WPUPSOLID", None, step, opts.reply)?;
+        if t.get("mode") != Some(mode) {
+            return Err(fail(step, format!("the client's game didn't take collision {mode}: {t:?}")));
+        }
+        let flat = |a: &[f32; 3], b: &[f32; 3]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
+        let list = self.players[0].app.world().list().to_vec();
+        let mut props: Vec<Candidate> = Vec::new();
+        for l in list.iter().filter(|l| l.class == "prop_physics") {
+            let h = self.prop_info(0, l.id, step, opts)?;
+            let c = self.prop_info(1, l.id, step, opts)?;
+            if let (true, true, Some(a), Some(b)) = (h.valid, c.valid, h.at, c.at) {
+                if apart(&a, &b) < 1.0
+                    && h.mode == "mine"
+                    && c.mode == "host"
+                    && !h.hp.is_some_and(|x| x > 0)
+                    && (a.pos[2] - ZOMBIE_AT[2]).abs() < 128.0
+                {
+                    props.push((l.id, a.pos, h.hp));
+                }
+            }
+        }
+        props.sort_by(|a, b| flat(&a.1, &ZOMBIE_AT).total_cmp(&flat(&b.1, &ZOMBIE_AT)));
+        // In the zombie's way (it walks from ZOMBIE_AT to the player at
+        // CLIENT_WAITS, 150 units along x), and two beside the player,
+        // within its reach (BODY_REACH, 72) but clear of its body (the
+        // floor ends before y 598 there: a prop set at 600,598 fell).
+        let spots: [[f32; 2]; 6] = [
+            [500.0, 650.0],
+            [530.0, 622.0],
+            [530.0, 678.0],
+            [565.0, 650.0],
+            [600.0, 702.0],
+            [560.0, 692.0],
+        ];
+        if props.len() < spots.len() {
+            return Err(fail(
+                step,
+                format!("only {} unbreakable props both games have at the same place", props.len()),
+            ));
+        }
+        let ids: Vec<u32> = props.iter().take(spots.len()).map(|p| p.0).collect();
+        let start = self.players[1]
+            .pose
+            .ok_or_else(|| fail(step, "no pose from the client game"))?
+            .pose
+            .head
+            .pos;
+        self.put_client(
+            step,
+            [CLIENT_WAITS[0], CLIENT_WAITS[1], CLIENT_WAITS[2] + LIFT],
+            opts,
+        )?;
+        for (id, s) in ids.iter().zip(spots.iter()) {
+            let t = self.ask(
+                0,
+                &format!("hlamp_wplace {id} {} {} {}", s[0], s[1], ZOMBIE_AT[2] + 32.0),
+                "WPLACED",
+                Some(*id),
+                step,
+                opts.reply,
+            )?;
+            if t.get("ok") != Some("1") {
+                return Err(fail(step, format!("the host's game couldn't place prop {id}: {t:?}")));
+            }
+        }
+        // Both games settle them, and the client's follows the host's.
+        self.run(step, Duration::from_millis(3000))?;
+        let until = Instant::now() + opts.reply;
+        loop {
+            let mut worst = 0.0f32;
+            let mut seen = Vec::new();
+            for id in &ids {
+                let h = self.prop_info(0, *id, step, opts)?;
+                let c = self.prop_info(1, *id, step, opts)?;
+                if let (Some(a), Some(b)) = (h.at, c.at) {
+                    worst = worst.max(apart(&a, &b));
+                }
+                seen.push(format!(
+                    "{id}: host {:?} {}, client {:?} {} frozen={} fixes={}",
+                    h.at.map(|a| a.pos),
+                    h.mode,
+                    c.at.map(|a| a.pos),
+                    c.mode,
+                    c.frozen,
+                    c.fixes
+                ));
+            }
+            if worst < 4.0 {
+                break;
+            }
+            if Instant::now() >= until {
+                return Err(fail(
+                    step,
+                    format!(
+                        "the props set in the zombie's way never rested at the same places in both games ({worst:.0} units apart): {}",
+                        seen.join("; ")
+                    ),
+                ));
+            }
+            self.run(step, Duration::from_millis(500))?;
+        }
+        let counts = |r: &mut Rig, step| -> Result<[u64; 4], Failure> {
+            let t = r.ask(1, "hlamp_wprops", "WPROPSINFO", None, step, opts.reply)?;
+            let n = |k: &str| t.get(k).and_then(|v| v.parse().ok()).unwrap_or(0);
+            Ok([n("pushed"), n("corrected"), n("taken"), n("pupheld")])
+        };
+        let mut host0 = Vec::new();
+        for id in &ids {
+            host0.push(self.prop_info(0, *id, step, opts)?.at);
+        }
+        let c0 = counts(self, step)?;
+        let req0 = self.players[1].app.world_stats().requests;
+        let rep0 = self.players[1].app.world_stats().repaired;
+        let z = self.spawn_enemy("npc_zombie", "check_shove", step, opts)?;
+        // It walks to the player and stays there a while (its attacks).
+        let t0 = Instant::now();
+        let mut arrived: Option<Instant> = None;
+        let mut ever_apart: std::collections::BTreeMap<u32, f32> = std::collections::BTreeMap::new();
+        while t0.elapsed() < Duration::from_secs(20) {
+            let h = self.npc_info(0, z, step, opts)?;
+            if arrived.is_none() && h.at.is_some_and(|a| flat(&a.pos, &CLIENT_WAITS) < 80.0) {
+                arrived = Some(Instant::now());
+            }
+            if arrived.is_some_and(|a| a.elapsed() >= Duration::from_secs(5)) {
+                break;
+            }
+            for id in &ids {
+                let hp = self.prop_info(0, *id, step, opts)?;
+                let cp = self.prop_info(1, *id, step, opts)?;
+                if let (Some(a), Some(b)) = (hp.at, cp.at) {
+                    let d = apart(&a, &b);
+                    let e = ever_apart.entry(*id).or_insert(0.0);
+                    *e = e.max(d);
+                }
+            }
+        }
+        let walked = arrived.map(|a| (a - t0).as_secs_f32());
+        // Everything settles (a frozen prop waits a second for the host).
+        self.run(step, Duration::from_millis(3000))?;
+        let c1 = counts(self, step)?;
+        let req = self.players[1].app.world_stats().requests - req0;
+        let rep = self.players[1].app.world_stats().repaired - rep0;
+        let mut host_moved = 0;
+        let mut differ = Vec::new();
+        for (k, id) in ids.iter().enumerate() {
+            let h = self.prop_info(0, *id, step, opts)?.at;
+            let c = self.prop_info(1, *id, step, opts)?.at;
+            if let (Some(a), Some(b)) = (host0[k], h) {
+                if apart(&a, &b) > 4.0 {
+                    host_moved += 1;
+                }
+            }
+            if let (Some(a), Some(b)) = (h, c) {
+                let d = apart(&a, &b);
+                if d > 4.0 {
+                    differ.push(format!("{id}: {d:.0}"));
+                }
+            }
+        }
+        let off: Vec<String> = ever_apart
+            .iter()
+            .filter(|(_, d)| **d > 8.0)
+            .map(|(id, d)| format!("{id}: {d:.0}"))
+            .collect();
+        let d = |k: usize| c1[k].saturating_sub(c0[k]);
+        // Away again: the client's player goes back where it was.
+        self.put_client(
+            step,
+            [start[0], start[1], start[2] - EYE_HEIGHT + LIFT],
+            opts,
+        )?;
+        Ok(format!(
+            "shove (the client's puppets' collision {mode}): {} props set in the way of zombie {z}, which reached the client's player {}; the host's zombie moved {host_moved} of them; the client's game froze {} (of them {} next to its player with a puppet touching), put back {}, took {} as its player's push, made {req} request(s) and {rep} desync repair(s); {} prop(s) were ever more than 8 units from the host's place ({}), {} still differ after 3 s ({})",
+            ids.len(),
+            walked.map_or("never".to_string(), |s| format!("after {s:.1} s")),
+            d(0),
+            d(3),
+            d(1),
+            d(2),
+            off.len(),
+            off.join(", "),
+            differ.len(),
+            differ.join(", ")
+        ))
     }
 
     /// Game `i`'s props pushed by something not its player (frozen) and
@@ -6449,6 +6665,14 @@ fn steps<'a>(
     }
     if opts.thrown {
         let t = rig.check_thrown(opts)?;
+        rig.say(&t);
+        world = Some(match world {
+            Some(w) => format!("{w}; {t}"),
+            None => t,
+        });
+    }
+    if let Some(mode) = opts.shove.as_deref() {
+        let t = rig.check_shove(opts, mode)?;
         rig.say(&t);
         world = Some(match world {
             Some(w) => format!("{w}; {t}"),

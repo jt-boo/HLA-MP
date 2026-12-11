@@ -801,10 +801,10 @@ shove props the host's enemy never touched.
   collision group (`hle_methods`). So the puppet stays solid.
 - **What happens in play.** A client's prop knocked by something other than
   its own player is frozen and put back at the host's rest (the props code,
-  HM-31). The exception is a prop next to the client's own player, which
-  the client takes as its own, so that move is shared. A run that walks a
-  zombie through a room of loose props and counts these, with the puppets
-  solid and with their collision off, is left to HM-62.
+  HM-31). Before HM-62 the exception was a prop next to the client's own
+  player, which the client took as its own, so a puppet's shove there was
+  shared. HM-62 closed that and measured it: see "Puppets and props
+  (HM-62)".
 
 ### As built
 
@@ -865,3 +865,80 @@ code's own corrections over about 35 seconds, not shoves by the puppet
   the hand gives, and how often a throw counts, can only be seen with a
   headset (the gate).
 - Headcrabs, light objects and grenades.
+
+
+## Puppets and props (HM-62)
+
+Since HM-53 a client's puppet is solid (so shots meet its hitboxes) and is
+moved by setting its place, so it can shove a prop the host's enemy never
+touched. HM-62 measured how much that matters in a two-game run, and closed
+one hole it found.
+
+### The hole, and the fix
+
+A client's prop that starts moving by itself is frozen and waits for the
+host's samples (HM-31), but one within 72 units of the client's own player
+was taken as that player's push (`WCLAIM`), and the client then drove it
+for everyone. A puppet's shove next to the player (a zombie attacking it,
+say) was therefore shared: the client's puppet, which stands a few units
+off the host's zombie, moved a prop in every game.
+
+Now a prop next to our player that one of the host's enemies' puppets
+touches (the prop's box, grown by 12 units, meets the puppet's) is frozen
+like any other shove; only a prop our player held, hit or threw lately, or
+one near it with no puppet touching, is claimed. In the runs below this
+rule froze up to 2 props a run that would before have been claimed and
+shared; no run made a claim (`taken 0`, no requests from the client).
+
+### How it was measured
+
+`hlamp-bot pair --world --map a2_pistol --shove 1|0|auto` (see
+`hlamp/README.md`). The host's game sets six props in the way of a zombie
+that walks 150 units to the client's player and stays 5 seconds (it reached
+the player in 3.3 to 6.3 s). Three settings of the client's puppets'
+collision (`hlamp_wpupsolid`): `1` solid, as played; `0` off
+(`DisableCollision`; shots then miss too, s43); `auto`, off and on only
+while the client's player is within 150 units or points at the puppet (the
+first of the HM-62 review note's ideas). Nine runs: two of each setting
+plain, one of each with `--net bad --bots 2`.
+
+| | Solid, plain | Off, plain | Auto, plain | Solid, `--net bad --bots 2` | Off, bad | Auto, bad |
+| --- | --- | --- | --- | --- | --- | --- |
+| Props the host's zombie moved | 2, 3 | 2, 2 | 3, 3 | 2 | 2 | 2 |
+| Frozen in the client's game (its own shove) | 1, 3 | 0, 0 | 1, 1 | 1 | 1 | 0 |
+| Of them next to its player with a puppet touching (claimed before HM-62) | 1, 2 | 0, 0 | 0, 1 | 0 | 0 | 0 |
+| Taken as its player's push, requests | 0 | 0 | 0 | 0 | 0 | 0 |
+| Desync repairs (HM-40) | 0 | 0 | 0 | 0 | 1 | 0 |
+| Props still off the host's place 3 s later | 0 | 0 | 0 | 0 | 0 | 1 (161 units) |
+
+(The "put back" counts, 0 to 37 a run, are every prop in the map settling and are left
+out.) Every run also saw props more than 8 units from the host's place
+while the zombie walked, 23 to 157 units, with the collision off as much as
+on: those are the props the host's zombie really knocked, followed in the
+client's game a little late (samples 10 a second, played back behind), not
+the puppet's doing.
+
+### What it shows
+
+- **A solid puppet disturbs few props, and only for a moment.** It froze 1
+  to 3 props a walk-through in the client's game; each went back to the
+  host's place (samples, or its rest after 1 s). No prop stayed off with
+  the puppet solid, and no claim went out with the HM-62 rule.
+- **Collision off** removes those freezes but makes shots miss the puppet
+  (s43), so it is not an option while shots are placed on the puppet.
+- **Auto** did no better than solid here: the zombie spends its time next
+  to the player, where auto turns the collision on, and the props it
+  touched were there. Its one leftover (bad network, 161 units) was a prop
+  the host's zombie moved, still on its way 3 s later; the desync repair
+  puts such a prop right.
+- **So the puppet stays solid**, with the HM-62 rule. The other ideas
+  (tracing a shot ourselves against a puppet that isn't solid; moving it by
+  velocity) aren't needed for props at these numbers; tracing would still
+  matter if a solid puppet turns out to block players or doors in play.
+
+### Not checked yet
+
+- Many enemies at once, and a puppet walking through a pile of small
+  props (these were six props of the map's own, mostly drums and crates).
+- In VR: a hand right next to a puppet, where the 12-unit touch test
+  decides between our push and the puppet's.

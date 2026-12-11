@@ -808,6 +808,21 @@ tries). The run also says how many props the client's game froze and put
 back meanwhile. Measured results are in `docs/research/enemies.md`
 ("Thrown objects (HM-56)").
 
+**`--shove 1|0|auto`** (HM-62; with `--world`, `--map a2_pistol`) measures
+how much a client's puppets disturb props. It sets the client's puppets'
+collision (`hlamp_wpupsolid`: `1` solid, as played; `0` off; `auto` on only
+while the client's player is within 150 units or points at the puppet).
+The client's player waits at 600,650,336; the host's game sets six props in
+the way from 450,650,336 and beside that player (`hlamp_wplace`), and both
+games must show them at the same places. Then the host's game makes a
+zombie (`check_shove`) that walks through them to the player and stays 5
+seconds. The run says how many props the host's zombie moved, and what the
+client's game did besides (`hlamp_wprops`): props frozen (and of them, next
+to its player with a puppet touching), put back, taken as its player's
+push, requests and desync repairs, and which props were ever more than 8
+units from the host's place. It fails only when it can't be set up.
+Results are in `docs/research/enemies.md` ("Puppets and props (HM-62)").
+
 `--shots DIR` (HM-52, with `--enemies`, watch mode only) then puts each
 game's player in front of up to three of the host's living enemies and has
 each game take a picture (`jpeg_screenshot`), saved in `DIR` as `<id>-host.jpg` and
