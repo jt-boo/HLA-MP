@@ -1089,6 +1089,11 @@ client's app the places it wrote into its game (by playback time), and the
 client's game shows the last place written before it was asked. A copy that
 shows no such place (its own physics moved it) is compared as at rest. The
 step line counts these ("N moving props at the client's playback time").
+A prop an enemy holds in both games (`carried=1` in `hlamp_winfo`, HM-77:
+the leaning zombie's bottle in `a2_headcrabs_tunnel`) moves with the
+host's enemy's hand as the enemy idles (up to 5 degrees in two runs), and
+in the client's game with the puppet it was handed to at load (not with its
+hand): it may be 10 units or degrees apart.
 `hlamp/bot/routes/hideout-water.route` (HM-76) starts in `a2_hideout`,
 knocks the kitchen props into the water in the host's game
 (`hlamp_wpush @x,y,z`, the prop nearest a point) and compares them while

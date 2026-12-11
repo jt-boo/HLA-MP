@@ -3397,6 +3397,28 @@ S.parented = function(e)
     return ok and valid(parent)
 end
 
+-- HM-77: what an enemy may hold that is shared as a prop once it lets go
+-- (a zombie's clips, item_*, are its own: HM-35).
+S.CARRIED = { "prop_physics" }
+
+-- HM-77: the enemy (or, in a client's game, the enemy's puppet or hidden
+-- copy) that holds e, or nil.
+S.carrier = function(e)
+    local ok, parent = pcall(function() return e:GetMoveParent() end)
+    if not ok or not valid(parent) then
+        return nil
+    end
+    local okC, class = pcall(function() return parent:GetClassname() end)
+    if okC and S.kindOf ~= nil and S.kindOf(class) ~= nil then
+        return parent
+    end
+    local okN, name = pcall(function() return parent:GetName() end)
+    if okN and type(name) == "string" and string.sub(name, 1, 10) == "hlamp_pup_" then
+        return parent
+    end
+    return nil
+end
+
 -- Gives entity e the id; its present health and place are the baseline.
 local function assign(w, e, id)
     w.byId[id] = e
@@ -3413,6 +3435,13 @@ local function assign(w, e, id)
     -- its parent, never by physics: not a shared prop (HM-33).
     if w.prop ~= nil and S.newProp ~= nil and not S.parented(e) and prefixed(w.classOf[id] or "", MOVING) then
         S.newProp(w, id, e, w.role == "host" and "mine" or "host")
+    end
+    -- HM-77: a prop an enemy holds (a2_headcrabs_tunnel's leaning zombie's
+    -- bottle) moves with the enemy's hand; once it lets go, it's a shared
+    -- prop (S.carriedTick).
+    if S.carrier ~= nil and prefixed(w.classOf[id] or "", S.CARRIED) and S.carrier(e) ~= nil then
+        w.carried = w.carried or {}
+        w.carried[id] = e
     end
     if S.newNpc ~= nil and S.kindOf(w.classOf[id]) ~= nil then
         S.newNpc(w, id, e)
@@ -3507,7 +3536,10 @@ function S.listWorld(role)
             -- HM-73: the host's physics props carry their exact place and
             -- angles: the app makes it each one's first rest, which every
             -- client's copy is set to and the desync digest compares.
-            if role == "host" and string.sub(e:GetClassname(), 1, 12) == "prop_physics" then
+            -- HM-77: not one an enemy holds: it has no rest until it is let
+            -- go, and a client's copy given one would be let go there.
+            if role == "host" and string.sub(e:GetClassname(), 1, 12) == "prop_physics"
+                and S.carrier(e) == nil then
                 table.insert(fields, { "at", fmt(transformOf(e)) })
                 -- HM-79: and whether constraints hold it: its first rest
                 -- is a tied one, like every later rest of a prop that
@@ -4589,6 +4621,9 @@ Convars:RegisterCommand("hlamp_wmove", function(_, idText, x, y, z, p, yw, r, vx
     if not valid(e) or t[6] == nil then
         return
     end
+    if w.role == "client" then
+        S.loosenCarried(w, id) -- HM-77: the host's enemy let go of it
+    end
     local pr = w.prop and w.prop[id]
     if pr ~= nil and (pr.mode == "mine" or pr.riding) then
         return -- ours to move, or riding a hand
@@ -4840,6 +4875,10 @@ Convars:RegisterCommand("hlamp_winfo", function(_, idText)
         -- often it was set back at the host's rest.
         { "swing", (w.prop and w.prop[id] and w.prop[id].swingBy) or "-" },
         { "tfix", (w.prop and w.prop[id] and w.prop[id].tieFixes) or 0 },
+        -- HM-77: held by an enemy (or its puppet), and parked by this
+        -- game (frozen at its rest: it crept off it).
+        { "carried", (valid(e) and S.carrier(e) ~= nil) and 1 or 0 },
+        { "parked", (w.prop and w.prop[id] and w.prop[id].parked) and 1 or 0 },
         -- HM-33: a puzzle's local state, and a model's animation (what a
         -- puzzle opened: a locker, a powered door).
         { "puz", (w.puz and w.puz[id]) and w.puz[id].kind or "-" },
@@ -5455,6 +5494,19 @@ end
 -- new window. HM-42: it did, so a prop the host refused and put back that
 -- kept wobbling here was taken again and again, each take renewing the
 -- window, long after our player had walked away.
+-- HM-77: motion back on for a prop this game simulates and had parked
+-- (frozen at its rest because it crept off it), put back once more to
+-- settle by itself.
+S.unparkMine = function(e, p, now)
+    p.parked = false
+    p.fixes = 0
+    if p.frozen then
+        p.frozen = false
+        setMotion(e, true)
+    end
+    p.grace = now + GRACE
+end
+
 local function takeProp(w, id, moved)
     local p = w.prop and w.prop[id]
     local e = w.byId[id]
@@ -5463,6 +5515,9 @@ local function takeProp(w, id, moved)
     end
     if not moved then
         w.cause[id] = Time()
+    end
+    if p.parked and p.mode == "mine" then
+        S.unparkMine(e, p, Time())
     end
     if p.enableAt ~= nil then
         -- it was about to be let go at its rest: let go now
@@ -5989,9 +6044,55 @@ S.fellOut = function(w, id, e, p, t, now)
     return true
 end
 
+-- HM-77 (host): a prop an enemy held and has let go (it died, or its
+-- animation dropped it) is a shared prop from now on: moving, so it is
+-- sent as it falls and its rest goes out once it settles.
+S.carriedTick = function(w, now)
+    for id, e in pairs(w.carried) do
+        if not valid(e) or w.byId[id] ~= e then
+            w.carried[id] = nil
+        elseif S.carrier(e) == nil and not S.parented(e) then
+            w.carried[id] = nil
+            if w.prop[id] == nil then
+                newProp(w, id, e, "mine")
+                local p = w.prop[id]
+                p.moving = true
+                p.lastMove = now
+                p.releasedAt = now
+                w.dropped = (w.dropped or 0) + 1
+            end
+        end
+    end
+end
+
+-- HM-77 (client): the host's word on prop id that this game still has in
+-- an enemy's hand (the host's enemy let go of it): ours is let go too and
+-- is a shared prop from now on, the host's.
+S.loosenCarried = function(w, id)
+    local e = w.carried and w.carried[id]
+    if e == nil or w.prop == nil or w.prop[id] ~= nil then
+        return
+    end
+    w.carried[id] = nil
+    if not valid(e) or w.byId[id] ~= e then
+        return
+    end
+    if S.parented(e) then
+        local t = transformOf(e)
+        pcall(function()
+            e:SetParent(nil, "")
+            setAt(e, t)
+        end)
+    end
+    newProp(w, id, e, "host")
+end
+
 -- One look at the props (every PROP_FAST seconds).
 local function propsLook(w, now)
     local moves = {}
+    if w.role == "host" and w.carried ~= nil then
+        S.carriedTick(w, now)
+    end
     for id, due in pairs(w.placeLater or {}) do
         -- hlamp_wplace (checks): motion back on where it was set.
         if now >= due then
@@ -6036,6 +6137,12 @@ local function propsLook(w, now)
                 p.moving = false
                 t = S.tiedLook(w, id, e, p, t, isStill, now)
             elseif p.mode == "mine" then
+                -- HM-77: a prop this game parked (it wouldn't stay at its
+                -- rest) gets its motion back when our player comes near or
+                -- moves it.
+                if p.parked and (nearPlayer(t) or S.causedBy(id)) then
+                    S.unparkMine(e, p, now)
+                end
                 -- Velocity from this look and the one before (never across
                 -- a gap: looks are PROP_FAST apart).
                 if dt > 0 and dt < 0.2 and p.prev ~= nil then
@@ -6091,11 +6198,30 @@ local function propsLook(w, now)
                     t = p.rest
                 elseif not p.moving and isStill and now >= p.grace and p.rest ~= nil
                     and offRest(t, p.rest) and p.mode == "mine" then
-                    -- It won't stay at that rest here (something else in
-                    -- this game holds it off): where it stays is the new one.
-                    p.rest = t
-                    p.fixes = 0
-                    emit("WREST", { { "id", id }, { "at", fmt(t) } })
+                    if w.role == "host" and S.creptTo(p.rest, t) and not nearPlayer(t) then
+                        -- HM-77: put back REST_FIXES times and it still
+                        -- creeps off (a bottle on its end rocks, a can
+                        -- rolls in place): re-rested each time, it went out
+                        -- 2 or 3 times a second for minutes and was always
+                        -- a few degrees from every copy's last rest. Kept
+                        -- frozen at its rest (parked), the same in every
+                        -- game, until our player comes near or takes it.
+                        setMotion(e, false)
+                        setAt(e, p.rest)
+                        p.enableAt = nil
+                        p.frozen = true
+                        p.parked = true
+                        p.placedAt = now
+                        w.corrected = w.corrected + 1
+                        w.hostParked = (w.hostParked or 0) + 1
+                        t = p.rest
+                    else
+                        -- It won't stay at that rest here (something else in
+                        -- this game holds it off): where it stays is the new one.
+                        p.rest = t
+                        p.fixes = 0
+                        emit("WREST", { { "id", id }, { "at", fmt(t) } })
+                    end
                 end
             elseif not p.riding then
                 if p.frozen then
@@ -6187,6 +6313,9 @@ end
 Convars:RegisterCommand("hlamp_wown", function(_, idText, mode, ...)
     local w = W()
     local id = tonumber(idText)
+    if w.role == "client" and id ~= nil then
+        S.loosenCarried(w, id) -- HM-77: the host's enemy let go of it
+    end
     local p = w.prop and w.prop[id]
     local e = w.byId[id]
     if p == nil or not valid(e) or (mode ~= "mine" and mode ~= "host" and mode ~= "player") then
@@ -6312,6 +6441,9 @@ end, "HLA-MP: who simulates a prop, and where it rests", 0)
 Convars:RegisterCommand("hlamp_wpark", function(_, idText, ...)
     local w = W()
     local id = tonumber(idText)
+    if w.role == "client" and id ~= nil then
+        S.loosenCarried(w, id) -- HM-77: the host's enemy let go of it
+    end
     local p = w.prop and w.prop[id]
     local e = w.byId[id]
     local rest = sixNumbers({ ... }, 1)
@@ -6844,6 +6976,44 @@ local function sleepCopy(e)
 end
 S.sleepCopy = sleepCopy
 
+-- HM-77 (client): the physics props enemy copy e holds are handed to its
+-- puppet, kept where they are (n.carried lists them, so the death lets
+-- them go before the puppet is removed).
+S.carryOn = function(e, pup, n)
+    local ok, kids = pcall(function() return e:GetChildren() end)
+    if not ok or type(kids) ~= "table" then
+        return
+    end
+    for _, c in pairs(kids) do
+        if valid(c) and prefixed(c:GetClassname(), S.CARRIED) then
+            local t = transformOf(c)
+            local okP = pcall(function()
+                c:SetParent(pup, "")
+                setAt(c, t)
+            end)
+            if okP then
+                n.carried = n.carried or {}
+                table.insert(n.carried, c)
+            end
+        end
+    end
+end
+
+-- HM-77 (client): enemy n lets go of what it holds (it died): dropped where
+-- it is, to fall by this game's physics until the host's rest comes.
+S.dropCarried = function(n)
+    for _, c in ipairs(n.carried or {}) do
+        if valid(c) then
+            local t = transformOf(c)
+            pcall(function()
+                c:SetParent(nil, "")
+                setAt(c, t)
+            end)
+        end
+    end
+    n.carried = nil
+end
+
 -- HM-35: hands entity e's children (an item an enemy carries) to `to`, or
 -- lets them go where they are when `to` is nil. Removing an entity removes
 -- its children; the host's enemy drops what it carries when it dies.
@@ -7191,6 +7361,11 @@ local function newNpc(w, id, e)
     if ok and valid(pup) then
         n.puppet = pup
         n.anim = A_IDLE
+        -- HM-77: before the copy is bone merged onto the puppet (which
+        -- turns and lifts the copy's own origin), what it holds goes to
+        -- the puppet where it is now: it stayed on the copy and hung 18
+        -- units off the zombie's hand, near the floor.
+        S.carryOn(e, pup, n)
         S.shootable(w, id, n)
     end
     -- HM-52: the copy is hidden, but clothing its model attached is drawn
@@ -7271,6 +7446,7 @@ S.npcDie = function(w, id)
         if n.merged and valid(n.copy) then
             pcall(function() n.copy:SetParent(nil, "") end)
         end
+        S.dropCarried(n) -- HM-77: what it held falls
         UTIL_Remove(n.puppet)
     end
 end

@@ -156,7 +156,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_remove <slot>` | Removes a slot's avatar. Prints `SLOT`. |
 | `hlamp_pose <slot> <head> <left> <right> [<slot> ...]` | Sets the newest pose of one or more slots; prints nothing when all is well. `<head>` is six numbers (`x y z pitch yaw roll`), each hand six numbers or `-` for no hand (a player without VR; that glove is parked out of sight). A full slot is 19 arguments, so one command takes up to 3 slots (the console keeps only 510 characters and 62 arguments of one command, `docs/research/hla-modding.md`). For more players, send several `hlamp_pose` commands joined with `;` in one console packet (`protocol::pose_commands` in Rust builds them). Slots with no avatar are ignored. |
 | `hlamp_dump` | Prints an `AVATAR` line per avatar, then `DUMP`. For checks. |
-| `hlamp_wlist host\|client` | Lists the shared entities (`WENT` lines, then `WLIST`) and starts the world over for this map. Asked for in the first second of game time after the script started, it answers when that second is up (HM-57): a game that was already at its menu runs the script before the map's `logic_auto` entities fire, and what they spawn would be missing from the list. The host's addon gives each its id and is ready (`WREADY`); a client's takes away the authority of shared logic (`WSTRIP`; each enemy is replaced by a sleeping, hidden copy, which is handed what the enemy carried, such as a zombie's clip: HM-35) and waits for its ids. |
+| `hlamp_wlist host\|client` | Lists the shared entities (`WENT` lines, then `WLIST`) and starts the world over for this map. Asked for in the first second of game time after the script started, it answers when that second is up (HM-57): a game that was already at its menu runs the script before the map's `logic_auto` entities fire, and what they spawn would be missing from the list. The host's addon gives each its id and is ready (`WREADY`); a client's takes away the authority of shared logic (`WSTRIP`; each enemy is replaced by a sleeping, hidden copy, which is handed what the enemy carried, such as a zombie's clip: HM-35) and waits for its ids. HM-77: a physics prop an enemy holds (`a2_headcrabs_tunnel`'s leaning zombie's bottle) has no `at` on the host: it has no rest until it is let go. A client's copy hands it on to the enemy's puppet where it is, before the copy is bone merged onto the puppet (which turns the copy's own origin: the bottle hung 18 units off the hand, by the floor), and lets it go when the enemy dies. Once the host's enemy lets go of it, the host's addon makes it a shared prop (moving, so its rest goes out when it settles), and a client's copy is let go and made one at the host's first word on it (`hlamp_wmove`, `hlamp_wown`, `hlamp_wpark`). `WINFO` says `carried=1` while an enemy or its puppet holds it. |
 | `hlamp_wids <n>_<id>,<n>_<id>,...` | A client's ids, from the app's matching. Not `n:id`: the console splits arguments at `:`. At most about 480 characters a command; the app sends several. |
 | `hlamp_wready` | A client's ids are all given: report from now on. Prints `WREADY`. |
 | `hlamp_wid <n> <id>` | The host's app gives an entity reported by `WSPAWN` its id. HM-50: if the entity is already gone (a `trigger_once` touched and removed in the moment the id took to come back), it answers `WGONE id=<id> by=world` instead, so the host's state says it is removed and no other game keeps a copy. |
@@ -387,7 +387,13 @@ addon's part of them.
     given. A client copy that still won't stay is kept frozen at the rest
     (parked) until the host moves it or our player comes within 72 units;
     when the host's own copy won't stay, where it stays is reported as the
-    new rest. HM-50: such a new rest within 8 units and 30 degrees of the
+    new rest, unless it only crept (within 8 units and 30 degrees, our
+    player not within reach): HM-77, the host's prop is parked at its rest
+    too (`parked=1` in `WINFO`), so every game has it at the same place,
+    until the host's player comes within 72 units or takes it. A bottle on
+    its end in `a2_pistol`'s crafting room was re-rested 2 or 3 times a
+    second for minutes and stood a few degrees from every copy's last rest.
+    HM-50: such a new rest within 8 units and 30 degrees of the
     last (a leaning prop creeping in the host's game, re-rested every second
     or two) finds a client copy that had to be put back or parked at the
     last one parked straight away at the new one, unless our player is
