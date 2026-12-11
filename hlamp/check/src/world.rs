@@ -1007,7 +1007,9 @@ mod tests {
         let lua = std::fs::read_to_string(
             crate::repo_addon_dir().join("scripts/vscripts/hlamp_main.lua"),
         )
-        .unwrap();
+        .unwrap()
+        // A checkout with core.autocrlf gives CRLF line ends (HM-61).
+        .replace("\r\n", "\n");
         for (name, v) in [
             ("REMOVED", flags::REMOVED),
             ("OPEN", flags::OPEN),

@@ -94,6 +94,27 @@ cargo fmt --check
 cargo clippy --all-targets
 ```
 
+### Before handing back a round
+
+The tests have to pass on what is committed, not on the working tree:
+
+1. Run `git status` before and after the work. A modified file the round
+   didn't touch is named in the round summary (what it is, who it seems to
+   be from); it is never assumed to be the tester's and quietly left.
+2. After committing, run the tests on a clean checkout of the commit, so
+   nothing uncommitted can make them pass:
+
+   ```
+   git worktree add --detach <scratch>/hlamp-check HEAD
+   cd <scratch>/hlamp-check/hlamp
+   CARGO_TARGET_DIR=<repo>/hlamp/target cargo test --workspace --no-fail-fast
+   cd <repo> && git worktree remove --force <scratch>/hlamp-check
+   ```
+
+   Sharing the repo's `target` folder keeps it from building everything
+   again. A fresh Windows checkout has CRLF line ends (`core.autocrlf`),
+   so a test that reads repo files must not depend on `\n` (HM-61).
+
 ## Using the client
 
 ```rust

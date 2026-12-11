@@ -1449,7 +1449,12 @@ impl WorldLink {
             .iter()
             .find(|l| l.id == id)
             .map(|l| l.name.clone())
-            .or_else(|| world.get(id).and_then(|e| e.state.spawn.as_ref()).map(|s| s.name.clone()))
+            .or_else(|| {
+                world
+                    .get(id)
+                    .and_then(|e| e.state.spawn.as_ref())
+                    .map(|s| s.name.clone())
+            })
             .filter(|n| !n.is_empty() && n != "-")
             .unwrap_or_else(|| "-".to_string())
     }
@@ -1568,7 +1573,10 @@ impl WorldLink {
         let class = world.class_of(id).unwrap_or("?").to_string();
         let name = Self::name_of(world, id);
         if !self.stats.ready || !self.ids.contains(&id) {
-            return (Vec::new(), format!("repair of entity {id} ({class} {name}) dropped: not in our game"));
+            return (
+                Vec::new(),
+                format!("repair of entity {id} ({class} {name}) dropped: not in our game"),
+            );
         }
         *self.stats.repairs.entry(id).or_insert(0) += 1;
         let now = self.now_ms();
@@ -1630,7 +1638,11 @@ impl WorldLink {
         let model = t.get("model").unwrap_or("-").to_string();
         let index: Option<u32> = t.get("i").and_then(|i| i.parse().ok());
         let ours = t.get("by") == Some("player");
-        *self.stats.unknown.entry(format!("{class} {name}")).or_insert(0) += 1;
+        *self
+            .stats
+            .unknown
+            .entry(format!("{class} {name}"))
+            .or_insert(0) += 1;
         if ours || !digest::unknown_goes(&class, &model) {
             self.stats.unknown_kept += 1;
             let n = self.stats.unknown_kept;
@@ -1750,7 +1762,12 @@ impl WorldLink {
                 if host(id).count.abs_diff(v) <= PROGRESS_SAME {
                     None
                 } else {
-                    Some((id, Some(Action::Progress(v.min(1000))), format!("turned to {v}"), by))
+                    Some((
+                        id,
+                        Some(Action::Progress(v.min(1000))),
+                        format!("turned to {v}"),
+                        by,
+                    ))
                 }
             }
             // Clients don't report spawns; props go through `client_prop`,
@@ -2009,7 +2026,8 @@ mod tests {
     }
 
     fn look(link: &mut WorldLink, line: &str) {
-        link.obs_line(&tagged(&format!("HLAMP 3 WOBS {line}"))).unwrap();
+        link.obs_line(&tagged(&format!("HLAMP 3 WOBS {line}")))
+            .unwrap();
     }
 
     #[test]
@@ -2035,7 +2053,10 @@ mod tests {
         let mut link = ready_client();
         let host_digest = digest::digest(&host);
         // Our game agrees: nothing to ask.
-        assert_eq!(link.host_digest(&client, &host_digest).as_deref(), Some("hlamp_wobs all"));
+        assert_eq!(
+            link.host_digest(&client, &host_digest).as_deref(),
+            Some("hlamp_wobs all")
+        );
         look(&mut link, "id=1 ok=1 door=0");
         look(&mut link, "id=2 ok=1 at=100.00,0.00,0.00,0.00,0.00,0.00");
         look(&mut link, "id=3 ok=1");
@@ -2052,8 +2073,18 @@ mod tests {
             buckets,
             vec![digest::bucket_of(1) as u8, digest::bucket_of(2) as u8]
         );
-        assert!(found.say.iter().any(|l| l.contains("door host's shut, ours open")), "{:?}", found.say);
-        assert!(found.say.iter().any(|l| l.contains("entity 2 (prop_physics") && l.contains("place")));
+        assert!(
+            found
+                .say
+                .iter()
+                .any(|l| l.contains("door host's shut, ours open")),
+            "{:?}",
+            found.say
+        );
+        assert!(found
+            .say
+            .iter()
+            .any(|l| l.contains("entity 2 (prop_physics") && l.contains("place")));
         assert_eq!(link.stats().desyncs, 2);
         // The host's answer puts them back.
         assert!(link.is_repairing(1));
@@ -2088,26 +2119,44 @@ mod tests {
         assert_eq!(link.recheck(), None, "one look at a time");
         look(&mut link, "id=1 ok=1 door=1");
         let found = link.obs_done(&client);
-        assert_eq!(found.reply, Some((vec![digest::bucket_of(1) as u8], vec![1])));
+        assert_eq!(
+            found.reply,
+            Some((vec![digest::bucket_of(1) as u8], vec![1]))
+        );
     }
 
     #[test]
     fn a_state_we_missed_is_asked_for_again() {
         let mut host = host_world();
-        host.set(3, EntState { flags: flags::FIRED, ..EntState::default() });
+        host.set(
+            3,
+            EntState {
+                flags: flags::FIRED,
+                ..EntState::default()
+            },
+        );
         let mut client = World::new();
         client.enter(host.gen(), "m");
         client.take_list_part(host.gen(), 0, 1, host.list().to_vec());
         let mut link = ready_client();
         assert!(link.host_digest(&client, &digest::digest(&host)).is_some());
         let found = link.obs_done(&client);
-        assert_eq!(found.reply, Some((vec![digest::bucket_of(3) as u8], vec![])));
+        assert_eq!(
+            found.reply,
+            Some((vec![digest::bucket_of(3) as u8], vec![]))
+        );
     }
 
     #[test]
     fn a_lost_entity_is_made_again_and_one_the_host_lost_is_removed() {
         let mut host = host_world();
-        host.set(4, EntState { flags: flags::REMOVED, ..EntState::default() });
+        host.set(
+            4,
+            EntState {
+                flags: flags::REMOVED,
+                ..EntState::default()
+            },
+        );
         let mut client = World::new();
         client.enter(host.gen(), "m");
         client.take_list_part(host.gen(), 0, 1, host.list().to_vec());
@@ -2123,7 +2172,14 @@ mod tests {
         let found = link.obs_done(&client);
         // The lost door can't be made again: not asked for, logged once.
         assert_eq!(found.reply.unwrap().1, vec![2, 4]);
-        assert!(found.say.iter().any(|l| l.contains("entity 1 (prop_door_rotating -) can't be made again here")), "{:?}", found.say);
+        assert!(
+            found
+                .say
+                .iter()
+                .any(|l| l.contains("entity 1 (prop_door_rotating -) can't be made again here")),
+            "{:?}",
+            found.say
+        );
         let (cmds, say) = link.repair(&client, 2, &client.state_of(2));
         assert_eq!(cmds[0], "hlamp_wrevive 2");
         assert!(say.contains("made again"), "{say}");
@@ -2134,7 +2190,10 @@ mod tests {
         // Had the host answered for it anyway: logged, nothing sent.
         link.repairing.insert(1, String::new());
         let (cmds, say) = link.repair(&client, 1, &client.state_of(1));
-        assert!(cmds.is_empty() && say.contains("can't be made again"), "{say}");
+        assert!(
+            cmds.is_empty() && say.contains("can't be made again"),
+            "{say}"
+        );
         // And not looked at again.
         assert!(link.host_digest(&client, &digest::digest(&host)).is_some());
         let found = link.obs_done(&client);
@@ -2168,16 +2227,27 @@ mod tests {
     fn unknown_enemies_and_props_go_pieces_and_ours_stay() {
         let mut link = ready_client();
         let line = |rest: &str| tagged(&format!("HLAMP 3 WUNKNOWN {rest}"));
-        let (cmd, say) = link.unknown(&line("i=345 class=npc_zombie name=- model=models/zombie.vmdl by=world"));
+        let (cmd, say) = link.unknown(&line(
+            "i=345 class=npc_zombie name=- model=models/zombie.vmdl by=world",
+        ));
         assert_eq!(cmd.as_deref(), Some("hlamp_wkill 345"));
         assert!(say.unwrap().contains("removed"));
-        let (cmd, _) = link.unknown(&line("i=346 class=prop_physics name=- model=models/props/board/piece_01.vmdl by=world"));
+        let (cmd, _) = link.unknown(&line(
+            "i=346 class=prop_physics name=- model=models/props/board/piece_01.vmdl by=world",
+        ));
         assert_eq!(cmd, None);
-        let (cmd, _) = link.unknown(&line("i=347 class=prop_physics name=- model=models/props/bucket.vmdl by=player"));
+        let (cmd, _) = link.unknown(&line(
+            "i=347 class=prop_physics name=- model=models/props/bucket.vmdl by=player",
+        ));
         assert_eq!(cmd, None);
-        let (cmd, _) = link.unknown(&line("i=348 class=prop_dynamic name=hack model=models/holo.vmdl by=world"));
+        let (cmd, _) = link.unknown(&line(
+            "i=348 class=prop_dynamic name=hack model=models/holo.vmdl by=world",
+        ));
         assert_eq!(cmd, None);
-        assert_eq!((link.stats().unknown_removed, link.stats().unknown_kept), (1, 3));
+        assert_eq!(
+            (link.stats().unknown_removed, link.stats().unknown_kept),
+            (1, 3)
+        );
         assert_eq!(link.stats().unknown["npc_zombie -"], 1);
     }
 
@@ -2194,7 +2264,10 @@ mod tests {
         assert!(c.host_digest(&host, &digest::digest(&host)).is_some());
         assert_eq!(c.host_digest(&host, &digest::digest(&host)), None);
         c.obs_done(&host);
-        assert_eq!(c.host_digest(&host, &digest::digest(&host)).as_deref(), Some("hlamp_wobs"));
+        assert_eq!(
+            c.host_digest(&host, &digest::digest(&host)).as_deref(),
+            Some("hlamp_wobs")
+        );
     }
 
     #[test]
@@ -2474,25 +2547,48 @@ mod tests {
         };
         // A hack solved, twice: one change.
         for _ in 0..2 {
-            report(&mut link, Report::Event(1, "OnHackSuccess".into(), Cause::Player), &mut states);
+            report(
+                &mut link,
+                Report::Event(1, "OnHackSuccess".into(), Cause::Player),
+                &mut states,
+            );
         }
         assert_eq!(states[&1].flags, flags::SOLVED);
         assert_eq!(link.stats().changes, 1);
         // A wire path's power comes and goes.
-        report(&mut link, Report::Event(2, "OnPowerOn".into(), Cause::World), &mut states);
+        report(
+            &mut link,
+            Report::Event(2, "OnPowerOn".into(), Cause::World),
+            &mut states,
+        );
         assert_eq!(states[&2].flags, flags::ON);
-        report(&mut link, Report::Event(2, "OnPowerOff".into(), Cause::World), &mut states);
+        report(
+            &mut link,
+            Report::Event(2, "OnPowerOff".into(), Cause::World),
+            &mut states,
+        );
         assert_eq!(states[&2].flags, 0);
         // A wheel's turn is its count, at most the whole turn; done is solved.
-        report(&mut link, Report::Progress(3, 500, Cause::Player), &mut states);
+        report(
+            &mut link,
+            Report::Progress(3, 500, Cause::Player),
+            &mut states,
+        );
         assert_eq!(states[&3].count, 500);
-        report(&mut link, Report::Progress(3, 4000, Cause::Player), &mut states);
+        report(
+            &mut link,
+            Report::Progress(3, 4000, Cause::Player),
+            &mut states,
+        );
         assert_eq!(states[&3].count, 1000);
-        report(&mut link, Report::Event(3, "OnCompletionA".into(), Cause::Player), &mut states);
+        report(
+            &mut link,
+            Report::Event(3, "OnCompletionA".into(), Cause::Player),
+            &mut states,
+        );
         assert_eq!(states[&3].flags, flags::SOLVED);
         assert_eq!(states[&3].count, 1000);
     }
-}
 
     /// HM-53: a shot is checked like damage, and also: only on an enemy, a
     /// known part, and (from further than SHOT_NEAR) going its way.
@@ -2539,3 +2635,4 @@ mod tests {
         );
         assert!(check_request(&w, 4, &shot(head, [1000, 0, 0]), from(0.0)).is_err());
     }
+}
