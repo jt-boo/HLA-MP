@@ -665,6 +665,11 @@ impl WorldLink {
             }
         }
         cmds.push(wl::set_command(id, state));
+        // The host's look for an enemy (HM-52): the addon sets it on the
+        // puppet and copy once, and again only when it differs.
+        if let Some(cmd) = state.look.as_deref().and_then(|l| wl::look_command(id, l)) {
+            cmds.push(cmd);
+        }
         self.written.insert(id, ver);
         let now = self.now_ms();
         self.written_ms.insert(id, now);
@@ -1198,6 +1203,13 @@ impl WorldLink {
                 s.health = Some(hp);
                 changed(self, id, s);
             }
+            Report::Look(id, look) => {
+                // How our enemy looks (HM-52): state, so a late joiner and
+                // a restate get it too.
+                let mut s = world_state(id);
+                s.look = Some(look);
+                changed(self, id, s);
+            }
             Report::Event(id, out, _) => {
                 let (set, clear) = wl::output_flags(&out);
                 let mut s = world_state(id);
@@ -1624,9 +1636,11 @@ impl WorldLink {
                 }
             }
             // Clients don't report spawns; props go through `client_prop`,
-            // hits on enemies through `client_hit`.
+            // hits on enemies through `client_hit`. Looks come only from
+            // the host (HM-52).
             Report::Move(_)
             | Report::Spawn { .. }
+            | Report::Look(..)
             | Report::Claim(_)
             | Report::Rest(..)
             | Report::Hold(..)
@@ -1772,6 +1786,47 @@ mod tests {
         assert!(world.get(3).unwrap().state.has(flags::REMOVED));
         assert_eq!(world.get(5).unwrap().state.flags, 0);
         assert_eq!(world.get(5).unwrap().ver, 2);
+    }
+
+    #[test]
+    fn an_enemys_look_is_state_and_written_to_clients() {
+        // HM-52: the host's report becomes the enemy's state, once.
+        let look = "1790905671,6478392321118212,100,255,255,255,models/z/jacket.vmdl".to_string();
+        let mut w = WorldLink::new(true);
+        let mut world = hlamp_net::World::new();
+        world.new_gen("m");
+        let mut sent = 0;
+        for _ in 0..2 {
+            let snapshot = world.clone();
+            let mut set = |id, s| {
+                let v = world.set(id, s);
+                if v.is_some() {
+                    sent += 1;
+                }
+                v
+            };
+            w.host_report(
+                Report::Look(9, look.clone()),
+                |id| snapshot.state_of(id),
+                &mut set,
+                |_, _| 0,
+            );
+        }
+        assert_eq!(sent, 1);
+        let state = world.get(9).unwrap().state.clone();
+        assert_eq!(state.look.as_deref(), Some(look.as_str()));
+        // A client writes it after the state, for an entity in its game.
+        let mut c = WorldLink::new(false);
+        c.ids.insert(9);
+        let cmds = c.write_state(9, 1, &state);
+        assert_eq!(cmds.last(), Some(&format!("hlamp_wlook 9 {look}")));
+        // A look that doesn't read as one is never written.
+        let mut bad = state.clone();
+        bad.look = Some("1;quit".into());
+        assert!(!c
+            .write_state(9, 2, &bad)
+            .iter()
+            .any(|c| c.starts_with("hlamp_wlook")));
     }
 
     #[test]

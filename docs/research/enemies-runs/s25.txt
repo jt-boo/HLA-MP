@@ -1,0 +1,69 @@
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+cmd animgraph_enable
+cmd animgraph_update
+cmd animgraph_deferred_update_enable
+cmd hle_spawnabs p1 prop_dynamic 750 300 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0
+cmd hle_spawnabs p2 prop_dynamic 750 250 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0
+cmd hle_spawnabs p3 prop_dynamic 750 200 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0
+cmd hle_spawnabs p4 prop_dynamic 750 150 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0
+cmd hle_spawnabs p5 prop_dynamic 750 100 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0
+cmd hle_spawnabs q1 prop_dynamic 650 300 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0
+cmd hle_spawnabs q2 prop_dynamic 650 250 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0
+cmd hle_spawnabs q3 prop_dynamic 650 200 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0
+cmd hle_spawnabs q4 prop_dynamic 650 150 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0
+cmd hle_spawnabs q5 prop_dynamic 650 100 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0
+cmd hle_spawnabs ag prop_dynamic 550 300 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0 use_animgraph 1
+cmd hle_spawnabs agd prop_dynamic 550 250 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0 use_animgraph 1 DefaultAnim zombie_classic_stand_idle_aware_01
+cmd hle_spawnabs ga generic_actor 550 200 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl
+cmd hle_spawnabs ca cycler_actor 550 150 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl
+cmd hle_spawnabs z1 npc_zombie 450 300 336 180
+wait 2
+cmd hle_look p1
+cmd hle_look p2
+cmd hle_look p3
+cmd hle_look p4
+cmd hle_look p5
+cmd hle_parentof p1
+cmd hle_parentof p2
+cmd hle_parentof p3
+cmd hle_parentof p4
+cmd hle_kidcopy p1 q1
+cmd hle_kidcopy p2 q2
+cmd hle_kidcopy p3 q3
+cmd hle_kidcopy p4 q4
+cmd hle_kidcopy p5 q5 parent
+wait 1
+cmd hle_look q1
+cmd hle_look q2
+cmd hle_look q3
+cmd hle_look q4
+cmd hle_look q5
+cmd hle_parentof q1
+cmd hle_parentof q2
+cmd hle_parentof q3
+cmd hle_parentof q4
+cmd hle_graph ga b_walking b_melee
+cmd hle_graph ca b_walking b_melee
+cmd hle_graph agd b_walking b_melee
+cmd hle_watch 4 z1 ag agd ga ca p1
+wait 4
+cmd hle_try ag SetGraphParameterBool b_walking true
+cmd hle_try agd SetGraphParameterBool b_walking true
+cmd hle_try ga SetGraphParameterBool b_walking true
+cmd hle_try ag SetGraphParameterBool b_can_see_enemy true
+wait 4
+cmd hle_try ag SetGraphParameterBool b_melee true
+cmd hle_try agd SetGraphParameterBool b_melee true
+cmd hle_try ga SetGraphParameterBool b_melee true
+wait 4
+cmd hle_watch 1
+cmd hle_anim ag
+cmd hle_anim agd
+cmd hle_anim ga
+cmd hle_anim ca
+wait 1

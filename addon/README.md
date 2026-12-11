@@ -88,10 +88,11 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 WPROPS count=<n> events=<n>` | The props are set up when the addon becomes ready (HM-31): `n` props, and the pickup, glove and (host) break events listened to. |
 | `HLAMP 3 WPROPSINFO props=<n> mine=<n> frozen=<n> pushed=<n> corrected=<n> lost=<n>` | Answer to `hlamp_wprops`. For checks: props by mode, how many moved here by themselves and were frozen, were put back at their rest while asleep, and were taken by our player while another player had them first. |
 | `HLAMP 3 WNPC list=<id>:<x>,<y>,<z>,<pitch>,<yaw>,<roll>,<anim>\|...` | Host, every 0.05 s (HM-32): each living enemy (zombies, headcrabs) and its animation code (0 idle, 1 walk, 2 run, 3 attack, 4 second attack, 5 flinch, 6 threat), up to 6 a line; one a second when nothing changed. |
+| `HLAMP 3 WLOOK id=<id> look=<hash>,<mask>,<scale>,<r>,<g>,<b>[,<model>...]` | Host (HM-52): how our enemy looks (material group, mesh group mask for its body parts, scale in hundredths, render colour, and the clothing models its model attached), from the first look after it gets its id, when it changes (looked at every 2 s) and again every 10 s (the app keeps an unchanged one as it was); at most 255 characters. The app keeps it in the enemy's state. |
 | `HLAMP 3 WNPCHIT slot=<slot> id=<id> dmg=<n>` | Host (HM-32): our enemy `id` hit the avatar of the player in `slot`; the app tells that player's game. |
 | `HLAMP 3 WHIT id=<id> dmg=<n> by=<player\|world>` | Client (HM-32): our hidden copy of the host's enemy was hit for `n` (by our player or something else); its health is put back. |
 | `HLAMP 3 WHURT id=<id> dmg=<n> before=<hp> hp=<hp> ok=<0\|1>` | Client (HM-32): a host's enemy hit our player (`hlamp_whurt`). |
-| `HLAMP 3 WNPCINFO id=<id> role=<r> npc=<0\|1> valid=<0\|1> hp=<n\|-> at=<t\|none> anim=<code\|-> pup=<0\|1> pupat=<t\|none> seq=<name\|-> rag=<0\|1> chase=<slot\|-> sends=<n\|-> goal=<x,y,z\|-> named=<0\|1> cdist=<n\|-> attacks=<n\|-> hits=<n\|->` | Answer to `hlamp_wnpcinfo` (checks): what this game has for an enemy: its copy, the client's puppet and its animation, its ragdoll, and (host) whom it chases and its hits. |
+| `HLAMP 3 WNPCINFO id=<id> role=<r> npc=<0\|1> valid=<0\|1> hp=<n\|-> at=<t\|none> anim=<code\|-> pup=<0\|1> pupat=<t\|none> seq=<name\|-> rag=<0\|1> chase=<slot\|-> sends=<n\|-> goal=<x,y,z\|-> named=<0\|1> cdist=<n\|-> attacks=<n\|-> hits=<n\|-> look=<look\|-> copylook=<look\|-> raglook=<look\|->` | Answer to `hlamp_wnpcinfo` (checks): what this game has for an enemy: its copy, the client's puppet and its animation, its ragdoll, and (host) whom it chases and its hits. HM-52: the look read back from the host's enemy or the client's puppet, and on a client its copy's and its ragdoll's (as in `WLOOK`). |
 | `HLAMP 3 WHEALTH hp=<n> hurts=<n>` | Answer to `hlamp_whealth` (checks): our player's health and the hits from the host's enemies taken. |
 | `HLAMP 3 WNPCSPAWNED ok=<0\|1> i=<index\|->` | Answer to `hlamp_wnpcspawn`. |
 | `HLAMP 3 WSPAWN n=<n> i=<index> class=<class> name=<name\|-> model=<model\|-> at=<t>` | Host only, looked for once a second: a shared entity made after the map loaded. The app answers `hlamp_wid <n> <id>`. |
@@ -138,6 +139,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_wgrab <id>`, `hlamp_wthrow <id> <vx vy vz>`, `hlamp_wpush <id> <vx vy vz>`, `hlamp_wbreak <id> player\|world` | For checks without VR (`hlamp-bot pair --props`): our player picks a prop up; lets go of it at that speed (`ApplyAbsVelocityImpulse`); the prop is knocked by nobody; the prop breaks (`Break`), as our player or the world. |
 | `hlamp_wprops` | Prints `WPROPSINFO`. For checks. |
 | `hlamp_wnpc <id> <x y z pitch yaw roll> <anim>` | Client (HM-32): where the host's enemy is and what it does: moves our hidden copy and the puppet there and plays the code's animation. |
+| `hlamp_wlook <id> <look>` | Client (HM-52): the host's look for an enemy (as in `WLOOK`): sets the mesh group mask, material group, scale and colour on the puppet and swaps its own clothing for the host's (bone merged); the hidden copy gets the mask and material group and loses its clothing. Kept for a puppet made later and for the ragdoll. |
 | `hlamp_whurt <amount> <id>` | Client (HM-32): the host's enemy `id` hit our player; our player takes `amount`. |
 | `hlamp_spot <why>` | HM-34: prints `SPOT` with where our player stands. |
 | `hlamp_tp <x> <y> <z> <yaw> <why>` | HM-34: moves our player's feet there. In VR the play space (the HMD anchor) moves by the same amount, so the player keeps their place in the room; without VR the player entity moves. Prints `TP`. |
@@ -358,8 +360,13 @@ entities (`hle_spawn`, `hle_spawnabs`, `hle_move`, `hle_go`, `hle_fire`,
 `hle_watch` with `hle_watchgraph`, `hle_class`, `hle_near`, `hle_floor`,
 `hle_scan`), copying one enemy onto another as a client would
 (`hle_mirror`, `hle_puppetseq`, `hle_steer`, printing `HLEMIR` and
-`HLESTEERST` once a second), and watching damage and deaths (`hle_damage`,
-`hle_outputs`, `hle_events`). Its lines are tagged `HLAMP 1 HLE<kind>`.
+`HLESTEERST` once a second; HM-52: `hle_puppetanim` plays named animations
+the way HM-32's puppets do), watching damage and deaths (`hle_damage`,
+`hle_outputs`, `hle_events`), and (HM-52) looks: `hle_look`, `hle_lookall`
+and `hle_parentof` read an entity's look and its children, `hle_lookcopy`
+and `hle_kidcopy` copy them onto another entity, `hle_masktest` and
+`hle_maskbits` show how a mesh group mask can be set, `hle_anim` prints the
+sequence, cycle and eye point. Its lines are tagged `HLAMP 1 HLE<kind>`.
 
 ## The puzzle and physics research probe (`hlamp_puzzles.lua`)
 

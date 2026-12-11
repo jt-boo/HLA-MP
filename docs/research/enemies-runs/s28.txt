@@ -1,0 +1,13 @@
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd notarget
+cmd hle_spawnabs z1 npc_zombie 750 450 336 180
+cmd hle_spawnabs pd prop_dynamic 750 400 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0
+wait 2
+cmd hle_masktest z1 pd
+cmd hle_maskbits z1 pd
+cmd hle_spawnabs z2 npc_zombie 650 450 336 180
+cmd hle_maskbits z2 pd
+wait 1

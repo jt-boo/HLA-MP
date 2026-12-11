@@ -155,6 +155,11 @@ pub struct EntState {
     /// A prop the owner's player holds in a hand (HM-31): which hand of the
     /// owner's avatar it rides, and where in that hand.
     pub hold: Option<Hold>,
+    /// How an enemy looks in the host's game (HM-52), as its addon reads
+    /// it: the game picks each enemy's body parts, material group and
+    /// attached clothing at random when it spawns, so every other game sets
+    /// its copy to these. Opaque here; see [`crate::enemies::Look`].
+    pub look: Option<String>,
 }
 
 /// Where a held prop sits in its holder's hand: the hand (0 left, 1 right)
@@ -192,6 +197,7 @@ impl Default for EntState {
             count: 0,
             epoch: 0,
             hold: None,
+            look: None,
         }
     }
 }

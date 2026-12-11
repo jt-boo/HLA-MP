@@ -161,6 +161,14 @@ pub struct Options {
     pub props: bool,
     /// Also check enemies (`--enemies`, HM-32; `a2_pistol`).
     pub enemies: bool,
+    /// With `--enemies` (HM-52, `--shots DIR`): after the enemies step,
+    /// each game's player is put in front of up to three of the host's
+    /// living enemies and each game takes a picture (`jpeg_screenshot`),
+    /// saved in the second folder as `<id>-host.jpg` and `<id>-client.jpg`,
+    /// for comparing side by side. The first folder is the game's `game`
+    /// folder, searched for the pictures by name. Watch mode only (a hidden game draws nothing).
+    /// Pictures can show personal things: keep them out of the repo.
+    pub shots: Option<(std::path::PathBuf, std::path::PathBuf)>,
     /// Also check the map's puzzles, solved in this game (`--puzzles
     /// client|host`, HM-33).
     pub puzzles: Option<Solver>,
@@ -231,6 +239,7 @@ impl Default for Options {
             doors: false,
             props: false,
             enemies: false,
+            shots: None,
             puzzles: None,
             levels: false,
             late: false,
@@ -354,6 +363,12 @@ struct NpcInfo {
     seq: String,
     /// Its ragdoll is in this game.
     rag: bool,
+    /// How it looks in this game (HM-52, `hlamp_net::enemies::Look` text;
+    /// `-` when unknown): the host's enemy, or the client's puppet; and on
+    /// a client, its hidden copy and its ragdoll.
+    look: String,
+    copylook: String,
+    raglook: String,
     /// Host: hits it landed on other players; how it chases (for failure
     /// messages: the slot, and how often it was sent and where).
     hits: u32,
@@ -887,6 +902,49 @@ impl Rig<'_> {
         }
     }
 
+    /// HM-52: waits until each living enemy's puppet in the client's game
+    /// looks exactly like the host's enemy, and its hidden copy has the same
+    /// body parts and material group. Returns how many were compared and how
+    /// many of them wear clothing.
+    fn looks_match(
+        &mut self,
+        ids: &[u32],
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<(usize, usize), Failure> {
+        let core = |l: &str| l.split(',').take(2).collect::<Vec<_>>().join(",");
+        let (mut same, mut clothed) = (0, 0);
+        for id in ids {
+            let until = Instant::now() + opts.reply;
+            loop {
+                let h = self.npc_info(0, *id, step, opts)?;
+                if !h.valid {
+                    break; // already dead in the host's game
+                }
+                let c = self.npc_info(1, *id, step, opts)?;
+                let ok = h.look != "-" && c.look == h.look && core(&c.copylook) == core(&h.look);
+                if ok {
+                    same += 1;
+                    if h.look.split(',').count() > 6 {
+                        clothed += 1;
+                    }
+                    break;
+                }
+                if Instant::now() >= until {
+                    return Err(fail(
+                        step,
+                        format!(
+                            "enemy {id}: the host's looks like {:?}, the client's puppet like {:?} and its copy like {:?}",
+                            h.look, c.look, c.copylook
+                        ),
+                    ));
+                }
+                self.run(step, Duration::from_millis(200))?;
+            }
+        }
+        Ok((same, clothed))
+    }
+
     /// What game `i` has for enemy `id` (HM-32).
     fn npc_info(
         &mut self,
@@ -917,6 +975,9 @@ impl Rig<'_> {
             pupat: tr("pupat"),
             seq: t.get("seq").unwrap_or("-").to_string(),
             rag: t.get("rag") == Some("1"),
+            look: t.get("look").unwrap_or("-").to_string(),
+            copylook: t.get("copylook").unwrap_or("-").to_string(),
+            raglook: t.get("raglook").unwrap_or("-").to_string(),
             hits: t.get("hits").and_then(|h| h.parse().ok()).unwrap_or(0),
             chase: t.get("chase").unwrap_or("-").to_string(),
             sends: format!(
@@ -1219,6 +1280,14 @@ impl Rig<'_> {
             "all {drawn} enemies of the host's game drawn by puppets in the client's (within {worst:.2} units, copies asleep with their health padded)"
         ));
 
+        // 1b. (HM-52) Each puppet looks like the host's enemy: the same body
+        // parts, material group, scale, colour and clothing, read back from
+        // both games; the hidden copy has the same body parts.
+        let (same, clothed) = self.looks_match(&enemies, step, opts)?;
+        said.push(format!(
+            "all {same} puppets look like the host's enemies (body parts, material group, scale, colour and clothing read back equal; {clothed} wear clothing)"
+        ));
+
         // 2. A zombie the host's game makes is shared too.
         self.players[0].app.command(&format!(
             "hlamp_wnpcspawn npc_zombie {} {} {} 0 check_zombie",
@@ -1259,6 +1328,13 @@ impl Rig<'_> {
             }
             self.run(step, Duration::from_millis(200))?;
         }
+
+        // 2b. (HM-52) It looks like the host's too.
+        let (_, clothed) = self.looks_match(&[z], step, opts)?;
+        said.push(format!(
+            "the zombie the host's game made looks alike in the client's ({})",
+            if clothed > 0 { "wearing clothing" } else { "no clothing" }
+        ));
 
         // 3. The client's player is the nearest player: the host's zombie
         // goes after its avatar, and the client's puppet follows.
@@ -1435,6 +1511,7 @@ impl Rig<'_> {
         // Four of them leave it alive, the fifth kills it. A quarter second
         // apart: the game drops a second hit on an enemy in the same moment.
         let blow = host_hp.map_or(10, |h| (h / 5).max(1) + 1);
+        let host_look = self.npc_info(0, z, step, opts)?.look;
         for _ in 0..5 {
             self.players[1]
                 .app
@@ -1478,11 +1555,102 @@ impl Rig<'_> {
                 ),
             ));
         }
+        // (HM-52) The client's ragdoll looks like the host's zombie.
+        if c.raglook != host_look {
+            return Err(fail(
+                step,
+                format!(
+                    "the client's ragdoll of zombie {z} looks like {:?}, the host's zombie like {host_look:?}",
+                    c.raglook
+                ),
+            ));
+        }
         said.push(format!(
-            "five hits of {blow} by the client's player ({} health in the host's game) were five requests: the client's copy stayed alive, the host's zombie died once and both games show its ragdoll",
+            "five hits of {blow} by the client's player ({} health in the host's game) were five requests: the client's copy stayed alive, the host's zombie died once and both games show its ragdoll, looking alike",
             host_hp.unwrap_or(0)
         ));
+        if let Some((from, to)) = &opts.shots {
+            let n = self.enemy_shots(&enemies, from, to, step, opts)?;
+            said.push(format!("{n} picture(s) of enemies saved in {}", to.display()));
+        }
         Ok(format!("enemies: {}", said.join("; ")))
+    }
+
+    /// HM-52 (`--shots`): pictures of up to three of the host's living
+    /// enemies from the same place in both games. Returns how many were
+    /// saved.
+    fn enemy_shots(
+        &mut self,
+        ids: &[u32],
+        from: &std::path::Path,
+        to: &std::path::Path,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<usize, Failure> {
+        let _ = std::fs::create_dir_all(to);
+        // The game writes a picture under its own folders (a relative
+        // `screenshots\\` folder), so it is looked for by name.
+        fn find(dir: &std::path::Path, name: &str, depth: u32) -> Option<std::path::PathBuf> {
+            for e in std::fs::read_dir(dir).ok()?.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    if depth > 0 {
+                        if let Some(f) = find(&p, name, depth - 1) {
+                            return Some(f);
+                        }
+                    }
+                } else if p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with(name))
+                {
+                    return Some(p);
+                }
+            }
+            None
+        }
+        let mut saved = 0;
+        let mut taken = 0;
+        for id in ids {
+            if taken >= 3 {
+                break;
+            }
+            let h = self.npc_info(0, *id, step, opts)?;
+            let Some(at) = h.at.filter(|_| h.valid) else {
+                continue;
+            };
+            taken += 1;
+            // 80 units in front of where it faces, looking back at it.
+            let yaw = at.ang[1].to_radians();
+            let eye = [at.pos[0] + 80.0 * yaw.cos(), at.pos[1] + 80.0 * yaw.sin(), at.pos[2]];
+            let back = at.ang[1] + 180.0;
+            for (i, who) in [(0usize, "host"), (1usize, "client")] {
+                self.players[i].app.command(&format!(
+                    "{} {:.1} {:.1} {:.1};setang 15 {back:.1} 0",
+                    opts.setpos, eye[0], eye[1], eye[2]
+                ));
+                self.run(step, Duration::from_millis(1500))?;
+                let name = format!("hlamp_shot_{id}_{who}");
+                self.players[i].app.command(&format!("jpeg_screenshot {name}"));
+                let until = Instant::now() + Duration::from_secs(5);
+                let found = loop {
+                    self.run(step, Duration::from_millis(250))?;
+                    let f = find(from, &name, 4);
+                    if f.is_some() || Instant::now() >= until {
+                        break f;
+                    }
+                };
+                if let Some(p) = found {
+                    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("jpg").to_string();
+                    let dest = to.join(format!("{id}-{who}.{ext}"));
+                    if std::fs::copy(&p, &dest).is_ok() {
+                        let _ = std::fs::remove_file(&p);
+                        saved += 1;
+                    }
+                }
+            }
+        }
+        Ok(saved)
     }
 
     /// The props step (HM-31): see [`Options::props`].

@@ -66,9 +66,134 @@ pub fn shown_anim(code: u16) -> u16 {
     }
 }
 
+/// How an enemy looks (HM-52). Half-Life: Alyx picks each enemy's look when
+/// it spawns, separately in every game: which body parts (mesh groups) it
+/// shows, its material group, and clothing the model attaches by itself (a
+/// zombie's jacket). The host's addon reads these from its enemy and every
+/// other game sets them on its puppet and copy
+/// (`docs/research/enemies.md`, "Looks").
+///
+/// Its text form, as the addon reports it (`WLOOK`), the entity's state
+/// carries it ([`crate::world::EntState::look`]) and `hlamp_wlook` takes it:
+/// `<hash>,<mask>,<scale>,<r>,<g>,<b>[,<model>...]`, where `hash` is the
+/// material group (`GetMaterialGroupHash`), `mask` the mesh group mask
+/// (`GetMaterialGroupMask`, the body parts), `scale` the model scale in
+/// hundredths, `r,g,b` the render colour, and each `model` one attached
+/// clothing model.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Look {
+    pub hash: u32,
+    pub mask: u64,
+    pub scale: u32,
+    pub color: [u8; 3],
+    pub kids: Vec<String>,
+}
+
+/// The longest look text the state carries (its strings are at most 255
+/// bytes); clothing models that don't fit are left out.
+pub const LOOK_MAX: usize = 255;
+
+impl Look {
+    /// Reads a look's text form; `None` when it isn't one (a bad line from
+    /// a game is dropped, never passed on to another game's console).
+    pub fn parse(s: &str) -> Option<Look> {
+        let mut parts = s.split(',');
+        let hash = parts.next()?.parse().ok()?;
+        let mask = parts.next()?.parse().ok()?;
+        let scale = parts.next()?.parse().ok()?;
+        let color = [
+            parts.next()?.parse().ok()?,
+            parts.next()?.parse().ok()?,
+            parts.next()?.parse().ok()?,
+        ];
+        let mut kids = Vec::new();
+        for k in parts {
+            if k.is_empty()
+                || !k
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '/' | '.' | '-'))
+            {
+                return None;
+            }
+            kids.push(k.to_string());
+        }
+        Some(Look {
+            hash,
+            mask,
+            scale,
+            color,
+            kids,
+        })
+    }
+
+    /// The text form, at most [`LOOK_MAX`] bytes: clothing models that would
+    /// go past it are left out.
+    pub fn text(&self) -> String {
+        let mut s = format!(
+            "{},{},{},{},{},{}",
+            self.hash, self.mask, self.scale, self.color[0], self.color[1], self.color[2]
+        );
+        for k in &self.kids {
+            if s.len() + 1 + k.len() > LOOK_MAX {
+                break;
+            }
+            s.push(',');
+            s.push_str(k);
+        }
+        s
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn looks_read_and_write() {
+        let text = "1790905671,6478392321118212,100,255,255,255,models/creatures/zombie_classic/zombie_jacket.vmdl";
+        let l = Look::parse(text).unwrap();
+        assert_eq!(l.hash, 1790905671);
+        assert_eq!(l.mask, 6478392321118212);
+        assert_eq!(l.scale, 100);
+        assert_eq!(l.color, [255, 255, 255]);
+        assert_eq!(l.kids, vec!["models/creatures/zombie_classic/zombie_jacket.vmdl"]);
+        assert_eq!(l.text(), text);
+        // No clothing.
+        let bare = Look::parse("0,18446744073709551615,100,1,2,3").unwrap();
+        assert!(bare.kids.is_empty());
+        assert_eq!(bare.text(), "0,18446744073709551615,100,1,2,3");
+    }
+
+    #[test]
+    fn bad_looks_are_dropped() {
+        for bad in [
+            "",
+            "1,2,3",
+            "x,2,100,255,255,255",
+            "1,2,100,255,255,256",
+            "1,2,100,255,255,255,",
+            "1,2,100,255,255,255,models/a.vmdl;quit",
+            "1,2,100,255,255,255,models/a b.vmdl",
+            "1,2,100,255,255,255,\"x\"",
+        ] {
+            assert_eq!(Look::parse(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn long_looks_leave_out_clothing() {
+        let kid = format!("models/{}.vmdl", "k".repeat(100));
+        let l = Look {
+            hash: 1,
+            mask: 2,
+            scale: 100,
+            color: [255, 255, 255],
+            kids: vec![kid.clone(), kid.clone(), kid],
+        };
+        let t = l.text();
+        assert!(t.len() <= LOOK_MAX);
+        assert_eq!(Look::parse(&t).unwrap().kids.len(), 2);
+    }
 
     #[test]
     fn enemy_classes() {

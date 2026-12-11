@@ -425,6 +425,15 @@ Convars:RegisterCommand("hle_mirror", function(_, src, dst, dx, dy, hz, delay, .
         .. " params=" .. table.concat({ ... }, ","))
 end, "HM-27: drive dst from src", 0)
 
+-- hle_puppetanim <dst> <idle> <walk> <run> <attack> (HM-52): dst plays
+-- these named animations like HM-32's puppets, from src's parameters.
+Convars:RegisterCommand("hle_puppetanim", function(_, dst, idle, walk, run, attack)
+    local m = mirrors[dst]
+    if m ~= nil then
+        m.anims = { idle = idle, walk = walk, run = run, attack = attack }
+    end
+end, "HM-52: a mirror plays named animations", 0)
+
 -- hle_puppetseq <dst> <walk sequence> <idle sequence>
 Convars:RegisterCommand("hle_puppetseq", function(_, dst, walk, idle)
     local m = mirrors[dst]
@@ -523,6 +532,27 @@ local function mirrorTick(now)
                 d:SetAbsAngles(0, yaw, 0)
                 -- a puppet (prop_dynamic) has no animgraph: pick a
                 -- sequence from the host's b_walking instead
+                -- HM-52: the way HM-32's puppets play: a named animation
+                -- for what the host is doing, with SetAnimation inputs
+                if m.anims ~= nil and params ~= nil then
+                    local code = "idle"
+                    if params.b_melee or params.b_swat then
+                        code = "attack"
+                    elseif params.b_sprinting then
+                        code = "run"
+                    elseif params.b_walking then
+                        code = "walk"
+                    end
+                    if m.code ~= code then
+                        m.code = code
+                        local name = m.anims[code]
+                        if code ~= "attack" then
+                            DoEntFireByInstanceHandle(d, "SetDefaultAnimation", name, 0, nil, nil)
+                        end
+                        DoEntFireByInstanceHandle(d, "SetAnimation", name, 0, nil, nil)
+                        st.psets = st.psets + 1
+                    end
+                end
                 if m.walkSeq ~= nil and params ~= nil then
                     local want = params.b_walking and m.walkSeq or m.idleSeq
                     if m.seq ~= want then
@@ -531,7 +561,7 @@ local function mirrorTick(now)
                         st.psets = st.psets + 1
                     end
                 end
-                for p, v in pairs((m.walkSeq == nil) and params or {}) do
+                for p, v in pairs((m.walkSeq == nil and m.anims == nil) and params or {}) do
                     if m.sent[p] ~= v then
                         m.sent[p] = v
                         st.psets = st.psets + 1
@@ -800,6 +830,273 @@ Convars:RegisterCommand("hle_graph", function(_, name, ...)
     end
     emit("HLEGRAPH", "t=" .. f2(Time()) .. " name=" .. name .. " " .. table.concat(parts, " "))
 end, "HM-27: read animgraph parameters", 0)
+
+---------------------------------------------------------------------------
+-- Looks (HM-52): what makes one zombie look unlike another, as far as a
+-- script can read it, and whether a copy can be made to look the same.
+
+local function numStr(v)
+    if type(v) == "number" then
+        return string.format("%.0f", v)
+    end
+    return tostring(v)
+end
+
+local function lookOf(e)
+    local c = get(e, "GetRenderColor")
+    local parts = {
+        "model=" .. tostring(get(e, "GetModelName")),
+        "hash=" .. numStr(get(e, "GetMaterialGroupHash")),
+        "mask=" .. numStr(get(e, "GetMaterialGroupMask")),
+        "scale=" .. tostring(get(e, "GetModelScale")),
+        "absscale=" .. tostring(get(e, "GetAbsScale")),
+        "color=" .. (c ~= nil and c.x ~= nil and v3(c) or tostring(c)),
+        "alpha=" .. tostring(get(e, "GetRenderAlpha")),
+        "skin=" .. tostring(get(e, "GetSkin")),
+        "bg0=" .. tostring(get(e, "GetBodygroup", 0)),
+    }
+    return table.concat(parts, " ")
+end
+
+local function lookLines(e, name)
+    emit("HLELOOK", "name=" .. name .. " i=" .. e:GetEntityIndex() .. " class=" .. tostring(get(e, "GetClassname"))
+        .. " " .. lookOf(e))
+    local ok, kids = try(e, "GetChildren")
+    local n = 0
+    if ok and type(kids) == "table" then
+        for _, k in pairs(kids) do
+            if valid(k) then
+                n = n + 1
+                emit("HLELOOKKID", "of=" .. name .. " i=" .. k:GetEntityIndex() .. " class="
+                    .. tostring(get(k, "GetClassname")) .. " kname=" .. tostring(get(k, "GetName"))
+                    .. " rel=" .. v3(k:GetAbsOrigin() - e:GetAbsOrigin()) .. " " .. lookOf(k))
+            end
+        end
+    end
+    emit("HLELOOKEND", "name=" .. name .. " kids=" .. n)
+end
+
+-- hle_look <ent>: one entity's look and its children's.
+Convars:RegisterCommand("hle_look", function(_, name)
+    local e = byName(name)
+    if e == nil then
+        emit("HLEERR", "what=look name=" .. tostring(name))
+        return
+    end
+    lookLines(e, name)
+end, "HM-52: an entity's look", 0)
+
+-- hle_lookall <class>: the look of every entity of a class.
+Convars:RegisterCommand("hle_lookall", function(_, class)
+    local all = Entities:FindAllByClassname(class)
+    for _, e in pairs(all) do
+        lookLines(e, tostring(e:GetEntityIndex()))
+    end
+    emit("HLELOOKALL", "class=" .. tostring(class) .. " n=" .. #all)
+end, "HM-52: looks of a class", 0)
+
+-- hle_lookcopy <src> <dst>: sets dst's material group, mesh group mask,
+-- scale and colour from src, then prints both.
+Convars:RegisterCommand("hle_lookcopy", function(_, src, dst)
+    local s, d = byName(src), byName(dst)
+    if s == nil or d == nil then
+        emit("HLEERR", "what=lookcopy")
+        return
+    end
+    local r = {}
+    local function step(label, f)
+        local ok, err = pcall(f)
+        table.insert(r, label .. "=" .. (ok and "ok" or tostring(err)))
+    end
+    step("hash", function() d:SetMaterialGroupHash(s:GetMaterialGroupHash()) end)
+    step("mask", function() d:SetMaterialGroupMask(s:GetMaterialGroupMask()) end)
+    step("scale", function() d:SetModelScale(s:GetModelScale()) end)
+    step("color", function()
+        local c = s:GetRenderColor()
+        d:SetRenderColor(c.x, c.y, c.z)
+    end)
+    emit("HLELOOKCOPY", "src=" .. src .. " dst=" .. dst .. " " .. table.concat(r, " "))
+    lookLines(s, src)
+    lookLines(d, dst)
+end, "HM-52: copy a look", 0)
+
+-- hle_kidcopy <src> <dst> [follow|parent]: removes dst's prop_dynamic
+-- children and gives it one for each of src's, made with the same model
+-- and attached by FollowEntity (bone merge) or SetParent.
+Convars:RegisterCommand("hle_kidcopy", function(_, src, dst, how)
+    local s, d = byName(src), byName(dst)
+    if s == nil or d == nil then
+        emit("HLEERR", "what=kidcopy")
+        return
+    end
+    local removed, added, failed = 0, 0, 0
+    for _, k in pairs(d:GetChildren()) do
+        if valid(k) and k:GetClassname() == "prop_dynamic" then
+            UTIL_Remove(k)
+            removed = removed + 1
+        end
+    end
+    for _, k in pairs(s:GetChildren()) do
+        if valid(k) and k:GetClassname() == "prop_dynamic" then
+            local p = d:GetAbsOrigin()
+            local ok, c = pcall(SpawnEntityFromTableSynchronous, "prop_dynamic", {
+                model = k:GetModelName(),
+                origin = string.format("%f %f %f", p.x, p.y, p.z),
+                solid = "0",
+            })
+            if ok and valid(c) then
+                local okF, err
+                if how == "parent" then
+                    okF, err = pcall(function() c:SetParent(d, "") end)
+                else
+                    okF, err = pcall(function() c:FollowEntity(d, true) end)
+                end
+                if okF then
+                    added = added + 1
+                else
+                    failed = failed + 1
+                    emit("HLEERR", "what=follow err=" .. tostring(err))
+                end
+            else
+                failed = failed + 1
+            end
+        end
+    end
+    emit("HLEKIDCOPY", "src=" .. src .. " dst=" .. dst .. " how=" .. tostring(how) .. " removed=" .. removed
+        .. " added=" .. added .. " failed=" .. failed)
+end, "HM-52: copy cosmetic children", 0)
+
+-- hle_masktest <src> <dst>: what type the mesh group mask is, and whether
+-- it can be set from a string or a number (as it arrives over the console).
+Convars:RegisterCommand("hle_masktest", function(_, src, dst)
+    local s, d = byName(src), byName(dst)
+    if s == nil or d == nil then
+        return
+    end
+    local m = s:GetMaterialGroupMask()
+    local text = numStr(m)
+    local r = { "type=" .. type(m), "text=" .. text }
+    local okS, errS = pcall(function() d:SetMaterialGroupMask(text) end)
+    table.insert(r, "fromstring=" .. tostring(okS) .. ":" .. numStr(d:GetMaterialGroupMask()) .. ":" .. tostring(errS))
+    pcall(function() d:SetMaterialGroupMask(0) end)
+    local okN, errN = pcall(function() d:SetMaterialGroupMask(tonumber(text)) end)
+    table.insert(r, "fromnumber=" .. tostring(okN) .. ":" .. numStr(d:GetMaterialGroupMask()) .. ":" .. tostring(errN))
+    emit("HLEMASK", table.concat(r, " "))
+    local mt = getmetatable(m)
+    local keys = {}
+    if type(mt) == "table" then
+        for k, v in pairs(mt) do
+            table.insert(keys, tostring(k) .. ":" .. type(v))
+        end
+        if type(mt.__index) == "table" then
+            for k, v in pairs(mt.__index) do
+                table.insert(keys, "idx." .. tostring(k) .. ":" .. type(v))
+            end
+        end
+    end
+    emit("HLEMASKMT", "mt=" .. type(mt) .. " keys=" .. table.concat(keys, ","))
+    local g = {}
+    for k, v in pairs(_G) do
+        if type(k) == "string" and (string.find(string.lower(k), "64") or string.find(string.lower(k), "int")) then
+            table.insert(g, k .. ":" .. type(v))
+        end
+    end
+    emit("HLEMASKG", "g=" .. table.concat(g, ","))
+    -- arithmetic on the userdata
+    local tries = {
+        { "add", function() return m + 1 end },
+        { "sub", function() return m - m end },
+        { "mul", function() return m * 1 end },
+        { "eq", function() return m == m end },
+        { "tostr", function() return tostring(m) end },
+    }
+    for _, t in ipairs(tries) do
+        local ok, v = pcall(t[2])
+        emit("HLEMASKOP", t[1] .. " ok=" .. tostring(ok) .. " type=" .. type(v) .. " v=" .. tostring(v))
+    end
+end, "HM-52: mask types", 0)
+
+-- The bits of a decimal number (up to 64 bits) given as text: [0..63].
+local function decBits(text)
+    local digits = {}
+    for c in string.gmatch(text, "%d") do
+        table.insert(digits, tonumber(c))
+    end
+    local bits = {}
+    for i = 0, 63 do
+        local rem = 0
+        local any = false
+        for j = 1, #digits do
+            local cur = rem * 10 + digits[j]
+            digits[j] = math.floor(cur / 2)
+            rem = cur % 2
+            if digits[j] ~= 0 then any = true end
+        end
+        bits[i] = rem == 1
+        if not any then
+            for k = i + 1, 63 do bits[k] = false end
+            break
+        end
+    end
+    return bits
+end
+
+-- hle_maskbits <src> <dst>: sets dst's mask to src's, bit by bit, from
+-- src's mask as decimal text (as it would arrive over the console).
+Convars:RegisterCommand("hle_maskbits", function(_, src, dst)
+    local s, d = byName(src), byName(dst)
+    if s == nil or d == nil then
+        return
+    end
+    local text = tostring(s:GetMaterialGroupMask())
+    local bits = decBits(text)
+    local m = d:GetMaterialGroupMask()
+    local before = tostring(m)
+    local okAll, err = pcall(function()
+        for i = 0, 63 do
+            if bits[i] ~= m:IsBitSet(i) then
+                local r
+                if bits[i] then r = m:SetBit(i) else r = m:ClearBit(i) end
+                if type(r) == "userdata" then m = r end
+            end
+        end
+        d:SetMaterialGroupMask(m)
+    end)
+    emit("HLEMASKBITS", "src=" .. text .. " before=" .. before .. " built=" .. tostring(m)
+        .. " after=" .. tostring(d:GetMaterialGroupMask()) .. " ok=" .. tostring(okAll) .. " err=" .. tostring(err))
+end, "HM-52: set a mask bit by bit", 0)
+
+-- hle_parentof <ent>: the entity's move parent.
+Convars:RegisterCommand("hle_parentof", function(_, name)
+    local e = byName(name)
+    if e == nil then
+        return
+    end
+    for _, k in pairs(e:GetChildren()) do
+        local p = get(k, "GetMoveParent")
+        emit("HLEPARENT", "of=" .. name .. " kid=" .. k:GetEntityIndex() .. " class=" .. k:GetClassname()
+            .. " parent=" .. tostring(p and p:GetEntityIndex()) .. " rel=" .. v3(k:GetAbsOrigin() - e:GetAbsOrigin())
+            .. " lorigin=" .. v3(get(k, "GetLocalOrigin")))
+    end
+end, "HM-52: how children hang", 0)
+
+-- hle_anim <ent>: the sequence an entity reports now, its cycle, and where
+-- its eye point is relative to its origin.
+Convars:RegisterCommand("hle_anim", function(_, name)
+    local e = byName(name)
+    if e == nil then
+        emit("HLEERR", "what=anim name=" .. tostring(name))
+        return
+    end
+    local _, off = attachOffset(e)
+    emit("HLEANIM", "t=" .. f2(Time()) .. " name=" .. name
+        .. " seq=" .. tostring(get(e, "GetSequence"))
+        .. " cycle=" .. tostring(get(e, "GetCycle"))
+        .. " dur=" .. tostring(get(e, "ActiveSequenceDuration"))
+        .. " fin=" .. tostring(get(e, "IsSequenceFinished"))
+        .. " att=" .. v3(off)
+        .. " walking=" .. tostring(get(e, "GetGraphParameter", "b_walking")))
+end, "HM-52: sequence, cycle and pose of an entity", 0)
 
 ---------------------------------------------------------------------------
 -- The frame think

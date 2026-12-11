@@ -1,0 +1,26 @@
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+cmd hle_spawnabs z1 npc_zombie 750 450 336 180
+cmd hle_spawnabs g1 prop_dynamic 750 390 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0 use_animgraph 1 DefaultAnim zombie_classic_stand_idle_aware_01
+cmd hle_spawnabs p1 prop_dynamic 750 330 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0 DefaultAnim zombie_classic_stand_idle_aware_01
+wait 1
+cmd hle_mirror z1 g1 0 -60 20 0.1 b_walking b_sprinting b_melee b_swat e_swat_direction b_aiinterrupt_flinch e_aiinterrupt_flinch_location b_rage b_can_see_enemy b_stunned b_on_fire
+cmd hle_mirror z1 p1 0 -120 20 0.1 b_walking b_sprinting b_melee b_swat
+cmd hle_puppetanim p1 zombie_classic_stand_idle_aware_01 zombie_classic_stumble_n_loop_01 zombie_classic_sprint_n_v2_01_loop zombie_classic_attack_a_01
+wait 4
+wait 8
+wait 8
+cmd hle_spawnabs be npc_bullseye 450 450 380 0 health 100 spawnflags 0
+cmd hle_fire z1 SetRelationship be D_HT 99
+wait 16
+cmd hle_damage z1 5
+wait 3
+cmd hle_damage z1 1000
+wait 4
+cmd hle_unmirror g1
+cmd hle_unmirror p1
+wait 1

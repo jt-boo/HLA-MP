@@ -240,6 +240,11 @@ pub enum Report {
         model: String,
         at: Transform,
     },
+    /// `WLOOK id=<id> look=<look>` (HM-52, host): how the host's enemy looks
+    /// (its body parts, material group, scale, colour and clothing), in the
+    /// text form of [`hlamp_net::enemies::Look`]. Sent once it has an id and
+    /// again when it changes.
+    Look(u32, String),
 }
 
 impl Report {
@@ -275,6 +280,12 @@ impl Report {
                     .map(npc_sample)
                     .collect::<Result<_, _>>()?,
             ),
+            "WLOOK" => {
+                let look = field(t, "look")?;
+                let parsed = hlamp_net::enemies::Look::parse(look)
+                    .ok_or_else(|| format!("WLOOK look {look:?}"))?;
+                Report::Look(num(t, "id")?, parsed.text())
+            }
             "WHIT" => Report::Hit(num(t, "id")?, num(t, "dmg")?, Cause::from_tagged(t)),
             "WNPCHIT" => Report::Attack {
                 slot: num(t, "slot")?,
@@ -357,6 +368,12 @@ fn set_args(id: u32, s: &EntState) -> String {
         health_arg(s.health),
         s.count
     )
+}
+
+/// `hlamp_wlook <id> <look>` (HM-52): the host's look for an enemy, set on
+/// a client's puppet and copy. Only a look that reads as one is written.
+pub fn look_command(id: u32, look: &str) -> Option<String> {
+    hlamp_net::enemies::Look::parse(look).map(|l| format!("hlamp_wlook {id} {}", l.text()))
 }
 
 /// `hlamp_wset <id> <flags> <hp|-> <count> <x y z pitch yaw roll|->`: the
@@ -930,6 +947,16 @@ mod tests {
             Report::from_tagged(&t),
             Ok(Some(Report::Hit(12, 10, Cause::Player)))
         );
+        // HM-52: an enemy's look; a bad one is refused, never passed on.
+        let jacket = "models/creatures/zombie_classic/zombie_jacket.vmdl";
+        let line = format!("HLAMP 3 WLOOK id=12 look=1790905671,6478392321118212,100,255,255,255,{jacket}");
+        let t = crate::protocol::parse(&line).unwrap();
+        let look = format!("1790905671,6478392321118212,100,255,255,255,{jacket}");
+        assert_eq!(Report::from_tagged(&t), Ok(Some(Report::Look(12, look.clone()))));
+        assert_eq!(look_command(12, &look), Some(format!("hlamp_wlook 12 {look}")));
+        assert_eq!(look_command(12, "1,2,3;quit"), None);
+        let t = crate::protocol::parse("HLAMP 3 WLOOK id=12 look=1,2,x").unwrap();
+        assert!(Report::from_tagged(&t).is_err());
         let t = crate::protocol::parse("HLAMP 3 WNPCHIT slot=2 id=12 dmg=10").unwrap();
         assert_eq!(
             Report::from_tagged(&t),

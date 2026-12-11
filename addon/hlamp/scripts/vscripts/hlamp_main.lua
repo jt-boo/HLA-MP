@@ -840,6 +840,8 @@ local function freshWorld(role)
         slept = 0,      -- map-placed enemies replaced by sleeping copies (client)
         npcRagdolls = 0,
         hurts = 0,      -- hits by the host's enemies on our player (client)
+        -- HM-52
+        lookWant = {},  -- id -> the host's look for an enemy (client)
     }
 end
 
@@ -3237,6 +3239,227 @@ local function setCopyHealth(n, hp)
     pcall(function() n.copy:SetHealth(n.base) end)
 end
 
+-- HM-52: how an enemy looks. The game picks it at random when the enemy
+-- spawns, separately in every game: its body parts (the mesh group mask),
+-- its material group, and clothing its model attaches by itself (a
+-- zombie's jacket: a prop_dynamic child following its bones). The host
+-- reads it (WLOOK, as state) and every client sets it on its puppet, its
+-- copy and its ragdoll. Text form: hash,mask,scale,r,g,b[,model...]
+-- (hlamp_net::enemies::Look; at most LOOK_MAX characters).
+-- In a do-block: the main chunk may hold at most 200 locals at once.
+do
+    local LOOK_MAX = 255
+    local LOOK_EVERY = 2.0    -- host: seconds between looks at an enemy's look
+    local LOOK_AGAIN = 10.0   -- host: an unchanged look is sent again this often
+
+    local function bigNum(v)
+        if type(v) == "number" then
+            return string.format("%.0f", v)
+        end
+        return tostring(v)
+    end
+
+    -- The bits (0 to 63) of a whole number written in decimal. The mesh
+    -- group mask is a 64-bit value a Lua number can't hold exactly: the game
+    -- gives it as a userdata whose text is exact, and it can only be set
+    -- from such a userdata, bit by bit (SetBit, ClearBit; s28).
+    local function decBits(text)
+        local digits = {}
+        for c in string.gmatch(text, "%d") do
+            table.insert(digits, tonumber(c))
+        end
+        local bits = {}
+        for i = 0, 63 do
+            local rem, any = 0, false
+            for j = 1, #digits do
+                local cur = rem * 10 + digits[j]
+                digits[j] = math.floor(cur / 2)
+                rem = cur % 2
+                any = any or digits[j] ~= 0
+            end
+            bits[i] = rem == 1
+            if not any then
+                for k = i + 1, 63 do
+                    bits[k] = false
+                end
+                break
+            end
+        end
+        return bits
+    end
+
+    -- Sets entity e's mesh group mask to the one written in `text`.
+    local function setMask(e, text)
+        local m = e:GetMaterialGroupMask()
+        if type(m) ~= "userdata" then
+            e:SetMaterialGroupMask(tonumber(text))
+            return
+        end
+        local bits = decBits(text)
+        for i = 0, 63 do
+            if bits[i] ~= m:IsBitSet(i) then
+                local r
+                if bits[i] then
+                    r = m:SetBit(i)
+                else
+                    r = m:ClearBit(i)
+                end
+                if type(r) == "userdata" then
+                    m = r
+                end
+            end
+        end
+        e:SetMaterialGroupMask(m)
+    end
+
+    -- The clothing an entity's model attached to it: its prop_dynamic children.
+    local function clothesOf(e)
+        local out = {}
+        local ok, kids = pcall(function() return e:GetChildren() end)
+        if not ok or type(kids) ~= "table" then
+            return out
+        end
+        for _, k in pairs(kids) do
+            if valid(k) and k:GetClassname() == "prop_dynamic" then
+                local okP, parent = pcall(function() return k:GetMoveParent() end)
+                if not okP or parent == nil or parent == e then
+                    table.insert(out, k)
+                end
+            end
+        end
+        return out
+    end
+
+    local function lookOf(e)
+        if not valid(e) then
+            return nil
+        end
+        local ok, text = pcall(function()
+            local hash = e:GetMaterialGroupHash()
+            if type(hash) == "number" and hash < 0 then
+                hash = hash + 4294967296
+            end
+            local mask = e:GetMaterialGroupMask()
+            local scale = e:GetModelScale() or 1
+            local c = e:GetRenderColor()
+            local parts = {
+                bigNum(hash), (type(mask) == "userdata" and tostring(mask) or bigNum(mask)), string.format("%d", math.floor(scale * 100 + 0.5)),
+                string.format("%d", math.floor(c.x + 0.5)), string.format("%d", math.floor(c.y + 0.5)),
+                string.format("%d", math.floor(c.z + 0.5)),
+            }
+            local s = table.concat(parts, ",")
+            for _, k in ipairs(clothesOf(e)) do
+                local m = k:GetModelName()
+                if m ~= nil and m ~= "" and string.find(m, "^[%w_/%.%-]+$")
+                    and #s + 1 + #m <= LOOK_MAX then
+                    s = s .. "," .. m
+                end
+            end
+            return s
+        end)
+        if ok then
+            return text
+        end
+        return nil
+    end
+
+    local function parseLook(text)
+        if text == nil then
+            return nil
+        end
+        local f = {}
+        for part in string.gmatch(text, "[^,]+") do
+            table.insert(f, part)
+        end
+        if #f < 6 then
+            return nil
+        end
+        local look = {
+            hash = tonumber(f[1]), mask = f[2], scale = tonumber(f[3]),
+            r = tonumber(f[4]), g = tonumber(f[5]), b = tonumber(f[6]), clothes = {},
+        }
+        if look.hash == nil or not string.find(look.mask, "^%d+$") or look.scale == nil or look.b == nil then
+            return nil
+        end
+        for i = 7, #f do
+            table.insert(look.clothes, f[i])
+        end
+        return look
+    end
+
+    -- Sets a look on an entity. `clothes`: also replace its clothing with the
+    -- host's (followed by bone merge, as the game's own is); `color`: also its
+    -- render colour (not on the hidden copy, which is kept invisible).
+    local function setLook(e, look, clothes, color)
+        if not valid(e) or look == nil then
+            return
+        end
+        pcall(function() e:SetMaterialGroupHash(look.hash) end)
+        pcall(setMask, e, look.mask)
+        if look.scale > 0 then
+            pcall(function() e:SetModelScale(look.scale / 100) end)
+        end
+        if color then
+            pcall(function() e:SetRenderColor(look.r, look.g, look.b) end)
+        end
+        for _, k in ipairs(clothesOf(e)) do
+            UTIL_Remove(k)
+        end
+        if not clothes then
+            return
+        end
+        local p = e:GetAbsOrigin()
+        for _, m in ipairs(look.clothes) do
+            local ok, c = pcall(SpawnEntityFromTableSynchronous, "prop_dynamic", {
+                model = m,
+                origin = string.format("%.3f %.3f %.3f", p.x, p.y, p.z),
+                solid = "0",
+            })
+            if ok and valid(c) then
+                pcall(function() c:FollowEntity(e, true) end)
+            end
+        end
+    end
+
+    -- Client: the host's look for an enemy, on its puppet and copy.
+    local function applyLook(w, id, n)
+        local text = w.lookWant[id]
+        if n == nil or text == nil or n.lookSet == text then
+            return
+        end
+        local look = parseLook(text)
+        if look == nil then
+            return
+        end
+        n.lookSet = text
+        setLook(n.puppet, look, true, true)
+        setLook(n.copy, look, false, false)
+    end
+
+    -- Host: an enemy's look, sent when it is first known and when it changes.
+    local function sendLook(id, n, now)
+        if n.lookAt ~= nil and now < n.lookAt then
+            return
+        end
+        n.lookAt = now + LOOK_EVERY
+        local text = lookOf(n.copy)
+        -- Sent again now and then too: the app takes world lines only once
+        -- it is ready, and keeps a look that didn't change as it was.
+        if text ~= nil and (text ~= n.look or now >= (n.lookAgain or 0)) then
+            n.look = text
+            n.lookAgain = now + LOOK_AGAIN
+            emit("WLOOK", { { "id", id }, { "look", text, LOOK_MAX } })
+        end
+    end
+    S.LOOK_MAX = LOOK_MAX
+    S.clothesOf = clothesOf
+    S.lookOf = lookOf
+    S.parseLook = parseLook
+    S.setLook = setLook
+    S.applyLook = applyLook
+    S.sendLook = sendLook
+end
+
 local function playAnim(n, code)
     if n.anim == code or not valid(n.puppet) then
         return
@@ -3260,7 +3483,7 @@ local function newNpc(w, id, e)
     w.npc[id] = n
     w.npcName[id] = e:GetName()
     if w.role ~= "client" then
-        return
+        return -- its look goes out from the next npcSend (HM-52)
     end
     setCopyHealth(n, health(e))
     pcall(function() e:SetRenderAlpha(0) end)
@@ -3278,6 +3501,12 @@ local function newNpc(w, id, e)
         n.puppet = pup
         n.anim = A_IDLE
     end
+    -- HM-52: the copy is hidden, but clothing its model attached is drawn
+    -- by itself; the puppet wears the host's clothing instead.
+    for _, k in ipairs(S.clothesOf(e)) do
+        UTIL_Remove(k)
+    end
+    S.applyLook(w, id, n)
     local scope = e:GetOrCreatePrivateScriptScope()
     scope.HLAMP_CAUSE = function(params)
         if params and S.byPlayer(params.activator) then
@@ -3317,6 +3546,10 @@ S.npcDie = function(w, id)
             angles = string.format("%.3f %.3f %.3f", a.x, a.y, a.z),
         })
         w.npcRagdolls = w.npcRagdolls + ((ok and valid(rag)) and 1 or 0)
+        if ok and valid(rag) then
+            -- HM-52: it falls looking like the host's enemy.
+            S.setLook(rag, S.parseLook(w.lookWant[id]), true, true)
+        end
     end
     if valid(n.puppet) then
         UTIL_Remove(n.puppet)
@@ -3515,6 +3748,7 @@ local function npcSend(w, now)
             end
         else
             attackTick(w, id, n, now)
+            S.sendLook(id, n, now)
             local t = transformOf(e)
             local speed = 0
             if n.at ~= nil and n.atT ~= nil and now > n.atT then
@@ -3627,6 +3861,21 @@ Convars:RegisterCommand("hlamp_wnpc", function(_, idText, x, y, z, p, yw, r, ani
     end
 end, "HLA-MP: place and animate the host's enemy", 0)
 
+-- hlamp_wlook <id> <look> (HM-52): how the host's enemy looks (client).
+-- Kept, so an enemy that gets its puppet later still gets it.
+Convars:RegisterCommand("hlamp_wlook", function(_, idText, text)
+    local w = W()
+    local id = tonumber(idText)
+    if id == nil or w.role ~= "client" or S.parseLook(text) == nil then
+        return
+    end
+    w.lookWant[id] = text
+    local ok, err = pcall(S.applyLook, w, id, w.npc[id])
+    if not ok then
+        emit("ERROR", { { "where", "wlook" }, { "what", err } })
+    end
+end, "HLA-MP: the host's look for an enemy", 0)
+
 -- hlamp_whurt <amount> <id>: the host's enemy id hit our player.
 Convars:RegisterCommand("hlamp_whurt", function(_, amountText, idText)
     local w = W()
@@ -3717,6 +3966,11 @@ Convars:RegisterCommand("hlamp_wnpcinfo", function(_, idText)
         { "cdist", (n and n.chase and n.chase.dist) and string.format("%.0f", n.chase.dist) or "-" },
         { "attacks", n and (n.attacks or 0) or "-" },
         { "hits", n and n.hits or "-" },
+        -- HM-52: the look this game shows (host: its enemy; client: the
+        -- puppet) and, on a client, the copy's and the ragdoll's.
+        { "look", (n and S.lookOf(w.role == "client" and n.puppet or n.copy)) or "-", S.LOOK_MAX },
+        { "copylook", (n and w.role == "client" and S.lookOf(n.copy)) or "-", S.LOOK_MAX },
+        { "raglook", (valid(rag) and S.lookOf(rag)) or "-", S.LOOK_MAX },
     })
 end, "HLA-MP: print what the addon knows of an enemy", 0)
 

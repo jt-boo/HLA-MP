@@ -82,7 +82,13 @@ problem. Both games are closed and the addon taken out afterwards.
                    enemy drawn by a puppet in the client's game, a zombie
                    going after the client's avatar and followed there with
                    its animation, its hit reaching the client's player, and
-                   five quick hits by the client's player killing it once
+                   five quick hits by the client's player killing it once;
+                   HM-52: each puppet, copy and ragdoll looking like the
+                   host's enemy (body parts, material group, clothing)
+  --shots DIR      with --enemies in watch mode (HM-52): pictures of up to
+                   three of the host's enemies from the same place in both
+                   games, saved in DIR as <id>-host.jpg and <id>-client.jpg
+                   (keep DIR out of the repo)
   --puzzles WHO    also check the map's puzzles (HM-33; with --world, on
                    a2_quarantine_entrance, a2_pistol or a2_hideout), solved
                    in the client's (client) or the host's (host) game, their
@@ -465,6 +471,7 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
     let mut mode: Option<Mode> = None;
     let mut keep_addon = false;
     let mut route_file: Option<PathBuf> = None;
+    let mut shots: Option<PathBuf> = None;
     let mut it = argv.iter().cloned();
     while let Some(arg) = it.next() {
         let r: Result<(), String> = (|| {
@@ -476,7 +483,7 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
             let mut value = |name: &str| it.next().ok_or(format!("{name} needs a value"));
             match arg.as_str() {
                 "--moves" | "--map" | "--world" | "--doors" | "--props" | "--enemies"
-                | "--levels" | "--late" | "--puzzles" | "--desync"
+                | "--shots" | "--levels" | "--late" | "--puzzles" | "--desync"
                     if chapter =>
                 {
                     return Err(format!("{arg} is for hlamp-bot pair, not chapter"))
@@ -498,6 +505,7 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
                 "--doors" => opts.doors = true,
                 "--props" => opts.props = true,
                 "--enemies" => opts.enemies = true,
+                "--shots" => shots = Some(PathBuf::from(value("--shots")?)),
                 "--levels" => opts.levels = true,
                 "--late" => opts.late = true,
                 "--desync" => opts.desync = true,
@@ -528,6 +536,10 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
         if let Err(e) = r {
             return usage_error(&e);
         }
+    }
+    if let Some(to) = shots {
+        let from = game_dir.join("game");
+        opts.shots = Some((from, to));
     }
     if chapter {
         let path = route_file.unwrap_or_else(hlamp_bot::route::default_route_path);

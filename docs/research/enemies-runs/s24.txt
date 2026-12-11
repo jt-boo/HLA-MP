@@ -1,0 +1,61 @@
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+cmd hle_lookall npc_zombie
+cmd hle_lookall npc_headcrab
+cmd hle_spawnabs z1 npc_zombie 750 450 336 180
+cmd hle_spawnabs z2 npc_zombie 750 550 336 180 sleepstate 3
+cmd hle_spawnabs z3 npc_zombie 650 550 336 180 sleepstate 3
+cmd hle_spawnabs z4 npc_zombie 550 550 336 180 sleepstate 3
+cmd hle_spawnabs pd prop_dynamic 750 400 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0
+cmd hle_spawnabs ag prop_dynamic 750 350 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0 use_animgraph 1
+cmd hle_spawnabs ah prop_dynamic 650 350 336 180 model models/creatures/headcrab_classic/headcrab_classic.vmdl solid 0 use_animgraph 1
+wait 2
+cmd hle_methods z1
+cmd hle_look z1
+cmd hle_look z2
+cmd hle_look z3
+cmd hle_look z4
+cmd hle_look pd
+cmd hle_look ag
+cmd hle_lookcopy z1 pd
+cmd hle_lookcopy z3 ag
+cmd hle_graph ag b_walking b_melee b_sprinting e_swat_direction
+cmd hle_graph ah b_walking b_running
+cmd hle_graph pd b_walking
+cmd hle_anim z1
+cmd hle_anim ag
+cmd hle_anim pd
+cmd hle_try ag SetGraphParameterBool b_walking true
+cmd hle_graph ag b_walking
+wait 1
+cmd hle_anim ag
+wait 1
+cmd hle_anim ag
+cmd hle_try ag SetGraphParameterBool b_walking false
+cmd hle_fire ag SetAnimGraphParameter b_melee=true
+wait 1
+cmd hle_graph ag b_walking b_melee
+cmd hle_anim ag
+wait 2
+cmd hle_anim ag
+cmd hle_fire ag SetAnimGraphParameter b_melee=false
+cmd hle_mirror z1 ag 0 -100 20 0.1 b_walking b_sprinting b_melee b_swat e_swat_direction b_aiinterrupt_flinch e_aiinterrupt_flinch_location b_rage b_can_see_enemy
+cmd hle_mirror z1 pd 0 -50 20 0.1 b_walking
+cmd hle_puppetseq pd zombie_classic_run_n_alt_03 zombie_classic_stand_idle_aware_01
+cmd hle_go z1 400 450 336 walk
+wait 8
+cmd hle_anim z1
+cmd hle_anim ag
+cmd hle_go z1 750 450 336 run
+wait 8
+cmd hle_go z1 400 450 336 walk
+wait 8
+cmd hle_unmirror ag
+cmd hle_unmirror pd
+cmd hle_look pd
+cmd hle_look ag
+wait 1

@@ -21,7 +21,7 @@ the player's shots hit. Two things are left open for HM-32 and the gate:
 getting the host's enemies to go after the other players (nothing tried
 here made a zombie attack a stand-in target), and how the puppet looks in VR.
 
-Every claim names the run that showed it (`s1` to `s23`). Each run is a
+Every claim names the run that showed it (`s1` to `s28`). Each run is a
 script of console steps in `docs/research/enemies-runs/`, run on 2026-12-10
 by the `entdump` tool (`hlamp/README.md`) in a game started without VR the
 quiet way (`hlamp_check::game`), with cheats on, using the research probe
@@ -404,3 +404,117 @@ hurt or killed.
 
 The client's copy stayed alive through all five hits, and the host's zombie
 died once, on the fifth.
+
+## Looks and exact animation (HM-52)
+
+The tester reported that enemies in a client's game look nothing like the
+host's: first their **models**, then their animation. Runs `s24` to `s28`
+(same tools as above; `hle_look`, `hle_lookall`, `hle_lookcopy`,
+`hle_kidcopy`, `hle_parentof`, `hle_anim` and `hle_puppetanim` were added to
+the probe for them).
+
+### Why they looked different
+
+Half-Life: Alyx picks each zombie's look when it spawns, separately in
+every game, and HM-32's puppet copied none of it:
+
+| What | Read from a script? | Set on another entity? | Run |
+| --- | --- | --- | --- |
+| Body parts (heads, clothes, damage) | Yes, as the **mesh group mask**: `GetMaterialGroupMask` (a 64-bit number; zombies read values such as `6478392321118212`, a different one per zombie). There is no `GetBodygroup` or `GetSkin` in this build (s24: `nil`; none in `server.dll`'s script names either). | Yes, but only from the game's own 64-bit value: the mask is a userdata (exact as text, with `SetBit`, `ClearBit`, `IsBitSet`, no arithmetic), and `SetMaterialGroupMask` refuses a number or a string ("Parameter type mismatch"). Taking the puppet's own mask and setting or clearing each of its 64 bits to the host's, written in decimal, read back exactly the zombie's mask (`6478392321118212`, `6478392321120256`) | s24, s28 |
+| Material group (its "skin") | `GetMaterialGroupHash` (`1790905671` on every zombie in `a2_pistol`; a fresh `prop_dynamic` reads `0`) | `SetMaterialGroupHash`: read back equal | s24 |
+| Scale, colour | `GetModelScale` (1 on all), `GetRenderColor` (white on all) | `SetModelScale`, `SetRenderColor` | s24 |
+| Clothing the model attaches | `GetChildren`: a `prop_dynamic` with `zombie_jacket.vmdl` on some zombies and not others, parented to the zombie and following its bones. A `prop_dynamic` puppet gets its own random jacket the same way (s24, s25: 2 of 5 puppets had one) | A `prop_dynamic` with the same model attached with `FollowEntity(puppet, true)` (bone merge) sits exactly where the model's own jacket sits (offset -2.3,-2.4,-12.3 on both, s25); `SetParent` alone doesn't follow the bones | s24, s25 |
+| Other children | `item_hlvr_clip_energygun` (an item it drops, HM-35), `xen_foliage_bloater` (a map entity of its own), and two invisible helpers (`TeleportBuffer`, `ai_foot_sweep`) | Not part of the look | s24 |
+
+There was a second cause: the client's hidden copy is hidden, but clothing
+attached to it is a separate entity and was still drawn, a jacket standing
+in the copy's frozen pose next to the puppet.
+
+### Exact animation: what was tried
+
+**(A) The host's exact sequence and frame.** Not possible. On a live zombie
+`GetSequence` still reads `zombie_classic_ragdoll` and `GetCycle` 0, walking
+or attacking (s24: `seq=zombie_classic_ragdoll cycle=0` while `b_walking`
+was true), and there is no getter for pose parameters. An animgraph enemy's
+pose isn't readable as a sequence and a frame.
+
+**(B) A copy that runs the enemy's own animgraph.** It exists: a
+`prop_dynamic` spawned with `use_animgraph 1` (a keyvalue named in
+`server.dll`) has the zombie's animgraph: its parameters read back
+(`b_walking=false`, `e_swat_direction=0`) where a plain puppet reads `nil`,
+and `SetGraphParameterBool` and the `SetAnimGraphParameter` input both set
+them (s24). Without a `DefaultAnim` it never moves (its eye point stayed at
+the same place for 12 s, s25); with one it animates. `generic_actor` and
+`cycler_actor` also have the graph but fall through the floor (s25).
+
+Fidelity was measured as HM-27 did: the host's zombie is copied onto both
+kinds of copy in the same game, 20 samples a second, 0.1 s behind, and each
+second gives the mean distance between the zombie's eye point and the copy's
+(relative to their origins; 0 when posed alike), and how far each eye point
+moved (a copy that moves as much as the zombie is as lively):
+
+| Phase (seconds) | Graph copy: distance | HM-32 puppet: distance | Eye moved, zombie / graph copy / puppet | Run |
+| --- | --- | --- | --- | --- |
+| Standing (49) | 25.4 units | 19.6 units | 15 / 56 / 7.5 a second | s26, s27 |
+| Walking (10) | 18.5 | 16.4 | 37 / 53 / 25 | s27 |
+| Attacking (12) | 13.6 | 12.9 | 44 / 49 / 12 | s26 |
+
+The graph copy is never closer, and standing it moves almost four times as
+much as the zombie: the graph runs, but without the AI's own inputs
+(its motor's speed, whether it is aware, which idle it chose) it doesn't
+pick the same poses (11 parameters were copied: walking, sprinting, both
+attacks, flinch, rage, seeing an enemy, stunned, on fire and the two
+direction enums). Attacking is the
+one phase where it is about as lively as the zombie, where the puppet plays
+its attack once and then holds.
+
+**(C)** So the puppets stay, now with the host's look. The exact pose of an
+animgraph enemy can't be shared in this build; what a client sees is the
+same zombie (body, clothing), in the same place, doing the same kind of
+thing. Combine soldiers (m4) use the same mesh groups and material groups,
+so the look carries over; their animation table needs the same per-kind
+work as zombies.
+
+### As built (HM-52)
+
+- **Host.** From the first look after an enemy gets its id, and every 2 s
+  after, the addon reads its look
+  (`WLOOK id=<id> look=<hash>,<mask>,<scale>,<r>,<g>,<b>[,<model>...]`, the
+  clothing models last, at most 255 characters) and sends it when it
+  changed, and again every 10 s (the app takes world lines only once it is
+  ready; an unchanged look changes nothing). The app keeps it in the enemy's state (STATE, versioned), so a
+  client that joins late or is repaired gets it too
+  (`hlamp_net::enemies::Look`; a look that doesn't read as one is dropped).
+- **Client.** `hlamp_wlook <id> <look>` sets the mask, material group,
+  scale and colour on the puppet, takes off the puppet's own random
+  clothing and gives it the host's (bone merged); the hidden copy gets the
+  same mask and material group and loses its clothing (it was drawn). The
+  look is kept, so a puppet made later gets it, and the ragdoll a client
+  drops at the host's death gets it too.
+- **Checked** by `hlamp-bot pair --world --enemies` (steps 1b and 2b in
+  `hlamp/README.md`): every living enemy's look is read back from the host's
+  enemy and the client's puppet and must be equal (and the copy's mask and
+  material group), as must the client's ragdoll's.
+
+**Measured** (release build, `a2_pistol`, two games on one PC, 2026-12-10;
+both runs passed):
+
+| | plain | `--net bad --bots 2` |
+|---|---|---|
+| map enemies whose puppet looks exactly like the host's enemy | 6 of 6 | 6 of 6 |
+| the zombie the host's game made: puppet looks alike | yes (no jacket that time) | yes, wearing a jacket |
+| client's ragdoll looks like the host's zombie | yes | yes |
+| enemies drawn, path, animation, hits (HM-32's checks) | passed | passed |
+
+None of the six map zombies wore a jacket in these runs (the game picks
+it at random, so whether one does changes from run to run); the spawned
+zombie did in one of them. Before HM-52 the first run failed exactly here:
+the puppet's material group was `0` and its mask its own random one.
+
+**Pictures.** `--shots DIR` (watch mode) saved each game's view of three
+map zombies from the same place: the same body parts and clothes in both
+games, and, as expected, different poses. One showed what the numbers
+can't: a zombie the map stands in a busy pose (facing a pillar) shows its
+back in the host's game and its front in the client's, because the pose
+turns the body away from the way the entity faces and the puppet's idle
+doesn't.

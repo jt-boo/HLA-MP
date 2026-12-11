@@ -714,8 +714,12 @@ it has (`hlamp_wnpcinfo`, `hlamp_whealth`):
 1. Every living enemy of the host's game is drawn in the client's by a
    puppet within 4 units of it, its copy alive with health padded above
    100000.
+   HM-52: and each puppet must look exactly like the host's enemy: the look
+   read back from both games (`hlamp_wnpcinfo`'s `look`: material group,
+   mesh group mask, scale, colour, clothing models) must be equal, and the
+   hidden copy's mask and material group too.
 2. The host's game makes a zombie (`check_zombie` at 450,650,336): the
-   client's game must draw it.
+   client's game must draw it, looking like the host's (HM-52).
 3. The client player stands at 600,650,336, nearer to the zombie than the
    host's player: the host's zombie must walk at least 64 units towards the
    client's avatar; the client's puppet must stay within 8 units on average
@@ -724,10 +728,17 @@ it has (`hlamp_wnpcinfo`, `hlamp_whealth`):
    player must lose health.
 4. Five hits by the client's player, a quarter second apart, four of which
    leave the zombie alive: five requests, the client's copy still alive,
-   the host's zombie dead once, a ragdoll in both games and no puppet left.
+   the host's zombie dead once, a ragdoll in both games and no puppet left;
+   the client's ragdoll looks like the host's zombie (HM-52).
+
+`--shots DIR` (HM-52, with `--enemies`, watch mode only) then puts each
+game's player in front of up to three of the host's living enemies and has
+each game take a picture (`jpeg_screenshot`), saved in `DIR` as `<id>-host.jpg` and
+`<id>-client.jpg` for comparing side by side. Pictures can show personal
+things: keep `DIR` out of the repo (for example under `.board/tmp/`).
 
 Measured results (plain and `--net bad`) are in `docs/research/enemies.md`
-("As built (HM-32)").
+("As built (HM-32)" and "Looks and exact animation (HM-52)").
 
 **`--levels`** (HM-34; with `--world`, on `a2_quarantine_entrance`) adds,
 after every other step (it takes both games to another map):

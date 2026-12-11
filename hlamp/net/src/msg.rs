@@ -337,7 +337,8 @@ impl W {
             | ((s.spawn.is_some() as u8) << 2)
             | (((s.count != 0) as u8) << 3)
             | (((s.epoch != 0) as u8) << 4)
-            | ((s.hold.is_some() as u8) << 5);
+            | ((s.hold.is_some() as u8) << 5)
+            | ((s.look.is_some() as u8) << 6);
         self.u8(has);
         if let Some(h) = s.health {
             self.i32(h);
@@ -360,6 +361,9 @@ impl W {
         }
         if let Some(h) = &s.hold {
             self.hold(h);
+        }
+        if let Some(l) = &s.look {
+            self.str(l);
         }
     }
     fn hold(&mut self, h: &Hold) {
@@ -460,6 +464,11 @@ impl<'a> R<'a> {
         } else {
             None
         };
+        let look = if has & 64 != 0 {
+            Some(self.str()?)
+        } else {
+            None
+        };
         Ok(EntState {
             flags,
             owner,
@@ -469,6 +478,7 @@ impl<'a> R<'a> {
             count,
             epoch,
             hold,
+            look,
         })
     }
     fn hold(&mut self) -> Result<Hold, DecodeError> {
@@ -1041,6 +1051,7 @@ mod tests {
                 hand: 1,
                 off: qt(-3),
             }),
+            look: Some("1790905671,6478392321118212,100,255,255,255,models/z/jacket.vmdl".into()),
         };
         let mv = |i: u32| Moving {
             id: i,
