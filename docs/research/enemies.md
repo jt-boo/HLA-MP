@@ -839,9 +839,33 @@ both games (kept out of the repo): the same pose, and eye points read at
 the same moment 0.0 to 0.7 units apart for the still idles, 2.5 for the
 zombie pounding its head.
 
-The enemy-shot step of `pair --enemies` (HM-53) still fails about half
-the runs with or without HM-55 (tracked as HM-58); the runs above are
-those that got past it.
+The enemy-shot step of `pair --enemies` (HM-53) failed about half the
+runs at the time (with or without HM-55); the runs above are those that
+got past it. HM-58 found why, below.
+
+### Why the check's shots kept missing (HM-58)
+
+The failures said the client's shots at the second zombie's body (or the
+headcrab) met the world, with the enemy idle a few units from the point
+aimed at. That was the client's player gone: once the host's zombies hurt
+it, they killed it, and it came back next to the host's player, far away.
+The enemy, having no one near, stood idle, and every ray from the new place
+met a wall. HM-66 turns on `god` in the client's game once the zombie's
+hit is proven, so the player stays where it shoots from.
+
+With HM-66 in, 12 runs in a row passed (7 plain, 5 with `--net bad --bots
+2`). `WSHOT` now says where each ray started, where it stopped and where
+the puppet was, and the client's console logs of those runs show the misses
+the check still retries (it allows 30 in a row; the worst was 4):
+
+| Miss | Shots (of 95) | What it most likely is |
+| --- | --- | --- |
+| Met the world 40 to 60 units in front of the player | 35 | a dead zombie's ragdoll at the player's feet, settling (always the first shot after a kill, sometimes the next ones) |
+| Passed the walking zombie and met the world behind | 46 | the second zombie walking in: the body shot aims at the neck attachment's x and y (10 to 13 units ahead of its feet), at stomach height, and the ray passes beside the body; it hits once the zombie stops in front of the player |
+| Met a ragdoll or a `prop_dynamic` | 14 | the dead zombies' ragdolls between the player and the headcrab |
+
+None of these is a gun's fault in VR: they are where the check aims from
+and at. Each was hit by a later shot in every run.
 
 
 ### The glass-smasher zombie (HM-69)

@@ -3675,7 +3675,13 @@ impl Rig<'_> {
             opts.reply,
         )?;
         let ent = t.get("ent").unwrap_or("-").to_string();
-        self.last_miss = ent.clone();
+        self.last_miss = format!(
+            "{ent} at {} (from {} to {}, puppet at {})",
+            t.get("at").unwrap_or("-"),
+            t.get("from").unwrap_or("-"),
+            t.get("to").unwrap_or("-"),
+            t.get("org").unwrap_or("-")
+        );
         Ok((t.get("ok") == Some("1")).then(|| format!("aimed at the {aim}, met the {ent}")))
     }
 

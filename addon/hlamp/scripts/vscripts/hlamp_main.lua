@@ -8033,8 +8033,12 @@ end
         local id = tonumber(idText) or -1
         local n = w.npc[id]
         local pl = localPlayer()
-        local function answer(ent, ok)
-            emit("WSHOT", { { "id", id }, { "aim", aim or "-" }, { "ent", ent }, { "ok", ok and 1 or 0 } })
+        local function answer(ent, ok, more)
+            local f = { { "id", id }, { "aim", aim or "-" }, { "ent", ent }, { "ok", ok and 1 or 0 } }
+            for _, kv in ipairs(more or {}) do
+                f[#f + 1] = kv
+            end
+            emit("WSHOT", f)
         end
         if n == nil or pl == nil or not valid(n.puppet) then
             answer("none", false)
@@ -8087,7 +8091,8 @@ end
             pcall(function() hit:TakeDamage(info) end)
             DestroyDamageInfo(info)
         end
-        answer(what, what == "puppet")
+        answer(what, what == "puppet", { { "from", vec3(from) }, { "to", vec3(target) },
+            { "at", vec3(tr.pos) }, { "org", vec3(n.puppet:GetAbsOrigin()) } })
     end, "HLA-MP: shoot an enemy's puppet as a gun would (checks)", 0)
 end)()
 
