@@ -4263,6 +4263,14 @@ local function newNpc(w, id, e)
     for _, k in ipairs(S.clothesOf(e)) do
         UTIL_Remove(k)
     end
+    -- HM-65: until the host's look comes, the puppet wears this game's own
+    -- copy's material group and body parts. A fresh prop_dynamic has the
+    -- material group "default", where a zombie has no headcrab and its full
+    -- head; the zombie's own ("classic_headcrab") also shrinks the head
+    -- under the headcrab (a morph the model drives from the material group).
+    if w.lookWant[id] == nil and n.puppet ~= nil then
+        pcall(S.setLook, n.puppet, S.parseLook(S.lookOf(e)), false, false)
+    end
     S.applyLook(w, id, n)
     local scope = e:GetOrCreatePrivateScriptScope()
     scope.HLAMP_CAUSE = function(params)

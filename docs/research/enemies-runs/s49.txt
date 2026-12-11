@@ -1,0 +1,42 @@
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+cmd hle_spawnabs z1 npc_zombie 735 400 336 180 sleepstate 3
+cmd hle_spawnabs pd prop_dynamic 500 300 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0 DefaultAnim zombie_classic_stand_idle_aware_01
+cmd hle_spawnabs p0 prop_dynamic 500 250 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0 DefaultAnim zombie_classic_stand_idle_aware_01
+wait 2
+cmd hle_lookcopy z1 pd
+cmd setpos 680 400 336
+wait 1
+cmd setang 10 0 0
+wait 2
+cmd jpeg_screenshot hm65_s49_1z1
+wait 1
+cmd hle_move z1 500 350 336
+cmd hle_move pd 735 400 336
+wait 2
+cmd jpeg_screenshot hm65_s49_2pd
+wait 1
+cmd hle_move pd 500 300 336
+cmd hle_move p0 735 400 336
+wait 2
+cmd jpeg_screenshot hm65_s49_3p0
+wait 1
+cmd hle_move p0 500 250 336
+cmd hle_spawnabs rg prop_ragdoll 735 400 340 180 model models/creatures/zombie_classic/zombie_classic.vmdl
+wait 1
+cmd hle_lookcopy z1 rg
+cmd setang 50 0 0
+wait 3
+cmd jpeg_screenshot hm65_s49_4rg
+wait 1
+cmd hle_move rg 500 200 336
+cmd hle_move z1 735 400 336
+wait 1
+cmd hle_damage z1 1000 2
+wait 4
+cmd jpeg_screenshot hm65_s49_5dead
+wait 3

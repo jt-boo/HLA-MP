@@ -46,6 +46,16 @@ pub fn exe(game_dir: &Path) -> PathBuf {
 /// files ([`save_key_settings`]).
 pub const WATCH_NO_INPUT: [&str; 3] = ["mouse_disableinput 1", "cl_mouseenable 0", "unbindall"];
 
+/// HM-65: set (to anything but empty) for quiet games to draw into a window
+/// on the hidden desktop instead of running with `-nowindow`, so pictures
+/// (`jpeg_screenshot`, `hlamp-bot pair --shots`) work without showing anything
+/// or taking the focus. It costs the GPU work of drawing, so it is off unless
+/// pictures are wanted.
+pub const QUIET_WINDOW: &str = "HLAMP_QUIET_WINDOW";
+
+/// The size of that hidden window.
+pub const QUIET_WINDOW_SIZE: (u32, u32) = (960, 540);
+
 /// How to start the game.
 #[derive(Clone, Debug)]
 pub struct Launch {
@@ -60,6 +70,12 @@ impl Launch {
     /// VConsole with `addon_play`, because `+addon_play` on the command line
     /// loads the map without the addon.
     pub fn args(&self) -> Vec<String> {
+        self.args_with(std::env::var_os(QUIET_WINDOW).is_some_and(|v| !v.is_empty()))
+    }
+
+    /// [`Launch::args`], with `quiet_window` in place of reading
+    /// [`QUIET_WINDOW`].
+    pub fn args_with(&self, quiet_window: bool) -> Vec<String> {
         let mut args: Vec<String> = ["-novr", "-console", "-vconsole", "-vconport"]
             .iter()
             .map(|s| s.to_string())
@@ -68,7 +84,16 @@ impl Launch {
         args.push("-novid".into());
         match self.view {
             View::Quiet => {
-                args.push("-nowindow".into());
+                if quiet_window {
+                    // HM-65: a window on the hidden desktop, so the game
+                    // draws and `jpeg_screenshot` saves real pictures
+                    // (`-nowindow` saves blank ones). Still no sound and
+                    // never the focus.
+                    let (w, h) = QUIET_WINDOW_SIZE;
+                    args.extend(["-windowed".into(), "-w".into(), w.to_string(), "-h".into(), h.to_string()]);
+                } else {
+                    args.push("-nowindow".into());
+                }
                 args.push("-nosound".into());
             }
             View::Watch { window, sound } => {
@@ -837,7 +862,7 @@ mod tests {
             port: 29000,
             view: View::Quiet,
         }
-        .args();
+        .args_with(false);
         assert_eq!(
             a,
             [
@@ -851,6 +876,21 @@ mod tests {
                 "-nosound"
             ]
         );
+    }
+
+    /// HM-65: for pictures, a quiet game draws into a window (on the hidden
+    /// desktop), still with no sound and no input options of watch mode.
+    #[test]
+    fn quiet_window_launch_draws_without_sound() {
+        let a = Launch {
+            port: 29000,
+            view: View::Quiet,
+        }
+        .args_with(true);
+        let line = a.join(" ");
+        assert!(line.contains("-windowed -w 960 -h 540"), "{line}");
+        assert!(a.iter().any(|s| s == "-nosound"));
+        assert!(!a.iter().any(|s| s == "-nowindow" || s.starts_with('+')), "{line}");
     }
 
     #[test]

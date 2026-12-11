@@ -5136,6 +5136,7 @@ impl Rig<'_> {
         // Enemies: alive in the host's game, drawn by a puppet where it
         // stands; dead there, gone here.
         let (mut alive, mut dead, mut worst_npc) = (0usize, 0usize, 0.0f32);
+        let mut living = Vec::new();
         let dist = |a: &[f32; 3], b: &[f32; 3]| {
             ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
         };
@@ -5154,6 +5155,7 @@ impl Rig<'_> {
                 continue;
             }
             alive += 1;
+            living.push(*id);
             match (a.at, b.pupat) {
                 (Some(x), Some(y)) if b.valid => {
                     let mut d = dist(&x.pos, &y.pos);
@@ -5182,6 +5184,17 @@ impl Rig<'_> {
                     name_of(*id)
                 )),
             }
+        }
+        // HM-65: and each living one's puppet wears the host's enemy's look
+        // (material group, which also hides a headcrab zombie's head, body
+        // parts and clothing), its copy the same material group and body
+        // parts, as in step 1b.
+        match self.looks_match(&living, step, opts) {
+            Ok((looked, clothed)) => self.say(&format!(
+                "enemies: {looked} living enemies' puppets look like the host's ({clothed} with clothing)"
+            )),
+            Err(f) if !(self.alive)() => return Err(f),
+            Err(f) => bad.push(f.reason),
         }
 
         Ok(Compared {

@@ -193,6 +193,14 @@ invisible window; the hidden desktop is what stops that. See
 `docs/research/testing-without-vr.md`, section 5.) The game's own start-up
 output, which contains the Steam ID, is not passed through.
 
+**Pictures in a quiet run (HM-65).** With `-nowindow` the game draws
+nothing, so `jpeg_screenshot` saves blank pictures. With the environment
+variable `HLAMP_QUIET_WINDOW` set (to anything but empty), a quiet game
+gets a 960x540 window instead, on the same hidden desktop: still no sound,
+nothing on screen and never the focus, but it draws, so pictures are real
+(for example `HLAMP_QUIET_WINDOW=1 hlamp-bot pair --enemies --shots DIR`).
+It costs the GPU work of drawing, so it is off by default.
+
 ### Watch mode
 
 To watch the tests instead, turn **watch mode** on. It is a remembered
@@ -831,7 +839,9 @@ push, requests and desync repairs, and which props were ever more than 8
 units from the host's place. It fails only when it can't be set up.
 Results are in `docs/research/enemies.md` ("Puppets and props (HM-62)").
 
-`--shots DIR` (HM-52, with `--enemies`, watch mode only) then puts each
+`--shots DIR` (HM-52, with `--enemies`; in watch mode, or quiet with
+`HLAMP_QUIET_WINDOW=1` set, HM-65: a quiet game with no window saves blank
+pictures) then puts each
 game's player in front of up to three of the host's living enemies and has
 each game take a picture (`jpeg_screenshot`), saved in `DIR` as `<id>-host.jpg` and
 `<id>-client.jpg` for comparing side by side. Pictures can show personal
@@ -884,7 +894,9 @@ command line) and must be the same: there or gone, a door's state and
 place, a button's presses, a puzzle's state and turn, a prop's place (the
 knocked one within 0.1 units of the host's rest, others within 1), and the
 flags the client has from the host; every living enemy must be drawn by a
-puppet where the host's stands and every dead one gone; the roller door the
+puppet where the host's stands, wearing its look (HM-65: material group,
+body parts and clothing, as in step 1b of `--enemies`), and every dead one
+gone; the roller door the
 wheel opens must be at the same height; and (HM-55) the leaning zombie's
 puppet must play the host's looping action (past its entry), facing within
 10 degrees of the host's. Classes a client removes at load

@@ -1,0 +1,31 @@
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+cmd hle_spawnabs z1 npc_zombie 735 400 336 180
+wait 2
+cmd setpos 680 400 336
+wait 1
+cmd hle_where z1 !player
+cmd hle_aim z1 eyes 0
+wait 2
+cmd jpeg_screenshot hm65_s50_1z1
+wait 1
+cmd hle_spawnabs rg prop_ragdoll 735 350 340 180 model models/creatures/zombie_classic/zombie_classic.vmdl
+wait 1
+cmd hle_lookcopy z1 rg
+cmd hle_damage z1 1000 2
+wait 4
+cmd hle_where z1 rg
+cmd hle_aim z1 eyes 0
+wait 2
+cmd jpeg_screenshot hm65_s50_2dead
+wait 1
+cmd hle_aim rg eyes 0
+wait 2
+cmd jpeg_screenshot hm65_s50_3rg
+wait 1
+cmd hle_look rg
+wait 2

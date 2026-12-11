@@ -420,7 +420,9 @@ and `hle_kidcopy` copy them onto another entity, `hle_masktest` and
 sequence, cycle and eye point; and (HM-55) scripted sequences: `hle_alias`
 names the nearest entity of a class to a point, `hle_ssall` lists every
 `scripted_sequence` and reports its outputs (`HLESS`), `hle_npcs` lists the
-zombies and headcrabs with their eye points and a few animgraph parameters. Its lines are tagged `HLAMP 1 HLE<kind>`.
+zombies and headcrabs with their eye points and a few animgraph parameters;
+and (HM-65) `hle_flex` reads or sets a flex controller's weight and
+`hle_hash` sets a material group hash and reads it back. Its lines are tagged `HLAMP 1 HLE<kind>`.
 
 ## The puzzle and physics research probe (`hlamp_puzzles.lua`)
 

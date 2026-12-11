@@ -1,0 +1,41 @@
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+cmd hle_spawnabs z1 npc_zombie 500 300 336 180
+cmd hle_spawnabs pd prop_dynamic 735 400 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0 DefaultAnim zombie_classic_stand_idle_aware_01
+cmd hle_spawnabs pa prop_dynamic 500 250 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0 DefaultAnim zombie_classic_stand_idle_aware_01
+wait 2
+cmd hle_lookcopy z1 pd
+cmd hle_lookcopy z1 pa
+cmd hle_hash pd 3843113671
+cmd hle_hash pa -451853625
+cmd hle_hash z1 3843113671
+cmd hle_lookall npc_zombie
+cmd setpos 680 400 336
+wait 1
+cmd hle_aim pd eyes 0
+wait 2
+cmd jpeg_screenshot hm65_s52_1big
+wait 1
+cmd hle_move pd 500 200 336
+cmd hle_move pa 735 400 336
+wait 2
+cmd jpeg_screenshot hm65_s52_2neg
+wait 1
+cmd hle_move pa 500 250 336
+cmd hle_move z1 735 400 336
+wait 2
+cmd jpeg_screenshot hm65_s52_3z1
+wait 1
+map a2_hideout
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_lookall npc_zombie
+cmd hle_lookall npc_zombie_blind
+cmd hle_lookall npc_headcrab
+cmd hle_lookall npc_headcrab_armored
+wait 1

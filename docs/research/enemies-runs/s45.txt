@@ -1,0 +1,26 @@
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+cmd hle_spawnabs z1 npc_zombie 750 450 336 180
+cmd hle_spawnabs pd prop_dynamic 750 400 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0
+cmd hle_spawnabs ag prop_dynamic 750 350 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0 use_animgraph 1
+wait 2
+cmd hle_lookall npc_zombie
+cmd hle_flex z1 headShrink_blend
+cmd hle_flex pd headShrink_blend
+cmd hle_flex ag headShrink_blend
+cmd hle_flex z1 headShrink
+cmd hle_flex z1 head_shrink
+cmd hle_flex z1 headcrab
+cmd hle_flex z1 blink
+cmd hle_flex z1 jaw_drop
+cmd hle_flex pd headShrink_blend 1
+cmd hle_graph z1 b_headcrab headcrab f_headshrink
+wait 1
+cmd hle_flex pd headShrink_blend
+wait 1
+cmd hle_flex z1 headShrink_blend
+cmd hle_flex pd headShrink_blend

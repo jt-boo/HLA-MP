@@ -1516,6 +1516,45 @@ Convars:RegisterCommand("hle_where", function(_, ...)
     emit("HLEWHERE", "t=" .. f2(Time()) .. " " .. table.concat(parts, " "))
 end, "HM-56: where entities are", 0)
 
+-- hle_flex <ent> <controller> [weight]: a flex controller's index and weight
+-- (HM-65: the zombie's head is shrunk under its headcrab by a morph); with
+-- a weight, sets it first.
+Convars:RegisterCommand("hle_flex", function(_, name, ctrl, weight)
+    local e = byName(name)
+    if e == nil or ctrl == nil then
+        emit("HLEERR", "what=flex name=" .. tostring(name))
+        return
+    end
+    local okI, idx = pcall(function() return e:FindFlexController(ctrl) end)
+    local set = "-"
+    if weight ~= nil and okI and idx ~= nil then
+        local okS, err = pcall(function() e:SetFlexWeight(idx, tonumber(weight)) end)
+        set = okS and tostring(weight) or ("err:" .. tostring(err))
+    end
+    local okW, w = false, nil
+    if okI and idx ~= nil then
+        okW, w = pcall(function() return e:GetFlexWeight(idx) end)
+    end
+    emit("HLEFLEX", "name=" .. name .. " class=" .. tostring(get(e, "GetClassname")) .. " ctrl=" .. ctrl
+        .. " idx=" .. (okI and tostring(idx) or ("err:" .. tostring(idx)))
+        .. " set=" .. set
+        .. " w=" .. (okW and tostring(w) or ("err:" .. tostring(w))))
+end, "HM-65: a flex controller's weight", 0)
+
+-- hle_hash <ent> <value>: SetMaterialGroupHash(value) and what reads back
+-- (HM-65: hashes above 2^31 read back negative).
+Convars:RegisterCommand("hle_hash", function(_, name, value)
+    local e = byName(name)
+    if e == nil then
+        emit("HLEERR", "what=hash name=" .. tostring(name))
+        return
+    end
+    local before = get(e, "GetMaterialGroupHash")
+    local ok, err = pcall(function() e:SetMaterialGroupHash(tonumber(value)) end)
+    emit("HLEHASH", "name=" .. name .. " value=" .. tostring(value) .. " before=" .. tostring(before)
+        .. " ok=" .. tostring(ok) .. " err=" .. tostring(err) .. " after=" .. tostring(get(e, "GetMaterialGroupHash")))
+end, "HM-65: set and read back a material group hash", 0)
+
 thisEntity:SetContextThink("hle_think56", function()
     local now = Time()
     local ok, err = pcall(trackTick, now)

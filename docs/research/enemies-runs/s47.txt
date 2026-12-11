@@ -1,0 +1,32 @@
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+cmd hle_spawnabs z1 npc_zombie 750 450 336 180 sleepstate 3
+cmd hle_spawnabs pd prop_dynamic 750 400 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0 DefaultAnim zombie_classic_stand_idle_aware_01
+cmd hle_spawnabs p0 prop_dynamic 750 350 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0 DefaultAnim zombie_classic_stand_idle_aware_01
+wait 2
+cmd hle_lookcopy z1 pd
+cmd hle_look z1
+cmd hle_look pd
+cmd hle_look p0
+cmd setpos 600 400 336
+cmd setang 5 0 0
+wait 2
+cmd jpeg_screenshot hm65_s47_all
+wait 2
+cmd setpos 705 450 336
+cmd setang 0 0 0
+wait 2
+cmd jpeg_screenshot hm65_s47_z1
+wait 2
+cmd setpos 705 400 336
+wait 2
+cmd jpeg_screenshot hm65_s47_pd
+wait 2
+cmd setpos 705 350 336
+wait 2
+cmd jpeg_screenshot hm65_s47_p0
+wait 3

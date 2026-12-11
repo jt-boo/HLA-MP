@@ -45,7 +45,12 @@ Most runs are in `a2_pistol`, the chapter 2 map with zombies at load
   how "does it animate" was judged without a picture.
 - **No pictures.** The game's `screenshot` command reported a file in s3
   but none was written in a game with no window. So how a puppet looks is
-  judged only by these numbers here, and by eye at the gate.
+  judged only by these numbers here, and by eye at the gate. (HM-65: a
+  quiet game started with `HLAMP_QUIET_WINDOW=1` draws into a window on the
+  hidden desktop, and its `jpeg_screenshot` pictures are real; with
+  `-nowindow` they are blank. A probe run copies them out of the game's
+  folder while the game still runs, found by name, as `pair --shots` does;
+  after the run they were gone.)
 - **Re-running.** `cargo run -p hlamp-check --example entdump -- --script
   docs/research/enemies-runs/s11.txt --out <a folder outside the repo>
   --tag s11`, then search the log for `HLEMIR`, `HLEW` and `HLEOUT`.
@@ -520,6 +525,71 @@ can't: a zombie the map stands in a busy pose (facing a pillar) shows its
 back in the host's game and its front in the client's, because the pose
 turns the body away from the way the entity faces and the puppet's idle
 doesn't.
+
+### Headcrab zombies' heads (HM-65)
+
+The tester saw, in testing before or around HM-52, headcrab zombies in a
+client's game with a human head poking out through the headcrab.
+
+**How the game hides the head.** Not with a mesh group, a bone or a child
+entity: the zombie model (`zombie_classic.vmdl`) has a morph,
+`headShrink_blend`, that shrinks the human head to fit under the headcrab,
+and its model data drive it from the **material group**
+(`materialgroup_driven_morph_list`: `classic_headcrab` and
+`armoredHeadcrab` both turn on `headShrink_blend`). Material group hashes
+are MurmurHash2 of the group's name: `classic_headcrab` is `1790905671`,
+the value every zombie in chapter 2 reads (HM-52), and `armoredHeadcrab` is
+`3843113671`, which `GetMaterialGroupHash` reads back as `-451853625` (the
+host already sends it unsigned; `SetMaterialGroupHash` takes either and
+reads back the same, s52). The `default` group (a fresh `prop_dynamic` or
+`prop_ragdoll` reads `0`) draws a full human head and no headcrab.
+
+What else was looked at: the zombie has a flex controller of the same name
+(`FindFlexController` index 20), but its weight reads `0` on a live zombie,
+so it isn't what shows the shrink, and a `prop_dynamic` has no flex
+functions at all (s44, s45). The animgraph isn't needed either.
+
+**Pictures** (quiet games with `HLAMP_QUIET_WINDOW=1`, kept out of the
+repo; scripts `s47` to `s52` in `docs/research/enemies-runs/`): a
+`prop_dynamic` puppet with the zombie's look set as HM-52 sets it
+(material group and mask) shows the headcrab and no head, as the zombie
+does; the same puppet without it (material group `default`) shows the whole
+human head and no headcrab; a `prop_ragdoll` with the look shows the
+headcrab, one without shows the head (s49 to s51). So a client's puppet
+built before HM-52 (material group `0`) showed the wrong head, and HM-52's
+look, which carries the material group, already fixes it. The armored
+group on the classic zombie also shrinks the head (s52).
+
+**As built.** One gap was left: a puppet is made when the client's game
+lists the enemy, and the host's look can come a little later (on a bad
+network, or a zombie the host's game makes). Until then the puppet now
+wears the material group and body parts of the client's own hidden copy
+(an `npc_zombie` in that game, which has the headcrab group), so it never
+shows the human head while it waits. And `pair --late` now also compares
+each living enemy's look in both games (material group, body parts,
+clothing), as step 1b does.
+
+**Checked** (release build, two quiet games, 2026-12-11):
+
+| Run | Looks equal (host's enemy, client's puppet and copy) | Pictures |
+| --- | --- | --- |
+| `pair --world --enemies --map a2_pistol` | all map enemies and `check_zombie` (steps 1b, 2b) | six zombies, host and client side by side: headcrab, no head, in both |
+| the same with `--net bad --bots 2` | the same | - |
+| `pair --world --late --map a2_pistol` | 6 of 6 living enemies | - |
+| `pair --world --enemies --map a2_hideout` | the zombie and the headcrab on the roof (steps 1b, 2b) | the glass-smasher zombie: headcrab, no head, in both |
+
+The `--enemies` runs then stop at step 3 (the host's zombie never hurts
+the client's player on `a2_pistol`, HM-66, which fails on the committed
+code too; `a2_hideout` has no room for the `a2_pistol` positions of
+steps 3 and 4), so the client's ragdoll's look (step 4) was checked only by
+the pictures above.
+
+Not checked: a classic zombie doesn't lose its headcrab in this game (no
+way was found to make one); if a zombie's material group ever changes, the
+host's look is read every 2 s and sent when it changes (HM-52), so the
+puppet follows. For m4: the zombie model's own `armoredHeadcrab` group
+is how an armoured headcrab zombie looks, so the look carries it; Jeff is
+another model, still to be checked.
 
 ## Shots (HM-53)
 
