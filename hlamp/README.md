@@ -601,6 +601,25 @@ host adds the client's avatar well after its addon started (HM-22). Then:
 5. the bots leave (each game draws 1 other again), then the client leaves
    (the host game draws nobody).
 
+**Faster runs** (HM-54): `pair` and `chapter` run the games 4 times faster
+(`host_timescale 4`, a cheat; `sv_cheats 1` is already on) wherever only
+game time passes: the chapter's walking, route waits, console actions and
+the settling after each step, the late join's host playing alone, and the
+desync check's prop knocked to a rest. Everything that measures how well
+the games follow each other (moves, bots, avatars, the chapter's compares,
+enemies, the desync repair's 5 s) stays at real time, because the app's
+network timing (the 100 ms interpolation, the 2 s digest, `--net bad`'s
+delays) runs on wall time. `--fast N` picks another scale (1 to 16),
+`--real-time` keeps everything at 1. Waits inside sped-up parts are given in
+game time and shortened by the scale. The desync check's last 5 s became a
+wait for the client's copy of the world to match the host's, with 5 s as
+the deadline (most waits already were waits on a condition). Both games are asked about
+entities together, as many ids a command as fit (`hlamp_winfo`), and a
+chapter step whose only differences are the ones the last step ended with
+doesn't look again. Every run ends with a table of where its time went
+(phase, fixed waits, waiting on a condition, sped up). The measurements and
+why 4: `docs/research/testing-without-vr.md`, "Faster runs".
+
 **`--world`** (HM-29) adds the shared world after step 2: both games must
 list the map's shared entities and the client must match them to the host's
 list; then a prop both games have is removed in the host's game (`ent_fire
@@ -840,7 +859,8 @@ difference doesn't stop the run; it ends with a summary and PASS only if no
 step had one. The run still compares the games directly (`hlamp_winfo`)
 rather than trusting the digests, which it checks. Takes `pair`'s `--bots`,
 `--setpos`, `--game-dir`, `--addon`, `--port`, `--show`, `--quiet`,
-`--keep-addon` and `--net`.
+`--keep-addon`, `--net`, `--fast` and `--real-time` (HM-54: at the default
+`--fast 4` the run takes about 5.5 minutes instead of 9.5 to 12).
 
 What it measured (HM-36, release build, four runs, two games and two bots):
 every run reached the end of the route, with three level changes (30, 36

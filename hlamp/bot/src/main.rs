@@ -129,6 +129,14 @@ problem. Both games are closed and the addon taken out afterwards.
   --quiet          keep both games hidden for this run
   --keep-addon     leave the addon in the game's addon folder afterwards
   --net NET        run the session over a simulated network (see NET below)
+  --fast N         run the games N times faster (host_timescale, 1 to 16;
+                   default 4) where only game time passes: a prop flying to
+                   its rest, the late join's host playing alone, the desync
+                   check's set-up, the chapter's walking, waits and settling.
+                   Anything that measures how well the games follow each
+                   other stays at real time.
+                   Each run ends with a table of where its time went.
+  --real-time      everything at real time (as before HM-54)
 
 hlamp-bot chapter: the chapter run (HM-36). Starts two games as pair does,
 in the route's first map, with --world and 2 bots (four players), then drives
@@ -138,7 +146,7 @@ the two games' map, avatars and every shared entity (doors, buttons, props,
 puzzles, enemies) and prints what differs; entities the client's own game
 removed are listed apart, grouped by name. PASS only if no step differed.
 Takes pair's --bots, --setpos, --game-dir, --addon, --port, --show, --quiet,
---keep-addon and --net, and:
+--keep-addon, --net, --fast and --real-time, and:
   --route FILE     the route to drive (default: hlamp/bot/routes/chapter2.route;
                    the format is in hlamp/bot/src/route.rs)
 
@@ -528,6 +536,14 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
                 }
                 "--keep-addon" => keep_addon = true,
                 "--net" => opts.net = Conditions::parse(&value("--net")?)?,
+                "--real-time" => opts.fast = 1.0,
+                "--fast" => {
+                    opts.fast = value("--fast")?
+                        .parse()
+                        .ok()
+                        .filter(|s: &f32| (1.0..=16.0).contains(s))
+                        .ok_or("--fast takes a time scale from 1 to 16")?
+                }
                 "--route" if chapter => route_file = Some(value("--route")?.into()),
                 a => return Err(format!("unknown option {a}")),
             }
@@ -638,6 +654,10 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
     let second: RefCell<Option<game::Game>> = RefCell::new(None);
     let client_port = port + 1;
     let client_net = opts.net.for_end(1);
+    // HM-54: not started earlier (waiting at its menu while the host's
+    // game loads): a game already at its menu when its app joins lists the
+    // map's entities before the map's logic_auto has fired, and 11 of 526
+    // in a2_quarantine_entrance are left unmatched.
     let mut start_client = || -> Result<App<LocalClient>, String> {
         game::close_instance_lock(first_pid, Duration::from_secs(60))
             .map_err(|e| format!("could not let a second copy start: {e}"))?;

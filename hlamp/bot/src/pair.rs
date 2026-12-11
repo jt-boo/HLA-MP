@@ -188,7 +188,16 @@ pub struct Options {
     /// (`hlamp-bot chapter`, HM-36), comparing the shared worlds after every
     /// step. Needs [`Options::world`]; the run starts in the route's map.
     pub chapter: Option<Route>,
+    /// HM-54: the game time scale for the parts where only game time
+    /// passes ([`FAST`] by default, `--fast N`; 1 with `--real-time`).
+    pub fast: f32,
 }
+
+/// HM-54: how much faster than real time the games run in the parts of a
+/// check where only game time passes (`host_timescale`). The highest of 2,
+/// 4 and 8 with which every check still passes with the same results
+/// (docs/research/testing-without-vr.md, "Faster runs").
+pub const FAST: f32 = 4.0;
 
 /// Whose game solves the puzzles in the puzzles step (HM-33).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -245,6 +254,7 @@ impl Default for Options {
             late: false,
             desync: false,
             chapter: None,
+            fast: FAST,
         }
     }
 }
@@ -551,6 +561,27 @@ fn apart(a: &hlamp_net::Transform, b: &hlamp_net::Transform) -> f32 {
     })
 }
 
+/// `ids` in groups for `hlamp_winfo`: as many as fit in one console
+/// command ([`hlamp_check::world::MAX_COMMAND`] characters, HM-54; it was
+/// 16 a command before).
+fn info_chunks(ids: &[u32]) -> Vec<&[u32]> {
+    let mut out = Vec::new();
+    let (mut from, mut len) = (0, 0);
+    for (k, id) in ids.iter().enumerate() {
+        let n = hlamp_check::world::info_command(*id).len() + 1;
+        if k > from && len + n > hlamp_check::world::MAX_COMMAND {
+            out.push(&ids[from..k]);
+            from = k;
+            len = 0;
+        }
+        len += n;
+    }
+    if from < ids.len() {
+        out.push(&ids[from..]);
+    }
+    out
+}
+
 fn fail(step: &'static str, reason: impl Into<String>) -> Failure {
     Failure {
         step,
@@ -618,6 +649,79 @@ struct Rig<'a> {
     alive: &'a mut dyn FnMut() -> bool,
     /// HM-53: what the client's last check shot met.
     last_miss: String,
+    /// HM-54: where the run's time goes, by step (and [`Rig::part`]).
+    timing: Timing,
+    /// HM-54: a finer name for the time spent now (the chapter's walking,
+    /// settling, comparing...), "" for the step alone.
+    part: &'static str,
+    /// HM-54: the game time scale both games run at now (1: real time).
+    scale: f32,
+}
+
+/// Where one part of a run spent its (wall) time (HM-54).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Phase {
+    pub name: String,
+    /// All of it.
+    pub total: Duration,
+    /// In fixed waits ([`Rig::run`]).
+    pub fixed: Duration,
+    /// Waiting on a condition with a deadline ([`Rig::until`]).
+    pub cond: Duration,
+    /// Of `total`, spent with the games sped up.
+    pub fast: Duration,
+}
+
+/// The run's phases in the order they were first met (HM-54).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Timing {
+    last: Option<Instant>,
+    pub phases: Vec<Phase>,
+}
+
+impl Timing {
+    fn phase(&mut self, step: &str, part: &str) -> &mut Phase {
+        let name = if part.is_empty() { step.to_string() } else { format!("{step}: {part}") };
+        match self.phases.iter().position(|p| p.name == name) {
+            Some(i) => &mut self.phases[i],
+            None => {
+                self.phases.push(Phase { name, ..Default::default() });
+                self.phases.last_mut().unwrap()
+            }
+        }
+    }
+
+    /// Puts the time since the last call on `step`/`part`.
+    fn tick(&mut self, step: &str, part: &str, fast: bool) {
+        let now = Instant::now();
+        let dt = self.last.map_or(Duration::ZERO, |l| now - l);
+        self.last = Some(now);
+        let p = self.phase(step, part);
+        p.total += dt;
+        if fast {
+            p.fast += dt;
+        }
+    }
+
+    /// The table, one phase a line: total, fixed waits, condition waits
+    /// and sped-up time, in seconds.
+    pub fn table(&self) -> String {
+        let mut s = String::from("timing (s): phase | total | fixed waits | waiting on a condition | sped up");
+        let mut sum = Duration::ZERO;
+        for p in &self.phases {
+            sum += p.total;
+            s.push_str(&format!(
+                "\n  {} | {:.1} | {:.1} | {:.1} | {:.1}",
+                p.name,
+                p.total.as_secs_f32(),
+                p.fixed.as_secs_f32(),
+                p.cond.as_secs_f32(),
+                p.fast.as_secs_f32()
+            ));
+        }
+        s.push_str(&format!("\n  all of the check | {:.1}", sum.as_secs_f32()));
+        s
+    }
 }
 
 impl Rig<'_> {
@@ -629,6 +733,7 @@ impl Rig<'_> {
     /// error, a model that isn't loaded, a bot that lost the host, or a game
     /// closing.
     fn once(&mut self, step: &'static str) -> Result<(), Failure> {
+        self.timing.tick(step, self.part, self.scale > 1.0);
         let now = Instant::now();
         for p in &mut self.players {
             p.app.step(Duration::from_millis(1));
@@ -685,14 +790,38 @@ impl Rig<'_> {
         Ok(())
     }
 
-    fn run(&mut self, step: &'static str, time: Duration) -> Result<(), Failure> {
-        let until = Instant::now() + time;
-        loop {
-            self.once(step)?;
-            if Instant::now() >= until {
-                return Ok(());
-            }
+    /// HM-54: every game runs at `scale` times real time (`host_timescale`,
+    /// a cheat; `sv_cheats 1` is on in every game the checks start). Only
+    /// for parts where game time alone passes: the app's network timing
+    /// (interpolation, digests, the bad network) stays on wall time.
+    fn speed(&mut self, scale: f32) {
+        let cmd = format!("sv_cheats 1;host_timescale {scale}");
+        for p in &mut self.players {
+            p.app.command(&cmd);
         }
+        self.scale = scale;
+    }
+
+    /// Waits `game` of game time: shorter when the games are sped up.
+    fn wait_game(&mut self, step: &'static str, game: Duration) -> Result<(), Failure> {
+        let wall = game.div_f32(self.scale.max(1.0));
+        self.run(step, wall)
+    }
+
+    fn run(&mut self, step: &'static str, time: Duration) -> Result<(), Failure> {
+        let t0 = Instant::now();
+        let until = t0 + time;
+        let r = loop {
+            if let Err(f) = self.once(step) {
+                break Err(f);
+            }
+            if Instant::now() >= until {
+                break Ok(());
+            }
+        };
+        let part = self.part;
+        self.timing.phase(step, part).fixed += t0.elapsed();
+        r
     }
 
     fn until(
@@ -702,14 +831,22 @@ impl Rig<'_> {
         why: &dyn Fn(&Rig) -> String,
         done: &dyn Fn(&Rig) -> bool,
     ) -> Result<(), Failure> {
-        let until = Instant::now() + timeout;
-        while !done(self) {
-            if Instant::now() >= until {
-                return Err(fail(step, why(self)));
+        let t0 = Instant::now();
+        let until = t0 + timeout;
+        let r = loop {
+            if done(self) {
+                break Ok(());
             }
-            self.once(step)?;
-        }
-        Ok(())
+            if Instant::now() >= until {
+                break Err(fail(step, why(self)));
+            }
+            if let Err(f) = self.once(step) {
+                break Err(f);
+            }
+        };
+        let part = self.part;
+        self.timing.phase(step, part).cond += t0.elapsed();
+        r
     }
 
     /// The slots each game should draw: every other player.
@@ -1090,7 +1227,8 @@ impl Rig<'_> {
                 })
             },
         )?;
-        self.run(step, Duration::from_millis(500))
+        // The fall to the floor, in game time.
+        self.wait_game(step, Duration::from_millis(500))
     }
 
     /// Puts the client player next to a prop: 40 units to one side, trying
@@ -3147,37 +3285,60 @@ impl Rig<'_> {
         step: &'static str,
         timeout: Duration,
     ) -> Result<BTreeMap<u32, protocol::Tagged>, Failure> {
-        let label = self.players[i].label;
-        let mut out = BTreeMap::new();
-        for chunk in ids.chunks(16) {
-            self.players[i].inbox.clear();
+        Ok(self.winfo_in(&[i], ids, step, timeout)?.remove(0))
+    }
+
+    /// [`Rig::winfo_many`] in several games at once (HM-54: both games
+    /// asked together, as many ids a command as fit, so a compare of 1,000
+    /// entities takes a third of the time). One answer map per game.
+    fn winfo_in(
+        &mut self,
+        games: &[usize],
+        ids: &[u32],
+        step: &'static str,
+        timeout: Duration,
+    ) -> Result<Vec<BTreeMap<u32, protocol::Tagged>>, Failure> {
+        let mut out = vec![BTreeMap::new(); games.len()];
+        for chunk in info_chunks(ids) {
             let cmd: Vec<String> = chunk
                 .iter()
                 .map(|id| hlamp_check::world::info_command(*id))
                 .collect();
-            self.players[i].app.command(&cmd.join(";"));
+            let cmd = cmd.join(";");
+            let mut left: Vec<std::collections::BTreeSet<u32>> = Vec::new();
+            for &i in games {
+                self.players[i].inbox.clear();
+                self.players[i].app.command(&cmd);
+                left.push(chunk.iter().copied().collect());
+            }
             let until = Instant::now() + timeout;
-            let mut left: std::collections::BTreeSet<u32> = chunk.iter().copied().collect();
-            while !left.is_empty() {
+            while left.iter().any(|l| !l.is_empty()) {
                 self.once(step)?;
-                for line in std::mem::take(&mut self.players[i].inbox) {
-                    let Some(t) = protocol::parse(&line) else {
-                        continue;
-                    };
-                    if !t.is("WINFO") {
-                        continue;
-                    }
-                    if let Some(id) = t.get("id").and_then(|v| v.parse::<u32>().ok()) {
-                        if left.remove(&id) {
-                            out.insert(id, t);
+                for (k, &i) in games.iter().enumerate() {
+                    for line in std::mem::take(&mut self.players[i].inbox) {
+                        let Some(t) = protocol::parse(&line) else {
+                            continue;
+                        };
+                        if !t.is("WINFO") {
+                            continue;
+                        }
+                        if let Some(id) = t.get("id").and_then(|v| v.parse::<u32>().ok()) {
+                            if left[k].remove(&id) {
+                                out[k].insert(id, t);
+                            }
                         }
                     }
                 }
-                if !left.is_empty() && Instant::now() >= until {
-                    return Err(fail(
-                        step,
-                        format!("no hlamp_winfo answer from the {label} for {left:?}"),
-                    ));
+                if Instant::now() >= until {
+                    if let Some(k) = left.iter().position(|l| !l.is_empty()) {
+                        return Err(fail(
+                            step,
+                            format!(
+                                "no hlamp_winfo answer from the {} for {:?}",
+                                self.players[games[k]].label, left[k]
+                            ),
+                        ));
+                    }
                 }
             }
         }
@@ -3202,7 +3363,12 @@ impl Rig<'_> {
             },
             &|r| r.players[0].app.world_stats().ready && r.players[0].pose.is_some(),
         )?;
-        self.run(step, Duration::from_millis(1500))?;
+        // HM-54: only the host's game is here, nobody to follow it: all of
+        // this in game time, sped up.
+        if opts.fast > 1.0 {
+            self.speed(opts.fast);
+        }
+        self.wait_game(step, Duration::from_millis(1500))?;
         let list = self.players[0].app.world().list().to_vec();
         let state = |r: &Rig, id: u32| r.players[0].app.world().state_of(id);
         let named = |l: &hlamp_net::Listed| {
@@ -3257,7 +3423,7 @@ impl Rig<'_> {
             play.said.push("no trigger_once fired for the host's player".into());
         }
         put_host(self, [start[0], start[1], start[2] - EYE_HEIGHT + LIFT]);
-        self.run(step, Duration::from_secs(1))?;
+        self.wait_game(step, Duration::from_secs(1))?;
 
         // 2. A door opens.
         let doors: Vec<hlamp_net::Listed> = list
@@ -3311,12 +3477,12 @@ impl Rig<'_> {
             &|r| format!("the host's wheel never turned half way: {:?}", state(r, id)),
             &|r| state(r, id).count.abs_diff(500) <= 10,
         )?;
-        self.run(step, Duration::from_secs(2))?;
+        self.wait_game(step, Duration::from_secs(2))?;
         for v in ["0.95", "1"] {
             self.players[0]
                 .app
                 .command(&format!("hlamp_wturn {id} {v} player"));
-            self.run(step, Duration::from_millis(400))?;
+            self.wait_game(step, Duration::from_millis(400))?;
         }
         self.players[0]
             .app
@@ -3439,7 +3605,10 @@ impl Rig<'_> {
         play.zombie = Some(z);
         play.said.push(format!("a zombie made ({z})"));
         put_host(self, [start[0], start[1], start[2] - EYE_HEIGHT + LIFT]);
-        self.run(step, Duration::from_secs(2))?;
+        self.wait_game(step, Duration::from_secs(2))?;
+        if self.scale != 1.0 {
+            self.speed(1.0);
+        }
         Ok(play)
     }
 
@@ -3496,7 +3665,11 @@ impl Rig<'_> {
             })
             .collect();
         // 1. A prop knocked to a rest in the host's game: the host's state
-        // says where it rests.
+        // says where it rests. HM-54: its flight and rest, and the grace
+        // below, in game time, sped up; the repair itself at real time.
+        if opts.fast > 1.0 {
+            self.speed(opts.fast);
+        }
         let mut pushed = None;
         for id in live.iter().copied().take(6) {
             let epoch = state(self, id).epoch;
@@ -3533,7 +3706,10 @@ impl Rig<'_> {
             .find(|id| dinfo[id].get("valid") == Some("1") && dinfo[id].get("door").is_some_and(|d| d.starts_with("closed")))
             .ok_or_else(|| fail(step, "no shut door in the client's game"))?;
         // Past the grace after the rest was written to the client's game.
-        self.run(step, Duration::from_secs(4))?;
+        self.wait_game(step, Duration::from_secs(4))?;
+        if self.scale != 1.0 {
+            self.speed(1.0);
+        }
         let rest = state(self, moved).rest.expect("rested").to_transform();
         let before = self.players[1].app.world_stats().clone();
         let host_before = self.players[0].app.world_stats().clone();
@@ -3593,8 +3769,16 @@ impl Rig<'_> {
             self.run(step, Duration::from_millis(250))?;
         };
         // The client's copy of the host's world must be the host's (a
-        // digest that keeps differing means a state never arrives).
-        self.run(step, Duration::from_secs(5))?;
+        // digest that keeps differing means a state never arrives): up to
+        // 5 s (HM-54: over as soon as it is).
+        let same = self.until(step, Duration::from_secs(5), &|_| String::new(), &|r| {
+            r.world_copies_differ().ends_with("is the host's")
+        });
+        match same {
+            // A game closed, a Lua error: not the deadline.
+            Err(f) if !f.reason.is_empty() => return Err(f),
+            _ => {}
+        }
         let copies = self.world_copies_differ();
         if !copies.ends_with("is the host's") {
             return Err(fail(step, copies));
@@ -3652,8 +3836,8 @@ impl Rig<'_> {
                 .filter(|n| !n.is_empty())
                 .unwrap_or_else(|| "-".into())
         };
-        let h = self.winfo_many(0, &ids, step, opts.reply)?;
-        let c = self.winfo_many(1, &ids, step, opts.reply)?;
+        let mut both = self.winfo_in(&[0, 1], &ids, step, opts.reply)?;
+        let (h, c) = (both.remove(0), both.remove(0));
         let tr = |t: &protocol::Tagged| {
             t.get("at")
                 .and_then(|a| protocol::parse_transform(a).ok().flatten())
@@ -4323,7 +4507,8 @@ impl Rig<'_> {
                 })
             },
         )?;
-        self.run(step, Duration::from_millis(500))
+        // The fall to the floor, in game time.
+        self.wait_game(step, Duration::from_millis(500))
     }
 
     /// How far apart the two players' heads are: across the floor, and up.
@@ -4749,10 +4934,10 @@ impl Rig<'_> {
                         continue;
                     }
                     fire(self, format!("hlamp_wturn {id} 0.5 player"));
-                    self.run(step, Duration::from_secs(2))?;
+                    self.wait_game(step, Duration::from_secs(2))?;
                     for v in ["0.95", "1"] {
                         fire(self, format!("hlamp_wturn {id} {v} player"));
-                        self.run(step, Duration::from_millis(400))?;
+                        self.wait_game(step, Duration::from_millis(400))?;
                     }
                     fire(self, format!("hlamp_wtest {id} OnCompletionA player"));
                     self.until(
@@ -4805,6 +4990,10 @@ impl Rig<'_> {
         let mut unknown: BTreeMap<String, (String, u32)> = BTreeMap::new();
         let (mut compared, mut worst_prop, mut worst_door, mut worst_npc) = (0usize, 0.0f32, 0.0f32, 0.0f32);
         let mut changes = Vec::new();
+        // HM-54: the differences the last step ended with. Looking again
+        // can't mend one that a whole step (and its re-looks) left exactly
+        // as it was, so a step with only those doesn't look again.
+        let mut stuck: std::collections::BTreeSet<String> = Default::default();
         self.until(
             step,
             opts.reply,
@@ -4827,9 +5016,15 @@ impl Rig<'_> {
             let before = self.players[1].app.world_stats();
             let gen_before = self.players[1].app.world().gen();
             let host_before = self.players[0].app.world_stats();
+            // HM-54: the step's doings and settling in game time, sped up;
+            // the comparing below at real time.
+            if opts.fast > 1.0 {
+                self.speed(opts.fast);
+            }
             for a in &st.actions {
                 match a {
                     Action::Go(at) => {
+                        self.part = "walking";
                         for i in 0..2 {
                             let r = self.route_put(i, *at, opts);
                             self.soft(r, &mut problems)?;
@@ -4837,6 +5032,7 @@ impl Rig<'_> {
                         self.bots_follow();
                     }
                     Action::Put(w, at) => {
+                        self.part = "walking";
                         let r = self.route_put(w.index(), *at, opts);
                         self.soft(r, &mut problems)?;
                         if *w == Who::Host {
@@ -4844,32 +5040,40 @@ impl Rig<'_> {
                         }
                     }
                     Action::Fire(w, target, input, param) => {
+                        self.part = "console actions";
                         let cmd = match param {
                             Some(p) => format!("ent_fire {target} {input} {p}"),
                             None => format!("ent_fire {target} {input}"),
                         };
                         self.players[w.index()].app.command(&cmd);
-                        self.run(step, Duration::from_millis(500))?;
+                        self.wait_game(step, Duration::from_millis(500))?;
                         did.push(format!("{w}: {cmd}"));
                     }
                     Action::Solve(w, name) => {
+                        self.part = "puzzles";
                         let solved = self.route_solve(*w, name, false, opts, &mut problems)?;
                         if !solved.is_empty() {
                             did.push(format!("{w} solved {}", solved.join(", ")));
                         }
                     }
                     Action::Press(w, name) => {
+                        self.part = "puzzles";
                         let pressed = self.route_solve(*w, name, true, opts, &mut problems)?;
                         if !pressed.is_empty() {
                             did.push(format!("{w} pressed {}", pressed.join(", ")));
                         }
                     }
                     Action::Cmd(w, cmd) => {
+                        self.part = "console actions";
                         self.players[w.index()].app.command(cmd);
-                        self.run(step, Duration::from_millis(500))?;
+                        self.wait_game(step, Duration::from_millis(500))?;
                     }
-                    Action::Wait(s) => self.run(step, Duration::from_secs_f32(*s))?,
+                    Action::Wait(s) => {
+                        self.part = "route waits";
+                        self.wait_game(step, Duration::from_secs_f32(*s))?
+                    }
                     Action::Change(next, at, trigger) => {
+                        self.part = "level change";
                         let gen0 = self.players[0].app.world().gen();
                         let tc = Instant::now();
                         match trigger {
@@ -4918,6 +5122,10 @@ impl Rig<'_> {
                         }
                         map = next.clone();
                         self.run(step, opts.join_after)?;
+                        if opts.fast > 1.0 {
+                            // The new map's games, sped up again.
+                            self.speed(opts.fast);
+                        }
                         self.bots_follow();
                         let r = self.until_drawn(step, opts.reply);
                         self.soft(r, &mut problems)?;
@@ -4929,7 +5137,8 @@ impl Rig<'_> {
             }
 
             // Let what the step started settle, then compare.
-            self.run(step, Duration::from_secs(2))?;
+            self.part = "settle";
+            self.wait_game(step, Duration::from_secs(2))?;
             let r = self.until_still(step, opts.reply);
             self.soft(r, &mut problems)?;
             for p in &self.players {
@@ -4945,6 +5154,10 @@ impl Rig<'_> {
             if g0 != g1 {
                 problems.push(format!("map generation {g0} in the host's world, {g1} in the client's"));
             }
+            self.part = "compare";
+            if self.scale != 1.0 {
+                self.speed(1.0);
+            }
             let r = self.until_drawn(step, opts.reply);
             self.soft(r, &mut problems)?;
             let mut tries = 0;
@@ -4958,7 +5171,7 @@ impl Rig<'_> {
                     Err(f) => Some(format!("avatars: {}", f.reason)),
                 };
                 c = self.compare_world(step, opts, None)?;
-                if (c.bad.is_empty() && avatars.is_none()) || tries >= 3 {
+                if (c.bad.iter().all(|b| stuck.contains(b)) && avatars.is_none()) || tries >= 3 {
                     break;
                 }
                 self.say(&format!(
@@ -4970,6 +5183,7 @@ impl Rig<'_> {
             }
             problems.extend(avatars);
             problems.extend(c.bad.iter().cloned());
+            stuck = c.bad.iter().cloned().collect();
             compared = compared.max(c.ids);
             worst_prop = worst_prop.max(c.worst_prop);
             worst_door = worst_door.max(c.worst_door);
@@ -5057,6 +5271,7 @@ impl Rig<'_> {
             }
         }
 
+        self.part = "";
         let mins = t0.elapsed().as_secs_f32() / 60.0;
         let drifted = if drift.is_empty() {
             "nothing gone in the client's game by its own logic".to_string()
@@ -5310,8 +5525,26 @@ pub fn run<'a>(
         progress,
         alive,
         last_miss: String::new(),
+        timing: Timing::default(),
+        part: "",
+        scale: 1.0,
     };
+    let r = steps(&mut rig, client, start_client, opts);
+    // Back to real time, should a step have failed while sped up.
+    if rig.scale != 1.0 {
+        rig.speed(1.0);
+    }
+    let table = rig.timing.table();
+    rig.say(&table);
+    r
+}
 
+fn steps<'a>(
+    rig: &mut Rig<'a>,
+    client: &'a mut Option<App<LocalClient>>,
+    start_client: &mut dyn FnMut() -> Result<App<LocalClient>, String>,
+    opts: &Options,
+) -> Result<Report, Failure> {
     // 1. The host's game runs the addon in the map, then the second game
     // and its app start. One map load at a time, and the host adds the
     // client's avatar well after its addon started (HM-22).
@@ -5564,4 +5797,42 @@ pub fn run<'a>(
         dropped,
         world,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn info_chunks_fill_a_command_and_keep_every_id_once() {
+        let ids: Vec<u32> = (1..=200).chain(1_000_000..1_000_100).collect();
+        let chunks = info_chunks(&ids);
+        let flat: Vec<u32> = chunks.iter().flat_map(|c| c.iter().copied()).collect();
+        assert_eq!(flat, ids);
+        for c in &chunks {
+            let cmd: Vec<String> = c.iter().map(|id| hlamp_check::world::info_command(*id)).collect();
+            assert!(cmd.join(";").len() <= hlamp_check::world::MAX_COMMAND);
+        }
+        // Far fewer commands than 16 ids a command.
+        assert!(chunks.len() < ids.len().div_ceil(16), "{} chunks", chunks.len());
+        assert!(info_chunks(&[]).is_empty());
+    }
+
+    #[test]
+    fn timing_puts_time_on_the_step_and_part() {
+        let mut t = Timing::default();
+        t.tick("chapter", "walking", false);
+        std::thread::sleep(Duration::from_millis(20));
+        t.tick("chapter", "walking", true);
+        t.tick("chapter", "", false);
+        t.phase("chapter", "walking").fixed += Duration::from_millis(5);
+        assert_eq!(t.phases.len(), 2);
+        assert_eq!(t.phases[0].name, "chapter: walking");
+        assert!(t.phases[0].total >= Duration::from_millis(20));
+        assert_eq!(t.phases[0].fast, t.phases[0].total);
+        let table = t.table();
+        assert!(table.starts_with("timing (s):"), "{table}");
+        assert!(table.contains("\n  chapter: walking | 0.0") || table.contains("chapter: walking |"), "{table}");
+        assert!(table.contains("all of the check"), "{table}");
+    }
 }

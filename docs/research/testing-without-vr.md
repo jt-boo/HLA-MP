@@ -270,6 +270,137 @@ the keyboard focus. What a real run showed:
   can't end up in a tool's output or a log.
 - From start to PASS took 14 to 24 s.
 
+## 6. Faster runs (HM-54)
+
+The two-game checks (`hlamp-bot pair`) and the chapter run (`hlamp-bot
+chapter`) spent most of their time waiting. HM-54 measured where, then cut
+what could be cut. Every run now ends with a table, `timing (s): phase |
+total | fixed waits | waiting on a condition | sped up`, so the next slow
+part shows up by itself. "Fixed waits" are waits of a set time, "waiting on
+a condition" means waiting for something to happen with a deadline.
+
+### Speeding up game time: `host_timescale`
+
+`host_timescale N` (a cheat; the checks already turn on `sv_cheats 1`) makes
+the game run N times faster than real time. Each frame takes the same wall
+time, but N times as much game time passes in it. The checks send it to both
+games together and only where game time alone matters:
+
+- the chapter run: walking (the fall after each `setpos`), the route's
+  `wait` lines, console actions, puzzle handles and the settling after each
+  step. The comparing after each step goes back to real time first;
+- `--late`: the host's game playing alone before anyone joins (a trigger, a
+  door, the crank wheel, a prop knocked to a rest, a kill, a zombie made);
+- `--desync`: the prop knocked to a rest and the grace after it. The
+  repair itself, which must happen within 5 s, runs at real time.
+
+Everything that measures how well the games follow each other stays at real
+time: moves, bots, avatars, `--world`, the authority step, `--enemies` (a
+zombie walking to the client's player is a follow test, and HM-53's shot
+timing), and the chapter's compares. The reason: the app's network timing
+runs on wall time (the 100 ms interpolation buffer, the 2 s world digest,
+`--net bad`'s delays), so at scale 4 the network would look 4 times slower
+to the games and the results would be wrong. The app's timers were not
+scaled.
+
+Which scale. The chapter run was tried at 4 and 8 (and the pair checks at
+4); 2 was not needed, since 4 already gave the same results as real time.
+At 8 the run had the same kinds of differences as at 4 and at real time and
+was only 5 s shorter (326 s against 331 s of check time): what is left is
+loading and comparing, which a scale can't shorten. At 8 the addon's
+game-time timers come close to the network's delays (a frozen prop copy
+waits 1 s of game time for samples, 125 ms at scale 8; a client waits 2.5 s
+for the host to answer its door push, 0.3 s at scale 8; `--net bad` is
+80 +/- 30 ms each way), so **4** is the default (`hlamp_bot::pair::FAST`),
+with margin. Physics and AI at 4: props came to rest the same (the chapter's
+prop differences were the same kinds as at real time, and `--late`'s and
+`--desync`'s knocked props rested and matched), and the enemies along the
+route were drawn and matched in both games as at real time.
+
+`--fast N` (1 to 16) picks the scale; `--real-time` runs everything at 1.
+
+### Other cuts
+
+- **Comparing both games at once.** The chapter's compare asked each game
+  about every shared entity in turn, 16 ids a command. Both games are now
+  asked together, as many ids a command as fit (480 characters, about 26).
+  At real time the compare went from 322 s to 149 s.
+- **Not looking again at what can't change.** A chapter step with
+  differences looks again twice, 3 s apart. A step whose only differences
+  are exactly the ones the last step ended with (the same entity, the same
+  numbers) no longer looks again: the last step's looks already showed they
+  stay. They are still reported.
+- **A wait on a condition.** The desync check waited a fixed 5 s for the
+  client's copy of the host's world to match; it now waits until it matches,
+  5 s at most. Most other waits were already waits on a condition.
+- **Loading.** Starting the second game at once, so that it waits at its
+  menu while the first loads the map, would save about 9 s. It was tried and
+  dropped: a game that is already at its menu when its app joins lists the
+  map's entities too early (before the map's `logic_auto` fires) and 11 of
+  `a2_quarantine_entrance`'s 526 entities stay unmatched, reproduced twice
+  (HM-57). Loading itself (about 47 s for the two games in turn, 33 to 48 s
+  a level change) can't be sped up.
+
+### What it measured
+
+Release build, quiet, 2026-12-10, one run each unless said. Seconds of the
+check (the table's last line; starting and closing the games add about 3 s).
+
+The chapter run (`hlamp-bot chapter`, 39 steps, four players):
+
+| Phase | Before HM-54 | `--real-time` | `--fast 4` | `--fast 8` |
+| --- | --- | --- | --- | --- |
+| Loading the first map, both games | 51 | 51 | 51 | 51 |
+| Seeing each other, bots joining | 2 | 2 | 2 | 2 |
+| Walking | 88 | 88 | 27 | 16 |
+| Settling after each step | 78 | 78 | 20 | 15 |
+| Comparing (of it, looking again) | 322 (109) | 149 (75) | 97 (42) | 112 (53) |
+| Console actions | 4 | 4 | 1 | 1 |
+| The route's waits | 37 | 37 | 9 | 5 |
+| Puzzles | 39 | 39 | 3 | 2 |
+| Level changes (3) | 119 | 121 | 121 | 123 |
+| **All** | **741 (12.4 min)** | **569 (9.5 min)** | **331 (5.5 min)** | **326** |
+
+`--fast 4` takes 45% of the time the run took before HM-54 (a first run at
+4, before the "not looking again" cut, took 379 s). Every run, at any speed,
+ended FAIL with differences already known: the boards and nails by the
+train in `a2_pistol` (HM-44), props by the train cars a few units apart
+(HM-50), the crank wheels a template makes after a level change (HM-47) and
+the roller door they open, and in `a2_headcrabs_tunnel` the oil drum and the
+zombie's bottle. Which of them showed varied from run to run at every speed
+(before HM-54 16 steps had differences, at `--real-time` 34, at 4 eight and
+twelve, at 8 six). The enemies' puppets were within 2.9 to 3.7 units of the
+host's enemies at every speed. One difference in kind: the crank wheels were "never
+done" in both real-time runs and done in all three sped-up runs, so the
+puzzles phase took 39 s at real time (two 15 s deadlines) and 3 s sped up.
+That is worth a look under HM-47.
+
+The two-game checks (`hlamp-bot pair`, 2 bots), where loading is most of
+the run:
+
+| Check | `--real-time` | `--fast 4` | What was sped up |
+| --- | --- | --- | --- |
+| `--world` | 65 PASS | 67 PASS | nothing |
+| `--world --net bad` | 67 PASS | 69 PASS | nothing |
+| `--late --map a2_pistol` | 82 PASS | 72 PASS | the host plays: 14 s to 4 s |
+| `--late ... --net bad` | 83 PASS | 67 FAIL; again: 73 PASS | the host plays |
+| `--world --desync --map a2_quarantine_entrance` | 77 PASS | 56 FAIL; again: 72 PASS | the prop's rest: the desync step 9.6 s to 5.6 s |
+| `--world --desync ... --net bad` | 77 PASS | 55 FAIL; again: 73 PASS | the prop's rest: 9.7 s to 5.8 s |
+| `--enemies --map a2_pistol` | 93 FAIL; again: FAIL | 79 PASS; again: FAIL | nothing |
+| `--enemies ... --net bad` | 94 FAIL | 81 PASS | nothing |
+
+The failures were not the speed-up's, and each sped-up check passed when
+run again. Both `--desync` failures came in the authority step, which runs
+before anything is sped up: the host's checkpoint (`trigger_autosave`) fired
+during its 2 s and moved the client's player, which sent a request (HM-59).
+`--enemies` is never sped up, so its runs at both settings ran the same
+code; its failure (the client's shots "keep missing" the idle zombie's
+puppet) also came from the build before HM-54, in 1 of 2 runs (HM-58). The
+`--late --net bad` failure was a board by the train (HM-44) and a prop a
+few units apart under the bad network (HM-50). The desync repair put the
+client's game back within 3.5 s at real time and 3.8 to 3.9 s sped up (it
+must within 5 s): the repair itself runs at real time either way.
+
 ## What was added to the game folder, and how to remove it
 
 | Added | By | State now | To remove |
