@@ -308,7 +308,9 @@ pub fn name_matches(pattern: &str, name: &str) -> bool {
 
 /// The route for chapter 2 (`hlamp/bot/routes/chapter2.route`).
 pub fn default_route_path() -> std::path::PathBuf {
-    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    hlamp_check::repo_root()
+        .join("hlamp")
+        .join("bot")
         .join("routes")
         .join("chapter2.route")
 }

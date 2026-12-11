@@ -290,7 +290,7 @@ mod tests {
 
     #[test]
     fn the_repo_addon_is_an_addon() {
-        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../addon/hlamp");
+        let src = crate::repo_addon_dir();
         assert!(src.join("addoninfo.txt").is_file());
         assert!(src.join("scripts/vscripts/hlamp_main.lua").is_file());
     }

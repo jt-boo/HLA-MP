@@ -256,9 +256,7 @@ pub fn already_running() -> bool {
 
 /// The script that closes a running copy's instance lock, in this repo.
 pub fn instance_lock_script() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("..")
+    crate::repo_root()
         .join("tools")
         .join("close_instance_lock.py")
 }

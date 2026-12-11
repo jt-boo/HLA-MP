@@ -24,16 +24,50 @@ pub mod protocol;
 pub mod view;
 pub mod world;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-/// The addon in this repo (`addon/hlamp`), found from where this crate was
-/// built.
-pub fn repo_addon_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("..")
-        .join("addon")
+/// Whether `dir` is the top of an HLA-MP repo: it holds the addon and the
+/// Rust workspace.
+fn is_repo_root(dir: &Path) -> bool {
+    dir.join("addon")
         .join(addon::NAME)
+        .join("addoninfo.txt")
+        .is_file()
+        && dir.join("hlamp").join("Cargo.toml").is_file()
+}
+
+/// The first folder at or above `start` that is the top of the repo.
+fn repo_root_above(start: &Path) -> Option<PathBuf> {
+    start
+        .ancestors()
+        .find(|d| is_repo_root(d))
+        .map(Path::to_path_buf)
+}
+
+/// The top of this repo, found when the program runs, not when it was
+/// built: a build left over from another copy of the repo (cargo reuses it
+/// from a shared target folder) would otherwise point at that copy, which
+/// may be gone.
+///
+/// Looks, in order, above `CARGO_MANIFEST_DIR` as cargo sets it for
+/// `cargo test` and `cargo run`, above the folder this crate was built
+/// from, and above the running program. If none is the repo, it's the
+/// folder this crate was built from.
+pub fn repo_root() -> PathBuf {
+    let built = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
+    let runtime = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);
+    let exe = std::env::current_exe().ok();
+    runtime
+        .as_deref()
+        .and_then(repo_root_above)
+        .or_else(|| repo_root_above(&built))
+        .or_else(|| exe.as_deref().and_then(repo_root_above))
+        .unwrap_or(built)
+}
+
+/// The addon in this repo (`addon/hlamp`); see [`repo_root`].
+pub fn repo_addon_dir() -> PathBuf {
+    repo_root().join("addon").join(addon::NAME)
 }
 
 #[cfg(test)]
@@ -42,6 +76,38 @@ mod tests {
 
     fn lua() -> String {
         std::fs::read_to_string(repo_addon_dir().join("scripts/vscripts/hlamp_main.lua")).unwrap()
+    }
+
+    /// The repo is found at run time, from below it, and a folder outside
+    /// any repo isn't taken for one.
+    #[test]
+    fn the_repo_is_found_at_run_time() {
+        // Read at run time: env!() could name a copy of the repo that a
+        // reused build came from.
+        let here = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
+        let root = repo_root_above(&here).expect("this crate is inside the repo");
+        assert!(is_repo_root(&root));
+        assert_eq!(
+            root.canonicalize().unwrap(),
+            repo_root().canonicalize().unwrap()
+        );
+        assert!(repo_addon_dir().join("addoninfo.txt").is_file());
+        assert!(repo_root_above(&here.join("src").join("nothing-here")).is_some());
+
+        let outside = std::env::temp_dir().join(format!("hlamp-root-{}", std::process::id()));
+        std::fs::create_dir_all(&outside).unwrap();
+        // Only a folder with both the addon and the workspace counts.
+        std::fs::create_dir_all(outside.join("addon").join(addon::NAME)).unwrap();
+        std::fs::write(
+            outside
+                .join("addon")
+                .join(addon::NAME)
+                .join("addoninfo.txt"),
+            "x",
+        )
+        .unwrap();
+        assert!(!is_repo_root(&outside));
+        std::fs::remove_dir_all(&outside).unwrap();
     }
 
     /// The Lua side and the Rust side must speak the same protocol version.

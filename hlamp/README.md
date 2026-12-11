@@ -130,13 +130,24 @@ The tests have to pass on what is committed, not on the working tree:
    git worktree add --detach <scratch>/hlamp-check HEAD
    cd <scratch>/hlamp-check/hlamp
    cargo fmt --all --check
-   CARGO_TARGET_DIR=<repo>/hlamp/target cargo test --workspace --no-fail-fast
+   CARGO_TARGET_DIR=<repo>/hlamp/target/checkout cargo test --workspace --no-fail-fast
    cd <repo> && git worktree remove --force <scratch>/hlamp-check
    ```
 
-   Sharing the repo's `target` folder keeps it from building everything
-   again. A fresh Windows checkout has CRLF line ends (`core.autocrlf`),
-   so a test that reads repo files must not depend on `\n` (HM-61).
+   A copy of the repo builds into its own target folder, never the one
+   `cargo test` in `<repo>/hlamp` uses: cargo can reuse a crate built from
+   the copy, and anything that crate fixed at build time (`env!`) then
+   names the copy, which is deleted afterwards (HM-78). `target/checkout`
+   is kept between checks, so only what changed is built again. The same
+   goes for routes, checks or bots run from any other copy or scratch
+   folder: give them their own `CARGO_TARGET_DIR`.
+
+   Code that needs a file in the repo (the addon, `tools/`, a bot route)
+   finds the repo with `hlamp_check::repo_root()`, which looks when the
+   program runs, never with `env!("CARGO_MANIFEST_DIR")` alone.
+
+   A fresh Windows checkout has CRLF line ends (`core.autocrlf`), so a test
+   that reads repo files must not depend on `\n` (HM-61).
 
 ## Using the client
 
