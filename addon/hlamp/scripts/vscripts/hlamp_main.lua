@@ -782,6 +782,19 @@ local PRESS_ECHO = 0.2  -- seconds after a replayed press in which its output is
 local PRESS_MERGE = 0.3 -- seconds: a client's press this close to another press is the same one
 local TOUCH_WAIT = 1.0  -- seconds the host waits for its trigger to answer TouchTest
 local TOUCH_ROOM = 16   -- units around a trigger an avatar may be and still touch it
+local MOVED_QUIET = 0.5 -- seconds after the game moved our player in which nothing is its doing
+
+-- HM-59: a client's player moved by HLA-MP (a checkpoint, arriving near
+-- the host, a respawn, following a level change) did not walk there: for
+-- MOVED_QUIET seconds after, what it lands in or knocks only by being
+-- there (a trigger it is inside, a prop it bumps, a puzzle it stands by)
+-- is the game's doing (world), not a request. What it does on purpose (an
+-- output with the player or its hand as activator, what it held, threw or
+-- hit) still counts as its own.
+S.movedAt = -100
+S.justMoved = function()
+    return S.world ~= nil and S.world.role == "client" and Time() - S.movedAt < MOVED_QUIET
+end
 
 local function has(flags, bit)
     return math.floor((flags or 0) / bit) % 2 == 1
@@ -1408,9 +1421,18 @@ local function touchLook(w, id, e, tr)
         end
     end
     if inside and not tr.inside then
-        emit("WEVENT", { { "id", id }, { "out", "OnStartTouch" }, { "by", "player" } })
-    elseif tr.inside and not inside and w.classOf[id] == "trigger_multiple" then
-        emit("WEVENT", { { "id", id }, { "out", "OnEndTouch" }, { "by", "player" } })
+        if S.justMoved() then
+            -- HM-59: put here by a teleport, not walked in: no request, and
+            -- none when it leaves (the host never heard it come in).
+            tr.placed = true
+        else
+            emit("WEVENT", { { "id", id }, { "out", "OnStartTouch" }, { "by", "player" } })
+        end
+    elseif tr.inside and not inside then
+        if not tr.placed and w.classOf[id] == "trigger_multiple" then
+            emit("WEVENT", { { "id", id }, { "out", "OnEndTouch" }, { "by", "player" } })
+        end
+        tr.placed = nil
     end
     tr.inside = inside
 end
@@ -1503,6 +1525,9 @@ end
 local function puzzleBy(w, id, e, params)
     if by(params, id) == "player" then
         return "player"
+    end
+    if S.justMoved() then
+        return "world" -- HM-59: a teleport landed next to it
     end
     local p = w.puz[id]
     return playerNear(e, (p and p.kind == "path") and PATH_NEAR or PUZZLE_NEAR) and "player" or "world"
@@ -2889,7 +2914,9 @@ local function propsLook(w, now)
                 elseif not isStill then
                     -- HM-62: next to our player, but a puppet touches it:
                     -- the puppet's shove, frozen like any other.
-                    local near = not S.causedBy(id) and nearPlayer(t)
+                    -- HM-59: knocked as our player landed from a teleport:
+                    -- not ours either.
+                    local near = not S.causedBy(id) and nearPlayer(t) and not S.justMoved()
                     local pupShove = near and S.nearPuppet(w, e)
                     if pupShove then
                         w.pupHeld = w.pupHeld + 1
@@ -5421,6 +5448,7 @@ local function teleport(x, y, z, yaw)
         return false
     end
     local to = Vector(x, y, z)
+    S.movedAt = Time() -- HM-59
     local okV, avatar = pcall(function() return p:GetHMDAvatar() end)
     if okV and valid(avatar) then
         local okA, anchor = pcall(function() return p:GetHMDAnchor() end)

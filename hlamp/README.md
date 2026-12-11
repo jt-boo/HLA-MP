@@ -658,11 +658,14 @@ Then the authority step (HM-41): a prop both games have, more than 512 units
 from the client player, gets `OnUser1` hooked in both games
 (`hlamp_whook`). The client's game fires it with no activator, as its own
 map logic would (`hlamp_wtest <id> OnUser1 world`): the client app must
-count it as local drift and send no request, and the host's world must not
-change. The client's player then fires it from where it stands (`...
+count it as local drift and send no request for that prop, and the host's
+world must not change (HM-59: only the prop's own requests count; the
+client app counts requests per entity, and any other entity the client's
+player asked about meanwhile is named in the result). The client's player then fires it from where it stands (`...
 player`): the host must refuse it (out of reach) and the client app must put
 the entity back. Last the client player is moved next to the prop
-(`setpos`) and fires it again: the host's game must do it (the entity is
+(`setpos`; put there again, up to 3 times, when the host's start
+checkpoint moves it away first) and fires it again: the host's game must do it (the entity is
 marked fired in the host's world); then the player is moved back.
 
 **`--doors`** (HM-30; a map with doors, buttons and triggers: `--map

@@ -461,6 +461,12 @@ fn host_changes_reach_the_client_and_nothing_comes_back() {
     assert_eq!(asked, vec!["hlamp_wdo 10 remove", "hlamp_wdo 5 damage 15"]);
     let c = client.stats();
     assert_eq!(c.requests, 2, "{c:?}");
+    // HM-59: counted per entity too, so a check can count only its own.
+    assert_eq!(
+        (c.asked_for(10), c.asked_for(5), c.asked_for(3)),
+        (1, 1, 0),
+        "{c:?}"
+    );
     // The leaky addon reported the replayed removals of 3 and 10, and the
     // health it was given: the app stopped every one.
     assert!(c.echoes >= 2, "{c:?}");

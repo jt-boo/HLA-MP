@@ -5562,16 +5562,26 @@ impl Rig<'_> {
         )?;
         self.run(step, Duration::from_secs(2))?;
         let after = stats(self);
-        if after.0.requests != before.0.requests || ver(self) != 0 {
+        // HM-59: only requests for this prop count; the client's player may
+        // ask about other things meanwhile (it is still playing the map).
+        let asked = after.0.asked_for(id) - before.0.asked_for(id);
+        if asked != 0 || ver(self) != 0 {
             return Err(fail(
                 step,
                 format!(
-                    "the client's own logic reached the host: {} request(s), entity {id} at version {}",
-                    after.0.requests - before.0.requests,
+                    "the client's own logic reached the host: {asked} request(s) for entity {id}, \
+                     which the host's world has at version {}",
                     ver(self)
                 ),
             ));
         }
+        let others: Vec<String> = after
+            .0
+            .asked
+            .iter()
+            .filter(|(k, a)| **k != id && a.0 > before.0.asked_for(**k))
+            .map(|(k, a)| format!("{k} ({})", a.1))
+            .collect();
         let drift = after.0.drift - before.0.drift;
 
         // 2. The client's player, too far away: refused, put back.
@@ -5627,31 +5637,58 @@ impl Rig<'_> {
                 ));
             }
             let at = self.players[0].app.world().place_of(id).unwrap_or(at);
-            self.players[1].app.command(&format!(
-                "{} {:.2} {:.2} {:.2}",
-                opts.setpos,
-                at[0] + 48.0,
-                at[1],
-                at[2] + LIFT
-            ));
             let near = |r: &Rig| {
                 r.players[1]
                     .pose
                     .is_some_and(|p| dist(at, p.pose.head.pos) < 0.6 * hlamp_app::world::REACH_USE)
             };
-            self.until(
-                step,
-                opts.reply,
-                &|_| {
-                    format!(
-                        "`{}` never put the client player next to entity {id}",
-                        opts.setpos
-                    )
-                },
-                &near,
-            )?;
-            // Let the host hear the new place (poses go every 1/30 s).
-            self.run(step, Duration::from_millis(400))?;
+            // HM-59: the host's checkpoint can move the client player away
+            // again (`hlamp_tp`) just after `setpos`: put it there again,
+            // up to 3 times, until it stays next to the prop.
+            let mut moves = 0;
+            loop {
+                moves += 1;
+                self.players[1].app.command(&format!(
+                    "{} {:.2} {:.2} {:.2}",
+                    opts.setpos,
+                    at[0] + 48.0,
+                    at[1],
+                    at[2] + LIFT
+                ));
+                let wait = if moves < 3 {
+                    Duration::from_secs(5).min(opts.reply)
+                } else {
+                    opts.reply
+                };
+                let placed = self.until(
+                    step,
+                    wait,
+                    &|_| {
+                        format!(
+                            "`{}` never put the client player next to entity {id} ({moves} tries)",
+                            opts.setpos
+                        )
+                    },
+                    &near,
+                );
+                if placed.is_ok() {
+                    // Let the host hear the new place (poses go every
+                    // 1/30 s); still there after it, or put it back.
+                    self.run(step, Duration::from_millis(400))?;
+                    if near(self) {
+                        break;
+                    }
+                }
+                if moves >= 3 {
+                    placed?;
+                    return Err(fail(
+                        step,
+                        format!(
+                            "the client player didn't stay next to entity {id} ({moves} tries)"
+                        ),
+                    ));
+                }
+            }
             now = self.players[1].pose.map(|p| p.pose.head.pos).unwrap_or(now);
             let refused = stats(self).1.refused;
             self.players[1]
@@ -5682,11 +5719,16 @@ impl Rig<'_> {
         self.run(step, Duration::from_millis(300))?;
         self.until_still(step, opts.reply)?;
         Ok(format!(
-            "authority: {class} {id}: fired by the client's own logic, {drift} local drift and no request; \
+            "authority: {class} {id}: fired by the client's own logic, {drift} local drift and no request{}; \
              by its player {far:.0} units away, refused by the host and put back; \
              by its player {:.0} units away, {} request(s) in {tries} tr{}, done by the host's game",
+            if others.is_empty() {
+                String::new()
+            } else {
+                format!(" (meanwhile its player asked about {})", others.join(", "))
+            },
             dist(at, now),
-            after.0.requests - before.0.requests,
+            after.0.asked_for(id) - before.0.asked_for(id),
             if tries == 1 { "y" } else { "ies" }
         ))
     }

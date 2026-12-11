@@ -80,6 +80,9 @@ pub struct WorldStats {
     pub changes: u64,
     /// Client: requests sent to the host.
     pub requests: u64,
+    /// Client: of those, how many went for each entity in this map, and
+    /// what the newest asked (HM-59: a check counts only its own entity's).
+    pub asked: BTreeMap<u32, (u64, String)>,
     /// Client: reports that only repeated the host's state (stopped here).
     pub echoes: u64,
     /// Client: host states written into the game.
@@ -153,6 +156,19 @@ pub struct WorldStats {
     /// Host: clients' digest replies answered, and states sent again.
     pub repair_asks: u64,
     pub repair_sent: u64,
+}
+
+impl WorldStats {
+    /// Requests sent for entity `id` in this map.
+    pub fn asked_for(&self, id: u32) -> u64 {
+        self.asked.get(&id).map_or(0, |a| a.0)
+    }
+
+    fn ask(&mut self, id: u32, what: &str) {
+        let a = self.asked.entry(id).or_default();
+        a.0 += 1;
+        a.1 = what.to_string();
+    }
 }
 
 /// Local drift lines logged in full per map; after that one line in
@@ -1091,6 +1107,7 @@ impl WorldLink {
                 Ok(()) => {
                     c.request(id, action);
                     self.stats.requests += 1;
+                    self.stats.ask(id, "hit");
                     self.stats.hits += 1;
                     return ClientOutcome::default();
                 }
@@ -1829,6 +1846,7 @@ impl WorldLink {
                 Ok(()) => {
                     c.request(id, a.clone());
                     self.stats.requests += 1;
+                    self.stats.ask(id, &what);
                     return ClientOutcome::default();
                 }
                 Err(e) => e,
