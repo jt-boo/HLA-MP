@@ -5942,6 +5942,53 @@ end
 -- at most 200 locals.)
 S.KEEP_SENT = 0.5
 
+-- HM-75: a prop this game simulates that fell out of the world (through
+-- the floor: a2_hideout's headcrab landed on a piece of debris lying a
+-- unit deep in the floor, and it dropped through into the void) is put
+-- back at its last rest, asleep, and that rest is sent again, so every
+-- game has it there. It counts as fallen once it is falling (FALL_SPEED
+-- units a second down), FALL_DEPTH units below its rest, and a trace
+-- straight down from it meets nothing at all: nothing would ever catch
+-- it. A prop that falls somewhere real always has something below it.
+-- Looked at every FALL_LOOK seconds a prop is falling.
+S.FALL_DEPTH = 64
+S.FALL_SPEED = 100
+S.FALL_LOOK = 0.25
+S.FALL_TRACE = 32768
+S.fellOut = function(w, id, e, p, t, now)
+    if p.rest == nil or p.vel == nil or p.vel[3] > -S.FALL_SPEED
+        or t[3] > p.rest[3] - S.FALL_DEPTH or now < (p.fallLook or 0) then
+        return false
+    end
+    p.fallLook = now + S.FALL_LOOK
+    local at = Vector(t[1], t[2], t[3])
+    local tr = { startpos = at, endpos = at - Vector(0, 0, S.FALL_TRACE), mask = 1174421507, ignore = e } -- MASK_SHOT
+    local ok = pcall(TraceLine, tr)
+    -- Only a trace that ran and went all the way counts (one that could
+    -- not run says nothing).
+    if not ok or tr.hit or tr.fraction == nil or tr.fraction < 0.999 then
+        return false
+    end
+    setMotion(e, false)
+    w.replaying = true
+    pcall(function() setAt(e, p.rest) end)
+    w.replaying = false
+    p.enableAt = now + 2 * PROP_FAST -- motion back on there, asleep
+    p.moving = false
+    p.releasedAt = nil
+    p.vel = { 0, 0, 0 }
+    p.fixes = 0
+    p.sent = p.rest
+    p.sentT = now
+    w.fell = (w.fell or 0) + 1
+    -- A last sample at the rest, still, so a copy playing back the fall
+    -- ends there (the rest itself is no news: it is the one it had).
+    emit("WMOVE", { { "list", string.format("%d:%s,0,0,0,0", id, fmt(p.rest)), 4000 } })
+    emit("WFELL", { { "id", id }, { "at", fmt(t) }, { "rest", fmt(p.rest) } })
+    emit("WREST", { { "id", id }, { "at", fmt(p.rest) } })
+    return true
+end
+
 -- One look at the props (every PROP_FAST seconds).
 local function propsLook(w, now)
     local moves = {}
@@ -6000,6 +6047,10 @@ local function propsLook(w, now)
                     p.moving = true
                     p.lastMove = now
                 end
+                local fell = p.moving and not (p.held or p.taken) and S.fellOut(w, id, e, p, t, now)
+                if fell then
+                    t = p.rest -- HM-75: back where it rested, for everyone
+                end
                 local fast = p.held or p.taken
                 -- HM-76: half a look early counts: looks come a little
                 -- under PROP_FAST apart, so three of them fell short of
@@ -6017,7 +6068,9 @@ local function propsLook(w, now)
                     table.insert(moves, string.format("%d:%s,%.0f,%.0f,%.0f,%d", id, fmt(t),
                         p.vel[1], p.vel[2], p.vel[3], fast and 1 or 0))
                 end
-                if p.moving and not p.held and now >= p.grace then
+                if fell then
+                    -- HM-75: put back and sent (S.fellOut)
+                elseif p.moving and not p.held and now >= p.grace then
                     local settled = isStill and now - p.lastMove >= SETTLE
                     local late = p.releasedAt ~= nil and now - p.releasedAt >= SETTLE_MAX
                     if settled or late then
@@ -6597,10 +6650,11 @@ end, "HLA-MP: count the props by mode (checks)", 0)
 
 -- HM-62: hlamp_wplace <id> <x> <y> <z>: sets a prop there, upright and
 -- still, and lets it fall asleep a moment later, as nobody (checks; on the
--- host, whose game owns the props, so the move is shared).
+-- host, whose game owns the props, so the move is shared). HM-75: the id
+-- may be a name or @x,y,z, as for hlamp_wpush (routes).
 Convars:RegisterCommand("hlamp_wplace", function(_, idText, x, y, z)
     local w = W()
-    local id = tonumber(idText)
+    local id = S.idOrName(w, idText)
     local e = id and w.byId[id]
     local p = w.prop and w.prop[id]
     local ok = valid(e) and p ~= nil and p.mode == "mine" and tonumber(z) ~= nil

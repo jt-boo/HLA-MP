@@ -1092,7 +1092,12 @@ step line counts these ("N moving props at the client's playback time").
 `hlamp/bot/routes/hideout-water.route` (HM-76) starts in `a2_hideout`,
 knocks the kitchen props into the water in the host's game
 (`hlamp_wpush @x,y,z`, the prop nearest a point) and compares them while
-they float.
+they float. `hlamp/bot/routes/hideout-fall.route` (HM-75) sets the
+headcrab tease debris under `a2_hideout`'s floor in the host's game
+(`hlamp_wplace @x,y,z`), once deep in the void and once just under the
+floor so it falls a while: the host's game must put it back where it
+rested (`WFELL` in its log) and both games show it there at the next look
+(seed 507341: every step the same).
 Each step prints one line: what it did, how many entities were
 compared and how many differ, the client's repairs during the step (drift
 put back and states restored, HM-41), the desync repair's work (HM-40:

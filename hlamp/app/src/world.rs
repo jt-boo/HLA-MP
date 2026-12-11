@@ -1519,6 +1519,15 @@ impl WorldLink {
                     h.set_state(id, s.clone());
                     h.clear_motion(id);
                     cmds.extend(self.prop_state(id, &s));
+                } else if h.world().state_of(id).owner == NO_OWNER
+                    && h.world().state_of(id).rest == Some(QTransform::from_transform(&at))
+                {
+                    // HM-75: back at the rest it already had (it fell out of
+                    // the world and our game put it back; its last sample,
+                    // still in the budget, is that rest): its samples on the
+                    // way down are forgotten, or a late joiner's copy would
+                    // be put where the last one was.
+                    h.clear_motion(id);
                 }
             }
             // HM-79: our game saw a prop's constraints break, whoever

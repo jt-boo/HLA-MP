@@ -97,6 +97,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 WPROPS count=<n> events=<n> tied=<n>` | The props are set up when the addon becomes ready (HM-31): `n` props, the pickup, glove and (host) break events listened to, and (HM-44) how many are held by a constraint and left to this game's physics. |
 | `HLAMP 3 WPROPSINFO props=<n> mine=<n> frozen=<n> pushed=<n> corrected=<n> lost=<n> taken=<n> pupheld=<n> pupsolid=<1\|0\|auto>` | Answer to `hlamp_wprops`. For checks: props by mode, how many moved here by themselves and were frozen, were put back at their rest while asleep, and were taken by our player while another player had them first. HM-62: how many started moving next to our player and were taken as its push, how many of those had one of the host's enemies' puppets touching them and were frozen instead, and the puppets' collision (`hlamp_wpupsolid`). |
 | `HLAMP 3 WPLACED id=<prop> ok=<0\|1>` | Answer to `hlamp_wplace` (checks, HM-62). |
+| `HLAMP 3 WFELL id=<prop> at=<t> rest=<t>` | A prop this game simulates fell out of the world (HM-75: falling, more than 64 units below its rest, and a trace straight down from it meets nothing): where it was, and the rest it was put back at (a still `WMOVE` there and a `WREST` follow). |
 | `HLAMP 3 WPUPSOLID mode=<1\|0\|auto>` | Answer to `hlamp_wpupsolid` (checks, HM-62). |
 | `HLAMP 3 WNPC list=<id>:<x>,<y>,<z>,<pitch>,<yaw>,<roll>,<anim>\|...` | Host, every 0.05 s (HM-32): each living enemy (zombies, headcrabs) and its animation code (0 idle, 1 walk, 2 run, 3 attack, 4 second attack, 5 flinch, 6 threat), up to 6 a line; one a second when nothing changed. |
 | `HLAMP 3 WLOOK id=<id> look=<hash>,<mask>,<scale>,<r>,<g>,<b>[,<model>...]` | Host (HM-52): how our enemy looks (material group, mesh group mask for its body parts, scale in hundredths, render colour, and the clothing models its model attached), from the first look after it gets its id, when it changes (looked at every 2 s) and again every 10 s (the app keeps an unchanged one as it was); at most 255 characters. The app keeps it in the enemy's state. |
@@ -184,7 +185,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_wpanespot <id> <dist>` | For checks (`hlamp-bot pair --panes`, HM-70): a place to stand about `dist` units from window `id`, with floor under it and nothing solid between eye height and the window's middle. Answers `WPANESPOT id=<id> ok=<0\|1> stand=<x,y,z\|none> center=<x,y,z> why=<counts>`. |
 | `hlamp_wshootat <id>` | For checks without a gun (`hlamp-bot pair --panes`, HM-70): our player shoots window `id`. The game's damage doesn't break a window, so this counts as our player's shot (as `player_shoot_weapon` does) and sends the window `Hit` (a bullet's break at a point, with no cause named). Answers `WSHOTAT id=<id> ent=<window\|what was in the way> ok=<0\|1>`. |
 | `hlamp_wthrowat <prop> <id> <speed> <dist>` | For checks without hands (`hlamp-bot pair --thrown`, HM-56; `--panes`, HM-70: `id` can be any listed entity, such as a window): our player throws a prop it holds at enemy `id`'s puppet. The prop is set (frozen) between the puppet's middle and our player, at most `dist` units from the puppet and at least 48 from our player, and a tenth of a second later let go at the puppet's middle at `speed`, a little upward for the drop; it is then followed like any thrown prop. Answers `WTHROWN`. |
-| `hlamp_wplace <prop> <x> <y> <z>` | For checks (`hlamp-bot pair --shove`, HM-62; on the host, whose game owns the props): sets a prop there upright and still, motion back on a tenth of a second later, as nobody; the move is shared like any other. Answers `WPLACED`. |
+| `hlamp_wplace <prop> <x> <y> <z>` | For checks (`hlamp-bot pair --shove`, HM-62; on the host, whose game owns the props): sets a prop there upright and still, motion back on a tenth of a second later, as nobody; the move is shared like any other. HM-75: `<prop>` may be an id, a name or `@x,y,z` (the shared prop nearest that point), as for `hlamp_wpush`. Answers `WPLACED`. |
 | `hlamp_wpupsolid 1\|0\|auto` | Client, for checks (HM-62): the host's enemies' puppets' collision. `1` solid (the default: shots meet their hitboxes, and they can shove props); `0` off (`DisableCollision`: props and shots pass through); `auto` off, and on only while our player is within 150 units of the puppet or a hand (without hands, the eyes) points within 48 units of its middle. Answers `WPUPSOLID`. |
 | `hlamp_wnpcinfo <id>`, `hlamp_whealth` | Print `WNPCINFO`, `WHEALTH`. For checks. |
 | `hlamp_wnpcspawn <class> <x> <y> <z> <yaw> <name>` | Makes an enemy in this game as a map's maker would (checks, on the host). |
@@ -364,7 +365,10 @@ addon's part of them.
     moves, at least every 0.5 s, so a copy never waits the 1 s below); once it has been
     still (under 0.1 units a look) for 0.5 s, or 5 s after our player let
     go of it, its rest is reported (`WREST`). The app sets the exact rest
-    back (`hlamp_wown ... <t>`), even here.
+    back (`hlamp_wown ... <t>`), even here. HM-75: one that fell out of the
+    world (falling, 64 units below its rest, and a trace straight down
+    from it meets nothing) is put back at its rest, asleep, and reported
+    with a last still `WMOVE` there, `WFELL` and `WREST`.
   - *host* and *player*: a frozen copy follows `hlamp_wmove`. A `host` copy
     with no sample for 1 s goes back to its rest with motion on (after 3
     tries it stays frozen there until the host moves it). An unfrozen prop
