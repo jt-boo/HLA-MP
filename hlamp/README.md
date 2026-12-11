@@ -1048,9 +1048,12 @@ sleeping copy of a zombie was killed by its own world (HM-49); under `--net
 bad`, a spawned trigger the host's game had fired stayed in the client's,
 and props by the train cars rested a few units apart (HM-50: the host's
 addon now reports an entity it made that went before its id came back from
-the app, which nothing reported before; the props' rests matched in later
-`--net bad` runs, and props still held by a constraint have their own
-tolerance since HM-44). In
+the app, which nothing reported before; the props' rests reached the
+client, but a leaning prop that creeps in the host's game is re-rested
+every second or two and a client's copy, let go at each rest, tipped its
+own way: such a copy is now kept parked, and the run looks again while a
+prop is still settling in the host's game; props still held by a
+constraint have their own tolerance since HM-44). In
 `a2_headcrabs_tunnel` (the next chapter) an oil drum and a zombie's bottle
 differ on arrival. Two of the first runs' differences were the run's own:
 a level change fired from the middle of a trigger in the air (the players
