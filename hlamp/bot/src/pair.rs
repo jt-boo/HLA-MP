@@ -518,6 +518,9 @@ const SCRIPT_ACT_EYES: f32 = 12.0;
 /// tries to knock loose (`<group>_wooden_board`, `_nail_01`, `_nail_02`,
 /// `_relay_removed_board`).
 const LATE_TIED: &str = "5822";
+/// HM-79: how far (units, up) the late join repairs a tied nail of
+/// [`LATE_TIED`] to, with no word that the host's came loose.
+const FAR_REPAIR: f32 = 40.0;
 /// HM-63: the nailed board groups by the train the late join hurts: in the
 /// client's game by the world, in the host's game, and by the client's
 /// player.
@@ -2938,7 +2941,10 @@ impl Rig<'_> {
             .find(|l| l.name == "npc_zombie_glass_smasher")
             .map(|l| l.id)
         else {
-            return Err(fail(step, "the host's world lists no npc_zombie_glass_smasher"));
+            return Err(fail(
+                step,
+                "the host's world lists no npc_zombie_glass_smasher",
+            ));
         };
         for i in 0..2 {
             self.players[i].app.command(&format!(
@@ -2973,9 +2979,12 @@ impl Rig<'_> {
             let c = self.npc_info(1, zombie, step, opts)?;
             let now = ms(t0);
             let hs = hlamp_net::enemies::Script::parse(&h.script);
-            let hl = hs
-                .as_ref()
-                .and_then(|s| s.anims.iter().find(|a| LOOPS.contains(&a.as_str())).cloned());
+            let hl = hs.as_ref().and_then(|s| {
+                s.anims
+                    .iter()
+                    .find(|a| LOOPS.contains(&a.as_str()))
+                    .cloned()
+            });
             if let Some(l) = &hl {
                 if host_busy.is_none() {
                     host_busy = Some(now);
@@ -3039,7 +3048,9 @@ impl Rig<'_> {
                     .app
                     .command("ent_fire @actbusy_zombies Deactivate");
                 off_at = Some(now);
-                timeline.push(format!("{now} ms: the host's game turned @actbusy_zombies off"));
+                timeline.push(format!(
+                    "{now} ms: the host's game turned @actbusy_zombies off"
+                ));
             }
             let done = host_end.is_some() && client_end.is_some();
             let late = off_at.is_some_and(|o| now > o + 8000);
@@ -3071,10 +3082,16 @@ impl Rig<'_> {
             ));
         }
         let Some(off) = off_at else {
-            return Err(fail(step, "the zombie wasn't busy long enough to be looked at"));
+            return Err(fail(
+                step,
+                "the zombie wasn't busy long enough to be looked at",
+            ));
         };
         let Some(hx) = host_exit else {
-            return Err(fail(step, "the goal was turned off, but the host reported no exit"));
+            return Err(fail(
+                step,
+                "the goal was turned off, but the host reported no exit",
+            ));
         };
         let Some(cx) = client_exit else {
             return Err(fail(
@@ -6172,8 +6189,16 @@ impl Rig<'_> {
                 continue;
             }
             let (a, b) = (&h[id], &c[id]);
-            let want = host.state_of(*id).flags;
-            let known: u16 = b.get("known").and_then(|k| k.parse().ok()).unwrap_or(0);
+            // HM-79: whether a prop hangs or came loose is told to a
+            // client's game by `hlamp_wown`, `hlamp_wpark` and
+            // `hlamp_wloose`, never as known flags (`hlamp_wset`).
+            let props_own = flags::TIED | flags::LOOSE;
+            let want = host.state_of(*id).flags & !props_own;
+            let known: u16 = b
+                .get("known")
+                .and_then(|k| k.parse::<u16>().ok())
+                .unwrap_or(0)
+                & !props_own;
             // Gone in the client's game by its own logic (the host never
             // said so; the client app saw it go and logged it as local
             // drift, [`WorldStats::lost`]): what the
@@ -6614,8 +6639,45 @@ impl Rig<'_> {
                 ),
             ));
         }
+        // HM-79: the desync repair of a tied copy far from the host's rest,
+        // with no word that the host's came loose (no `tied`, no LOOSE),
+        // must put it back on its constraints, never break them: a nail
+        // knocked 40 units off in the client's game only.
+        let nail2 = ids[2];
+        let at2 = protocol::parse_transform(c[&nail2].get("at").unwrap_or("none"))
+            .ok()
+            .flatten()
+            .ok_or_else(|| fail(step, "no place for the nailed board's second nail"))?;
+        let mut far = at2;
+        far.pos[2] += FAR_REPAIR;
+        let args = |t: &hlamp_net::Transform| protocol::format_transform(Some(t)).replace(',', " ");
+        self.players[1]
+            .app
+            .command(&format!("hlamp_wpark {nail2} {}", args(&far)));
+        self.run(step, Duration::from_secs(3))?;
+        let c = self.winfo_many(1, &ids, step, opts.reply)?;
+        let r = self.named(1, &relay, step, opts.reply)?;
+        let untied: Vec<&String> = parts
+            .iter()
+            .zip(&ids)
+            .filter(|(_, id)| c[id].get("valid") != Some("1") || c[id].get("tied") != Some("1"))
+            .map(|(n, _)| n)
+            .collect();
+        // Back where the host's rests, for the steps after.
+        self.players[1]
+            .app
+            .command(&format!("hlamp_wown {nail2} host {}", args(&at2)));
+        if !untied.is_empty() || r.get("valid") != Some("1") {
+            return Err(fail(
+                step,
+                format!(
+                    "the nailed board {group} was broken loose in the client's game by the repair of its nail given a host's rest {FAR_REPAIR} units off without LOOSE: gone or untied {untied:?}, {relay} valid {:?}",
+                    r.get("valid")
+                ),
+            ));
+        }
         Ok(format!(
-            "the nailed board {group} (board and two nails held by constraints) still hangs, unfrozen, in the client's game 3 s after its nail was given a host's rest and the board parked 0.2 units off"
+            "the nailed board {group} (board and two nails held by constraints) still hangs, unfrozen, in the client's game 3 s after its nail was given a host's rest and the board parked 0.2 units off, and still hangs after its other nail was repaired to a place {FAR_REPAIR} units off (HM-79: only the host's LOOSE unties)"
         ))
     }
 

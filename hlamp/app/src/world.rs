@@ -258,7 +258,7 @@ pub fn action_fits(class: &str, action: &Action) -> Result<(), String> {
         Action::Resin(_) if !hlamp_net::resin::is_resin(class) => {
             Err(format!("a {class} is not resin"))
         }
-        Action::Swing(_) if !props::is_prop(class) => {
+        Action::Swing(_) | Action::Loose(_) if !props::is_prop(class) => {
             Err(format!("a {class} is not a physics prop"))
         }
         _ => Ok(()),
@@ -287,7 +287,7 @@ pub fn reach(action: &Action) -> f32 {
         // A claim can be a glove pull from across a room; rests and holds
         // come from the owner, wherever it is (HM-31).
         Action::Claim(_) => REACH_THROW,
-        Action::Rest(..) | Action::Hold(..) => f32::INFINITY,
+        Action::Rest(..) | Action::Hold(..) | Action::Loose(_) => f32::INFINITY,
     }
 }
 
@@ -511,6 +511,9 @@ pub struct WorldLink {
     modes: BTreeMap<u32, (Mode, Option<QTransform>)>,
     /// The hold last told to our game per prop riding another's hand.
     rides: BTreeMap<u32, (u8, Hold)>,
+    /// Client: props the host said came loose (HM-79) and our game was told
+    /// to break loose, once each.
+    loosed: BTreeSet<u32>,
     /// Props our player holds in a hand (their moves aren't sent: others
     /// draw them in that hand).
     holding: BTreeSet<u32>,
@@ -671,6 +674,7 @@ impl WorldLink {
         self.claims.clear();
         self.modes.clear();
         self.rides.clear();
+        self.loosed.clear();
         self.holding.clear();
         self.npc_out.clear();
         self.npc_follow.clear();
@@ -724,18 +728,23 @@ impl WorldLink {
     /// many props got one.
     pub fn host_first_rests<T: Transport>(&mut self, h: &mut Host<T>) -> usize {
         let mut n = 0;
-        let firsts: Vec<(u32, QTransform)> = self
+        let firsts: Vec<(u32, QTransform, bool)> = self
             .went
             .iter()
             .filter(|w| w.class.starts_with("prop_physics"))
-            .filter_map(|w| Some((w.id?, QTransform::from_transform(w.at.as_ref()?))))
+            .filter_map(|w| Some((w.id?, QTransform::from_transform(w.at.as_ref()?), w.tied)))
             .collect();
-        for (id, at) in firsts {
+        for (id, at, tied) in firsts {
             let mut s = h.world().state_of(id);
             if s.rest.is_some() || s.owner != NO_OWNER {
                 continue;
             }
             s.rest = Some(at);
+            // HM-79: held by constraints at load: a tied rest, like every
+            // later rest the host's game gives a prop that still hangs.
+            if tied {
+                s.flags |= flags::TIED;
+            }
             if h.set_state(id, s).is_some() {
                 // Our game has it there already: told nothing, and a later
                 // claim by our player doesn't take it back there.
@@ -833,7 +842,9 @@ impl WorldLink {
         ver: u32,
         state: &EntState,
     ) -> Vec<String> {
-        let only_rest = state.flags == 0
+        // HM-79: TIED and LOOSE are the prop's own business (`hlamp_wown`,
+        // `hlamp_wpark`, `hlamp_wloose`).
+        let only_rest = state.flags & !(flags::TIED | flags::LOOSE) == 0
             && state.health.is_none()
             && state.count == 0
             && state.spawn.is_none()
@@ -1076,6 +1087,11 @@ impl WorldLink {
         } else {
             self.budget.forget(id);
             self.holding.remove(&id);
+        }
+        // HM-79: the host's came loose: ours is broken loose (only this
+        // unties a copy), before it is set anywhere.
+        if !self.host && state.has(flags::LOOSE) && self.loosed.insert(id) {
+            cmds.push(wl::loose_command(id));
         }
         let rest = state.rest;
         if self.modes.get(&id) != Some(&(mode, rest)) {
@@ -1441,6 +1457,12 @@ impl WorldLink {
                     self.stats.swings += 1;
                 }
             }
+            // HM-79: our player pulled a prop off its constraints.
+            Report::Loose(id) => {
+                if let Some(e) = self.our_epoch(c.world(), id) {
+                    c.request(id, Action::Loose(e));
+                }
+            }
             Report::Hold(id, h) => {
                 if let Some(e) = self.our_epoch(c.world(), id) {
                     let hold = h.and_then(|(hand, at)| self.hold_of(hand, &at));
@@ -1496,6 +1518,15 @@ impl WorldLink {
                     cmds.extend(self.prop_state(id, &s));
                 }
             }
+            // HM-79: our game saw a prop's constraints break, whoever
+            // simulates it: loose for good, and every client's copy is
+            // broken loose too.
+            Report::Loose(id) => {
+                if let Some(s) = props::host_loose(h.world(), id) {
+                    h.set_state(id, s.clone());
+                    cmds.extend(self.prop_state(id, &s));
+                }
+            }
             Report::Hold(id, hd) => {
                 let s = h.world().state_of(id);
                 let hold = hd.and_then(|(hand, at)| self.hold_of(hand, &at));
@@ -1544,6 +1575,7 @@ impl WorldLink {
             }
             Action::Rest(e, at) => props::rest(w, id, slot, *e, *at),
             Action::Hold(e, hd) => props::hold(w, id, slot, *e, *hd),
+            Action::Loose(e) => props::loose(w, id, slot, *e),
             _ => return Err("not a prop request".into()),
         };
         match new {
@@ -1646,6 +1678,7 @@ impl WorldLink {
             | Report::Claim(_)
             | Report::Rest(..)
             | Report::Swing(..)
+            | Report::Loose(_)
             | Report::Hold(..)
             | Report::Npc(_)
             | Report::Hit(..)
@@ -1898,6 +1931,13 @@ impl WorldLink {
                 // (our game's physics may not hold it there: a nailed board).
                 (Some(rest), NO_OWNER, Some(me)) => {
                     self.modes.insert(id, (mode_for(state, me), Some(*rest)));
+                    // HM-79: broken loose only when the host's came loose
+                    // (again: a copy made again is tied anew); otherwise a
+                    // tied copy is put back on its constraints.
+                    if state.has(flags::LOOSE) {
+                        self.loosed.insert(id);
+                        cmds.push(wl::loose_command(id));
+                    }
                     cmds.push(wl::park_command(id, rest, state.has(flags::TIED)));
                 }
                 _ => {
@@ -2071,6 +2111,7 @@ impl WorldLink {
             | Report::Claim(_)
             | Report::Rest(..)
             | Report::Swing(..)
+            | Report::Loose(_)
             | Report::Hold(..)
             | Report::Npc(_)
             | Report::Hit(..)
@@ -2518,6 +2559,57 @@ mod tests {
         assert!(link.host_digest(&client, &host_digest).is_some());
         look(&mut link, "id=1 ok=1 door=m");
         assert_eq!(link.obs_done(&client).reply, None);
+    }
+
+    /// HM-79: the repair of a tied copy far from the host's rest, and the
+    /// host's later states, never break it loose unless the host's state is
+    /// LOOSE; then exactly once, before it is set anywhere.
+    #[test]
+    fn a_tied_copy_is_broken_loose_only_when_the_host_s_came_loose() {
+        let host = host_world();
+        let mut client = World::new();
+        client.enter(host.gen(), "m");
+        client.take_list_part(host.gen(), 0, 1, host.list().to_vec());
+        let rest = QTransform {
+            pos: quantise_pos([100.0, 0.0, 0.0]),
+            ang: [0, 0, 0],
+        };
+        let state = |flags: u16| EntState {
+            rest: Some(rest),
+            flags,
+            ..EntState::default()
+        };
+        let untied = |cmds: &[String]| cmds.iter().any(|c| c.starts_with("hlamp_wloose"));
+        let mut link = ready_client();
+        // Our copy is 300 units off; the host's rest says nothing of its
+        // constraints (an old first rest), or that it still hangs.
+        for (flags, park) in [
+            (0, "hlamp_wpark 2 100 0 0 0 0 0"),
+            (flags::TIED, "hlamp_wpark 2 100 0 0 0 0 0 tied"),
+        ] {
+            let (cmds, _) = link.repair(&client, 2, &state(flags));
+            assert!(!untied(&cmds), "{cmds:?}");
+            assert!(cmds.iter().any(|c| c == park), "{cmds:?}");
+            let cmds = link.state(&client, 2, 2, &state(flags));
+            assert!(!untied(&cmds), "{cmds:?}");
+        }
+        // The host's came loose: ours is broken loose first, once.
+        let cmds = link.state(&client, 2, 3, &state(flags::LOOSE));
+        assert_eq!(
+            cmds.first().map(String::as_str),
+            Some("hlamp_wloose 2"),
+            "{cmds:?}"
+        );
+        let (cmds, _) = link.repair(&client, 2, &state(flags::LOOSE));
+        let at = |p: &str| cmds.iter().position(|c| c.starts_with(p));
+        assert!(at("hlamp_wloose 2") < at("hlamp_wpark 2"), "{cmds:?}");
+        assert!(at("hlamp_wloose 2").is_some(), "{cmds:?}");
+        let cmds = link.state(&client, 2, 4, &state(flags::LOOSE));
+        assert!(!untied(&cmds), "{cmds:?}");
+        // A late joiner's first look at a loose prop breaks it loose too.
+        let mut late = ready_client();
+        let cmds = late.state(&client, 2, 1, &state(flags::LOOSE));
+        assert!(untied(&cmds), "{cmds:?}");
     }
 
     #[test]

@@ -152,6 +152,33 @@ pub fn host_rest(world: &World, id: u32, at: QTransform, tied: bool) -> Option<E
     Some(new)
 }
 
+/// The host's own game saw prop `id` come loose (HM-79: none of its
+/// constraints is left): it is [`LOOSE`](crate::world::flags::LOOSE) from
+/// now on, and no longer [`TIED`](crate::world::flags::TIED), whoever
+/// simulates it. Owner, epoch and rest stay. `None` when it already is.
+pub fn host_loose(world: &World, id: u32) -> Option<EntState> {
+    use crate::world::flags::{LOOSE, TIED};
+    let (_, s) = prop_state(world, id).ok()?;
+    if s.has(LOOSE) {
+        return None;
+    }
+    let mut new = s;
+    new.flags = (new.flags | LOOSE) & !TIED;
+    Some(new)
+}
+
+/// The owner's game saw its prop come loose (HM-79: its player pulled it
+/// off its constraints). Only from the owner, under its epoch.
+pub fn loose(world: &World, id: u32, slot: u8, epoch: u16) -> Result<EntState, String> {
+    let (class, s) = prop_state(world, id)?;
+    if s.owner != slot || epoch != s.epoch {
+        return Err(format!(
+            "slot {slot} doesn't own the {class} under epoch {epoch}"
+        ));
+    }
+    host_loose(world, id).ok_or_else(|| format!("the {class} is loose already"))
+}
+
 /// The owner's player holds the prop in a hand, or let go of it.
 pub fn hold(
     world: &World,
@@ -815,6 +842,54 @@ mod tests {
         w.set(1, claim(&w, 1, 2, s.epoch).unwrap());
         let s = w.state_of(1);
         assert!(!rest(&w, 1, 2, s.epoch, q(8.0)).unwrap().has(TIED));
+    }
+
+    #[test]
+    fn only_a_break_makes_a_tied_prop_loose_and_it_stays_loose() {
+        use crate::world::flags::{LOOSE, TIED};
+        // HM-79: a rest without TIED says nothing about coming loose.
+        let mut w = world();
+        w.set(1, host_rest(&w, 1, q(5.0), true).unwrap());
+        let moved = host_rest(&w, 1, q(9.0), false).unwrap();
+        assert!(!moved.has(LOOSE) && !moved.has(TIED));
+        // The host's game saw its constraints break.
+        let l = host_loose(&w, 1).unwrap();
+        assert!(l.has(LOOSE) && !l.has(TIED));
+        let before = w.state_of(1);
+        assert_eq!(
+            (l.owner, l.epoch, l.rest),
+            (NO_OWNER, before.epoch, Some(q(5.0)))
+        );
+        w.set(1, l);
+        assert_eq!(host_loose(&w, 1), None, "loose twice is no news");
+        // Its later rests, claims and a leaving owner keep it loose.
+        w.set(1, host_rest(&w, 1, q(6.0), false).unwrap());
+        assert!(w.state_of(1).has(LOOSE));
+        let s = w.state_of(1);
+        w.set(1, claim(&w, 1, 2, s.epoch).unwrap());
+        let s = w.state_of(1);
+        assert!(rest(&w, 1, 2, s.epoch, q(8.0)).unwrap().has(LOOSE));
+    }
+
+    #[test]
+    fn the_owner_s_game_may_say_its_prop_came_loose() {
+        use crate::world::flags::LOOSE;
+        let mut w = world();
+        w.set(1, host_rest(&w, 1, q(5.0), true).unwrap());
+        let s = w.state_of(1);
+        assert!(loose(&w, 1, 2, s.epoch).is_err(), "not the owner");
+        w.set(1, claim(&w, 1, 2, s.epoch).unwrap());
+        let s = w.state_of(1);
+        assert!(loose(&w, 1, 3, s.epoch).is_err(), "another player");
+        assert!(
+            loose(&w, 1, 2, s.epoch.wrapping_sub(1)).is_err(),
+            "an old epoch"
+        );
+        let l = loose(&w, 1, 2, s.epoch).unwrap();
+        assert!(l.has(LOOSE));
+        assert_eq!((l.owner, l.epoch), (2, s.epoch), "still the owner's");
+        w.set(1, l);
+        assert!(loose(&w, 1, 2, s.epoch).is_err(), "loose already");
     }
 
     #[test]

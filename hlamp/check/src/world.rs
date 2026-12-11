@@ -21,7 +21,7 @@ use crate::protocol::{parse_transform, Tagged};
 pub const MAX_COMMAND: usize = 480;
 
 /// A listed entity, from `WENT n=<n> id=<id|-> i=<index> class=<c>
-/// name=<name|-> pos=<x,y,z> [at=<x,y,z,pitch,yaw,roll>]`.
+/// name=<name|-> pos=<x,y,z> [at=<x,y,z,pitch,yaw,roll>] [tied=1]`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Went {
     pub n: u32,
@@ -34,6 +34,9 @@ pub struct Went {
     /// The host's physics props: the exact place and angles at load
     /// (`at=<x,y,z,pitch,yaw,roll>`), their first rest (HM-73).
     pub at: Option<Transform>,
+    /// The host's physics props held by constraints at load (`tied=1`,
+    /// HM-79): their first rest is marked tied too.
+    pub tied: bool,
 }
 
 fn field<'a>(t: &'a Tagged, key: &str) -> Result<&'a str, String> {
@@ -87,6 +90,7 @@ impl Went {
                 Some(a) => parse_transform(a).map_err(|e| format!("WENT at: {e}"))?,
                 None => None,
             },
+            tied: t.get("tied") == Some("1"),
         })
     }
 
@@ -230,6 +234,10 @@ pub enum Report {
     /// still held by its constraints (a hinged lid), and it settled here.
     /// The app asks the host to set its own there.
     Swing(u32, Transform),
+    /// `WLOOSE id=<id>` (HM-79): a prop held by constraints in this game
+    /// has none left (they broke). From the host's game, or from the game
+    /// that simulates the prop (its player pulled it off).
+    Loose(u32),
     /// `WHOLD id=<id> hand=<0|1|-> at=<t|none>` (HM-31): this game's player
     /// holds the prop in that hand (VR), or let go of it (`-`).
     Hold(u32, Option<(u8, Transform)>),
@@ -369,6 +377,7 @@ impl Report {
                 parse_transform(field(t, "at")?)?.ok_or("WREST at is none")?,
                 t.get("tied") == Some("1"),
             ),
+            "WLOOSE" => Report::Loose(num(t, "id")?),
             "WSWING" => Report::Swing(
                 num(t, "id")?,
                 parse_transform(field(t, "at")?)?.ok_or("WSWING at is none")?,
@@ -579,6 +588,15 @@ pub fn park_command(id: u32, rest: &QTransform, tied: bool) -> String {
         transform_args(rest),
         if tied { " tied" } else { "" }
     )
+}
+
+/// `hlamp_wloose <id>` (HM-79): the host's prop came loose from its
+/// constraints, so a client's copy still held by them is broken loose too
+/// (their `OnBreak` wiring runs, as in the host's game). The only thing that
+/// unties a client's copy: a tied copy that is merely somewhere else is put
+/// back on its constraints at the host's rest.
+pub fn loose_command(id: u32) -> String {
+    format!("hlamp_wloose {id}")
 }
 
 /// `hlamp_wkill <index>` (HM-40): removes an entity our game made that the
@@ -802,7 +820,7 @@ pub fn do_command(id: u32, action: &Action, slot: Option<u8>) -> String {
         Action::Progress(v) => format!("hlamp_wdo {id} progress {v}"),
         // Prop ownership (HM-31) is the host app's business: its game is
         // told with `hlamp_wown` and `hlamp_wride`, never `hlamp_wdo`.
-        Action::Claim(_) | Action::Rest(..) | Action::Hold(..) => String::new(),
+        Action::Claim(_) | Action::Rest(..) | Action::Hold(..) | Action::Loose(_) => String::new(),
         // HM-74: a tied prop a client's player swung; the host's game sets
         // its own there (one argument, as `hlamp_wdo` takes few).
         Action::Swing(at) => format!(
@@ -867,6 +885,13 @@ mod tests {
         let at = Went::from_tagged(&t).unwrap().at.unwrap();
         assert_eq!(at.pos, [-208.81, 911.03, 383.12]);
         assert_eq!(at.ang, [0.5, -90.25, 12.0]);
+        assert!(!Went::from_tagged(&t).unwrap().tied);
+        // HM-79: and whether constraints hold it at load.
+        let t = parse(
+            "HLAMP 3 WENT n=7 id=7 i=9 class=prop_physics name=- pos=0,0,0 at=0,0,0,0,0,0 tied=1",
+        )
+        .unwrap();
+        assert!(Went::from_tagged(&t).unwrap().tied);
         let bad =
             parse("HLAMP 3 WENT n=7 id=7 i=9 class=prop_physics name=- pos=0,0,0 at=1,2").unwrap();
         assert!(Went::from_tagged(&bad).is_err());
@@ -941,6 +966,9 @@ mod tests {
             Report::Swing(7, t) => assert_eq!(t.ang[0], -76.0),
             other => panic!("{other:?}"),
         }
+        // HM-79: a tied prop came loose.
+        assert_eq!(r("HLAMP 3 WLOOSE id=7"), Some(Report::Loose(7)));
+        assert_eq!(loose_command(7), "hlamp_wloose 7");
         assert_eq!(
             r("HLAMP 3 WHOLD id=7 hand=- at=none"),
             Some(Report::Hold(7, None))

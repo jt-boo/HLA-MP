@@ -3478,6 +3478,9 @@ function S.listWorld(role)
     local w = S.world
     local n = 0
     local count = 0
+    if role == "host" then
+        S.listTies(w) -- HM-79: which props hang on constraints at load
+    end
     local e = Entities:First()
     while e ~= nil do
         n = n + 1
@@ -3506,6 +3509,12 @@ function S.listWorld(role)
             -- client's copy is set to and the desync digest compares.
             if role == "host" and string.sub(e:GetClassname(), 1, 12) == "prop_physics" then
                 table.insert(fields, { "at", fmt(transformOf(e)) })
+                -- HM-79: and whether constraints hold it: its first rest
+                -- is a tied one, like every later rest of a prop that
+                -- still hangs.
+                if not S.parented(e) and S.tiesOf(w, e) ~= nil then
+                    table.insert(fields, { "tied", 1 })
+                end
             end
             emit("WENT", fields)
         end
@@ -4570,6 +4579,16 @@ Convars:RegisterCommand("hlamp_wmove", function(_, idText, x, y, z, p, yw, r, vx
     local pr = w.prop and w.prop[id]
     if pr ~= nil and (pr.mode == "mine" or pr.riding) then
         return -- ours to move, or riding a hand
+    end
+    if pr ~= nil and w.role == "client" and S.stillTied(pr) then
+        -- HM-79: a client's copy still held by its constraints plays no
+        -- samples. The host sends none for a prop that hangs; these are of
+        -- one that came loose there (its LOOSE, hlamp_wloose, unties ours
+        -- first) or that a player carries. Frozen and dragged along them,
+        -- a nail still locked to its hanging board fought the board's
+        -- constraints and flung itself and the nails around it hundreds of
+        -- units in that game only.
+        return
     end
     w.replaying = true
     local ok, err = pcall(function()
@@ -5650,9 +5669,10 @@ end
 -- while a prop's constraints hold, no game freezes, sets, parks or puts it
 -- back, the host doesn't report it moving (it only sways), and a client
 -- leaves it to its own physics. Once they are gone (the board fell or was
--- pulled off) it is an ordinary prop again. A host's rest far from where a
--- tied copy hangs (the host's board fell) is still set: that breaks the
--- copy's constraints too, as it should.
+-- pulled off) it is an ordinary prop again. HM-79: a client's copy is
+-- broken loose only when the host says its prop came loose (LOOSE in its
+-- state, hlamp_wloose); a host's rest far from where a tied copy hangs
+-- puts the copy back there on its constraints, never breaks them.
 -- (Fields, not locals: the main chunk may hold at most 200 locals.)
 S.TIE_CLASSES = {
     "phys_genericconstraint", "phys_constraint", "phys_hinge", "phys_ballsocket",
@@ -5718,6 +5738,8 @@ end
 
 -- Whether prop record p is still held: any of its constraints left (a
 -- broken constraint is removed). Once none is, it never is again.
+-- HM-79: constraints gone by themselves (not S.untie) mark p.cameLoose,
+-- which the game that decides reports (WLOOSE, propsLook).
 S.stillTied = function(p)
     if p.ties == nil then
         return false
@@ -5728,11 +5750,13 @@ S.stillTied = function(p)
         end
     end
     p.ties = nil
+    p.cameLoose = true
     return false
 end
 
 -- HM-63: a client's tied copy whose host's prop came loose (the host's
--- break-or-fall pick dropped it, or the host's board was pulled off): its
+-- break-or-fall pick dropped it, or the host's board was pulled off; HM-79:
+-- only on the host's word, hlamp_wloose, never from where it rests): its
 -- constraints are broken here too, before it is set where the host's is,
 -- so it doesn't hang on (or get torn apart by) constraints the host's game
 -- no longer has. Break fires their OnBreak wiring here as in the host's
@@ -5889,6 +5913,16 @@ local function propsLook(w, now)
             local dt = now - (p.prevT or now)
             local isStill = still(t, p.prev)
             local tied = S.stillTied(p)
+            -- HM-79: its constraints broke here. The host's game says so
+            -- for everyone; a client only for a prop it simulates (its
+            -- player pulled it off). Every client's copy is broken loose
+            -- on that word alone.
+            if p.cameLoose and not p.looseSent then
+                p.looseSent = true
+                if w.role ~= "client" or p.mode == "mine" then
+                    emit("WLOOSE", { { "id", id } })
+                end
+            end
             if tied and not (p.held or p.taken or p.frozen or p.riding) then
                 -- HM-44: held by its constraints; it only sways. Left to
                 -- this game's physics, never frozen. HM-74: but where it
@@ -6093,14 +6127,13 @@ Convars:RegisterCommand("hlamp_wown", function(_, idText, mode, ...)
             local swung = false
             if w.role == "client" and mode ~= "mine" and not p.frozen and S.stillTied(p)
                 and not S.tiedNear(e, rest) then
-                if hostTied then
-                    -- HM-74: the host's swung on its constraints (a lid
-                    -- opened): ours is set there too, motion on.
-                    S.swingTo(w, e, p, rest)
-                    swung = true
-                else
-                    S.untie(p, id) -- HM-63: the host's came loose
-                end
+                -- HM-74: the host's swung on its constraints (a lid
+                -- opened, hostTied): ours is set there too, motion on.
+                -- HM-79: without "tied" too: only the host's LOOSE
+                -- (hlamp_wloose) breaks ours loose, so a copy knocked off
+                -- here is put back on its constraints.
+                S.swingTo(w, e, p, rest)
+                swung = true
             end
             p.tieFixes = 0
             p.swingAt, p.swingBy = nil, nil
@@ -6179,15 +6212,20 @@ Convars:RegisterCommand("hlamp_wpark", function(_, idText, ...)
         p.rest = rest
         return
     end
-    if not p.frozen and S.stillTied(p) and select(7, ...) == "tied" then
+    if S.stillTied(p) then
         -- HM-74: the host's still hangs on its constraints, swung
-        -- elsewhere: ours is set there, motion on, never frozen.
+        -- elsewhere ("tied"): ours is set there, motion on, never frozen.
+        -- HM-79: the same without "tied": a copy knocked off its place
+        -- here is put back on its constraints. Only the host's LOOSE
+        -- (hlamp_wloose, sent first) breaks it loose.
+        if p.frozen then
+            setMotion(e, true)
+            p.frozen = false
+        end
         S.swingTo(w, e, p, rest)
+        p.parked = false
         w.pos[id] = rest
         return
-    end
-    if w.role == "client" and S.stillTied(p) then
-        S.untie(p, id) -- HM-63: the host's came loose
     end
     w.replaying = true
     pcall(function()
@@ -6203,6 +6241,19 @@ Convars:RegisterCommand("hlamp_wpark", function(_, idText, ...)
     p.fixes, p.placedAt = REST_FIXES, Time()
     w.pos[id] = rest
 end, "HLA-MP: keep a prop frozen at the host's rest (desync repair)", 0)
+
+-- hlamp_wloose <id> (client, HM-79): the host's prop came loose from its
+-- constraints (LOOSE in its state): ours is broken loose too (S.untie, its
+-- OnBreak wiring runs as in the host's game). The only thing that unties a
+-- client's copy.
+Convars:RegisterCommand("hlamp_wloose", function(_, idText)
+    local w = W()
+    local id = tonumber(idText)
+    local p = w.prop and id and w.prop[id]
+    if w.role == "client" and p ~= nil and S.stillTied(p) then
+        S.untie(p, id)
+    end
+end, "HLA-MP: break our copy of a prop loose (the host's came loose)", 0)
 
 -- hlamp_wride <id> <slot> <hand> <x y z pitch yaw roll> | <id> -: a prop
 -- held by another player rides that player's avatar hand (0 left, 1

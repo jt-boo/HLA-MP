@@ -947,6 +947,7 @@ impl<T: Transport> App<T> {
                 | Report::Claim(_)
                 | Report::Rest(..)
                 | Report::Swing(..)
+                | Report::Loose(_)
                 | Report::Hold(..)
         );
         // Enemies (HM-32).
@@ -1774,7 +1775,7 @@ impl<T: Transport> App<T> {
                     }
                     if matches!(
                         action,
-                        Action::Claim(_) | Action::Rest(..) | Action::Hold(..)
+                        Action::Claim(_) | Action::Rest(..) | Action::Hold(..) | Action::Loose(_)
                     ) {
                         match self.world.host_prop_request(h, slot, id, &action, at) {
                             Ok(cmds) => self.send_all(&cmds),

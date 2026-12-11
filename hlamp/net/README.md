@@ -122,7 +122,7 @@ yaw and roll as three u16 (degrees times 65536/360; read back in
 (-180, 180], about 0.0055 degrees a step). A pose with both hands is 61
 bytes; head only (no VR) is 25.
 
-`PROTOCOL` is 16 (2 added the pings; 3 the world messages and `gen` in
+`PROTOCOL` is 17 (2 added the pings; 3 the world messages and `gen` in
 `Welcome` and `Map`; 4 `Restate`; 5 `ver` in `Request` and `count` in an
 entity state; 6 physics props: `epoch` and `hold` in a state, the epoch and
 velocity in `Motion`, `OwnerMotion`, and the claim, rest and hold requests;
@@ -133,7 +133,8 @@ the `Progress` request, a wheel or handle turned to so many thousandths;
 enemy's scripted animation, `script`, in a state, HM-55; 13 resin: `Resin`
 and the `Resin` request, HM-43; 14 `Loaded` and `LevelWait`, HM-46; 15 the `Swing` request and the
 `TIED` flag in a prop's state, HM-74; 16 a second byte of what an
-entity's state carries, and a story `cue` in it, HM-51: see "Story cues").
+entity's state carries, and a story `cue` in it, HM-51: see "Story cues";
+17 the `Loose` request and the `LOOSE` flag, HM-79).
 Change it whenever any message's encoding changes.
 
 ## The world (protocol 3, HM-29)
@@ -211,7 +212,11 @@ The rules behind it are in `docs/projects/P-1.md`, "Replication rules".
 
 An entity state is: flags u16 (`world::flags`: 1 removed, 2 open, 4 locked,
 8 fired, 16 solved, 32 broken, 64 on, 128 moving, 256 tied: a prop still
-held by its constraints in the host's game at its rest, HM-74), owner u8 (255 none), has
+held by its constraints in the host's game at its rest, HM-74 (since HM-79
+also its first rest at load); 512 loose: a prop that was held by
+constraints and came loose, which the host's game saw (or the owner's game,
+whose player pulled it off, with the `Loose` request); only this breaks a
+client's copy loose, HM-79), owner u8 (255 none), has
 u8 (bit 0 health, bit 1 rest, bit 2 spawn, bit 3 count, bit 4 epoch, bit 5
 hold), then health i32, rest qtransform, spawn (class, name, model strings,
 qtransform, template string), count u32 (a button's presses, HM-30), epoch

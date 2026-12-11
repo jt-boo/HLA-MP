@@ -580,7 +580,13 @@ logic other than its own removal:
   puppet can't break it then. A `Break` input reaches both (same name):
   the map's own wiring that the client's player runs (its shot, its
   pickup), or the host's prop coming loose (HM-63's `S.untie`, now
-  reported as `WUNTIE`). A turned-off constraint still fires its `OnBreak`
+  reported as `WUNTIE`; since HM-79 only on the host's `LOOSE` state,
+  `hlamp_wloose`, never because a copy is far from the host's rest). A
+  prop's constraints are the ones in or next to its box, so a nail's
+  include its board's wall constraints beside it: breaking a knocked nail
+  loose on a guess dropped its board too (HM-79). A tied copy also plays
+  none of the host's samples: dragged along them while locked to its
+  hanging board, a nail threw the nails around it far off. A turned-off constraint still fires its `OnBreak`
   on `Break`, so that game runs the same wiring the host's did.
 - While a client's player holds the prop (a pickup, `hlamp_wgrab`), the
   map's own constraint is on and the stand-in off, so a pull can tear it

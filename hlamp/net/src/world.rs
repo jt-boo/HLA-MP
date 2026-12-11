@@ -59,6 +59,12 @@ pub mod flags {
     /// (HM-74): its `rest` is where it swung to on them (a lid opened), so
     /// a client sets its own tied copy there instead of breaking it loose.
     pub const TIED: u16 = 256;
+    /// A physics prop that was held by constraints and came loose (HM-79):
+    /// the host's game saw its constraints break (or the owner's did, its
+    /// player pulled it off). Only this unties a client's copy; a tied copy
+    /// that is merely somewhere else is put back on its constraints. Once
+    /// set it stays (a prop is never tied again).
+    pub const LOOSE: u16 = 512;
 }
 
 /// A transform in fixed point: position in 1/32 units, angles (pitch, yaw,
@@ -280,6 +286,10 @@ pub enum Action {
     /// claimed (HM-44): the host's game sets its own there, and that is the
     /// prop's new rest.
     Swing(QTransform),
+    /// The owner's game saw its prop come loose from its constraints
+    /// (HM-79: its player pulled it off), under this epoch: the prop is
+    /// [`flags::LOOSE`] from now on.
+    Loose(u16),
 }
 
 /// The resin every player has found this campaign (HM-43), as the host

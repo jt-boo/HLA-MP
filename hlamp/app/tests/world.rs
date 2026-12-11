@@ -106,10 +106,14 @@ impl FakeGame {
                             let id = if s.host { n.to_string() } else { "-".into() };
                             // HM-73: the host's physics props carry their
                             // exact place and angles, as the addon's do.
+                            // HM-79: prop 2 hangs on constraints at load.
                             let at = if s.host && e.class.starts_with("prop_physics") {
                                 format!(
-                                    " at={:.2},{:.2},{:.2},0.00,0.00,0.00",
-                                    e.pos[0], e.pos[1], e.pos[2]
+                                    " at={:.2},{:.2},{:.2},0.00,0.00,0.00{}",
+                                    e.pos[0],
+                                    e.pos[1],
+                                    e.pos[2],
+                                    if *n == 2 { " tied=1" } else { "" }
                                 )
                             } else {
                                 String::new()
@@ -432,7 +436,8 @@ fn the_client_matches_the_host_s_entities() {
 /// load. Each client copy (1.5 units off here, as one settled otherwise) is
 /// set to the host's exact place when the client's game is ready; the host's
 /// own game is told nothing; and a claim by the host's player later doesn't
-/// take its prop back to that place.
+/// take its prop back to that place. HM-79: a prop held by constraints at
+/// load gets a tied first rest.
 #[test]
 fn props_nobody_moved_rest_where_the_host_s_are() {
     let (a, b, host, client) = start_pair(Conditions::none());
@@ -441,7 +446,9 @@ fn props_nobody_moved_rest_where_the_host_s_are() {
         .collect();
     assert_eq!(host.stats().first_rests, props.len());
     for id in &props {
-        let want = format!("hlamp_wown {id} host {} 10 0 0 0 0", id * 40);
+        // HM-79: a prop held by constraints at load has a tied first rest.
+        let tied = if *id == 2 { " tied" } else { "" };
+        let want = format!("hlamp_wown {id} host {} 10 0 0 0 0{tied}", id * 40);
         wait_until(&format!("prop {id} set at the host's place"), || {
             b.count(|c| c == want) == 1
         });

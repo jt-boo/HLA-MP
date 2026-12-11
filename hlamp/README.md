@@ -1011,7 +1011,11 @@ given places 0.2 units off (`hlamp_wown` with a host's rest for its nail,
 `hlamp_wpark` for the board, as a snapshot or the desync repair would):
 board, nails and `5822_relay_removed_board` must still be there 3 s later,
 none of them frozen, since a frozen nail let go can break the board's
-constraints. Then (HM-63) the random break-or-fall pick: the client's game
+constraints. Then (HM-79) its other nail is repaired to a place 40 units
+above where it hangs (`hlamp_wpark` with no `tied` and the host's prop not
+`LOOSE`, as when a client's copy was knocked off): board and nails must
+still be held by their constraints and the relay there 3 s later, since
+only the host's `LOOSE` breaks a copy loose. Then (HM-63) the random break-or-fall pick: the client's game
 must have no `5823_relay_break_or_fall` (the host's has), and three board
 groups are hurt with `hlamp_wdamage`: `5823` in the client's game by the
 world (as a puppet's shove: nothing may pick, it hangs in both), `5824` in
