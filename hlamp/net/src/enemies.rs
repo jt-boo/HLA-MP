@@ -17,7 +17,11 @@
 //! - **Damage a client deals** is a request with the amount its game saw
 //!   (`Action::Damage`); only the host's new health changes anything. The
 //!   client's copy is kept far above the host's health, so it never dies by
-//!   itself.
+//!   itself. HM-53: a shot at the client's puppet (which is solid, with the
+//!   copy bone merged onto it) is an `Action::Shot` instead: the part hit
+//!   (`group`), the point relative to it and the shot's direction, so the
+//!   host applies it at the same place of its own enemy, scaled by the
+//!   game's skill values for that part.
 //! - **The host's enemies and the other players:** the host's addon sends an
 //!   enemy after another player's avatar when that avatar is the nearest
 //!   player, and a hit on it goes to that player's game only
@@ -44,6 +48,72 @@ pub mod anim {
     pub const THREAT: u16 = 6;
     /// One past the last known code; a client shows anything else as idle.
     pub const COUNT: u16 = 7;
+}
+
+/// The part of an enemy a shot hit ([`crate::world::Shot::group`]),
+/// numbered as the game numbers its hitgroups (`HITGROUP_*` in
+/// `server.dll`). A client tells the head from the rest by where the shot
+/// met its puppet (HM-53); the host scales the damage per kind with the
+/// game's own skill values (`sk_zombie_dmg_head`, `sk_npc_head`, ...).
+pub mod group {
+    /// Anywhere (a kind without parts, such as a headcrab).
+    pub const GENERIC: u8 = 0;
+    /// The head.
+    pub const HEAD: u8 = 1;
+    /// The chest: the rest of the body.
+    pub const CHEST: u8 = 2;
+
+    /// The word the addon writes (`WHIT grp=`), and `hlamp_wdo ... shot`
+    /// takes.
+    pub fn name(g: u8) -> &'static str {
+        match g {
+            HEAD => "head",
+            CHEST => "chest",
+            _ => "generic",
+        }
+    }
+
+    /// The part for a word; `None` for anything else.
+    pub fn parse(s: &str) -> Option<u8> {
+        match s {
+            "head" => Some(HEAD),
+            "chest" => Some(CHEST),
+            "generic" => Some(GENERIC),
+            _ => None,
+        }
+    }
+}
+
+/// A shot's numbers as the addon writes them (`WHIT ... at=<x,y,z>
+/// dir=<x,y,z>`): `at` in units relative to the part hit, in the enemy's
+/// axes; `dir` a unit vector. Returns them as [`crate::world::Shot`] keeps
+/// them (quarter units, thousandths), or `None` if they don't read.
+pub fn shot_numbers(at: &str, dir: &str) -> Option<([i16; 3], [i16; 3])> {
+    fn three(s: &str, scale: f32, max: f32) -> Option<[i16; 3]> {
+        let v: Vec<f32> = s
+            .split(',')
+            .map(|p| p.trim().parse::<f32>().ok().filter(|x| x.is_finite()))
+            .collect::<Option<_>>()?;
+        if v.len() != 3 {
+            return None;
+        }
+        let q = |x: f32| (x.clamp(-max, max) * scale).round() as i16;
+        Some([q(v[0]), q(v[1]), q(v[2])])
+    }
+    let a = three(at, 4.0, 8000.0)?;
+    let d = three(dir, 1000.0, 1.0)?;
+    Some((a, d))
+}
+
+/// The text form of a shot's point and direction for `hlamp_wdo ... shot`:
+/// units and a unit vector again.
+pub fn shot_text(s: &crate::world::Shot) -> (String, String) {
+    let at = s.at.map(|v| v as f32 / 4.0);
+    let dir = s.dir.map(|v| v as f32 / 1000.0);
+    (
+        format!("{},{},{}", at[0], at[1], at[2]),
+        format!("{},{},{}", dir[0], dir[1], dir[2]),
+    )
 }
 
 /// Classes shared as enemies: the host's AI, a puppet in every other game.
@@ -210,5 +280,33 @@ mod tests {
         assert_eq!(shown_anim(anim::ATTACK), anim::ATTACK);
         assert_eq!(shown_anim(anim::COUNT), anim::IDLE);
         assert_eq!(shown_anim(u16::MAX), anim::IDLE);
+    }
+
+    /// HM-53: a shot's part and numbers read from the addon's text, kept
+    /// in quarter units and thousandths, and written back.
+    #[test]
+    fn shot_numbers_round_trip() {
+        assert_eq!(group::parse(group::name(group::HEAD)), Some(group::HEAD));
+        assert_eq!(group::parse(group::name(group::CHEST)), Some(group::CHEST));
+        assert_eq!(group::parse("generic"), Some(group::GENERIC));
+        assert_eq!(group::parse("leg"), None);
+        let (at, dir) = shot_numbers("-3.25,0.5,2", "0.6,-0.8,0").unwrap();
+        assert_eq!(at, [-13, 2, 8]);
+        assert_eq!(dir, [600, -800, 0]);
+        let s = crate::world::Shot {
+            dmg: 8,
+            group: group::HEAD,
+            at,
+            dir,
+        };
+        assert_eq!(
+            shot_text(&s),
+            ("-3.25,0.5,2".to_string(), "0.6,-0.8,0".to_string())
+        );
+        // Out of range is clamped; junk is refused.
+        assert_eq!(shot_numbers("99999,0,0", "2,0,0").unwrap(), ([32000, 0, 0], [1000, 0, 0]));
+        assert!(shot_numbers("1,2", "0,0,1").is_none());
+        assert!(shot_numbers("1,2,x", "0,0,1").is_none());
+        assert!(shot_numbers("1,2,3", "nan,0,1").is_none());
     }
 }

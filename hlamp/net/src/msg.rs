@@ -12,12 +12,12 @@
 use std::fmt;
 
 use crate::world::{
-    Action, Checkpoint, EntState, Hold, Listed, MatchReport, Moving, QTransform, Spawn,
+    Action, Checkpoint, EntState, Hold, Listed, MatchReport, Moving, QTransform, Shot, Spawn,
 };
 
 /// Session protocol version. A host refuses a hello carrying any other one.
 /// Bump it whenever the encoding of any message changes.
-pub const PROTOCOL: u16 = 10;
+pub const PROTOCOL: u16 = 11;
 
 /// Slots 0..MAX_PLAYERS. Slot 0 is always the host's own player.
 pub const MAX_PLAYERS: usize = 16;
@@ -648,6 +648,14 @@ impl Message {
                         w.u8(2);
                         w.i32(*n);
                     }
+                    Action::Shot(s) => {
+                        w.u8(7);
+                        w.i32(s.dmg);
+                        w.u8(s.group);
+                        for v in s.at.iter().chain(s.dir.iter()) {
+                            w.u16(*v as u16);
+                        }
+                    }
                     Action::Progress(v) => {
                         w.u8(6);
                         w.u32(*v);
@@ -870,6 +878,20 @@ impl Message {
                     3 => Action::Claim(r.u16()?),
                     4 => Action::Rest(r.u16()?, r.qt()?),
                     6 => Action::Progress(r.u32()?),
+                    7 => {
+                        let dmg = r.i32()?;
+                        let group = r.u8()?;
+                        let mut v = [0i16; 6];
+                        for x in v.iter_mut() {
+                            *x = r.u16()? as i16;
+                        }
+                        Action::Shot(Shot {
+                            dmg,
+                            group,
+                            at: [v[0], v[1], v[2]],
+                            dir: [v[3], v[4], v[5]],
+                        })
+                    }
                     5 => {
                         let e = r.u16()?;
                         let h = match r.u8()? {
@@ -1149,6 +1171,17 @@ mod tests {
                 id: 5,
                 ver: u32::MAX,
                 action: Action::Damage(25),
+            },
+            Message::Request {
+                gen: 2,
+                id: 5,
+                ver: 4,
+                action: Action::Shot(Shot {
+                    dmg: 8,
+                    group: 1,
+                    at: [-12, 3, -400],
+                    dir: [998, -40, -50],
+                }),
             },
             Message::Request {
                 gen: 3,

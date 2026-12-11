@@ -1,0 +1,35 @@
+# HM-53: a puppet spawned with a model whose health works (headcrab), then
+# given the zombie model: does its health go down, does it animate and take
+# traces on the zombie's hitboxes?
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd notarget
+cmd setpos 450 650 336
+cmd hle_spawnabs pm prop_dynamic 750 400 336 180 model models/creatures/headcrab_classic/headcrab_classic.vmdl solid 2 health 100000
+cmd hle_spawnabs pz prop_dynamic 750 400 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0 DefaultAnim zombie_classic_stumble_n_loop_01
+wait 0.5
+cmd hle_try pm SetModel models/creatures/zombie_classic/zombie_classic.vmdl
+cmd ent_fire pm SetDefaultAnimation zombie_classic_stumble_n_loop_01
+cmd ent_fire pm SetAnimation zombie_classic_stumble_n_loop_01
+cmd ent_fire pz SetAnimation zombie_classic_stumble_n_loop_01
+wait 1
+cmd hle_outputs pm
+cmd hle_info pm
+cmd hle_cmp pm pz eyes chest
+cmd hle_rayat pm eyes -3 -60 0 1174421507
+cmd hle_rayat pm eyes 12 -60 0 1174421507
+cmd hle_damage pm 7 2
+wait 0.3
+cmd hle_hp pm
+cmd hle_damage pm 7 2
+cmd hle_damage pm 7 2
+wait 0.3
+cmd hle_hp pm
+cmd hle_cmp pm pz eyes chest
+cmd hle_rayat pm eyes -3 -60 0 1174421507
+wait 0.5
+cmd hle_cmp pm pz eyes chest
+cmd hle_info pm
+wait 1

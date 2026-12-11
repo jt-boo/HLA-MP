@@ -1,0 +1,60 @@
+# HM-53: making a bone merged copy solid again (EnableCollision), posing a
+# sleeping copy with a sequence, and whether a solid puppet's own hitboxes
+# take traces where it is drawn.
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd notarget
+cmd setpos 450 650 336
+cmd hle_spawnabs zb npc_zombie 750 400 336 180 sleepstate 3 rendermode 10
+cmd hle_spawnabs pb prop_dynamic 750 400 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0 DefaultAnim zombie_classic_stumble_n_loop_01
+cmd hle_spawnabs zs npc_zombie 750 460 336 180 sleepstate 3 rendermode 10
+wait 2
+cmd hle_follow zb pb 1
+wait 0.5
+cmd ent_fire zb EnableCollision
+wait 0.5
+cmd hle_pt zb eyes
+cmd hle_pt pb eyes
+cmd hle_rayat pb eyes -3 -60 0 1174421507
+cmd hle_rayat pb center 0 -60 0 1174421507
+cmd ent_fire zb SetSolid
+cmd ent_fire zb EnableCollisions
+wait 0.5
+cmd hle_rayat pb eyes -3 -60 0 1174421507
+cmd hle_rayat pb center 0 -60 0 1174421507
+# A sleeping copy given a sequence.
+cmd hle_pt zs eyes
+cmd hle_try zs ResetSequence zombie_classic_stumble_n_loop_01
+cmd hle_try zs SetSequence zombie_classic_stumble_n_loop_01
+wait 0.5
+cmd hle_pt zs eyes
+cmd hle_info zs
+# Solid puppets: their own hitboxes?
+cmd ent_remove zb
+cmd ent_remove pb
+cmd ent_remove zs
+cmd hle_spawnabs p6 prop_dynamic 750 400 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 6 DefaultAnim zombie_classic_stumble_n_loop_01 health 1000
+cmd hle_spawnabs p2 prop_dynamic 750 460 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 2 DefaultAnim zombie_classic_stumble_n_loop_01 health 1000
+wait 1
+cmd hle_pt p6 eyes
+cmd hle_rayat p6 eyes -3 -60 0 1174421507
+cmd hle_rayat p6 eyes 6 -60 0 1174421507
+cmd hle_rayat p6 center 0 -60 0 1174421507
+cmd hle_rayat p6 eyes -3 -60 0 33570827
+cmd hle_pt p2 eyes
+cmd hle_rayat p2 eyes -3 -60 0 1174421507
+cmd hle_rayat p2 eyes 6 -60 0 1174421507
+cmd hle_rayat p2 center 0 -60 0 1174421507
+wait 0.4
+cmd hle_pt p6 eyes
+cmd hle_rayat p6 eyes -3 -60 0 1174421507
+cmd hle_rayat p6 eyes 10 -60 0 1174421507
+cmd hle_pt p2 eyes
+cmd hle_rayat p2 eyes -3 -60 0 1174421507
+wait 0.4
+cmd hle_pt p6 eyes
+cmd hle_rayat p6 eyes -3 -60 0 1174421507
+cmd hle_rayat p6 eyes 10 -60 0 1174421507
+wait 1

@@ -56,7 +56,8 @@ use hlamp_net::enemies;
 use hlamp_net::matching::{match_entities, Local};
 use hlamp_net::props::{self, frame, Budget, Clock, Playback, DELAY_MS, PER_BEAT};
 use hlamp_net::world::{
-    flags, quantise_pos, EntState, Hold, Listed, MatchReport, Moving, QTransform, Spawn, NO_OWNER,
+    flags, quantise_pos, EntState, Hold, Listed, MatchReport, Moving, QTransform, Shot, Spawn,
+    NO_OWNER,
 };
 use hlamp_net::{Action, Client, Host, Pose, Transform, Transport, World};
 
@@ -111,8 +112,11 @@ pub struct WorldStats {
     /// (client) (HM-32).
     pub npc_sent: u64,
     pub npc_written: u64,
-    /// Client: hits on our copies of enemies that became damage requests.
+    /// Client: hits on our puppets of enemies that became damage requests.
     pub hits: u64,
+    /// Client: of those, our player's shots with the part they hit
+    /// (HM-53).
+    pub shots: u64,
     /// Host: hits by our enemies on other players, sent to their games;
     /// client: hits on our player from the host's enemies, applied.
     pub hurts: u64,
@@ -208,6 +212,9 @@ pub fn action_fits(class: &str, action: &Action) -> Result<(), String> {
         Action::Damage(_) if !prefixed(class, DAMAGEABLE) => {
             Err(format!("a {class} is never hurt by a player"))
         }
+        Action::Shot(_) if !hlamp_net::enemies::is_enemy(class) => {
+            Err(format!("a {class} is not an enemy a shot is placed on"))
+        }
         Action::Event(_) if class.starts_with("logic_") || class.starts_with("math_") => Err(
             format!("a {class} runs only in the host's game, as a result of what the player did"),
         ),
@@ -227,7 +234,7 @@ pub fn reach(action: &Action) -> f32 {
         Action::Event(out) if out == "OnPowerOn" || out == "OnPowerOff" => REACH_PATH,
         Action::Event(_) | Action::Progress(_) => REACH_USE,
         Action::Remove => REACH_THROW,
-        Action::Damage(_) => REACH_SHOT,
+        Action::Damage(_) | Action::Shot(_) => REACH_SHOT,
         // A claim can be a glove pull from across a room; rests and holds
         // come from the owner, wherever it is (HM-31).
         Action::Claim(_) => REACH_THROW,
@@ -261,6 +268,13 @@ pub fn check_request(
         Action::Damage(_) if state.health.is_some_and(|h| h <= 0) => {
             return Err(format!("the {class} is already dead"));
         }
+        Action::Shot(s) if s.dmg <= 0 => return Err(format!("no damage ({})", s.dmg)),
+        Action::Shot(_) if state.health.is_some_and(|h| h <= 0) => {
+            return Err(format!("the {class} is already dead"));
+        }
+        Action::Shot(s) if s.group > hlamp_net::enemies::group::CHEST => {
+            return Err(format!("no part {} on a {class}", s.group));
+        }
         Action::Event(out) => {
             // One-shot FIRED is left out: whether a repeat counts is the
             // entity's own business (a trigger_multiple fires again).
@@ -283,9 +297,26 @@ pub fn check_request(
                 "the player is {d:.0} units from the {class} (reach {r:.0})"
             ));
         }
+        // HM-53: a shot goes from the player towards the enemy. Up close the
+        // gun can be beside or past the head, so only a shot from further
+        // than SHOT_NEAR must point the enemy's way (within 90 degrees).
+        if let Action::Shot(s) = action {
+            let to = [p[0] - at[0], p[1] - at[1], p[2] - at[2]];
+            let along = (to[0] * s.dir[0] as f32 + to[1] * s.dir[1] as f32 + to[2] * s.dir[2] as f32)
+                / 1000.0;
+            if d > SHOT_NEAR && along <= 0.0 {
+                return Err(format!(
+                    "the shot went away from the {class} ({d:.0} units from the player)"
+                ));
+            }
+        }
     }
     Ok(())
 }
+
+/// Nearer than this, a shot's direction isn't checked against where the
+/// player's head is (HM-53): the gun is in a hand.
+pub const SHOT_NEAR: f32 = 64.0;
 
 /// Whether a request was made against a state the host has since changed
 /// (HM-30), for presses and door pushes: the asking client had version
@@ -921,20 +952,27 @@ impl WorldLink {
         sent
     }
 
-    /// Client: our copy of an enemy was hurt (its health was put back in
-    /// our game at once). A hit our own player made is a damage request;
-    /// anything else (a hit by the map, a barrel no player threw) is local
-    /// drift and goes nowhere.
+    /// Client: our puppet of an enemy was hit. A hit our own player made is
+    /// a request: a shot (HM-53: the part, the point and the direction it
+    /// went) or plain damage; anything else (a hit by the map, a barrel no
+    /// player threw) is local drift and goes nowhere.
     pub fn client_hit<T: Transport>(
         &mut self,
         id: u32,
         dmg: i32,
         by: Cause,
+        shot: Option<Shot>,
         c: &mut Client<T>,
     ) -> ClientOutcome {
         self.stats.reports += 1;
         let class = c.world().class_of(id).unwrap_or("?").to_string();
-        let action = Action::Damage(dmg);
+        let action = match shot {
+            Some(s) => {
+                self.stats.shots += 1;
+                Action::Shot(s)
+            }
+            None => Action::Damage(dmg),
+        };
         let why = match by {
             Cause::Player if dmg > 0 => match action_fits(&class, &action) {
                 Ok(()) => {
@@ -2374,3 +2412,49 @@ mod tests {
         assert_eq!(states[&3].count, 1000);
     }
 }
+
+    /// HM-53: a shot is checked like damage, and also: only on an enemy, a
+    /// known part, and (from further than SHOT_NEAR) going its way.
+    #[test]
+    fn the_host_checks_shots() {
+        let mut w = host_world();
+        // The zombie (id 4) stands at x=300; the player's head at z=64.
+        let from = |x: f32| Some([x, 0.0, 64.0]);
+        let shot = |group: u8, dir: [i16; 3]| {
+            Action::Shot(Shot {
+                dmg: 8,
+                group,
+                at: [0, 0, 0],
+                dir,
+            })
+        };
+        let head = enemies::group::HEAD;
+        assert_eq!(check_request(&w, 4, &shot(head, [1000, 0, 0]), from(0.0)), Ok(()));
+        assert_eq!(check_request(&w, 4, &shot(head, [-1000, 0, 0]), from(600.0)), Ok(()));
+        // Going away from it, from across the room.
+        let e = check_request(&w, 4, &shot(head, [-1000, 0, 0]), from(0.0)).unwrap_err();
+        assert!(e.contains("went away"), "{e}");
+        // Up close the gun can be past the head: not checked.
+        assert_eq!(check_request(&w, 4, &shot(head, [-1000, 0, 0]), from(300.0)), Ok(()));
+        // An unknown part, no damage, too far, not an enemy.
+        assert!(check_request(&w, 4, &shot(9, [1000, 0, 0]), from(0.0)).is_err());
+        let none = Action::Shot(Shot {
+            dmg: 0,
+            group: head,
+            at: [0; 3],
+            dir: [1000, 0, 0],
+        });
+        assert!(check_request(&w, 4, &none, from(0.0)).is_err());
+        assert!(check_request(&w, 4, &shot(head, [1000, 0, 0]), from(-5000.0)).is_err());
+        let e = check_request(&w, 2, &shot(head, [1000, 0, 0]), from(0.0)).unwrap_err();
+        assert!(e.contains("not an enemy"), "{e}");
+        // Dead already.
+        w.set(
+            4,
+            EntState {
+                health: Some(0),
+                ..EntState::default()
+            },
+        );
+        assert!(check_request(&w, 4, &shot(head, [1000, 0, 0]), from(0.0)).is_err());
+    }

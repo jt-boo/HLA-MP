@@ -1,0 +1,73 @@
+# HM-53: a copy posed like its puppet (two ways of bone merging), and real
+# bullets from a func_tank: hit locations and damage on a zombie's head and
+# body.
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd notarget
+cmd showhitlocation 1
+cmd zombie_showhitlocation 1
+cmd setpos 450 650 336
+cmd hle_spawnabs z1 npc_zombie 650 450 336 180
+cmd hle_spawnabs za npc_zombie 750 400 336 180 sleepstate 3 rendermode 10
+cmd hle_spawnabs pa prop_dynamic 750 400 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0 DefaultAnim zombie_classic_stumble_n_loop_01
+cmd hle_spawnabs zb npc_zombie 750 520 336 180 sleepstate 3 rendermode 10
+cmd hle_spawnabs pb prop_dynamic 750 520 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0 DefaultAnim zombie_classic_stumble_n_loop_01
+wait 2
+cmd hle_info za
+cmd hle_info zb
+# Unmerged: the frozen copy against the walking puppet.
+cmd hle_pt za eyes
+cmd hle_pt pa eyes
+cmd hle_rayat pa eyes -3 -100 0 1174421507
+cmd hle_rayat za eyes -3 -100 0 1174421507
+# a: parent and the bone merge effect (1); b: FollowEntity with bone merge.
+cmd hle_merge za pa 1
+cmd hle_follow zb pb 1
+wait 1
+cmd hle_info za
+cmd hle_info zb
+cmd hle_pt za eyes
+cmd hle_pt pa eyes
+cmd hle_rayat pa eyes -3 -100 0 1174421507
+cmd hle_rayat pa center 0 -100 0 1174421507
+cmd hle_pt zb eyes
+cmd hle_pt pb eyes
+cmd hle_rayat pb eyes -3 -100 0 1174421507
+cmd hle_rayat pb center 0 -100 0 1174421507
+wait 0.4
+cmd hle_pt za eyes
+cmd hle_pt pa eyes
+cmd hle_rayat pa eyes -3 -100 0 1174421507
+cmd hle_pt zb eyes
+cmd hle_pt pb eyes
+cmd hle_rayat pb eyes -3 -100 0 1174421507
+wait 0.4
+cmd hle_pt za eyes
+cmd hle_pt pa eyes
+cmd hle_rayat pa eyes -3 -100 0 1174421507
+cmd hle_rayat pb eyes -3 -100 0 1174421507
+# Real bullets: a func_tank beside the real zombie.
+cmd hle_spawnabs tank func_tank 560 450 372 0 model models/weapons/vr_alyxgun/vr_alyxgun.vmdl spawnflags 98305 bullet 1 bullet_damage 5 firerate 4 yawrate 1000 pitchrate 1000 yawrange 180 pitchrange 90 barrel 0 persistence 0
+wait 1
+cmd hle_info tank
+cmd hle_hp z1
+cmd hle_target tank z1 eyes -3
+cmd ent_fire tank Activate
+wait 1
+cmd hle_hp z1
+wait 1
+cmd hle_hp z1
+cmd ent_fire tank Deactivate
+cmd hle_spawnabs z2 npc_zombie 650 450 336 180
+wait 1
+cmd hle_hp z2
+cmd hle_target tank z2 center 0
+cmd ent_fire tank Activate
+wait 1
+cmd hle_hp z2
+wait 1
+cmd hle_hp z2
+cmd ent_fire tank Deactivate
+wait 1

@@ -238,6 +238,9 @@ pub enum Action {
     Event(String),
     /// A player hurt it by this much.
     Damage(i32),
+    /// A player's shot hit this enemy (HM-53): where, and with what. The
+    /// host scales it for the part hit and applies it to its own enemy.
+    Shot(Shot),
     /// The player picked up, pulled or pushed a physics prop (HM-31): its
     /// game simulates it from now on, if the host grants it. Names the
     /// epoch the client had; the first claim for an epoch wins.
@@ -252,6 +255,23 @@ pub enum Action {
     /// whole turn (HM-33): the host's game turns its own, and the result is
     /// the entity's `count`.
     Progress(u32),
+}
+
+/// Where a player's shot hit an enemy, as the shooter's game saw it on
+/// the puppet it draws (HM-53, [`crate::enemies::group`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shot {
+    /// The weapon's damage, before any weak-point scaling.
+    pub dmg: i32,
+    /// The part hit, numbered as the game numbers its hitgroups
+    /// ([`crate::enemies::group`]).
+    pub group: u8,
+    /// The hit point relative to that part, in the enemy's own axes
+    /// (forward, left, up), in quarter units.
+    pub at: [i16; 3],
+    /// Which way the shot went, in world axes: a unit vector in
+    /// thousandths.
+    pub dir: [i16; 3],
 }
 
 /// A client's summary of matching its entities to the host's list, so a

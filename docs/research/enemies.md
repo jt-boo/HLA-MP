@@ -21,7 +21,7 @@ the player's shots hit. Two things are left open for HM-32 and the gate:
 getting the host's enemies to go after the other players (nothing tried
 here made a zombie attack a stand-in target), and how the puppet looks in VR.
 
-Every claim names the run that showed it (`s1` to `s28`). Each run is a
+Every claim names the run that showed it (`s1` to `s40`). Each run is a
 script of console steps in `docs/research/enemies-runs/`, run on 2026-12-10
 by the `entdump` tool (`hlamp/README.md`) in a game started without VR the
 quiet way (`hlamp_check::game`), with cheats on, using the research probe
@@ -200,6 +200,10 @@ the host applies it and reports the new health to everyone; each client sets
 its copy's health back to the host's (`SetHealth`), so a copy never dies by
 itself.
 
+HM-53 changed the thing that is hit: the stopped copy doesn't move, so a
+shot at where the player sees the enemy (the puppet) missed it. The puppet
+is now solid and takes the shots; see "Shots (HM-53)".
+
 ## Death and ragdolls
 
 - An awake NPC that dies becomes a `prop_ragdoll` **with the NPC's name**
@@ -321,11 +325,9 @@ tester judges whether that is acceptable.
 
 ## What wasn't tried
 
-- Bullets and grenades against enemies (no gun or hands without VR); only
-  `TakeDamage` and a thrown drum.
-- Making the stopped copy invisible while keeping it hittable
-  (`rendermode 10` and `SetRenderAlpha` exist; whether shots still hit it
-  can't be seen without VR).
+- Grenades against enemies (no hands without VR). Bullets: no gun fires
+  without VR either (s29, s31); HM-53's shots are a traced ray plus
+  `TakeDamage` with the bullet's damage type, see "Shots (HM-53)".
 - Reading animgraph parameters on a live Combine soldier, and a soldier
   that walks or shoots as a source for copying.
 - Two separate games joined by the app: the copying here was inside one
@@ -518,3 +520,104 @@ can't: a zombie the map stands in a busy pose (facing a pillar) shows its
 back in the host's game and its front in the client's, because the pose
 turns the body away from the way the entity faces and the puppet's idle
 doesn't.
+
+## Shots (HM-53)
+
+HM-53 asked that a client's shot land where that player sees the enemy,
+that head shots count as in single player, and that the shooter sees the
+hit at once. Runs `s29` to `s40`, then the two-game check
+(`hlamp-bot pair --world --map a2_pistol --enemies`).
+
+### What the game allows
+
+- **No gun fires without VR.** `give hlvr_weapon_energygun` with
+  `+attack` did nothing (s29); a `func_tank`, a floor turret and a Combine
+  soldier with an AR2 dealt no damage to a target (s30, s31). So the check
+  stands in for a bullet: a ray traced as a bullet is (`MASK_SHOT`,
+  1174421507) and `TakeDamage` with `DMG_BULLET` on what it meets.
+- **The stopped copy can't be the target any more.** A sleeping copy given
+  a sequence holds its first frame (s33), and its attachments are 3 to 31
+  units from the puppet's, so rays at the puppet's head hit the copy up to
+  20 units off or missed it (s33). Bone merging the copy onto the puppet
+  (`FollowEntity(copy, puppet, true)`) poses it like the puppet (s29), but a
+  merged copy takes no traces, whatever its solid settings (s31, s32).
+- **A solid puppet is hit on its animated hitboxes.** A `prop_dynamic`
+  with `solid 2` is met by `MASK_SHOT` rays within about 1 unit of its eyes
+  attachment, and rays above its head miss (s32). It fires `OnTakeDamage`
+  for every `TakeDamage`, even two in the same moment, after the command
+  returns (s34). The outputs carry no amount (s35), and a zombie-model
+  puppet's health never drops (s34, s36; changing a headcrab-model prop's
+  model to the zombie made health work but stopped its animation, s37,
+  s38), so the client finds the point and part itself (below).
+- **Parts.** The zombie has `eyes` and `chest` attachments, only 8 to 10
+  units apart (the chest sits at the neck, s40); the headcrab has neither
+  (s34). The pistol model has a `muzzle` attachment (s34).
+- **The game's numbers** (`Convars:GetFloat`, s29, s39): `skill` 2,
+  `sk_zombie_health` 45, `sk_headcrab_health` 20, `sk_zombie_dmg_head` 1.75,
+  `sk_npc_head` and `sk_npc_chest` 1, `sk_dmg_inflict_scale1/2/3`
+  1.5/1/0.75, `vr_energygun_dmg` 8, `vr_rapidfire_dmg` 4,
+  `sk_plr_dmg_buckshot` 8 (7 pellets). So in one game a zombie takes 14 a
+  head shot (4 to kill) and 8 a body shot (6), a headcrab 8 (3).
+- **Thrown objects.** A drum thrown at a solid zombie puppet fired no
+  `OnTakeDamage`, and one thrown at a sleeping copy did no damage (s39):
+  thrown objects didn't hurt enemies on clients before HM-53 either.
+
+### As built
+
+- The client's puppet is solid with its health padded; the copy is bone
+  merged onto it. The puppet's `OnTakeDamage` places the hit: a check shot
+  uses the point its ray met; in VR the shot is traced again from the held
+  gun's `muzzle` (the nearest `hlvr_weapon_*` within 128 units of the eyes,
+  damage from the weapon's convar). Within 12 units of the eyes attachment
+  (and nearer it than the chest) it is the head, otherwise the body; a kind
+  without attachments (headcrab) is generic.
+- The puppet flinches at once in the shooter's game; health and death still
+  come from the host.
+- The request (`Action::Shot`, protocol 11) carries the damage, the part,
+  the point relative to that part in the enemy's axes, and the direction.
+  The host refuses it for a dead enemy, an unknown part, no damage, or a
+  shooter farther than 64 units facing away, then scales the damage with its
+  own skill values (head: `sk_zombie_dmg_head`, or `sk_npc_head`; body:
+  `sk_npc_chest`; times `sk_dmg_inflict_scale<skill>`) and applies it with
+  `DMG_BULLET` at the same point of its own enemy, pushed a little along the
+  shot (a big push knocked a headcrab over, and it then dropped damage).
+  When its game drops the damage it sets the health; a dropped killing blow
+  is dealt again at its next looks (then from its player, then with the
+  `SetHealth` input). It sends the new health at once.
+- A client shows the death when the host's health reaches 0, without
+  waiting for the host's game to remove its enemy: that takes about 0.75 s
+  there (headcrab: 744 of 778 ms in one run).
+
+### Results
+
+Every run passed. Times are the client's game's own, from its last shot to
+the ragdoll in its game.
+
+| | plain | `--net bad --bots 2` |
+|---|---|---|
+| head shot at a walking zombie | head in both games, 14 taken (45 to 31) | same |
+| puppet flinching after the shot | at the bot's next look, 15 ms | 15 ms |
+| zombie killed by head shots | 4 (17, 3, 0), as in one game | 4 |
+| second zombie killed by body shots | 6 (37 ... 5, 0), as in one game | 6 |
+| headcrab | 3 (12, 4, 0), as in one game | 3 |
+| shots and requests | 12 shots, 12 requests, each applied once | same |
+| death shown after the killing shot | 44 to 56 ms | 200 to 267 ms |
+
+Before the client showed death from the health, the death showed 0.8 to
+1.2 s after the killing shot even on a perfect network. Under `--net bad`
+(80 ms each way, give or take 30) the request and the answer alone take
+about 160 ms, so the 150 ms aim can't be met for the death while the host
+decides it; the flinch is what shows at once.
+
+The check's own aim needed care: a body shot from eye height at a zombie
+close by meets its head first (as a player's would), so the check shoots
+the stomach level from at least 48 units out, waits out the last flinch and
+any swing, and shoots a headcrab from the eyes (level shots at the player's
+feet met the floor). Its shots hurt only the enemy aimed at.
+
+### Not checked yet
+
+- Real VR shots: the muzzle ray and each weapon's damage (pistol, shotgun
+  pellets, rapid fire) can only be checked with a headset (the gate).
+- Thrown objects and grenades against enemies on clients (s39).
+

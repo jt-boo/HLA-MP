@@ -1,0 +1,102 @@
+# HM-53: what a shot hits. Real bullets without VR, hitgroup multipliers,
+# a sleeping copy's frozen pose against a puppet's, and a copy bone merged
+# onto its puppet.
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd notarget
+cmd showhitlocation 1
+cmd sk_npc_head
+cmd sk_npc_chest
+cmd sk_npc_stomach
+cmd sk_npc_arm
+cmd sk_npc_leg
+cmd sk_zombie_dmg_head
+cmd sk_zombie_headshot_kills_crab
+cmd sk_zombie_health
+cmd sk_headcrab_health
+cmd sk_plr_dmg_pistol
+cmd sk_plr_dmg_buckshot
+cmd sk_plr_dmg_alyxgun
+# A real zombie, a sleeping hidden copy and a walking puppet, apart.
+cmd hle_spawnabs z1 npc_zombie 750 450 336 180
+cmd hle_spawnabs zc npc_zombie 750 250 336 180 sleepstate 3 rendermode 10
+cmd hle_spawnabs pd prop_dynamic 750 250 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0 DefaultAnim zombie_classic_stumble_n_loop_01
+wait 2
+cmd hle_info z1
+cmd hle_info zc
+cmd hle_methods zc
+cmd hle_att zc eyes head mouth forward chest anim_attachment_head
+cmd hle_pt zc eyes
+cmd hle_pt pd eyes
+cmd hle_pt z1 eyes
+# Traces at the puppet's eyes: does the frozen copy take them?
+cmd hle_rayat pd eyes 0 -100 0 1174421507
+cmd hle_rayat pd eyes -6 -100 0 1174421507
+cmd hle_rayat zc eyes 0 -100 0 1174421507
+cmd hle_rayat zc eyes 0 -100 0 33570827
+cmd hle_rayat zc center 0 -100 0 1174421507
+cmd hle_rayat pd center 0 -100 0 1174421507
+wait 1
+cmd hle_pt pd eyes
+cmd hle_rayat pd eyes 0 -100 0 1174421507
+# The copy bone merged onto the puppet.
+cmd hle_follow zc pd 1
+wait 1
+cmd hle_pt zc eyes
+cmd hle_pt pd eyes
+cmd hle_rayat pd eyes 0 -100 0 1174421507
+cmd hle_rayat pd eyes -6 -100 0 1174421507
+cmd hle_rayat pd center 0 -100 0 1174421507
+wait 0.5
+cmd hle_pt zc eyes
+cmd hle_pt pd eyes
+cmd hle_rayat pd eyes 0 -100 0 1174421507
+wait 0.5
+cmd hle_pt zc eyes
+cmd hle_pt pd eyes
+cmd hle_rayat pd eyes 0 -100 0 1174421507
+cmd hle_info zc
+# The game's own trace from our view, with hitgroups: at the copy's head.
+cmd setpos 600 250 336
+wait 1
+cmd hle_aim pd eyes -3
+wait 0.5
+cmd rangefinder
+cmd cast_ray
+wait 0.5
+cmd hle_aim pd center 0
+wait 0.5
+cmd rangefinder
+# At the real zombie's head and body.
+cmd setpos 600 450 336
+wait 1
+cmd hle_aim z1 eyes -3
+wait 0.5
+cmd rangefinder
+cmd hle_aim z1 center 0
+wait 0.5
+cmd rangefinder
+# A real gun without VR?
+cmd give hlvr_weapon_energygun
+wait 1
+cmd hlvr_addresources 50 50 50 0
+cmd hle_aim z1 eyes -3
+wait 0.5
+cmd +attack
+wait 0.3
+cmd -attack
+wait 1
+cmd hle_hp z1
+cmd +attack2
+wait 0.3
+cmd -attack2
+wait 1
+cmd hle_hp z1
+cmd hle_spawnabs gun hlvr_weapon_energygun 650 450 380 0
+wait 1
+cmd hle_methods gun
+cmd hle_info gun
+cmd ent_text gun
+wait 2

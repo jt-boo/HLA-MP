@@ -1,0 +1,54 @@
+# HM-53: where traces at a zombie puppet's head, neck, chest and belly meet
+# it, measured from its eyes and chest attachments (idle, walking,
+# attacking; level and from above).
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd notarget
+cmd setpos 450 650 336
+cmd hle_spawnabs pd prop_dynamic 750 400 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 2 DefaultAnim zombie_classic_stand_idle_aware_01
+wait 1
+cmd ent_fire pd SetAnimation zombie_classic_stand_idle_aware_01
+wait 0.5
+cmd hle_part pd eyes -3 -60 0 0
+cmd hle_part pd eyes -3 -60 0 30
+cmd hle_part pd eyes -8 -60 0 0
+cmd hle_part pd eyes -8 -60 0 30
+cmd hle_part pd chest 4 -60 0 0
+cmd hle_part pd chest 4 -60 0 30
+cmd hle_part pd chest 0 -60 0 0
+cmd hle_part pd chest 0 -60 0 30
+cmd hle_part pd chest -8 -60 0 0
+cmd hle_part pd chest -8 -60 0 30
+cmd hle_part pd chest -16 -60 0 0
+cmd hle_part pd chest -16 -60 0 30
+cmd ent_fire pd SetAnimation zombie_classic_stumble_n_loop_01
+wait 0.5
+cmd hle_part pd eyes -3 -60 0 0
+cmd hle_part pd eyes -3 -60 0 30
+cmd hle_part pd eyes -8 -60 0 0
+cmd hle_part pd eyes -8 -60 0 30
+cmd hle_part pd chest 4 -60 0 0
+cmd hle_part pd chest 4 -60 0 30
+cmd hle_part pd chest 0 -60 0 0
+cmd hle_part pd chest 0 -60 0 30
+cmd hle_part pd chest -8 -60 0 0
+cmd hle_part pd chest -8 -60 0 30
+cmd hle_part pd chest -16 -60 0 0
+cmd hle_part pd chest -16 -60 0 30
+cmd ent_fire pd SetAnimation zombie_classic_attack_a_01
+wait 0.5
+cmd hle_part pd eyes -3 -60 0 0
+cmd hle_part pd eyes -3 -60 0 30
+cmd hle_part pd eyes -8 -60 0 0
+cmd hle_part pd eyes -8 -60 0 30
+cmd hle_part pd chest 4 -60 0 0
+cmd hle_part pd chest 4 -60 0 30
+cmd hle_part pd chest 0 -60 0 0
+cmd hle_part pd chest 0 -60 0 30
+cmd hle_part pd chest -8 -60 0 0
+cmd hle_part pd chest -8 -60 0 30
+cmd hle_part pd chest -16 -60 0 0
+cmd hle_part pd chest -16 -60 0 30
+wait 1

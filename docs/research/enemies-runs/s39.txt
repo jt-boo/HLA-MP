@@ -1,0 +1,25 @@
+# HM-53: a thrown physics prop against a solid zombie puppet (its outputs
+# and health), and against a sleeping copy (as HM-32 has it); weapon damage
+# values as a script reads them.
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd notarget
+cmd setpos 450 650 336
+cmd hle_cvar skill vr_energygun_dmg vr_energygun_burstdmg vr_rapidfire_dmg vr_energygun_handcannon_dmg vr_energygun_handcannon_pellet_count sk_plr_dmg_buckshot sk_plr_num_shotgun_pellets sk_dmg_inflict_scale1 sk_dmg_inflict_scale2 sk_dmg_inflict_scale3 sk_dmg_take_scale1 sk_dmg_take_scale2 sk_dmg_take_scale3
+cmd hle_spawnabs pd prop_dynamic 750 400 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 2 DefaultAnim zombie_classic_stand_idle_aware_01
+cmd hle_spawnabs zc npc_zombie 450 450 336 0 sleepstate 3
+wait 1
+cmd hle_outputs pd
+cmd hle_outputs zc
+cmd hle_spawnabs drum prop_physics 650 400 380 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs drum2 prop_physics 550 450 380 0 model models/props/traffic_drum/traffic_drum.vmdl
+wait 0.5
+cmd hle_throw drum pd 3000
+cmd hle_throw drum2 zc 3000
+wait 1.5
+cmd hle_hp pd
+cmd hle_hp zc
+cmd hle_info drum
+wait 1

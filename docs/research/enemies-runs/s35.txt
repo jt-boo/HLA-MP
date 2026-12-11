@@ -1,0 +1,26 @@
+# HM-53: what a prop_dynamic's damage outputs carry, and whether its health
+# goes down (zombie and headcrab models, health set at spawn or later).
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd notarget
+cmd setpos 450 650 336
+cmd hle_spawnabs pd prop_dynamic 750 400 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 2 DefaultAnim zombie_classic_stumble_n_loop_01 health 500
+cmd hle_spawnabs hp prop_dynamic 750 460 336 180 model models/creatures/headcrab_classic/headcrab_classic.vmdl solid 2 DefaultAnim headcrab_classic_walk health 500
+wait 1
+cmd hle_outputs pd
+cmd hle_outputs hp
+cmd hle_info pd
+cmd hle_info hp
+cmd hle_damage pd 7 2
+cmd hle_damage hp 7 2
+wait 0.3
+cmd hle_hp pd
+cmd hle_hp hp
+cmd hle_try pd SetMaxHealth 500
+cmd hle_try pd SetHealth 500
+cmd hle_damage pd 9 2
+wait 0.3
+cmd hle_hp pd
+wait 1

@@ -707,7 +707,8 @@ Measured results are in `docs/research/puzzles-and-physics.md` ("As built
 (HM-31)").
 
 **`--enemies`** (HM-32; `--map a2_pistol`) adds checks of enemies, with
-the addon's check commands standing in for a gun (`hlamp_whit`) and for a
+the addon's check commands standing in for a gun (`hlamp_whit`; HM-53:
+`hlamp_wshoot`, a ray traced as a bullet is) and for a
 zombie the map would spawn (`hlamp_wnpcspawn`), and asking each game what
 it has (`hlamp_wnpcinfo`, `hlamp_whealth`):
 
@@ -726,10 +727,18 @@ it has (`hlamp_wnpcinfo`, `hlamp_whealth`):
    (24 at worst) of the host's path, playing the host's animation in at
    least 80% of the samples; the zombie must hit the avatar and the client
    player must lose health.
-4. Five hits by the client's player, a quarter second apart, four of which
-   leave the zombie alive: five requests, the client's copy still alive,
-   the host's zombie dead once, a ragdoll in both games and no puppet left;
-   the client's ragdoll looks like the host's zombie (HM-52).
+   HM-53: while it walks, the client's player shoots its puppet's head: the
+   puppet must be flinching at the bot's next look, and the shot must count
+   as a head shot in both games, taking more than the body would.
+4. HM-53: the client's player kills that zombie with head shots, a second
+   zombie (`check_zombie2`) with body shots and a headcrab
+   (`check_headcrab`): each must take as many shots as one game's own
+   values give (health and damage read from the game: 4, 6 and 3 at the
+   default skill), every shot placed and applied on the part aimed at, each
+   exactly one request; the client's copy stays padded, both games show the
+   ragdoll and no puppet is left, and the client's ragdoll looks like the
+   host's zombie (HM-52). The run prints how long after the killing shot
+   the client's game showed each death (timed by the game).
 
 `--shots DIR` (HM-52, with `--enemies`, watch mode only) then puts each
 game's player in front of up to three of the host's living enemies and has
@@ -738,7 +747,8 @@ each game take a picture (`jpeg_screenshot`), saved in `DIR` as `<id>-host.jpg` 
 things: keep `DIR` out of the repo (for example under `.board/tmp/`).
 
 Measured results (plain and `--net bad`) are in `docs/research/enemies.md`
-("As built (HM-32)" and "Looks and exact animation (HM-52)").
+("As built (HM-32)", "Looks and exact animation (HM-52)" and "Shots
+(HM-53)").
 
 **`--levels`** (HM-34; with `--world`, on `a2_quarantine_entrance`) adds,
 after every other step (it takes both games to another map):

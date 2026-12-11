@@ -1,0 +1,39 @@
+# HM-53: prop_dynamic_override as a zombie puppet: does its health go
+# down, does it animate, do its hitboxes take traces?
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd notarget
+cmd setpos 450 650 336
+cmd hle_spawnabs po prop_dynamic_override 750 400 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 2 DefaultAnim zombie_classic_stumble_n_loop_01 health 500
+cmd hle_spawnabs pz prop_dynamic 750 400 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0 DefaultAnim zombie_classic_stumble_n_loop_01
+wait 1
+cmd hle_outputs po
+cmd hle_info po
+cmd hle_cmp po pz eyes chest
+cmd hle_rayat po eyes -3 -60 0 1174421507
+cmd hle_damage po 7 2
+wait 0.3
+cmd hle_hp po
+cmd hle_damage po 7 2
+cmd hle_damage po 7 2
+wait 0.3
+cmd hle_hp po
+cmd hle_try po SetHealth 100000
+cmd hle_damage po 9 2
+wait 0.3
+cmd hle_hp po
+cmd ent_fire po SetAnimation zombie_classic_attack_a_01
+cmd ent_fire pz SetAnimation zombie_classic_attack_a_01
+wait 0.4
+cmd hle_cmp po pz eyes chest
+cmd hle_info po
+wait 0.4
+cmd hle_cmp po pz eyes chest
+cmd hle_rayat po eyes -3 -60 0 1174421507
+cmd hle_damage po 500 2
+wait 0.3
+cmd hle_hp po
+cmd hle_info po
+wait 1

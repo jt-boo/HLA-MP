@@ -111,8 +111,10 @@ The host's game decides; everyone else's game follows it.
   it for everyone until it lands; then it rests in the same place in every
   game. Glass and other breakables break for everyone.
 - **Enemies** (headcrabs and zombies). Only the host's game runs them; the
-  others see the host's enemies, and can shoot and kill them. They chase and
-  attack any player.
+  others see the host's enemies, and can shoot and kill them. Shots land
+  where you see the enemy, and head shots count as in single player: the
+  enemy flinches at once in your game, and its health and death come from
+  the host's. They chase and attack any player.
 - **Puzzles.** A solved hacking puzzle, the multitool wire puzzle, the
   Combine console, crank wheels and the winch buttons are solved for
   everyone, and whatever they open opens everywhere.

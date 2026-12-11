@@ -1,0 +1,138 @@
+# HM-53: does a sleeping copy play a sequence it is given, in step with
+# its puppet given the same one at the same moment? Traces at the puppet's
+# head and chest: does the copy take them?
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd notarget
+cmd setpos 450 650 336
+cmd hle_spawnabs zs npc_zombie 750 400 336 180 sleepstate 3 rendermode 10
+cmd hle_spawnabs ps prop_dynamic 750 400 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0 DefaultAnim zombie_classic_stand_idle_aware_01
+wait 2
+cmd hle_cmp zs ps eyes head chest
+cmd hle_seqboth zs ps zombie_classic_stumble_n_loop_01
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+cmd hle_rayat ps eyes -3 -60 0 1174421507
+cmd hle_rayat ps chest 0 -60 0 1174421507
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+cmd hle_rayat ps eyes -3 -60 0 1174421507
+cmd hle_rayat ps chest 0 -60 0 1174421507
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+cmd hle_rayat ps eyes -3 -60 0 1174421507
+cmd hle_rayat ps chest 0 -60 0 1174421507
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+cmd hle_seqboth zs ps zombie_classic_attack_a_01
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+cmd hle_rayat ps eyes -3 -60 0 1174421507
+cmd hle_rayat ps chest 0 -60 0 1174421507
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+cmd hle_rayat ps eyes -3 -60 0 1174421507
+cmd hle_rayat ps chest 0 -60 0 1174421507
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+cmd hle_rayat ps eyes -3 -60 0 1174421507
+cmd hle_rayat ps chest 0 -60 0 1174421507
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+cmd hle_seqboth zs ps zombie_flinch_chest2
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+cmd hle_rayat ps eyes -3 -60 0 1174421507
+cmd hle_rayat ps chest 0 -60 0 1174421507
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+cmd hle_rayat ps eyes -3 -60 0 1174421507
+cmd hle_rayat ps chest 0 -60 0 1174421507
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+cmd hle_rayat ps eyes -3 -60 0 1174421507
+cmd hle_rayat ps chest 0 -60 0 1174421507
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+cmd hle_seqboth zs ps zombie_classic_stand_idle_aware_01
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+cmd hle_rayat ps eyes -3 -60 0 1174421507
+cmd hle_rayat ps chest 0 -60 0 1174421507
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+cmd hle_rayat ps eyes -3 -60 0 1174421507
+cmd hle_rayat ps chest 0 -60 0 1174421507
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+cmd hle_rayat ps eyes -3 -60 0 1174421507
+cmd hle_rayat ps chest 0 -60 0 1174421507
+wait 0.2
+cmd hle_cmp zs ps eyes head chest
+wait 1

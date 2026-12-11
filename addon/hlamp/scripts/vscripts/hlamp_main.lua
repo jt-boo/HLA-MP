@@ -1701,8 +1701,8 @@ Convars:RegisterCommand("hlamp_wset", function(_, idText, flagsText, hpText, cou
         if has(flags, WF_REMOVED) and (force or not has(old.flags, WF_REMOVED)) then
             w.gone[id] = true
             w.byId[id] = nil
-            if w.npc[id] ~= nil then
-                S.npcDie(w, id) -- the host's enemy died (HM-32)
+            if w.npc[id] ~= nil or (w.npcDead ~= nil and w.npcDead[id]) then
+                S.npcDie(w, id) -- the host's enemy died (HM-32), unless its health did
                 S.moveChildren(e, nil) -- HM-35: it drops what it carried
             end
             UTIL_Remove(e)
@@ -1737,6 +1737,9 @@ Convars:RegisterCommand("hlamp_wset", function(_, idText, flagsText, hpText, cou
         end
         if hp ~= nil and w.npc[id] ~= nil and w.role == "client" then
             S.npcHealth(w, id, hp) -- kept above the host's (HM-32)
+        elseif w.npcDead ~= nil and w.npcDead[id] then
+            -- Its death showed already (HM-53): the copy waits, padded, for
+            -- the host's removal.
         elseif hp ~= nil and health(e) ~= hp then
             e:SetHealth(hp)
             w.hp[id] = hp
@@ -1831,7 +1834,7 @@ end, "HLA-MP: make an entity the host's game made", 0)
 -- done with its Open or Close input (a locked door stays shut); a touch on
 -- a trigger is checked first (touchRequest); anything else fires the output
 -- with the host's player as its activator (HM-30).
-Convars:RegisterCommand("hlamp_wdo", function(_, idText, what, arg, slotText)
+Convars:RegisterCommand("hlamp_wdo", function(_, idText, what, arg, slotText, a5, a6)
     local w = W()
     local id = tonumber(idText)
     local e = w.byId[id]
@@ -1868,6 +1871,9 @@ Convars:RegisterCommand("hlamp_wdo", function(_, idText, what, arg, slotText)
             e:FireOutput(arg, Entities:GetLocalPlayer(), e, nil, 0)
         elseif what == "damage" and w.npc[id] ~= nil then
             S.npcDamage(e, tonumber(arg) or 0) -- HM-32: TakeDamage, so it can die
+        elseif what == "shot" and w.npc[id] ~= nil then
+            -- HM-53: shot <n> <part> <x,y,z> <dx,dy,dz>
+            S.npcShot(w, id, e, tonumber(arg) or 0, slotText, a5, a6)
         elseif what == "damage" then
             local n = tonumber(arg) or 0
             local hp = health(e)
@@ -3063,12 +3069,13 @@ end, "HLA-MP: count the props by mode (checks)", 0)
 -- Client: each enemy's own copy is asleep and hidden (map-placed ones are
 -- replaced at load by a sleeping copy at the same place, with the same
 -- class, name and model), kept HP_PAD above the host's health so it never
--- dies by itself, and moved with the host's samples (hlamp_wnpc): it is
--- what this player's shots hit. A prop_dynamic puppet with the same model
--- draws it, playing the animation for the host's code. A hit on the copy is
--- reported (WHIT) with the amount and put back at once. On the host's death
--- state the copy and the puppet go and a ragdoll falls where the puppet
--- stood.
+-- dies by itself. A prop_dynamic puppet with the same model draws it,
+-- moved with the host's samples (hlamp_wnpc) and playing the animation for
+-- the host's code. HM-53: the puppet is solid, so this player's shots hit
+-- its hitboxes in the pose the player sees; the copy is bone merged onto
+-- it (posed alike, and no longer hit). A shot is placed on the puppet and
+-- reported (WHIT) with the part it met. On the host's death state the copy
+-- and the puppet go and a ragdoll falls where the puppet stood.
 
 -- Animation codes, the same numbers as hlamp_net::enemies::anim (a test
 -- checks).
@@ -3105,6 +3112,9 @@ local FLOOR_MASK = 33570827
 local KINDS = {
     {
         prefix = "npc_zombie", reach = 72, dmg = 10, attack = "b_melee",
+        -- HM-53: the attachments that mark its head and body, and the skill
+        -- value the game scales a head shot by.
+        head = "eyes", body = "chest", headScale = "sk_zombie_dmg_head",
         params = {
             { "b_melee", A_ATTACK }, { "b_swat", A_ATTACK2 },
             { "b_aiinterrupt_flinch", A_FLINCH }, { "b_sprinting", A_RUN },
@@ -3494,12 +3504,14 @@ local function newNpc(w, id, e)
         model = e:GetModelName(),
         origin = string.format("%.3f %.3f %.3f", p.x, p.y, p.z),
         angles = string.format("%.3f %.3f %.3f", a.x, a.y, a.z),
-        solid = "0",
+        solid = "2", -- HM-53: its hitboxes take this player's shots
+        health = tostring(HP_PAD),
         DefaultAnim = kind.anims[A_IDLE],
     })
     if ok and valid(pup) then
         n.puppet = pup
         n.anim = A_IDLE
+        S.shootable(w, id, n)
     end
     -- HM-52: the copy is hidden, but clothing its model attached is drawn
     -- by itself; the puppet wears the host's clothing instead.
@@ -3524,6 +3536,12 @@ S.npcHealth = function(w, id, hp)
     local n = w.npc[id]
     if n ~= nil then
         setCopyHealth(n, hp)
+        if hp <= 0 then
+            -- HM-53: the host's enemy is dying. Its game removes it only
+            -- about 0.75 s later (the death takes that long there), so the
+            -- death shows now; the removal then only takes the copy.
+            S.npcDie(w, id)
+        end
     end
 end
 
@@ -3535,6 +3553,14 @@ S.npcDie = function(w, id)
         return
     end
     w.npc[id] = nil
+    w.npcDead = w.npcDead or {}
+    w.npcDead[id] = true
+    -- HM-53: how long after this game's last shot at it the death came
+    -- (hlamp_wnpcinfo's deathms), timed by the game itself.
+    if n.shotAt ~= nil then
+        w.deathMs = w.deathMs or {}
+        w.deathMs[id] = math.floor((Time() - n.shotAt) * 1000 + 0.5)
+    end
     local from = valid(n.puppet) and n.puppet or n.copy
     if valid(from) then
         local p = from:GetAbsOrigin()
@@ -3552,6 +3578,11 @@ S.npcDie = function(w, id)
         end
     end
     if valid(n.puppet) then
+        -- HM-53: the copy is bone merged onto the puppet; removing the
+        -- puppet would take it (and what it carries) along.
+        if n.merged and valid(n.copy) then
+            pcall(function() n.copy:SetParent(nil, "") end)
+        end
         UTIL_Remove(n.puppet)
     end
 end
@@ -3793,6 +3824,7 @@ end
 
 S.npcLook = function(w, now)
     if w.role == "host" then
+        S.shotTick(w)
         npcSend(w, now)
         if now >= w.nextChase then
             w.nextChase = now + CHASE_LOOK
@@ -3832,6 +3864,370 @@ S.npcDamage = function(e, n)
     DestroyDamageInfo(info)
 end
 
+-- HM-53: shots on enemies (docs/research/enemies.md, "Shots (HM-53)").
+-- Client: the puppet is solid, so its player's shots hit the puppet's own
+-- hitboxes, in the pose the player sees; the copy is bone merged onto the
+-- puppet (FollowEntity: posed like it, and no longer hit by anything). The
+-- puppet's damage output says when; the shot is traced again (from the
+-- gun's muzzle in VR; from the check's ray without VR) to find where it met
+-- the puppet: the head or the body, and the point relative to that part.
+-- It is reported (WHIT grp= at= dir=) with the weapon's damage, and the
+-- puppet flinches at once. Host: the shot is scaled for the part with the
+-- game's own skill values and applied to its enemy at the same point.
+-- Parts are numbered as the game numbers its hitgroups
+-- (hlamp_net::enemies::group; a test keeps them equal). In a function of
+-- its own: the main chunk may hold at most 200 locals at once.
+;(function()
+    local G_GENERIC = 0
+    local G_HEAD = 1
+    local G_CHEST = 2
+    local GROUP_NAMES = { [G_GENERIC] = "generic", [G_HEAD] = "head", [G_CHEST] = "chest" }
+    local GROUPS = { generic = G_GENERIC, head = G_HEAD, chest = G_CHEST }
+    local SHOT_MASK = 1174421507 -- MASK_SHOT
+    local SHOT_KEEP = 0.25       -- seconds a check's shot stays the one hits are placed by
+    local SHOT_RANGE = 8192
+    local HEAD_R = 12            -- units from the head attachment that still count as the head
+    local FLINCH_HOLD = 0.5      -- seconds a puppet's own flinch plays before the host's animation
+    local KILL_TRIES = 40        -- host: looks a dropped killing blow is dealt again on
+    local GUN_NEAR = 128         -- a gun this near our player's eyes is the one in its hand
+    local BODY_BELOW = 12        -- a check's body shot aims this far below the chest attachment
+    -- Our player's guns, and the skill value for one bullet (or pellet).
+    local GUNS = {
+        hlvr_weapon_energygun = "vr_energygun_dmg",
+        hlvr_weapon_rapidfire = "vr_rapidfire_dmg",
+        hlvr_weapon_shotgun = "sk_plr_dmg_buckshot",
+    }
+
+    local function cvar(name, default)
+        local ok, v = pcall(function() return Convars:GetFloat(name) end)
+        if ok and type(v) == "number" then
+            return v
+        end
+        return default
+    end
+
+    local function attach(e, name)
+        if name == nil or not valid(e) then
+            return nil
+        end
+        local ok, i = pcall(function() return e:ScriptLookupAttachment(name) end)
+        if ok and i ~= nil and i > 0 then
+            return e:GetAttachmentOrigin(i)
+        end
+        return nil
+    end
+
+    local function three(v)
+        return string.format("%.2f,%.2f,%.2f", v.x, v.y, v.z)
+    end
+
+    local function parse3(text)
+        local x, y, z = string.match(text or "", "^([^,]+),([^,]+),([^,]+)$")
+        x, y, z = tonumber(x), tonumber(y), tonumber(z)
+        if z == nil then
+            return nil
+        end
+        return Vector(x, y, z)
+    end
+
+    -- The gun in our player's hand (VR): the nearest of our guns to its
+    -- eyes. Its muzzle and the way it points are where the shot went.
+    local function gunRay()
+        local pl = localPlayer()
+        if pl == nil then
+            return nil
+        end
+        local eye = pl:EyePosition()
+        local best, bestD = nil, GUN_NEAR
+        for class, _ in pairs(GUNS) do
+            for _, g in ipairs(Entities:FindAllByClassname(class)) do
+                local d = (g:GetAbsOrigin() - eye):Length()
+                if d < bestD then
+                    best, bestD = g, d
+                end
+            end
+        end
+        if best == nil then
+            return nil
+        end
+        local from, dir = nil, nil
+        local ok, i = pcall(function() return best:ScriptLookupAttachment("muzzle") end)
+        if ok and i ~= nil and i > 0 then
+            from = best:GetAttachmentOrigin(i)
+            dir = best:GetAttachmentForward(i)
+        end
+        from = from or best:GetAbsOrigin()
+        dir = dir or best:GetForwardVector()
+        return { from = from, dir = dir, ignore = best,
+            dmg = cvar(GUNS[best:GetClassname()], 0) }
+    end
+
+    -- Which part of puppet n a point on it is: the head (near the head
+    -- attachment, and nearer to it than to the body's), else the body; a
+    -- kind without parts is hit anywhere. Returns the part and the point
+    -- relative to it, in the puppet's own axes.
+    local function hitPart(n, pos)
+        local pup = n.puppet
+        local head, body = attach(pup, n.kind.head), attach(pup, n.kind.body)
+        local grp, part = G_GENERIC, pup:GetAbsOrigin()
+        local dh, db = -1, -1
+        if head ~= nil then
+            dh = (pos - head):Length()
+            db = body ~= nil and (pos - body):Length() or math.huge
+            if dh <= HEAD_R and dh <= db then
+                grp, part = G_HEAD, head
+            else
+                grp, part = G_CHEST, body or head
+            end
+        end
+        return grp, pup:TransformPointWorldToEntity(pos) - pup:TransformPointWorldToEntity(part),
+            string.format("%.0f,%.0f", dh, math.min(db, 9999))
+    end
+
+    local function pup_rel(pup, pos)
+        return pup:TransformPointWorldToEntity(pos)
+    end
+
+    local function count(n, grp, text)
+        n.shotN = n.shotN or {}
+        n.shotN[grp] = (n.shotN[grp] or 0) + 1
+        n.lastShot = text
+        n.shotAt = Time()
+    end
+
+    -- Client: the puppet plays its flinch now, without waiting for the host.
+    local function flinch(n)
+        local name = n.kind.anims[A_FLINCH]
+        if name ~= nil and valid(n.puppet) then
+            n.anim = A_FLINCH
+            n.flinchTo = Time() + FLINCH_HOLD
+            fire(n.puppet, "SetAnimation", name)
+        end
+    end
+
+    -- Client: puppet n of enemy id was hurt (its damage output).
+    local function puppetHit(w, id, n, params)
+        if n ~= w.npc[id] or not valid(n.puppet) then
+            return
+        end
+        local act = params and params.activator
+        local mine = S.byPlayer(act)
+        local now = Time()
+        local ray = nil
+        n.hitCalls = (n.hitCalls or 0) + 1
+        if S.shot ~= nil and S.shot.hit == n.puppet and now - S.shot.t <= SHOT_KEEP then
+            -- A check's shot is one bullet: it places one hit, where it met
+            -- the puppet when it was fired.
+            ray = S.shot
+            S.shot = nil
+        elseif mine then
+            ray = gunRay()
+        end
+        if ray ~= nil and (ray.dmg or 0) > 0 then
+            local tr = { hit = ray.hit ~= nil, enthit = ray.hit, pos = ray.pos }
+            if ray.hit == nil then
+                tr = { startpos = ray.from, endpos = ray.from + ray.dir * SHOT_RANGE, mask = SHOT_MASK }
+                if valid(ray.ignore) then
+                    tr.ignore = ray.ignore
+                end
+                pcall(TraceLine, tr)
+            end
+            if not (tr.hit and tr.enthit == n.puppet) then
+                n.hitMissed = (n.hitMissed or 0) + 1
+            end
+            if tr.hit and tr.enthit == n.puppet and tr.pos ~= nil then
+                local grp, at, far = hitPart(n, tr.pos)
+                -- The last one also says how far it met the puppet from the
+                -- head and body attachments (checks).
+                count(n, grp, GROUP_NAMES[grp] .. ":" .. string.format("%.0f", ray.dmg) .. ":" .. far
+                    .. ":" .. three(pup_rel(n.puppet, tr.pos)))
+                flinch(n)
+                emit("WHIT", { { "id", id }, { "dmg", string.format("%.0f", ray.dmg) }, { "by", "player" },
+                    { "grp", GROUP_NAMES[grp] }, { "at", three(at) }, { "dir", three(ray.dir) } })
+                return
+            end
+        end
+        -- Not a shot it can place (a thrown thing): the puppet's health says
+        -- how much, for a model that keeps health (a headcrab's does).
+        if mine then
+            w.cause[id] = now
+        end
+        local hp = health(n.puppet)
+        if hp ~= nil and hp > 0 and hp < HP_PAD then
+            pcall(function() n.puppet:SetHealth(HP_PAD) end)
+            emit("WHIT", { { "id", id }, { "dmg", HP_PAD - hp }, { "by", mine and "player" or "world" } })
+        end
+    end
+
+    -- Client: puppet n of enemy id takes shots; its copy is bone merged
+    -- onto it.
+    S.shootable = function(w, id, n)
+        local scope = n.puppet:GetOrCreatePrivateScriptScope()
+        scope.HLAMP_SHOT = function(params)
+            local ok, err = pcall(puppetHit, w, id, n, params)
+            if not ok then
+                emit("ERROR", { { "where", "puppethit" }, { "what", err } })
+            end
+        end
+        pcall(function() n.puppet:RedirectOutput("OnTakeDamage", "HLAMP_SHOT", n.puppet) end)
+        if valid(n.copy) then
+            n.merged = pcall(function() n.copy:FollowEntity(n.puppet, true) end)
+        end
+    end
+
+    -- Host: a client's shot on enemy id, as its game saw it: scaled for the
+    -- part with this game's skill values and applied at the same point.
+    S.npcShot = function(w, id, e, dmg, grpText, atText, dirText)
+        local n = w.npc[id]
+        if n == nil or dmg <= 0 then
+            return
+        end
+        local grp = GROUPS[grpText or ""] or G_GENERIC
+        local scale = 1
+        if grp == G_HEAD then
+            scale = cvar(n.kind.headScale or "sk_npc_head", 1)
+        elseif grp == G_CHEST then
+            scale = cvar("sk_npc_chest", 1)
+        end
+        local skill = math.floor(cvar("skill", 2) + 0.5)
+        scale = scale * cvar("sk_dmg_inflict_scale" .. skill, 1)
+        local amount = math.max(1, math.floor(dmg * scale + 0.5))
+        local part = (grp == G_HEAD and attach(e, n.kind.head)) or (grp ~= G_GENERIC and attach(e, n.kind.body))
+            or e:GetAbsOrigin()
+        local at = parse3(atText) or Vector(0, 0, 0)
+        local pos = e:TransformPointEntityToWorld(e:TransformPointWorldToEntity(part) + at)
+        local dir = parse3(dirText) or Vector(0, 0, 0)
+        count(n, grp, GROUP_NAMES[grp] .. ":" .. amount)
+        S.npcHurt(w, n, e, amount, pos, dir)
+        -- The new health goes out now, not at the next look (a death shows
+        -- in the other games as soon as they have it).
+        local hp = valid(e) and health(e) or nil
+        if hp ~= nil and hp ~= w.hp[id] then
+            w.hp[id] = hp
+            emit("WHP", { { "id", id }, { "hp", hp }, { "by", "player" } })
+        end
+    end
+
+    -- Host: the game's own damage (a bullet's, at a point, pushed the way
+    -- the shot went), so its reactions are the game's. The game drops a
+    -- second hit on an enemy in the same moment (HM-32), so its health is
+    -- then put where it should be, and a blow that should have killed it is
+    -- dealt again on the next look.
+    S.npcHurt = function(w, n, e, amount, pos, dir, from)
+        local hp = health(e) or 0
+        local world = Entities:FindByClassname(nil, "worldent")
+        local by = from or (valid(world) and world or e)
+        local want = hp - amount
+        -- A small push only: a big one knocks a headcrab over as a ragdoll,
+        -- and it then takes no damage until it is up (run 8).
+        local info = CreateDamageInfo(by, by, dir * amount, pos, want > 0 and amount or math.max(amount, hp + 1), 2)
+        pcall(function() e:TakeDamage(info) end)
+        DestroyDamageInfo(info)
+        if not valid(e) then
+            return
+        end
+        local now = health(e) or 0
+        if want > 0 and now > 0 and now ~= want then
+            pcall(function() e:SetHealth(want) end)
+        elseif want <= 0 and now > 0 then
+            n.killNext = (n.killNext or 0) + 1
+        end
+    end
+
+    -- Host, every look: a killing blow the game dropped is dealt again.
+    S.shotTick = function(w)
+        for _, n in pairs(w.npc) do
+            if n.killNext ~= nil and valid(n.copy) then
+                local tries = n.killNext
+                n.killNext = nil
+                local hp = health(n.copy) or 0
+                if hp > 0 and tries <= KILL_TRIES then
+                    -- Again from the world, then from the host's player
+                    -- (a headcrab sometimes drops the world's blows: runs
+                    -- 8 and 13), then with the SetHealth input.
+                    local pl = tries > 2 and localPlayer() or nil
+                    if tries > 6 then
+                        pcall(DoEntFireByInstanceHandle, n.copy, "SetHealth", "0", 0, pl, pl)
+                    end
+                    S.npcHurt(w, n, n.copy, hp + 1, n.copy:GetCenter(), Vector(0, 0, 0), pl)
+                    if n.killNext ~= nil then
+                        n.killNext = tries + 1
+                    end
+                end
+            end
+        end
+    end
+
+    -- hlamp_wshoot <id> <head|chest|center> <dmg>: our player shoots enemy
+    -- id's puppet as a gun would, for checks without VR (no gun fires in a
+    -- game without a headset): a ray from its eyes at that part, traced as
+    -- a bullet is, and the game's damage on what it hits. The hit is then
+    -- placed like a VR shot (the damage output comes a moment later; the
+    -- part it was placed on shows in hlamp_wnpcinfo's lastshot). Answers
+    -- WSHOT id=<id> aim=<part> ent=<what the ray met> ok=<0|1>.
+    Convars:RegisterCommand("hlamp_wshoot", function(_, idText, aim, dmgText)
+        local w = W()
+        local id = tonumber(idText) or -1
+        local n = w.npc[id]
+        local pl = localPlayer()
+        local function answer(ent, ok)
+            emit("WSHOT", { { "id", id }, { "aim", aim or "-" }, { "ent", ent }, { "ok", ok and 1 or 0 } })
+        end
+        if n == nil or pl == nil or not valid(n.puppet) then
+            answer("none", false)
+            return
+        end
+        -- The body: its middle, well below the chest attachment, which sits
+        -- at the neck (s40); a ray just below the neck can pass through a
+        -- leaning zombie's head (run 11), and so can one at its middle
+        -- while it is bent in a flinch (run 19): the stomach.
+        local body = attach(n.puppet, n.kind.body)
+        local mid = n.puppet:GetCenter()
+        local target = (aim == "head" and attach(n.puppet, n.kind.head))
+            or (aim == "chest" and body ~= nil and Vector(body.x, body.y, math.min(body.z - BODY_BELOW, mid.z - 8)))
+            or mid
+        local from = pl:EyePosition()
+        if aim == "chest" then
+            -- Level, as from a gun held low: from eye height a zombie
+            -- close by shows its head in front of its body (run 12).
+            -- At least 48 units out. (A headcrab, aimed at its center, is
+            -- shot from the eyes: at the player's feet a level shot meets
+            -- the floor, runs 18 and 20.)
+            local flat = Vector(from.x - target.x, from.y - target.y, 0)
+            if flat:Length() < 1 then
+                flat = Vector(-pl:GetForwardVector().x, -pl:GetForwardVector().y, 0)
+            end
+            from = target + flat:Normalized() * math.max(flat:Length(), 48)
+        end
+        local dir = (target - from):Normalized()
+        S.shot = { from = from, dir = dir, t = Time(), dmg = tonumber(dmgText) or 8, ignore = pl }
+        local tr = { startpos = from, endpos = from + dir * SHOT_RANGE, mask = SHOT_MASK, ignore = pl }
+        pcall(TraceLine, tr)
+        local hit = tr.hit and tr.enthit or nil
+        S.shot.hit, S.shot.pos = hit, tr.pos
+        local what = "world"
+        if hit == n.puppet then
+            what = "puppet"
+        elseif hit ~= nil and hit == n.copy then
+            what = "copy"
+        elseif hit ~= nil and valid(hit) and hit:GetClassname() ~= "worldent" then
+            what = hit:GetClassname()
+        elseif not tr.hit then
+            what = "none"
+        end
+        -- Only the enemy aimed at is hurt: a check shot that meets
+        -- something else (another enemy's puppet in the way) is a miss.
+        if what ~= "puppet" then
+            S.shot = nil
+        else
+            local info = CreateDamageInfo(pl, pl, dir * 100, tr.pos, S.shot.dmg, 2)
+            pcall(function() hit:TakeDamage(info) end)
+            DestroyDamageInfo(info)
+        end
+        answer(what, what == "puppet")
+    end, "HLA-MP: shoot an enemy's puppet as a gun would (checks)", 0)
+end)()
+
 -- hlamp_wnpc <id> <x y z pitch yaw roll> <anim>: where the host's enemy is
 -- and what it is doing (client).
 Convars:RegisterCommand("hlamp_wnpc", function(_, idText, x, y, z, p, yw, r, animText)
@@ -3844,7 +4240,8 @@ Convars:RegisterCommand("hlamp_wnpc", function(_, idText, x, y, z, p, yw, r, ani
     local ok, err = pcall(function()
         local at = Vector(t[1], t[2], t[3])
         for _, e in ipairs({ n.copy, n.puppet }) do
-            if valid(e) then
+            -- A copy bone merged onto the puppet goes with it (HM-53).
+            if valid(e) and not (e == n.copy and n.merged) then
                 e:SetAbsOrigin(at)
                 e:SetAngles(t[4], t[5], t[6])
             end
@@ -3853,7 +4250,11 @@ Convars:RegisterCommand("hlamp_wnpc", function(_, idText, x, y, z, p, yw, r, ani
         if n.kind.anims[code] == nil then
             code = A_IDLE
         end
-        playAnim(n, code)
+        -- HM-53: a flinch this game played for its own player's shot plays
+        -- out before the host's animation comes back.
+        if Time() >= (n.flinchTo or 0) or code == A_FLINCH or not LOOPS[code] then
+            playAnim(n, code)
+        end
         n.shownAt = t
     end)
     if not ok then
@@ -3971,6 +4372,20 @@ Convars:RegisterCommand("hlamp_wnpcinfo", function(_, idText)
         { "look", (n and S.lookOf(w.role == "client" and n.puppet or n.copy)) or "-", S.LOOK_MAX },
         { "copylook", (n and w.role == "client" and S.lookOf(n.copy)) or "-", S.LOOK_MAX },
         { "raglook", (valid(rag) and S.lookOf(rag)) or "-", S.LOOK_MAX },
+        -- HM-53: shots by part (host: applied to its enemy; client: placed
+        -- on its puppet), the last one's part and amount, and on a client
+        -- whether the copy is bone merged onto the puppet and the puppet
+        -- solid.
+        { "shots", n and string.format("%d,%d,%d", (n.shotN or {})[0] or 0, (n.shotN or {})[1] or 0,
+            (n.shotN or {})[2] or 0) or "-" },
+        { "lastshot", (n and n.lastShot) or "-" },
+        { "merged", (n and n.merged) and 1 or 0 },
+        -- Client: the puppet's damage outputs, and of them shots that met
+        -- something else when traced again (checks).
+        { "pdbg", n and string.format("%d,%d", n.hitCalls or 0, n.hitMissed or 0) or "-" },
+        -- Once it died: milliseconds from this game's last shot at it to
+        -- its ragdoll.
+        { "deathms", (w.deathMs or {})[id] or "-" },
     })
 end, "HLA-MP: print what the addon knows of an enemy", 0)
 

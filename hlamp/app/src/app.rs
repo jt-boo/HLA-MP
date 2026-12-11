@@ -792,8 +792,8 @@ impl<T: Transport> App<T> {
                     ));
                 }
             }
-            (Report::Hit(id, dmg, by), Session::Client(c)) => {
-                let out = self.world.client_hit(id, dmg, by, c);
+            (Report::Hit(id, dmg, by, shot), Session::Client(c)) => {
+                let out = self.world.client_hit(id, dmg, by, shot, c);
                 if let Some(line) = out.say {
                     self.say(&line);
                 }

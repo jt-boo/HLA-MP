@@ -724,6 +724,7 @@ Convars:RegisterCommand("hle_outputs", function(_, name)
         scope[fname] = function(args)
             emit("HLEOUT", "t=" .. f2(Time()) .. " name=" .. name .. " output=" .. out
                 .. " activator=" .. tostring(args and args.activator and args.activator:GetClassname())
+                .. " args=" .. eventText(args)
                 .. " hp=" .. tostring(valid(e) and get(e, "GetHealth") or "gone"))
         end
         local ok = pcall(function() e:RedirectOutput(out, fname, e) end)
@@ -1097,6 +1098,209 @@ Convars:RegisterCommand("hle_anim", function(_, name)
         .. " att=" .. v3(off)
         .. " walking=" .. tostring(get(e, "GetGraphParameter", "b_walking")))
 end, "HM-52: sequence, cycle and pose of an entity", 0)
+
+---------------------------------------------------------------------------
+-- HM-53: what a shot hits
+
+-- A point on entity e: an attachment's origin, "center", or "origin", plus
+-- dz units up.
+local function pointOn(e, what, dz)
+    local p
+    if what == "center" then
+        p = e:GetCenter()
+    elseif what == "origin" or what == nil then
+        p = e:GetAbsOrigin()
+    else
+        local ok, idx = try(e, "ScriptLookupAttachment", what)
+        if ok and idx ~= nil and idx > 0 then
+            p = get(e, "GetAttachmentOrigin", idx)
+        end
+    end
+    if p == nil then
+        return nil
+    end
+    return p + Vector(0, 0, tonumber(dz) or 0)
+end
+
+local function traceText(t)
+    local hit = t.enthit
+    local name = "-"
+    if hit ~= nil and valid(hit) then
+        name = tostring(get(hit, "GetName")) .. "/" .. tostring(get(hit, "GetClassname"))
+    end
+    return "hit=" .. tostring(t.hit) .. " ent=" .. name .. " pos=" .. v3(t.pos)
+        .. " frac=" .. f2(t.fraction or -1)
+end
+
+-- hle_rayat <ent> <what> <dz> <from-dx> <from-dy> <mask>: a trace from
+-- (dx, dy) beside the point on ent to 32 units past it.
+Convars:RegisterCommand("hle_rayat", function(_, name, what, dz, dx, dy, maskText)
+    local e = byName(name)
+    local p = e and pointOn(e, what, dz)
+    if p == nil then
+        emit("HLEERR", "what=rayat name=" .. tostring(name) .. " at=" .. tostring(what))
+        return
+    end
+    local from = p + Vector(tonumber(dx) or 100, tonumber(dy) or 0, 0)
+    local dir = (p - from):Normalized()
+    local t = { startpos = from, endpos = p + dir * 32, mask = tonumber(maskText) or 1174421507 }
+    local ok, err = pcall(TraceLine, t)
+    emit("HLERAY", "name=" .. name .. " at=" .. tostring(what) .. " point=" .. v3(p)
+        .. " mask=" .. tostring(t.mask) .. " ok=" .. tostring(ok) .. " " .. (ok and traceText(t) or tostring(err))
+        .. " miss=" .. (t.pos and f2((t.pos - p):Length()) or "-"))
+end, "HM-53: trace at a point on an entity", 0)
+
+-- hle_pt <ent> <what>: where a point on an entity is.
+Convars:RegisterCommand("hle_pt", function(_, name, what)
+    local e = byName(name)
+    local p = e and pointOn(e, what, 0)
+    emit("HLEPT", "name=" .. tostring(name) .. " at=" .. tostring(what) .. " point=" .. (p and v3(p) or "-")
+        .. " rel=" .. ((p and e) and v3(p - e:GetAbsOrigin()) or "-"))
+end, "HM-53: a point on an entity", 0)
+
+-- hle_follow <child> <parent> <merge 0|1>: FollowEntity.
+Convars:RegisterCommand("hle_follow", function(_, child, parent, merge)
+    local c = byName(child)
+    local p = byName(parent)
+    if c == nil or p == nil then
+        emit("HLEERR", "what=follow")
+        return
+    end
+    local ok, err = pcall(function() c:FollowEntity(p, merge == "1") end)
+    emit("HLEFOLLOW", "child=" .. child .. " parent=" .. parent .. " merge=" .. tostring(merge)
+        .. " ok=" .. tostring(ok) .. " err=" .. tostring(err) .. " at=" .. v3(c:GetAbsOrigin()))
+end, "HM-53: one entity follows another (bone merge)", 0)
+
+-- hle_aim <ent> <what> <dz>: turns our player's view to a point on ent.
+Convars:RegisterCommand("hle_aim", function(_, name, what, dz)
+    local e = byName(name)
+    local p = e and pointOn(e, what, dz)
+    local pl = player()
+    if p == nil or pl == nil then
+        emit("HLEERR", "what=aim")
+        return
+    end
+    local eye = pl:EyePosition()
+    local d = p - eye
+    local yaw = math.deg(math.atan2(d.y, d.x))
+    local pitch = -math.deg(math.atan2(d.z, math.sqrt(d.x * d.x + d.y * d.y)))
+    SendToConsole(string.format("setang %.3f %.3f 0", pitch, yaw))
+    emit("HLEAIM", "name=" .. name .. " at=" .. tostring(what) .. " point=" .. v3(p) .. " eye=" .. v3(eye)
+        .. string.format(" pitch=%.2f yaw=%.2f dist=%.1f", pitch, yaw, d:Length()))
+end, "HM-53: aim our view at a point on an entity", 0)
+
+-- hle_merge <child> <parent> <effects>: SetParent and AddEffects (a bone
+-- merge without FollowEntity, which makes the child non-solid).
+Convars:RegisterCommand("hle_merge", function(_, child, parent, fx)
+    local c = byName(child)
+    local p = byName(parent)
+    if c == nil or p == nil then
+        emit("HLEERR", "what=merge")
+        return
+    end
+    local ok, err = pcall(function()
+        c:SetParent(p, "")
+        c:SetLocalOrigin(Vector(0, 0, 0))
+        c:SetLocalAngles(0, 0, 0)
+        if (tonumber(fx) or 0) ~= 0 then
+            c:AddEffects(tonumber(fx))
+        end
+    end)
+    emit("HLEMERGE", "child=" .. child .. " parent=" .. parent .. " fx=" .. tostring(fx)
+        .. " ok=" .. tostring(ok) .. " err=" .. tostring(err) .. " at=" .. v3(c:GetAbsOrigin()))
+end, "HM-53: parent with effects", 0)
+
+-- hle_target <shooter> <ent> <what> <dz>: SetTargetPosition on a shooter
+-- (a func_tank) to a point on ent.
+Convars:RegisterCommand("hle_target", function(_, shooter, name, what, dz)
+    local s = byName(shooter)
+    local e = byName(name)
+    local p = e and pointOn(e, what, dz)
+    if s == nil or p == nil then
+        emit("HLEERR", "what=target")
+        return
+    end
+    local text = string.format("%.3f %.3f %.3f", p.x, p.y, p.z)
+    DoEntFireByInstanceHandle(s, "SetTargetPosition", text, 0, nil, nil)
+    emit("HLETARGET", "shooter=" .. shooter .. " name=" .. name .. " at=" .. tostring(what) .. " point=" .. text)
+end, "HM-53: aim a shooter at a point on an entity", 0)
+
+-- hle_seqboth <copy> <puppet> <sequence>: the copy's ResetSequence and the
+-- puppet's SetAnimation in the same moment.
+Convars:RegisterCommand("hle_seqboth", function(_, copy, puppet, seq)
+    local c = byName(copy)
+    local p = byName(puppet)
+    if c == nil or p == nil then
+        emit("HLEERR", "what=seqboth")
+        return
+    end
+    local ok1 = pcall(function() c:ResetSequence(seq) end)
+    local ok2 = pcall(DoEntFireByInstanceHandle, p, "SetAnimation", seq, 0, nil, nil)
+    emit("HLESEQ", "t=" .. f2(Time()) .. " copy=" .. copy .. " puppet=" .. puppet .. " seq=" .. seq
+        .. " ok=" .. tostring(ok1) .. "," .. tostring(ok2))
+end, "HM-53: one sequence on a copy and its puppet", 0)
+
+-- hle_cmp <a> <b> <attachment...>: each attachment's place relative to its
+-- entity's origin on both, and how far apart.
+Convars:RegisterCommand("hle_cmp", function(_, a, b, ...)
+    local ea = byName(a)
+    local eb = byName(b)
+    if ea == nil or eb == nil then
+        emit("HLEERR", "what=cmp")
+        return
+    end
+    local parts = {}
+    for _, at in ipairs({ ... }) do
+        local pa = pointOn(ea, at, 0)
+        local pb = pointOn(eb, at, 0)
+        if pa ~= nil and pb ~= nil then
+            local ra = pa - ea:GetAbsOrigin()
+            local rb = pb - eb:GetAbsOrigin()
+            table.insert(parts, at .. "=" .. v3(ra) .. "/" .. v3(rb) .. ":" .. f2((ra - rb):Length()))
+        end
+    end
+    emit("HLECMP", "t=" .. f2(Time()) .. " a=" .. a .. " b=" .. b .. " " .. table.concat(parts, " "))
+end, "HM-53: compare attachments of two entities", 0)
+
+-- hle_cvar <name...>: Convars:GetFloat for each (a script reads skill values).
+Convars:RegisterCommand("hle_cvar", function(_, ...)
+    local parts = {}
+    for _, n in ipairs({ ... }) do
+        local ok, v = pcall(function() return Convars:GetFloat(n) end)
+        table.insert(parts, n .. "=" .. tostring(ok and v))
+    end
+    emit("HLECVAR", table.concat(parts, " "))
+end, "HM-53: skill values as a script reads them", 0)
+
+-- hle_part <ent> <what> <dz> <dx> <dy> <fromdz>: a trace from beside the
+-- point (raised fromdz) at it; how far the hit is from the eyes and chest
+-- attachments (HM-53: telling the head from the body).
+Convars:RegisterCommand("hle_part", function(_, name, what, dz, dx, dy, fromdz)
+    local e = byName(name)
+    local p = e and pointOn(e, what, dz)
+    if p == nil then
+        emit("HLEERR", "what=part")
+        return
+    end
+    local from = p + Vector(tonumber(dx) or -60, tonumber(dy) or 0, tonumber(fromdz) or 0)
+    local dir = (p - from):Normalized()
+    local t = { startpos = from, endpos = p + dir * 64, mask = 1174421507 }
+    pcall(TraceLine, t)
+    local eyes, chest = pointOn(e, "eyes", 0), pointOn(e, "chest", 0)
+    local hit = t.hit and t.enthit == e
+    emit("HLEPART", "name=" .. name .. " at=" .. tostring(what) .. " dz=" .. tostring(dz) .. " fromdz=" .. tostring(fromdz)
+        .. " hit=" .. tostring(hit) .. " pos=" .. v3(t.pos)
+        .. " deyes=" .. (hit and eyes and f2((t.pos - eyes):Length()) or "-")
+        .. " dchest=" .. (hit and chest and f2((t.pos - chest):Length()) or "-")
+        .. " eyes-chest=" .. ((eyes and chest) and f2((eyes - chest):Length()) or "-"))
+end, "HM-53: where a trace meets a body, from the head and chest", 0)
+
+-- hle_hp <ent>: health only.
+Convars:RegisterCommand("hle_hp", function(_, name)
+    local e = byName(name)
+    emit("HLEHP", "name=" .. tostring(name) .. " hp=" .. tostring(e and get(e, "GetHealth"))
+        .. " alive=" .. tostring(e and get(e, "IsAlive")))
+end, "HM-53: an entity's health", 0)
 
 ---------------------------------------------------------------------------
 -- The frame think

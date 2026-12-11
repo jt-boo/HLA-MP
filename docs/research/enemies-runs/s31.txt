@@ -1,0 +1,62 @@
+# HM-53: is a copy bone merged with FollowEntity still hit by traces, and
+# more ways to fire a real bullet without VR (func_tank aimed at an entity,
+# a floor turret).
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd notarget
+cmd showhitlocation 1
+cmd zombie_showhitlocation 1
+cmd setpos 450 650 336
+cmd hle_spawnabs zb npc_zombie 750 400 336 180 sleepstate 3 rendermode 10
+cmd hle_spawnabs pb prop_dynamic 750 400 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 0 DefaultAnim zombie_classic_stumble_n_loop_01
+wait 2
+cmd hle_rayat pb center 0 -60 0 1174421507
+cmd hle_rayat zb center 0 -60 0 1174421507
+cmd hle_follow zb pb 1
+wait 1
+cmd hle_info zb
+cmd hle_pt zb eyes
+cmd hle_pt pb eyes
+cmd hle_rayat pb eyes -3 -60 0 1174421507
+cmd hle_rayat pb center 0 -60 0 1174421507
+cmd hle_rayat pb origin 30 -60 0 1174421507
+cmd hle_rayat pb eyes -3 -60 0 -1
+cmd hle_rayat pb eyes -3 -60 0 4294967295
+# Re-parent after the follow: does it become solid again?
+cmd hle_merge zb pb 0
+wait 0.5
+cmd hle_pt zb eyes
+cmd hle_pt pb eyes
+cmd hle_rayat pb eyes -3 -60 0 1174421507
+cmd hle_rayat pb center 0 -60 0 1174421507
+# func_tank aimed at a target entity.
+cmd hle_spawnabs z1 npc_zombie 650 450 336 180
+cmd hle_spawnabs tank func_tank 560 450 372 0 model models/weapons/vr_alyxgun/vr_alyxgun.vmdl spawnflags 98305 bullet 1 bullet_damage 5 firerate 4 yawrate 1000 pitchrate 1000 yawrange 180 pitchrange 90 barrel 0 persistence 1 maxRange 2000 ammotype Pistol
+wait 1
+cmd ent_fire tank SetTargetEntityName z1
+cmd ent_fire tank Activate
+cmd ent_fire tank FindNewTarget
+wait 1.5
+cmd hle_hp z1
+cmd hle_target tank z1 eyes -3
+wait 1.5
+cmd hle_hp z1
+cmd ent_fire tank Deactivate
+# A floor turret beside it.
+cmd hle_spawnabs tur npc_turret_floor 560 400 336 0
+wait 3
+cmd hle_info tur
+cmd hle_hp z1
+wait 3
+cmd hle_hp z1
+cmd ent_remove tur
+# Combine soldier with a gun.
+cmd hle_spawnabs cs npc_combine_s 560 400 336 0 additionalequipment weapon_ar2
+wait 4
+cmd hle_info cs
+cmd hle_hp z1
+wait 3
+cmd hle_hp z1
+wait 1

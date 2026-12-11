@@ -224,10 +224,12 @@ pub enum Report {
     /// host's enemies are and what they are doing, sent while they move or
     /// change and at least once a second.
     Npc(Vec<NpcSample>),
-    /// `WHIT id=<id> dmg=<n> by=<player|world>` (HM-32, client): our copy of
-    /// an enemy was hurt by this much (its health was put back at once: it
-    /// never dies by itself).
-    Hit(u32, i32, Cause),
+    /// `WHIT id=<id> dmg=<n> by=<player|world> [grp=<part> at=<x,y,z>
+    /// dir=<x,y,z>]` (HM-32, client): our puppet of an enemy was hit for
+    /// this much. With `grp` (HM-53) it was our player's shot: the part it
+    /// hit (`hlamp_net::enemies::group`), where on it (units from that part,
+    /// in the enemy's axes) and which way it went.
+    Hit(u32, i32, Cause, Option<hlamp_net::world::Shot>),
     /// `WNPCHIT slot=<slot> id=<id> dmg=<n>` (HM-32, host): the host's
     /// enemy hit the avatar of the player in `slot`.
     Attack { slot: u8, id: u32, dmg: i32 },
@@ -286,7 +288,28 @@ impl Report {
                     .ok_or_else(|| format!("WLOOK look {look:?}"))?;
                 Report::Look(num(t, "id")?, parsed.text())
             }
-            "WHIT" => Report::Hit(num(t, "id")?, num(t, "dmg")?, Cause::from_tagged(t)),
+            "WHIT" => {
+                let dmg: i32 = num(t, "dmg")?;
+                let shot = match t.get("grp") {
+                    None => None,
+                    Some(g) => {
+                        let group = hlamp_net::enemies::group::parse(g)
+                            .ok_or_else(|| format!("WHIT grp {g:?}"))?;
+                        let (at, dir) = hlamp_net::enemies::shot_numbers(
+                            field(t, "at")?,
+                            field(t, "dir")?,
+                        )
+                        .ok_or("WHIT at or dir")?;
+                        Some(hlamp_net::world::Shot {
+                            dmg,
+                            group,
+                            at,
+                            dir,
+                        })
+                    }
+                };
+                Report::Hit(num(t, "id")?, dmg, Cause::from_tagged(t), shot)
+            }
             "WNPCHIT" => Report::Attack {
                 slot: num(t, "slot")?,
                 id: num(t, "id")?,
@@ -611,8 +634,8 @@ pub fn spawned_id_command(n: u32, id: u32) -> String {
     format!("hlamp_wid {n} {id}")
 }
 
-/// `hlamp_wdo <id> remove | fire <output> [slot] | damage <n> | progress
-/// <thousandths>`: the host's
+/// `hlamp_wdo <id> remove | fire <output> [slot] | damage <n> | shot <n>
+/// <part> <x,y,z> <dx,dy,dz> | progress <thousandths>`: the host's
 /// app applies a client's request to its own game. Not a replay: the result
 /// is reported like any change, and goes to everyone. `slot` is the asking
 /// player's: for a touch the addon checks that player's avatar is inside
@@ -625,6 +648,16 @@ pub fn do_command(id: u32, action: &Action, slot: Option<u8>) -> String {
             None => format!("hlamp_wdo {id} fire {}", word(out)),
         },
         Action::Damage(n) => format!("hlamp_wdo {id} damage {n}"),
+        // HM-53: a player's shot, applied to the same part of the host's
+        // enemy, scaled as the game scales that part.
+        Action::Shot(s) => {
+            let (at, dir) = hlamp_net::enemies::shot_text(s);
+            format!(
+                "hlamp_wdo {id} shot {} {} {at} {dir}",
+                s.dmg,
+                hlamp_net::enemies::group::name(s.group)
+            )
+        }
         Action::Progress(v) => format!("hlamp_wdo {id} progress {v}"),
         // Prop ownership (HM-31) is the host app's business: its game is
         // told with `hlamp_wown` and `hlamp_wride`, never `hlamp_wdo`.
@@ -907,6 +940,20 @@ mod tests {
                 want.trim()
             );
         }
+        // HM-53: the parts a shot hits.
+        use hlamp_net::enemies::group;
+        for (name, v) in [
+            ("GENERIC", group::GENERIC),
+            ("HEAD", group::HEAD),
+            ("CHEST", group::CHEST),
+        ] {
+            let want = format!("local G_{name} = {v}\n");
+            assert!(
+                lua.contains(&want),
+                "hlamp_main.lua should say `{}`",
+                want.trim()
+            );
+        }
         use hlamp_net::enemies::anim;
         for (name, v) in [
             ("IDLE", anim::IDLE),
@@ -945,8 +992,30 @@ mod tests {
         let t = crate::protocol::parse("HLAMP 3 WHIT id=12 dmg=10 by=player").unwrap();
         assert_eq!(
             Report::from_tagged(&t),
-            Ok(Some(Report::Hit(12, 10, Cause::Player)))
+            Ok(Some(Report::Hit(12, 10, Cause::Player, None)))
         );
+        // HM-53: a shot carries the part, the point and the direction.
+        let t = crate::protocol::parse(
+            "HLAMP 3 WHIT id=12 dmg=8 by=player grp=head at=1.5,-0.25,2 dir=0.6,0.8,0",
+        )
+        .unwrap();
+        let shot = hlamp_net::world::Shot {
+            dmg: 8,
+            group: hlamp_net::enemies::group::HEAD,
+            at: [6, -1, 8],
+            dir: [600, 800, 0],
+        };
+        assert_eq!(
+            Report::from_tagged(&t),
+            Ok(Some(Report::Hit(12, 8, Cause::Player, Some(shot))))
+        );
+        assert_eq!(
+            do_command(12, &Action::Shot(shot), None),
+            "hlamp_wdo 12 shot 8 head 1.5,-0.25,2 0.6,0.8,0"
+        );
+        let bad = crate::protocol::parse("HLAMP 3 WHIT id=12 dmg=8 by=player grp=knee at=0,0,0 dir=1,0,0")
+            .unwrap();
+        assert!(Report::from_tagged(&bad).is_err());
         // HM-52: an enemy's look; a bad one is refused, never passed on.
         let jacket = "models/creatures/zombie_classic/zombie_jacket.vmdl";
         let line = format!("HLAMP 3 WLOOK id=12 look=1790905671,6478392321118212,100,255,255,255,{jacket}");

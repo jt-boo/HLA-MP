@@ -372,6 +372,20 @@ struct NpcInfo {
     /// Host: hits it landed on other players; how it chases (for failure
     /// messages: the slot, and how often it was sent and where).
     hits: u32,
+    /// HM-53: shots by part (generic, head, chest): host, applied to its
+    /// enemy; client, placed on its puppet. The last one as `part:amount`
+    /// (host: the amount after scaling; client: the weapon's), and on a
+    /// client whether the copy is bone merged onto the puppet.
+    shots: [u32; 3],
+    lastshot: String,
+    merged: bool,
+    /// Client: the puppet's damage outputs, and shots that met something
+    /// else when placed (for failure messages).
+    #[allow(dead_code)]
+    pdbg: String,
+    /// Once it died: milliseconds from the client game's last shot at it
+    /// to its ragdoll, timed by that game.
+    deathms: Option<u128>,
     #[allow(dead_code)]
     chase: String,
     #[allow(dead_code)]
@@ -385,6 +399,24 @@ const ZOMBIE_AT: [f32; 3] = [450.0, 650.0, 336.0];
 const CLIENT_WAITS: [f32; 3] = [600.0, 650.0, 336.0];
 /// A client's copy of an enemy is kept this far above the host's health.
 const HP_PAD: i32 = 100_000;
+/// HM-53: the damage of one of the check's shots: the pistol's
+/// (`vr_energygun_dmg` reads 8 in the game).
+const SHOT_DMG: i32 = 8;
+
+/// HM-53: how a run of shots at one enemy went.
+#[derive(Debug)]
+struct KillRun {
+    /// Shots it took to die, counting any it had before.
+    shots: u32,
+    /// The host enemy's health after each shot.
+    hp: Vec<i32>,
+    /// From the killing shot to the client's game showing the death (its
+    /// ragdoll, the puppet gone), as this check saw it.
+    /// The client's game's own time from the killing shot to the ragdoll,
+    /// and the time the bot saw (with its own questions to both games).
+    death_ms: u128,
+    seen_ms: u128,
+}
 
 /// How far apart (units or degrees) two games may have a prop at rest:
 /// both set the same numbers; `hlamp_winfo` prints two decimals (HM-31).
@@ -584,6 +616,8 @@ struct Rig<'a> {
     bots: Vec<Bot<LocalClient>>,
     progress: &'a mut dyn FnMut(&str),
     alive: &'a mut dyn FnMut() -> bool,
+    /// HM-53: what the client's last check shot met.
+    last_miss: String,
 }
 
 impl Rig<'_> {
@@ -979,6 +1013,23 @@ impl Rig<'_> {
             copylook: t.get("copylook").unwrap_or("-").to_string(),
             raglook: t.get("raglook").unwrap_or("-").to_string(),
             hits: t.get("hits").and_then(|h| h.parse().ok()).unwrap_or(0),
+            shots: {
+                let v: Vec<u32> = t
+                    .get("shots")
+                    .unwrap_or("")
+                    .split(',')
+                    .filter_map(|x| x.parse().ok())
+                    .collect();
+                [
+                    v.first().copied().unwrap_or(0),
+                    v.get(1).copied().unwrap_or(0),
+                    v.get(2).copied().unwrap_or(0),
+                ]
+            },
+            lastshot: t.get("lastshot").unwrap_or("-").to_string(),
+            merged: t.get("merged") == Some("1"),
+            pdbg: t.get("pdbg").unwrap_or("-").to_string(),
+            deathms: t.get("deathms").and_then(|v| v.parse().ok()),
             chase: t.get("chase").unwrap_or("-").to_string(),
             sends: format!(
                 "{} goal {} named {} dist {} attacks {}",
@@ -1267,6 +1318,14 @@ impl Rig<'_> {
                     format!("enemy {id}: the client's copy has only {:?} health", c.hp),
                 ));
             }
+            // HM-53: the copy is bone merged onto the puppet, which takes
+            // the shots.
+            if !c.merged {
+                return Err(fail(
+                    step,
+                    format!("enemy {id}: the client's copy is not bone merged onto its puppet ({c:?})"),
+                ));
+            }
             worst = worst.max(d);
             drawn += 1;
         }
@@ -1277,7 +1336,7 @@ impl Rig<'_> {
             ));
         }
         said.push(format!(
-            "all {drawn} enemies of the host's game drawn by puppets in the client's (within {worst:.2} units, copies asleep with their health padded)"
+            "all {drawn} enemies of the host's game drawn by puppets in the client's (within {worst:.2} units, copies asleep with their health padded and bone merged onto the puppets)"
         ));
 
         // 1b. (HM-52) Each puppet looks like the host's enemy: the same body
@@ -1373,10 +1432,58 @@ impl Rig<'_> {
         let mut next_health = Instant::now();
         let mut hits = 0;
         let mut last_host = None;
+        // HM-53: one head shot while it walks, once it has walked a while.
+        let mut walking_shot: Option<(f32, String)> = None;
+        let mut flinch_ms: u128 = 0;
+        let mut walk_tries = 0;
+        let mut walk_from: Option<[f32; 3]> = None;
+        let mut z_full: Option<i32> = None;
         while t0.elapsed() < Duration::from_secs(40) {
             let h = self.npc_info(0, z, step, opts)?;
             let c = self.npc_info(1, z, step, opts)?;
             let now = Instant::now();
+            if walking_shot.is_none() && walk_tries < 10 {
+                if let Some(a) = h.at {
+                    let from = *walk_from.get_or_insert(a.pos);
+                    let moving = matches!(
+                        h.anim,
+                        Some(hlamp_net::enemies::anim::WALK) | Some(hlamp_net::enemies::anim::RUN)
+                    );
+                    if moving && dist(&from, &a.pos) >= 48.0 {
+                        walk_tries += 1;
+                        let hp_before = h.hp;
+                        z_full = z_full.or(h.hp);
+                        if let Some(r) = self.shoot(z, "head", step, opts)? {
+                            // The shooter's feedback is its own game's: the
+                            // puppet flinches before the host has answered.
+                            let shot_at = Instant::now();
+                            let c0 = self.npc_info(1, z, step, opts)?;
+                            if !c0.seq.contains("flinch") {
+                                return Err(fail(
+                                    step,
+                                    format!(
+                                        "the client's puppet didn't flinch at once when shot ({r}): it plays {:?}",
+                                        c0.seq
+                                    ),
+                                ));
+                            }
+                            flinch_ms = shot_at.elapsed().as_millis();
+                            let (amount, host) = self.shot_applied(z, hp_before, step, opts)?;
+                            let c = self.npc_info(1, z, step, opts)?;
+                            if !host.lastshot.starts_with("head:") || !c.lastshot.starts_with("head:") {
+                                return Err(fail(
+                                    step,
+                                    format!(
+                                        "a head shot at the walking zombie's puppet ({r}) was placed as {:?} in the client's game and applied as {:?} in the host's",
+                                        c.lastshot, host.lastshot
+                                    ),
+                                ));
+                            }
+                            walking_shot = Some((amount, format!("{:?} -> {:?}", hp_before, host.hp)));
+                        }
+                    }
+                }
+            }
             if let (Some(a), Some(code)) = (h.at, h.anim) {
                 host_samples.push((now, a.pos, code));
             }
@@ -1397,12 +1504,6 @@ impl Rig<'_> {
             }
             self.run(step, Duration::from_millis(100))?;
         }
-        // Away from it again: the client's player goes back where it was.
-        self.put_client(
-            step,
-            [start[0], start[1], start[2] - EYE_HEIGHT + LIFT],
-            opts,
-        )?;
         let first = host_samples.first().map(|s| s.1);
         let last = host_samples.last().map(|s| s.1);
         let walked = match (first, last) {
@@ -1501,61 +1602,35 @@ impl Rig<'_> {
             hp0.unwrap_or(0),
             hp1.unwrap_or(0)
         ));
-
-        // 4. Five quick hits by the client's player, more than its health:
-        // no death in the client's game by itself, exactly one in the
-        // host's, and a ragdoll in both.
-        self.run(step, Duration::from_millis(1500))?;
-        let hits0 = self.players[1].app.world_stats().hits;
-        let host_hp = self.npc_info(0, z, step, opts)?.hp;
-        // Four of them leave it alive, the fifth kills it. A quarter second
-        // apart: the game drops a second hit on an enemy in the same moment.
-        let blow = host_hp.map_or(10, |h| (h / 5).max(1) + 1);
-        let host_look = self.npc_info(0, z, step, opts)?.look;
-        for _ in 0..5 {
-            self.players[1]
-                .app
-                .command(&format!("hlamp_whit {z} {blow} player"));
-            self.run(step, Duration::from_millis(250))?;
-        }
-        let c = self.npc_info(1, z, step, opts)?;
-        if !c.valid || c.hp.is_some_and(|hp| hp < HP_PAD - 5 * blow) {
+        let Some((head_amount, head_hp)) = walking_shot else {
             return Err(fail(
                 step,
-                format!("the client's copy died or lost its padding by itself: {c:?}"),
+                format!("the client's player never shot the walking zombie's head ({walk_tries} tries)"),
             ));
-        }
-        self.until(
-            step,
-            opts.reply,
-            &|r| {
-                format!(
-                    "the host's world never marked zombie {z} dead ({} requests): {:?}",
-                    r.players[1].app.world_stats().hits - hits0,
-                    r.players[0].app.world().state_of(z)
-                )
-            },
-            &|r| r.players[0].app.world().state_of(z).has(flags::REMOVED),
-        )?;
-        let until = Instant::now() + opts.reply;
-        let (h, c) = loop {
-            let h = self.npc_info(0, z, step, opts)?;
-            let c = self.npc_info(1, z, step, opts)?;
-            if (h.rag && c.rag && !c.pup) || Instant::now() >= until {
-                break (h, c);
-            }
-            self.run(step, Duration::from_millis(200))?;
         };
-        let sent = self.players[1].app.world_stats().hits - hits0;
-        if !h.rag || !c.rag || c.pup || h.valid || sent != 5 {
+        if head_amount <= SHOT_DMG as f32 {
             return Err(fail(
                 step,
-                format!(
-                    "after five hits of {blow}: {sent} request(s); the host's game: {h:?}; the client's: {c:?}"
-                ),
+                format!("a head shot of {SHOT_DMG} on a zombie took only {head_amount:.0} health in the host's game: the head counted no more than the body"),
             ));
         }
-        // (HM-52) The client's ragdoll looks like the host's zombie.
+        said.push(format!(
+            "a head shot of {SHOT_DMG} at the walking zombie's puppet was placed on its head in the client's game (the puppet flinching at the bot's next look, {flinch_ms} ms later) and applied as a head shot of {head_amount:.0} in the host's (health {head_hp})"
+        ));
+
+        // 4. (HM-53) Shots by the client's player until it dies: the head
+        // shot above and more at the head. The number it takes matches what
+        // the game's own values give in one game (its health, the weapon's
+        // damage, the head's scale); each is applied once; the client's
+        // copy never dies by itself; one death in the host's game, a
+        // ragdoll in both. Then a second zombie at the body and a headcrab.
+        self.run(step, Duration::from_millis(500))?;
+        let hits0 = self.players[1].app.world_stats().hits;
+        let shots0 = self.players[1].app.world_stats().shots;
+        let host_look = self.npc_info(0, z, step, opts)?.look;
+        let full = z_full.unwrap_or(0);
+        let head = self.kill_by_shots(z, "head", 1, head_amount, step, opts)?;
+        let c = self.npc_info(1, z, step, opts)?;
         if c.raglook != host_look {
             return Err(fail(
                 step,
@@ -1565,15 +1640,322 @@ impl Rig<'_> {
                 ),
             ));
         }
+        let want_head = (full as f32 / head_amount).ceil() as u32;
+        if head.shots != want_head {
+            return Err(fail(
+                step,
+                format!(
+                    "the zombie took {} head shots to die ({:?}); one game's values ({full} health, {SHOT_DMG} a shot, {head_amount:.0} at the head) give {want_head}",
+                    head.shots, head.hp
+                ),
+            ));
+        }
         said.push(format!(
-            "five hits of {blow} by the client's player ({} health in the host's game) were five requests: the client's copy stayed alive, the host's zombie died once and both games show its ragdoll, looking alike",
-            host_hp.unwrap_or(0)
+            "it died to {} head shots, as one game's values give ({full} health, {head_amount:.0} a head shot; health {:?}); the client's copy stayed alive, both games show the ragdoll, looking alike; the client's game showed the death {} ms after the killing shot (the bot saw it after {} ms)",
+            head.shots, head.hp, head.death_ms, head.seen_ms
         ));
+        // A second zombie, shot at the body.
+        let z2 = self.spawn_enemy("npc_zombie", "check_zombie2", step, opts)?;
+        let body = self.kill_by_shots(z2, "chest", 2, SHOT_DMG as f32, step, opts)?;
+        let want_body = (full as f32 / SHOT_DMG as f32).ceil() as u32;
+        if body.shots != want_body {
+            return Err(fail(
+                step,
+                format!(
+                    "the second zombie took {} body shots to die ({:?}); one game's values give {want_body}",
+                    body.shots, body.hp
+                ),
+            ));
+        }
+        said.push(format!(
+            "a second zombie died to {} body shots ({:?}); death shown {} ms after the killing shot ({} ms seen)",
+            body.shots, body.hp, body.death_ms, body.seen_ms
+        ));
+        // A headcrab: hit anywhere, unscaled.
+        let hc = self.spawn_enemy("npc_headcrab", "check_headcrab", step, opts)?;
+        let crab_full = self.npc_info(0, hc, step, opts)?.hp.unwrap_or(0);
+        let crab = self.kill_by_shots(hc, "center", 0, SHOT_DMG as f32, step, opts)?;
+        let want_crab = (crab_full as f32 / SHOT_DMG as f32).ceil() as u32;
+        if crab.shots != want_crab {
+            return Err(fail(
+                step,
+                format!(
+                    "the headcrab took {} shots to die ({:?}); one game's values ({crab_full} health) give {want_crab}",
+                    crab.shots, crab.hp
+                ),
+            ));
+        }
+        said.push(format!(
+            "a headcrab died to {} shots ({:?}); death shown {} ms after the killing shot ({} ms seen)",
+            crab.shots, crab.hp, crab.death_ms, crab.seen_ms
+        ));
+        let sent = self.players[1].app.world_stats().hits - hits0;
+        let placed = self.players[1].app.world_stats().shots - shots0;
+        let total = (head.shots - 1 + body.shots + crab.shots) as u64;
+        if sent != total || placed != total {
+            return Err(fail(
+                step,
+                format!("{total} shots became {sent} request(s), {placed} of them placed shots"),
+            ));
+        }
+        said.push(format!("every shot was one request ({total} after the walking one)"));
+        // Away again: the client's player goes back where it was.
+        self.put_client(
+            step,
+            [start[0], start[1], start[2] - EYE_HEIGHT + LIFT],
+            opts,
+        )?;
         if let Some((from, to)) = &opts.shots {
             let n = self.enemy_shots(&enemies, from, to, step, opts)?;
             said.push(format!("{n} picture(s) of enemies saved in {}", to.display()));
         }
         Ok(format!("enemies: {}", said.join("; ")))
+    }
+
+    /// HM-53: the client's player shoots enemy `id`'s puppet at a part
+    /// (`hlamp_wshoot`). `Some` with what the ray met when it hit the
+    /// puppet, `None` when it met something else (a wall in the way).
+    fn shoot(
+        &mut self,
+        id: u32,
+        aim: &str,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<Option<String>, Failure> {
+        let t = self.ask(
+            1,
+            &format!("hlamp_wshoot {id} {aim} {SHOT_DMG}"),
+            "WSHOT",
+            Some(id),
+            step,
+            opts.reply,
+        )?;
+        let ent = t.get("ent").unwrap_or("-").to_string();
+        self.last_miss = ent.clone();
+        Ok((t.get("ok") == Some("1")).then(|| format!("aimed at the {aim}, met the {ent}")))
+    }
+
+    /// HM-53: waits until the host's enemy `id` took a shot: its health
+    /// moved from `before`, or it died. Returns how much it took and what
+    /// the host's game has for it.
+    fn shot_applied(
+        &mut self,
+        id: u32,
+        before: Option<i32>,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<(f32, NpcInfo), Failure> {
+        let until = Instant::now() + opts.reply;
+        loop {
+            let h = self.npc_info(0, id, step, opts)?;
+            // Health at or below 0 is a death on its way (the game takes
+            // a moment to make the ragdoll).
+            let dead = !h.valid
+                || h.hp.is_some_and(|x| x <= 0)
+                || self.players[0]
+                    .app
+                    .world()
+                    .state_of(id)
+                    .has(flags::REMOVED);
+            if dead || h.hp != before {
+                let after = if dead { 0 } else { h.hp.unwrap_or(0) };
+                let amount = (before.unwrap_or(0) - after).max(0) as f32;
+                return Ok((amount, h));
+            }
+            if Instant::now() >= until {
+                let client = self.npc_info(1, id, step, opts)?;
+                return Err(fail(
+                    step,
+                    format!(
+                        "the host's game never applied the client's shot on enemy {id} (health {before:?}): {h:?}; the client's: {:?}",
+                        client
+                    ),
+                ));
+            }
+            self.run(step, Duration::from_millis(50))?;
+        }
+    }
+
+    /// HM-53: shoots enemy `id` at `aim` until the host's enemy dies. Each
+    /// shot must be placed on part `group` in the client's game, applied
+    /// once as that part in the host's (taking `amount`, or what health it
+    /// had left), never kill the client's copy, and the death must show in
+    /// both games. `already` counts shots it took before.
+    fn kill_by_shots(
+        &mut self,
+        id: u32,
+        aim: &str,
+        group: u8,
+        amount: f32,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<KillRun, Failure> {
+        let part = hlamp_net::enemies::group::name(group);
+        let before = self.npc_info(0, id, step, opts)?;
+        let already = before.shots[group as usize];
+        let mut run = KillRun {
+            shots: already,
+            hp: Vec::new(),
+            death_ms: 0,
+            seen_ms: 0,
+        };
+        let mut misses = 0;
+        let mut hp = before.hp;
+        let waited_until = Instant::now() + Duration::from_secs(20);
+        loop {
+            if run.shots >= 20 {
+                return Err(fail(
+                    step,
+                    format!("enemy {id} still lives after {} shots at the {aim} ({:?})", run.shots, run.hp),
+                ));
+            }
+            // A zombie swinging at the player leans its head over its body:
+            // a body shot waits for the swing to end (a player's would hit
+            // the head too).
+            if aim == "chest" && run.shots > already {
+                // The last shot's flinch (bent over) plays out first.
+                self.run(step, Duration::from_millis(600))?;
+            }
+            if aim == "chest" && Instant::now() < waited_until {
+                let h = self.npc_info(0, id, step, opts)?;
+                if matches!(
+                    h.anim,
+                    Some(hlamp_net::enemies::anim::ATTACK) | Some(hlamp_net::enemies::anim::ATTACK2)
+                ) {
+                    self.run(step, Duration::from_millis(100))?;
+                    continue;
+                }
+            }
+            let Some(what) = self.shoot(id, aim, step, opts)? else {
+                misses += 1;
+                // Something may stand between (the ragdoll of the last
+                // one): the enemy is on its way to the player, so the shot
+                // is tried again for a while.
+                if misses >= 30 {
+                    let c = self.npc_info(1, id, step, opts)?;
+                    return Err(fail(
+                        step,
+                        format!(
+                            "the client's shots at enemy {id}'s {aim} keep missing its puppet (the ray met: {}; {c:?})",
+                            self.last_miss
+                        ),
+                    ));
+                }
+                self.run(step, Duration::from_millis(300))?;
+                continue;
+            };
+            let shot_at = Instant::now();
+            run.shots += 1;
+            let (took, h) = self.shot_applied(id, hp, step, opts)?;
+            let dead = !h.valid
+                || h.hp.is_some_and(|x| x <= 0)
+                || self.players[0].app.world().state_of(id).has(flags::REMOVED);
+            hp = h.hp;
+            run.hp.push(if dead { 0 } else { h.hp.unwrap_or(0) });
+            let c = self.npc_info(1, id, step, opts)?;
+            let host_part = h.lastshot.split(':').next().unwrap_or("-").to_string();
+            let client_part = c.lastshot.split(':').next().unwrap_or("-").to_string();
+            // Once it died neither game keeps its enemy's shot counts.
+            if !dead && (host_part != part || client_part != part) {
+                return Err(fail(
+                    step,
+                    format!(
+                        "a shot ({what}) was placed on the {client_part:?} in the client's game ({}) and applied to the {host_part:?} in the host's; the {part} was aimed at",
+                        c.lastshot
+                    ),
+                ));
+            }
+            if !dead && (took - amount).abs() > 0.5 {
+                return Err(fail(
+                    step,
+                    format!("a {part} shot took {took} health in the host's game, not {amount} ({:?})", run.hp),
+                ));
+            }
+            if c.valid && c.hp.is_some_and(|x| x < HP_PAD - 1000) {
+                return Err(fail(
+                    step,
+                    format!("the client's copy of enemy {id} lost its padding: {c:?}"),
+                ));
+            }
+            if dead {
+                let until = Instant::now() + opts.reply;
+                loop {
+                    let c = self.npc_info(1, id, step, opts)?;
+                    if c.rag && !c.pup {
+                        run.seen_ms = shot_at.elapsed().as_millis();
+                        run.death_ms = c.deathms.unwrap_or(run.seen_ms);
+                        break;
+                    }
+                    if Instant::now() >= until {
+                        return Err(fail(
+                            step,
+                            format!("enemy {id} died in the host's game but the client's never showed it: {c:?}"),
+                        ));
+                    }
+                    self.run(step, Duration::from_millis(20))?;
+                }
+                let until = Instant::now() + opts.reply;
+                loop {
+                    let h = self.npc_info(0, id, step, opts)?;
+                    if h.rag {
+                        break;
+                    }
+                    if Instant::now() >= until {
+                        return Err(fail(step, format!("no ragdoll of enemy {id} in the host's game: {h:?}")));
+                    }
+                    self.run(step, Duration::from_millis(100))?;
+                }
+                return Ok(run);
+            }
+            self.run(step, Duration::from_millis(250))?;
+        }
+    }
+
+    /// HM-53: the host's game makes an enemy at the zombie's place; waits
+    /// until it has an id and the client's game draws it. Returns its id.
+    fn spawn_enemy(
+        &mut self,
+        class: &str,
+        name: &str,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<u32, Failure> {
+        self.players[0].app.command(&format!(
+            "hlamp_wnpcspawn {class} {} {} {} 0 {name}",
+            ZOMBIE_AT[0], ZOMBIE_AT[1], ZOMBIE_AT[2]
+        ));
+        let find = |r: &Rig| {
+            r.players[0]
+                .app
+                .world()
+                .entries()
+                .iter()
+                .find(|(id, e)| {
+                    e.state.spawn.as_ref().is_some_and(|s| s.name == name)
+                        && !r.players[0].app.world().state_of(**id).has(flags::REMOVED)
+                })
+                .map(|(id, _)| *id)
+        };
+        self.until(
+            step,
+            opts.reply,
+            &|_| format!("the {class} the host's game made never got an id"),
+            &|r| find(r).is_some(),
+        )?;
+        let id = find(self).expect("found");
+        let until = Instant::now() + opts.reply;
+        loop {
+            let c = self.npc_info(1, id, step, opts)?;
+            if c.pup && c.valid && c.merged {
+                break;
+            }
+            if Instant::now() >= until {
+                return Err(fail(step, format!("the client's game never drew the host's new {class} {id}: {c:?}")));
+            }
+            self.run(step, Duration::from_millis(200))?;
+        }
+        self.run(step, Duration::from_millis(500))?;
+        Ok(id)
     }
 
     /// HM-52 (`--shots`): pictures of up to three of the host's living
@@ -4927,6 +5309,7 @@ pub fn run<'a>(
         bots: Vec::new(),
         progress,
         alive,
+        last_miss: String::new(),
     };
 
     // 1. The host's game runs the addon in the map, then the second game
