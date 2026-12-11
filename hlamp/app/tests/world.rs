@@ -103,8 +103,18 @@ impl FakeGame {
                             s.ents.iter().map(|(n, e)| (*n, e.clone())).collect();
                         for (n, e) in &list {
                             let id = if s.host { n.to_string() } else { "-".into() };
+                            // HM-73: the host's physics props carry their
+                            // exact place and angles, as the addon's do.
+                            let at = if s.host && e.class.starts_with("prop_physics") {
+                                format!(
+                                    " at={:.2},{:.2},{:.2},0.00,0.00,0.00",
+                                    e.pos[0], e.pos[1], e.pos[2]
+                                )
+                            } else {
+                                String::new()
+                            };
                             out.push(line(&format!(
-                                "WENT n={n} id={id} i={} class={} name={} pos={:.2},{:.2},{:.2}",
+                                "WENT n={n} id={id} i={} class={} name={} pos={:.2},{:.2},{:.2}{at}",
                                 n + 100,
                                 e.class,
                                 if e.name.is_empty() { "-" } else { &e.name },
@@ -405,6 +415,50 @@ fn the_client_matches_the_host_s_entities() {
     });
 }
 
+/// HM-73: a physics prop nobody moved rests where the host's game had it at
+/// load. Each client copy (1.5 units off here, as one settled otherwise) is
+/// set to the host's exact place when the client's game is ready; the host's
+/// own game is told nothing; and a claim by the host's player later doesn't
+/// take its prop back to that place.
+#[test]
+fn props_nobody_moved_rest_where_the_host_s_are() {
+    let (a, b, host, client) = start_pair(Conditions::none());
+    let props: Vec<u32> = (1..=40)
+        .filter(|k| k % 4 != 0 && ![35, 37, 38].contains(k))
+        .collect();
+    assert_eq!(host.stats().first_rests, props.len());
+    for id in &props {
+        let want = format!("hlamp_wown {id} host {} 10 0 0 0 0", id * 40);
+        wait_until(&format!("prop {id} set at the host's place"), || {
+            b.count(|c| c == want) == 1
+        });
+        // One command a prop: a set would change nothing (and a map's
+        // worth of them overran the game's console).
+        let set = format!("hlamp_wset {id} ");
+        assert_eq!(b.count(|c| c.starts_with(&set)), 0, "prop {id}");
+    }
+    assert_eq!(
+        a.count(|c| c.starts_with("hlamp_wown ")),
+        0,
+        "the host's game already has them there"
+    );
+    assert!(host.logged(&format!(
+        "{} physics props rest where they are",
+        props.len()
+    )));
+    // The host's player takes prop 5: its game already simulates it, so
+    // it is told nothing (no rest that would put it back).
+    a.fake.print(&line("WCLAIM id=5")).unwrap();
+    wait_until("the host's claim", || host.stats().claims == 1);
+    thread::sleep(Duration::from_millis(200));
+    assert_eq!(a.count(|c| c.starts_with("hlamp_wown ")), 0);
+    // The client's copy now follows the host's player.
+    wait_until("the client's copy follows", || {
+        b.count(|c| c == "hlamp_wown 5 player") == 1
+    });
+    assert!(client.stats().ready);
+}
+
 /// The m3 core in one run, over a bad network: what happens in the host's
 /// game reaches the client's once, a client's change goes through the host,
 /// nothing echoes back, and both end the same.
@@ -422,9 +476,14 @@ fn host_changes_reach_the_client_and_nothing_comes_back() {
         e.hp = 40;
         "WHP id=5 hp=40".into()
     });
-    a.change(7, |_| {
-        "WMOVE list=7:100.00,20.00,30.00,0.00,90.00,0.00".into()
-    });
+    // A moving prop is sampled every beat; samples go unreliably, so on
+    // this lossy network one alone may never arrive.
+    for _ in 0..3 {
+        a.change(7, |_| {
+            "WMOVE list=7:100.00,20.00,30.00,0.00,90.00,0.00".into()
+        });
+        thread::sleep(Duration::from_millis(40));
+    }
     wait_until("the client follows", || {
         let e3 = b.ent(3).unwrap();
         let e5 = b.ent(5).unwrap();
@@ -439,7 +498,7 @@ fn host_changes_reach_the_client_and_nothing_comes_back() {
     b.change(10, |_| "WGONE id=10 by=player".into());
     wait_until("the host's game removed it", || !a.ent(10).unwrap().alive);
     wait_until("the client has the host's result", || {
-        b.count(|c| c == "hlamp_wset 10 1 - 0 -") == 1
+        b.count(|c| c == "hlamp_wset 10 1 - 0 400 10 0 0 0 0") == 1
     });
     // A hit in the client's game: damage goes to the host as a request.
     b.change(5, |e| {
@@ -478,8 +537,8 @@ fn host_changes_reach_the_client_and_nothing_comes_back() {
         assert_eq!((ea.alive, ea.hp), (eb.alive, eb.hp), "id {id}");
     }
     // Each removal was written into the client's game exactly once.
-    assert_eq!(b.count(|c| c == "hlamp_wset 3 1 - 0 -"), 1);
-    assert_eq!(b.count(|c| c == "hlamp_wset 10 1 - 0 -"), 1);
+    assert_eq!(b.count(|c| c == "hlamp_wset 3 1 - 0 120 10 0 0 0 0"), 1);
+    assert_eq!(b.count(|c| c == "hlamp_wset 10 1 - 0 400 10 0 0 0 0"), 1);
 }
 
 /// HM-41: only what the client's own player did becomes a request, and the
@@ -513,13 +572,17 @@ fn only_the_client_s_player_drives_the_host() {
     // player removes a door.
     b.change(4, |_| "WGONE id=4 by=player".into());
     wait_until("the client puts them back", || {
-        b.count(|c| c == "hlamp_wset 6 0 80 0 - force") == 1
+        b.count(|c| c == "hlamp_wset 6 0 80 0 240 10 0 0 0 0 force") == 1
             && b.count(|c| c == "hlamp_wset 8 0 - 0 - force") == 1
             && client.stats().drift == 4
     });
-    // A removal can't be put back (the desync repair, HM-40, will).
+    // A removal can't be put back (the desync repair, HM-40, will). (Prop
+    // 9's first rest was written at ready, HM-73; nothing is forced.)
     assert_eq!(
-        b.count(|c| c.starts_with("hlamp_wset 4 ") || c.starts_with("hlamp_wset 9 ")),
+        b.count(
+            |c| (c.starts_with("hlamp_wset 4 ") || c.starts_with("hlamp_wset 9 "))
+                && c.ends_with(" force")
+        ),
         0
     );
     let c = client.stats();
@@ -536,7 +599,7 @@ fn only_the_client_s_player_drives_the_host() {
     assert!(host.logged("refused slot 1's request Event(\"OnPressed\") on entity 30"));
     assert!(host.logged("(reach 256)"));
     wait_until("the client is put back", || {
-        b.count(|c| c == "hlamp_wset 30 0 - 0 - force") == 1
+        b.count(|c| c == "hlamp_wset 30 0 - 0 1200 10 0 0 0 0 force") == 1
     });
     // The player opens the door next to them (entity 8, x = 320): applied.
     b.change(8, |_| "WEVENT id=8 out=OnOpen by=player".into());

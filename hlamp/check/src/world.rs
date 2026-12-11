@@ -21,7 +21,7 @@ use crate::protocol::{parse_transform, Tagged};
 pub const MAX_COMMAND: usize = 480;
 
 /// A listed entity, from `WENT n=<n> id=<id|-> i=<index> class=<c>
-/// name=<name|-> pos=<x,y,z>`.
+/// name=<name|-> pos=<x,y,z> [at=<x,y,z,pitch,yaw,roll>]`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Went {
     pub n: u32,
@@ -31,6 +31,9 @@ pub struct Went {
     pub class: String,
     pub name: String,
     pub pos: [f32; 3],
+    /// The host's physics props: the exact place and angles at load
+    /// (`at=<x,y,z,pitch,yaw,roll>`), their first rest (HM-73).
+    pub at: Option<Transform>,
 }
 
 fn field<'a>(t: &'a Tagged, key: &str) -> Result<&'a str, String> {
@@ -80,6 +83,10 @@ impl Went {
             class: field(t, "class")?.to_string(),
             name: name_field(t)?,
             pos: point(field(t, "pos")?).map_err(|e| format!("WENT pos: {e}"))?,
+            at: match t.get("at") {
+                Some(a) => parse_transform(a).map_err(|e| format!("WENT at: {e}"))?,
+                None => None,
+            },
         })
     }
 
@@ -792,8 +799,20 @@ mod tests {
         assert_eq!(w.index, 301);
         assert_eq!(w.name, "");
         assert_eq!(w.pos, [1.5, -2.0, 64.0]);
+        assert_eq!(w.at, None);
         let t = parse("HLAMP 3 WENT n=3 id=- i=4 class=c name=door pos=0,0,0").unwrap();
         assert_eq!(Went::from_tagged(&t).unwrap().id, None);
+        // HM-73: a host's physics prop carries its exact place and angles.
+        let t = parse(
+            "HLAMP 3 WENT n=7 id=7 i=9 class=prop_physics name=- pos=-208.81,911.03,383.12 at=-208.81,911.03,383.12,0.50,-90.25,12.00",
+        )
+        .unwrap();
+        let at = Went::from_tagged(&t).unwrap().at.unwrap();
+        assert_eq!(at.pos, [-208.81, 911.03, 383.12]);
+        assert_eq!(at.ang, [0.5, -90.25, 12.0]);
+        let bad =
+            parse("HLAMP 3 WENT n=7 id=7 i=9 class=prop_physics name=- pos=0,0,0 at=1,2").unwrap();
+        assert!(Went::from_tagged(&bad).is_err());
         let bad = parse("HLAMP 3 WENT n=3 id=- i=4 class=c name=door pos=0,0").unwrap();
         assert!(Went::from_tagged(&bad).is_err());
     }

@@ -110,6 +110,9 @@ pub struct WorldStats {
     pub lost_claims: u64,
     /// Rests of props our game simulated, sent (HM-31).
     pub rests: u64,
+    /// Host: props given their load-time place as a first rest in the
+    /// current map (HM-73).
+    pub first_rests: usize,
     /// Prop samples sent from our game, and other games' props written
     /// into ours (HM-31).
     pub prop_sent: u64,
@@ -680,6 +683,40 @@ impl WorldLink {
         )
     }
 
+    /// Host, right after the list (HM-73): every physics prop our game
+    /// listed rests where it is now. Its exact place and angles become its
+    /// first rest, a state like any other, so each client's copy is set
+    /// there when its game is ready (or joins late), and the desync digest
+    /// compares where it is from the first look on: a prop nobody moved had
+    /// no rest, so a client's copy that settled elsewhere as the map loaded
+    /// (or was nudged before its addon was ready) was never compared or put
+    /// back. The epoch stays: nothing was claimed or rested. Returns how
+    /// many props got one.
+    pub fn host_first_rests<T: Transport>(&mut self, h: &mut Host<T>) -> usize {
+        let mut n = 0;
+        let firsts: Vec<(u32, QTransform)> = self
+            .went
+            .iter()
+            .filter(|w| w.class.starts_with("prop_physics"))
+            .filter_map(|w| Some((w.id?, QTransform::from_transform(w.at.as_ref()?))))
+            .collect();
+        for (id, at) in firsts {
+            let mut s = h.world().state_of(id);
+            if s.rest.is_some() || s.owner != NO_OWNER {
+                continue;
+            }
+            s.rest = Some(at);
+            if h.set_state(id, s).is_some() {
+                // Our game has it there already: told nothing, and a later
+                // claim by our player doesn't take it back there.
+                self.modes.insert(id, (Mode::Mine, Some(at)));
+                n += 1;
+            }
+        }
+        self.stats.first_rests = n;
+        n
+    }
+
     /// Client: when both our list and the host's are there for the same
     /// map, match them. Returns the commands for our game (ids, then ready)
     /// and the summary for the host.
@@ -724,7 +761,7 @@ impl WorldLink {
             .map(|(id, e)| (*id, e.ver, e.state.clone()))
             .collect();
         for (id, ver, state) in entries {
-            cmds.extend(self.write_state(id, ver, &state));
+            cmds.extend(self.write_state_of(c.world(), id, ver, &state));
             if self.is_prop(c.world(), id) && self.ids.contains(&id) {
                 cmds.extend(self.prop_state(id, &state));
             }
@@ -743,11 +780,46 @@ impl WorldLink {
         if !self.stats.ready {
             return Vec::new();
         }
-        let mut cmds = self.write_state(id, ver, state);
+        let mut cmds = self.write_state_of(world, id, ver, state);
         if self.is_prop(world, id) && self.ids.contains(&id) {
             cmds.extend(self.prop_state(id, state));
         }
         cmds
+    }
+
+    /// [`Self::write_state`], except for a physics prop in our game whose
+    /// state is only where it rests (HM-73: every listed prop has one from
+    /// the start). Its `hlamp_wset` would change nothing in our game (the
+    /// rest is set by `hlamp_wown`), and a map's worth of them at once,
+    /// two commands a prop, overran the game's console ("Command buffer
+    /// full") as a client's game became ready: it is noted as written and
+    /// not sent.
+    fn write_state_of(
+        &mut self,
+        world: &World,
+        id: u32,
+        ver: u32,
+        state: &EntState,
+    ) -> Vec<String> {
+        let only_rest = state.flags == 0
+            && state.health.is_none()
+            && state.count == 0
+            && state.spawn.is_none()
+            && state.look.is_none()
+            && state.script.is_none()
+            && self.ids.contains(&id)
+            && world
+                .class_of(id)
+                .is_some_and(|c| c.starts_with("prop_physics"));
+        if !only_rest {
+            return self.write_state(id, ver, state);
+        }
+        if self.written.insert(id, ver) != Some(ver) {
+            let now = self.now_ms();
+            self.written_ms.insert(id, now);
+            self.stats.written += 1;
+        }
+        Vec::new()
     }
 
     fn write_state(&mut self, id: u32, ver: u32, state: &EntState) -> Vec<String> {

@@ -3483,14 +3483,21 @@ function S.listWorld(role)
                 id = n
                 assign(w, e, n)
             end
-            emit("WENT", {
+            local fields = {
                 { "n", n },
                 { "id", id },
                 { "i", e:GetEntityIndex() },
                 { "class", e:GetClassname() },
                 { "name", (name ~= nil and name ~= "") and name or "-", 128 },
                 { "pos", string.format("%.2f,%.2f,%.2f", p.x, p.y, p.z) },
-            })
+            }
+            -- HM-73: the host's physics props carry their exact place and
+            -- angles: the app makes it each one's first rest, which every
+            -- client's copy is set to and the desync digest compares.
+            if role == "host" and string.sub(e:GetClassname(), 1, 12) == "prop_physics" then
+                table.insert(fields, { "at", fmt(transformOf(e)) })
+            end
+            emit("WENT", fields)
         end
         e = Entities:Next(e)
     end

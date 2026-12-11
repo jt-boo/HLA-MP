@@ -886,8 +886,11 @@ impl<T: Transport> App<T> {
                     let n = list.len();
                     if t.get("map") == Some(h.map()) {
                         h.set_list(list);
+                        let firsts = self.world.host_first_rests(h);
                         let gen = h.world().gen();
-                        said = Some(format!("listed {n} shared entities (map generation {gen})"));
+                        said = Some(format!(
+                            "listed {n} shared entities (map generation {gen}); {firsts} physics props rest where they are"
+                        ));
                     }
                 }
             }

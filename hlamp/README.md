@@ -1055,7 +1055,18 @@ own way: such a copy is now kept parked, and the run looks again while a
 prop is still settling in the host's game; props still held by a
 constraint have their own tolerance since HM-44). In
 `a2_headcrabs_tunnel` (the next chapter) an oil drum and a zombie's bottle
-differ on arrival. Two of the first runs' differences were the run's own:
+differ on arrival. Under `--net bad` a prop by `a2_pistol`'s start that
+nobody moved stood 2 to 2.4 units off in the client's game from the level
+change on (HM-73): props nobody moved had no rest, so nothing compared or
+put them back. Since HM-73 each `prop_physics` rests at the host's
+load-time place from the start (the app's log says "N physics props rest
+where they are"); in four runs after it (seeds 520135 twice, 507341 and
+762588) that prop never differed, every map's arrival step in chapter 2
+had no difference, the oil drum no longer differs, and the desync repair
+put 7 to 27 props back during a run. What still differs: the zombie's
+bottle in `a2_headcrabs_tunnel`, a hinged locker door in `a2_pistol` once
+(HM-74's kind), and, in three runs, props in `a2_hideout` knocked into
+the water by the players' path, which float on and are compared mid-drift. Two of the first runs' differences were the run's own:
 a level change fired from the middle of a trigger in the air (the players
 fell out of the next map), and a button's `count` read from the host's game,
 which keeps none.
