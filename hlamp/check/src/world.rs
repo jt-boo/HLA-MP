@@ -222,8 +222,14 @@ pub enum Report {
     /// pushed a prop, and this game simulates it from now on (the app asks
     /// the host).
     Claim(u32),
-    /// `WREST id=<id> at=<t>` (HM-31): a prop this game simulates settled.
-    Rest(u32, Transform),
+    /// `WREST id=<id> at=<t> [tied=1]` (HM-31): a prop this game simulates
+    /// settled. With `tied=1` (HM-74, host) it still hangs on its
+    /// constraints there: it swung (a lid opened), it didn't come loose.
+    Rest(u32, Transform, bool),
+    /// `WSWING id=<id> at=<t>` (HM-74, client): our player swung a prop
+    /// still held by its constraints (a hinged lid), and it settled here.
+    /// The app asks the host to set its own there.
+    Swing(u32, Transform),
     /// `WHOLD id=<id> hand=<0|1|-> at=<t|none>` (HM-31): this game's player
     /// holds the prop in that hand (VR), or let go of it (`-`).
     Hold(u32, Option<(u8, Transform)>),
@@ -340,6 +346,11 @@ impl Report {
             "WREST" => Report::Rest(
                 num(t, "id")?,
                 parse_transform(field(t, "at")?)?.ok_or("WREST at is none")?,
+                t.get("tied") == Some("1"),
+            ),
+            "WSWING" => Report::Swing(
+                num(t, "id")?,
+                parse_transform(field(t, "at")?)?.ok_or("WSWING at is none")?,
             ),
             "WHOLD" => {
                 let id = num(t, "id")?;
@@ -529,12 +540,18 @@ pub fn revive_command(id: u32, at: Option<&QTransform>) -> String {
     }
 }
 
-/// `hlamp_wpark <id> <x y z pitch yaw roll>` (HM-40): a prop our game has
-/// somewhere else than the host's rest is put there frozen, until the host
-/// moves it or our player comes near (a prop the host's game holds up, such
-/// as a nailed board, would otherwise fall again here).
-pub fn park_command(id: u32, rest: &QTransform) -> String {
-    format!("hlamp_wpark {id} {}", transform_args(rest))
+/// `hlamp_wpark <id> <x y z pitch yaw roll> [tied]` (HM-40): a prop our
+/// game has somewhere else than the host's rest is put there frozen, until
+/// the host moves it or our player comes near (a prop the host's game holds
+/// up, such as a nailed board, would otherwise fall again here). `tied`
+/// (HM-74): the host's still hangs on its constraints there, so a tied copy
+/// is set there with motion on, never frozen or broken loose.
+pub fn park_command(id: u32, rest: &QTransform, tied: bool) -> String {
+    format!(
+        "hlamp_wpark {id} {}{}",
+        transform_args(rest),
+        if tied { " tied" } else { "" }
+    )
 }
 
 /// `hlamp_wkill <index>` (HM-40): removes an entity our game made that the
@@ -669,12 +686,19 @@ impl Mode {
     }
 }
 
-/// `hlamp_wown <id> <mine|host|player> [x y z pitch yaw roll]` (HM-31): who
-/// simulates the prop now, and where it rests once it settled (set exactly,
-/// in every game).
-pub fn own_command(id: u32, mode: Mode, rest: Option<&QTransform>) -> String {
+/// `hlamp_wown <id> <mine|host|player> [x y z pitch yaw roll [tied]]`
+/// (HM-31): who simulates the prop now, and where it rests once it settled
+/// (set exactly, in every game). `tied` (HM-74): the host's still hangs on
+/// its constraints at that rest (it swung there), so a client's tied copy
+/// is set there too instead of being broken loose.
+pub fn own_command(id: u32, mode: Mode, rest: Option<&QTransform>, tied: bool) -> String {
     match rest {
-        Some(r) => format!("hlamp_wown {id} {} {}", mode.word(), transform_args(r)),
+        Some(r) => format!(
+            "hlamp_wown {id} {} {}{}",
+            mode.word(),
+            transform_args(r),
+            if tied { " tied" } else { "" }
+        ),
         None => format!("hlamp_wown {id} {}", mode.word()),
     }
 }
@@ -752,6 +776,12 @@ pub fn do_command(id: u32, action: &Action, slot: Option<u8>) -> String {
         // Prop ownership (HM-31) is the host app's business: its game is
         // told with `hlamp_wown` and `hlamp_wride`, never `hlamp_wdo`.
         Action::Claim(_) | Action::Rest(..) | Action::Hold(..) => String::new(),
+        // HM-74: a tied prop a client's player swung; the host's game sets
+        // its own there (one argument, as `hlamp_wdo` takes few).
+        Action::Swing(at) => format!(
+            "hlamp_wdo {id} swing {}",
+            transform_args(at).replace(' ', ",")
+        ),
         // Resin found (HM-43) is counted by the host's app; the item's
         // removal is its own `Remove`.
         Action::Resin(_) => String::new(),
@@ -872,7 +902,16 @@ mod tests {
         );
         assert_eq!(r("HLAMP 3 WCLAIM id=7"), Some(Report::Claim(7)));
         match r("HLAMP 3 WREST id=7 at=1,2,3,4,5,6").unwrap() {
-            Report::Rest(7, t) => assert_eq!(t.pos, [1.0, 2.0, 3.0]),
+            Report::Rest(7, t, false) => assert_eq!(t.pos, [1.0, 2.0, 3.0]),
+            other => panic!("{other:?}"),
+        }
+        // HM-74: a tied prop's swing (host), and a client's player's swing.
+        match r("HLAMP 3 WREST id=7 at=1,2,3,-76,12,0 tied=1").unwrap() {
+            Report::Rest(7, t, true) => assert_eq!(t.ang[0], -76.0),
+            other => panic!("{other:?}"),
+        }
+        match r("HLAMP 3 WSWING id=7 at=1,2,3,-76,12,0").unwrap() {
+            Report::Swing(7, t) => assert_eq!(t.ang[0], -76.0),
             other => panic!("{other:?}"),
         }
         assert_eq!(
@@ -919,7 +958,7 @@ mod tests {
             pos: [1, -33, 0],
             ang: [-1, 18000, 4550],
         };
-        let c = vec![own_command(7, Mode::Host, Some(&q))];
+        let c = vec![own_command(7, Mode::Host, Some(&q), false)];
         assert_eq!(
             c,
             vec!["hlamp_wown 7 host 0.03125 -1.03125 0 -0.01 180 45.5".to_string()]
@@ -935,7 +974,22 @@ mod tests {
             ang: [words[3], words[4], words[5]],
         };
         assert_eq!(QTransform::from_transform(&t), q);
-        assert_eq!(own_command(7, Mode::Player, None), "hlamp_wown 7 player");
+        assert_eq!(
+            own_command(7, Mode::Player, None, false),
+            "hlamp_wown 7 player"
+        );
+        assert_eq!(
+            own_command(7, Mode::Host, Some(&q), true),
+            "hlamp_wown 7 host 0.03125 -1.03125 0 -0.01 180 45.5 tied"
+        );
+        assert_eq!(
+            park_command(7, &q, true),
+            "hlamp_wpark 7 0.03125 -1.03125 0 -0.01 180 45.5 tied"
+        );
+        assert_eq!(
+            do_command(7, &Action::Swing(q), Some(1)),
+            "hlamp_wdo 7 swing 0.03125,-1.03125,0,-0.01,180,45.5"
+        );
         assert_eq!(ride_command(7, None), "hlamp_wride 7 -");
         assert_eq!(
             ride_command(7, Some((2, 1, &q))),

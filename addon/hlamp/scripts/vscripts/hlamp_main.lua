@@ -4708,6 +4708,8 @@ Convars:RegisterCommand("hlamp_wdo", function(_, idText, what, arg, slotText, a5
             e:FireOutput(arg, Entities:GetLocalPlayer(), e, nil, 0)
         elseif what == "damage" and w.npc[id] ~= nil then
             S.npcDamage(w, id, e, tonumber(arg) or 0) -- HM-32, HM-56
+        elseif what == "swing" and arg ~= nil and w.prop ~= nil and w.prop[id] ~= nil then
+            S.swingRequest(w, id, e, arg) -- HM-74
         elseif what == "shot" and w.npc[id] ~= nil then
             -- HM-53: shot <n> <part> <x,y,z> <dx,dy,dz>
             S.npcShot(w, id, e, tonumber(arg) or 0, slotText, a5, a6)
@@ -4783,6 +4785,10 @@ Convars:RegisterCommand("hlamp_winfo", function(_, idText)
         { "held", (w.prop and w.prop[id] and w.prop[id].held) and 1 or 0 },
         -- HM-44: still held by a constraint (left to this game's physics).
         { "tied", (w.prop and w.prop[id] and S.stillTied(w.prop[id])) and 1 or 0 },
+        -- HM-74: who swings a tied prop now (ours, other or -), and how
+        -- often it was set back at the host's rest.
+        { "swing", (w.prop and w.prop[id] and w.prop[id].swingBy) or "-" },
+        { "tfix", (w.prop and w.prop[id] and w.prop[id].tieFixes) or 0 },
         -- HM-33: a puzzle's local state, and a model's animation (what a
         -- puzzle opened: a locker, a powered door).
         { "puz", (w.puz and w.puz[id]) and w.puz[id].kind or "-" },
@@ -5737,6 +5743,100 @@ S.tiedNear = function(e, t)
     return d <= S.TIE_SLACK and turnApart(here, t) <= S.TIE_TURN
 end
 
+-- HM-74: a tied prop that swings on its constraints (a hinged lid, a
+-- hanging sign) and settles somewhere new. Its pose is the host's state
+-- like any prop's; only freezing it is left out (HM-44). The swing is
+-- along its constraints, so setting a copy there holds.
+-- - Host: the new pose is its rest (WREST ... tied=1), for everyone.
+-- - Client, swung by our player (held, hit or thrown lately, or our
+--   player's body within reach and no enemy's puppet touching it): asked of
+--   the host (WSWING id=<id> at=<t>), which sets its own there.
+-- - Client, swung by anything else (a puppet's shove, an avatar, a prop):
+--   set back at the host's rest, with motion on, at most REST_FIXES times
+--   a rest; the desync repair has the rest.
+-- Returns where the prop is now. While it moves, p.swingAt is when it last
+-- moved and p.swingBy who moved it ("ours" or "other"), from its first move.
+S.tiedLook = function(w, id, e, p, t, isStill, now)
+    if not isStill then
+        p.swingAt = now
+        -- Our player's push counts whenever it comes while the prop moves.
+        if p.swingBy ~= "ours" then
+            local ours = S.causedBy(id)
+                or (nearPlayer(t) and not S.justMoved() and not S.nearPuppet(w, e))
+            p.swingBy = ours and "ours" or (p.swingBy or "other")
+        end
+        return t
+    end
+    if p.swingAt == nil or now - p.swingAt < SETTLE then
+        return t
+    end
+    local by = p.swingBy
+    p.swingAt, p.swingBy = nil, nil
+    if p.rest == nil or S.tiedNear(e, p.rest) then
+        return t
+    end
+    if w.role ~= "client" then
+        if p.mode == "mine" then
+            p.rest = t
+            p.fixes = 0
+            emit("WREST", { { "id", id }, { "at", fmt(t) }, { "tied", 1 } })
+        end
+    elseif by == "ours" then
+        -- Taken as the new rest here until the host answers (its rest, or
+        -- its state again if it refuses).
+        p.rest = t
+        p.tieFixes = 0
+        w.swings = (w.swings or 0) + 1
+        emit("WSWING", { { "id", id }, { "at", fmt(t) } })
+    elseif (p.tieFixes or 0) < REST_FIXES then
+        p.tieFixes = (p.tieFixes or 0) + 1
+        w.replaying = true
+        pcall(function() setAt(e, p.rest) end)
+        w.replaying = false
+        w.corrected = w.corrected + 1
+        w.swungBack = (w.swungBack or 0) + 1
+        return p.rest
+    end
+    return t
+end
+
+-- HM-74 (host): hlamp_wdo <id> swing <x,y,z,p,y,r>: a client's player
+-- swung its copy of tied prop id there. Ours is set there too (motion on)
+-- and that is the new rest, for everyone (WREST tied=1). A prop that is no
+-- longer tied here, or is held or moving, is left: its own rest follows.
+-- Answers WSWUNG id=<id> ok=<0|1>.
+S.swingRequest = function(w, id, e, text)
+    local p = w.prop[id]
+    local r = {}
+    for v in string.gmatch(text, "[^,]+") do
+        table.insert(r, tonumber(v))
+    end
+    local ok = #r == 6 and S.stillTied(p) and p.mode == "mine"
+        and not (p.held or p.taken or p.frozen or p.riding)
+    if ok then
+        w.replaying = true
+        pcall(function() setAt(e, r) end)
+        w.replaying = false
+        p.rest = r
+        p.fixes = 0
+        p.swingAt, p.swingBy = nil, nil
+        p.prev = r
+        emit("WREST", { { "id", id }, { "at", fmt(r) }, { "tied", 1 } })
+    end
+    emit("WSWUNG", { { "id", id }, { "ok", ok and 1 or 0 } })
+end
+
+-- HM-74: a client's tied copy set at the host's pose r (a swing the host's
+-- game had, or the desync repair): motion stays on, nothing frozen.
+S.swingTo = function(w, e, p, r)
+    w.replaying = true
+    pcall(function() setAt(e, r) end)
+    w.replaying = false
+    p.rest = r
+    p.swingAt, p.swingBy = nil, nil
+    p.tieFixes = 0
+end
+
 -- One look at the props (every PROP_FAST seconds).
 local function propsLook(w, now)
     local moves = {}
@@ -5769,8 +5869,10 @@ local function propsLook(w, now)
             local tied = S.stillTied(p)
             if tied and not (p.held or p.taken or p.frozen or p.riding) then
                 -- HM-44: held by its constraints; it only sways. Left to
-                -- this game's physics, never reported, set or frozen.
+                -- this game's physics, never frozen. HM-74: but where it
+                -- settles is the host's (S.tiedLook).
                 p.moving = false
+                t = S.tiedLook(w, id, e, p, t, isStill, now)
             elseif p.mode == "mine" then
                 -- Velocity from this look and the one before (never across
                 -- a gap: looks are PROP_FAST apart).
@@ -5914,6 +6016,9 @@ Convars:RegisterCommand("hlamp_wown", function(_, idText, mode, ...)
         return
     end
     local rest = sixNumbers({ ... }, 1)
+    -- HM-74: "tied" after the rest: the host's prop still hangs on its
+    -- constraints there (it swung, it didn't come loose).
+    local hostTied = select(7, ...) == "tied"
     local now = Time()
     local old = p.mode
     p.mode = mode
@@ -5954,11 +6059,21 @@ Convars:RegisterCommand("hlamp_wown", function(_, idText, mode, ...)
                 w.corrected = w.corrected + 1
                 return
             end
+            local swung = false
             if w.role == "client" and mode ~= "mine" and not p.frozen and S.stillTied(p)
                 and not S.tiedNear(e, rest) then
-                S.untie(p, id) -- HM-63: the host's came loose
+                if hostTied then
+                    -- HM-74: the host's swung on its constraints (a lid
+                    -- opened): ours is set there too, motion on.
+                    S.swingTo(w, e, p, rest)
+                    swung = true
+                else
+                    S.untie(p, id) -- HM-63: the host's came loose
+                end
             end
-            if not p.frozen and S.stillTied(p) and S.tiedNear(e, rest) then
+            p.tieFixes = 0
+            p.swingAt, p.swingBy = nil, nil
+            if not p.frozen and S.stillTied(p) and (swung or S.tiedNear(e, rest)) then
                 -- HM-44: hanging on its constraints where the host's does:
                 -- setting it even 0.2 units off breaks them. Left as it is.
                 p.enableAt = nil
@@ -6031,6 +6146,13 @@ Convars:RegisterCommand("hlamp_wpark", function(_, idText, ...)
         -- HM-44: still hanging on its constraints where the host's rests:
         -- freezing and setting it would break them. Left as it is.
         p.rest = rest
+        return
+    end
+    if not p.frozen and S.stillTied(p) and select(7, ...) == "tied" then
+        -- HM-74: the host's still hangs on its constraints, swung
+        -- elsewhere: ours is set there, motion on, never frozen.
+        S.swingTo(w, e, p, rest)
+        w.pos[id] = rest
         return
     end
     if w.role == "client" and S.stillTied(p) then
@@ -6182,12 +6304,15 @@ Convars:RegisterCommand("hlamp_wthrowat", function(_, idText, npcText, speedText
     answer(true, "thrown", okM and mass and string.format("%.0f", mass) or nil)
 end, "HLA-MP: throw a held prop at an enemy's puppet (checks)", 0)
 
-Convars:RegisterCommand("hlamp_wpush", function(_, idText, vx, vy, vz)
+Convars:RegisterCommand("hlamp_wpush", function(_, idText, vx, vy, vz, who)
     local w = W()
     local id = S.idOrName(w, idText)
     local e = id and w.byId[id]
     local p = id and w.prop and w.prop[id]
     if valid(e) and not (p and p.frozen) then
+        if who == "player" then
+            w.cause[id] = Time() -- HM-74: our player's push
+        end
         setMotion(e, true)
         pcall(function()
             e:ApplyAbsVelocityImpulse(Vector(tonumber(vx) or 0, tonumber(vy) or 0, tonumber(vz) or 0))

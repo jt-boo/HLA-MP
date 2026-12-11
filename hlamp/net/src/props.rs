@@ -127,21 +127,29 @@ fn rested(mut s: EntState, at: QTransform) -> EntState {
     s.epoch = s.epoch.wrapping_add(1);
     s.rest = Some(at);
     s.hold = None;
+    // A rest after a claim or a fall: the prop moved freely (HM-74).
+    s.flags &= !crate::world::flags::TIED;
     s
 }
 
 /// The host's own game settled a prop it simulates (nobody's, or the host
-/// player's): the new rest. `None` when a client owns it (its game says
+/// player's): the new rest. `tied`: it still hangs on its constraints there
+/// (HM-74, a lid swung open), so clients set their tied copies there rather
+/// than breaking them loose. `None` when a client owns it (its game says
 /// where it rests).
-pub fn host_rest(world: &World, id: u32, at: QTransform) -> Option<EntState> {
+pub fn host_rest(world: &World, id: u32, at: QTransform, tied: bool) -> Option<EntState> {
     let (_, s) = prop_state(world, id).ok()?;
     if s.owner != NO_OWNER && s.owner != 0 {
         return None;
     }
-    if s.owner == NO_OWNER && s.rest == Some(at) {
+    if s.owner == NO_OWNER && s.rest == Some(at) && s.has(crate::world::flags::TIED) == tied {
         return None; // already there
     }
-    Some(rested(s, at))
+    let mut new = rested(s, at);
+    if tied {
+        new.flags |= crate::world::flags::TIED;
+    }
+    Some(new)
 }
 
 /// The owner's player holds the prop in a hand, or let go of it.
@@ -671,17 +679,38 @@ mod tests {
     #[test]
     fn the_host_rests_its_own_props_but_not_a_client_s() {
         let mut w = world();
-        let r = host_rest(&w, 1, q(5.0)).unwrap();
+        let r = host_rest(&w, 1, q(5.0), false).unwrap();
         assert_eq!((r.owner, r.epoch, r.rest), (NO_OWNER, 1, Some(q(5.0))));
         w.set(1, r);
-        assert_eq!(host_rest(&w, 1, q(5.0)), None, "the same rest twice");
+        assert_eq!(host_rest(&w, 1, q(5.0), false), None, "the same rest twice");
         // The host's player holds it (slot 0): its rest is the host's.
         w.set(1, claim(&w, 1, 0, 1).unwrap());
-        assert_eq!(host_rest(&w, 1, q(6.0)).unwrap().owner, NO_OWNER);
+        assert_eq!(host_rest(&w, 1, q(6.0), false).unwrap().owner, NO_OWNER);
         // A client holds it: the host's game follows, its settle isn't news.
         let mut w = world();
         w.set(1, claim(&w, 1, 4, 0).unwrap());
-        assert_eq!(host_rest(&w, 1, q(6.0)), None);
+        assert_eq!(host_rest(&w, 1, q(6.0), false), None);
+    }
+
+    #[test]
+    fn a_tied_prop_s_swing_is_a_rest_marked_tied() {
+        use crate::world::flags::TIED;
+        // HM-74: the host's lid swung open on its hinge.
+        let mut w = world();
+        let r = host_rest(&w, 1, q(5.0), true).unwrap();
+        assert!(r.has(TIED));
+        assert_eq!((r.owner, r.rest), (NO_OWNER, Some(q(5.0))));
+        w.set(1, r);
+        assert_eq!(host_rest(&w, 1, q(5.0), true), None, "the same swing twice");
+        // The same place, but it came loose there: news.
+        let loose = host_rest(&w, 1, q(5.0), false).unwrap();
+        assert!(!loose.has(TIED));
+        // A claim and its rest: it moved freely, so it isn't tied.
+        w.set(1, host_rest(&w, 1, q(7.0), true).unwrap());
+        let s = w.state_of(1);
+        w.set(1, claim(&w, 1, 2, s.epoch).unwrap());
+        let s = w.state_of(1);
+        assert!(!rest(&w, 1, 2, s.epoch, q(8.0)).unwrap().has(TIED));
     }
 
     #[test]

@@ -110,6 +110,8 @@ pub struct WorldStats {
     pub lost_claims: u64,
     /// Rests of props our game simulated, sent (HM-31).
     pub rests: u64,
+    /// Client: tied props our player swung, asked of the host (HM-74).
+    pub swings: u64,
     /// Host: props given their load-time place as a first rest in the
     /// current map (HM-73).
     pub first_rests: usize,
@@ -249,6 +251,9 @@ pub fn action_fits(class: &str, action: &Action) -> Result<(), String> {
         Action::Resin(_) if !hlamp_net::resin::is_resin(class) => {
             Err(format!("a {class} is not resin"))
         }
+        Action::Swing(_) if !props::is_prop(class) => {
+            Err(format!("a {class} is not a physics prop"))
+        }
         _ => Ok(()),
     }
 }
@@ -269,7 +274,8 @@ pub fn reach(action: &Action) -> f32 {
         Action::Event(out) if out == "OnTakeDamage" => REACH_SHOT,
         Action::Event(_) | Action::Progress(_) => REACH_USE,
         // Resin (HM-43): stored from where the player could have caught it.
-        Action::Remove | Action::Resin(_) => REACH_THROW,
+        // HM-74: a tied prop swung by the player's hands or body.
+        Action::Remove | Action::Resin(_) | Action::Swing(_) => REACH_THROW,
         Action::Damage(_) | Action::Shot(_) => REACH_SHOT,
         // A claim can be a glove pull from across a room; rests and holds
         // come from the owner, wherever it is (HM-31).
@@ -310,6 +316,11 @@ pub fn check_request(
         }
         Action::Shot(s) if s.group > hlamp_net::enemies::group::CHEST => {
             return Err(format!("no part {} on a {class}", s.group));
+        }
+        // HM-74: a player holds or throws it (it came loose): its own rest
+        // follows, a swing on top of it would undo the move.
+        Action::Swing(_) if state.owner != NO_OWNER => {
+            return Err(format!("slot {} holds the {class}", state.owner));
         }
         Action::Event(out) => {
             // One-shot FIRED is left out: whether a repeat counts is the
@@ -987,6 +998,7 @@ impl WorldLink {
                 self.follow.remove(&id);
                 self.shown.remove(&id);
             }
+            let tied = state.has(flags::TIED);
             cmds.push(wl::own_command(
                 id,
                 mode,
@@ -999,6 +1011,7 @@ impl WorldLink {
                 } else {
                     None
                 },
+                tied,
             ));
         }
         let ride = match (&state.hold, mode) {
@@ -1297,12 +1310,20 @@ impl WorldLink {
                 c.request(id, Action::Claim(s.epoch));
                 self.stats.claims += 1;
             }
-            Report::Rest(id, at) => {
+            Report::Rest(id, at, _) => {
                 if let Some(e) = self.our_epoch(c.world(), id) {
                     self.budget.forget(id);
                     self.holding.remove(&id);
                     c.request(id, Action::Rest(e, QTransform::from_transform(&at)));
                     self.stats.rests += 1;
+                }
+            }
+            // HM-74: our player swung a tied prop (never claimed): the host
+            // sets its own there, and its rest comes back to every game.
+            Report::Swing(id, at) => {
+                if self.our_epoch(c.world(), id).is_none() && self.is_prop(c.world(), id) {
+                    c.request(id, Action::Swing(QTransform::from_transform(&at)));
+                    self.stats.swings += 1;
                 }
             }
             Report::Hold(id, h) => {
@@ -1348,8 +1369,10 @@ impl WorldLink {
                     }
                 }
             }
-            Report::Rest(id, at) => {
-                if let Some(s) = props::host_rest(h.world(), id, QTransform::from_transform(&at)) {
+            Report::Rest(id, at, tied) => {
+                if let Some(s) =
+                    props::host_rest(h.world(), id, QTransform::from_transform(&at), tied)
+                {
                     self.stats.rests += 1;
                     self.budget.forget(id);
                     self.holding.remove(&id);
@@ -1507,6 +1530,7 @@ impl WorldLink {
             Report::Move(_)
             | Report::Claim(_)
             | Report::Rest(..)
+            | Report::Swing(..)
             | Report::Hold(..)
             | Report::Npc(_)
             | Report::Hit(..)
@@ -1758,7 +1782,7 @@ impl WorldLink {
                 // (our game's physics may not hold it there: a nailed board).
                 (Some(rest), NO_OWNER, Some(me)) => {
                     self.modes.insert(id, (mode_for(state, me), Some(*rest)));
-                    cmds.push(wl::park_command(id, rest));
+                    cmds.push(wl::park_command(id, rest, state.has(flags::TIED)));
                 }
                 _ => {
                     self.modes.remove(&id);
@@ -1929,6 +1953,7 @@ impl WorldLink {
             | Report::Script(..)
             | Report::Claim(_)
             | Report::Rest(..)
+            | Report::Swing(..)
             | Report::Hold(..)
             | Report::Npc(_)
             | Report::Hit(..)

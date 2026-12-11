@@ -932,7 +932,11 @@ impl<T: Transport> App<T> {
         }
         let prop = matches!(
             r,
-            Report::Move(_) | Report::Claim(_) | Report::Rest(..) | Report::Hold(..)
+            Report::Move(_)
+                | Report::Claim(_)
+                | Report::Rest(..)
+                | Report::Swing(..)
+                | Report::Hold(..)
         );
         // Enemies (HM-32).
         match (r, &mut self.session) {

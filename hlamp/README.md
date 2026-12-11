@@ -841,6 +841,23 @@ it has (`hlamp_wnpcinfo`, `hlamp_whealth`):
    host's zombie (HM-52). The run prints how long after the killing shot
    the client's game showed each death (timed by the game).
 
+**`--tied`** (HM-74; with `--world`, `--map a2_pistol`) checks a prop held
+by its constraint swinging: the hazmat crate lid `8004_hazmat_crate_lid`,
+on a hinge, which an enemy's puppet once shoved open in a client's game
+only. Both players stand far off; every 250 ms both lids are read back
+(`hlamp_winfo`). (1) The host's game knocks its lid open (`hlamp_wpush`,
+as nobody): the client's must open the same way (within 2 degrees, as the
+host's rest marked `TIED` in its state). (2) The client's game knocks its
+lid shut, as nobody: it must go back to the host's, and the host's must not
+move. (3) The client's player, moved next to it, swings its lid shut
+(`hlamp_wpush ... player`): the client's app asks the host (a `Swing`
+request, checked by reach like a claim), and the host's lid must follow.
+The lid must stay tied in both games throughout. The same request from
+where both players first stood is refused as out of reach and the client's
+lid put back. Passed plain and with `--net bad --bots 2` (the client's lid
+followed the host's open in about 1.7 s, was put back in about 1 s, and
+the host's followed the client's player in about 1.4 s).
+
 **`--glass`** (HM-69; with `--world`, `--map a2_hideout`) checks the
 glass-smasher zombie. The host's game fires the map's own relay
 (`logic_relay_start_glass_smash`, which a player looking at the window

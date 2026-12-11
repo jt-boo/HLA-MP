@@ -55,6 +55,10 @@ pub mod flags {
     /// A door is on its way (HM-30): with [`OPEN`] opening, without it
     /// closing. A settled door has it clear and its `rest` set.
     pub const MOVING: u16 = 128;
+    /// A physics prop still held by its constraints in the host's game
+    /// (HM-74): its `rest` is where it swung to on them (a lid opened), so
+    /// a client sets its own tied copy there instead of breaking it loose.
+    pub const TIED: u16 = 256;
 }
 
 /// A transform in fixed point: position in 1/32 units, angles (pitch, yaw,
@@ -265,6 +269,11 @@ pub enum Action {
     /// counted this much (HM-43). The host adds it to the resin found once
     /// per item; the removal itself is a separate `Remove`.
     Resin(u16),
+    /// The player swung a prop still held by its constraints (a hinged
+    /// lid) and it settled here in their game (HM-74). Tied props are never
+    /// claimed (HM-44): the host's game sets its own there, and that is the
+    /// prop's new rest.
+    Swing(QTransform),
 }
 
 /// The resin every player has found this campaign (HM-43), as the host

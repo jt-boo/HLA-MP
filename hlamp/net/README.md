@@ -94,7 +94,7 @@ UTF-8 (at most 255).
 | 12 | `WorldList` | host to everyone | gen u32, part u16, parts u16, count u16, then count x (id u32, class string, name string, pos 3 x i32) |
 | 13 | `WorldState` | host to everyone | gen u32, id u32, ver u32, state |
 | 14 | `Motion` | host to everyone | gen u32, tick u32 (the host's clock, ms), count u8, then count x moving |
-| 15 | `Request` | client to host | gen u32, id u32, ver u32, action u8 (0 remove, 1 event + output string, 2 damage + i32, 3 claim + epoch u16, 4 rest + epoch u16 + qtransform, 5 hold + epoch u16 + u8 (0 let go, 1 held: hand u8, qtransform), 8 resin + u16 (HM-43)) |
+| 15 | `Request` | client to host | gen u32, id u32, ver u32, action u8 (0 remove, 1 event + output string, 2 damage + i32, 3 claim + epoch u16, 4 rest + epoch u16 + qtransform, 5 hold + epoch u16 + u8 (0 let go, 1 held: hand u8, qtransform), 8 resin + u16 (HM-43), 9 swing + qtransform: a prop still held by its constraints swung there by the player (HM-74)) |
 | 16 | `Match` | client to host | gen u32, matched, client leftovers, host leftovers, ties (u32 each), count u8, then count x sample string |
 | 17 | `Checkpoint` | host to everyone | gen u32, ver u32, name string, qtransform |
 | 18 | `Restate` | host to one client | gen u32, id u32, ver u32, state (as `WorldState`): the host refused that client's request (HM-41) |
@@ -122,7 +122,7 @@ yaw and roll as three u16 (degrees times 65536/360; read back in
 (-180, 180], about 0.0055 degrees a step). A pose with both hands is 61
 bytes; head only (no VR) is 25.
 
-`PROTOCOL` is 14 (2 added the pings; 3 the world messages and `gen` in
+`PROTOCOL` is 15 (2 added the pings; 3 the world messages and `gen` in
 `Welcome` and `Map`; 4 `Restate`; 5 `ver` in `Request` and `count` in an
 entity state; 6 physics props: `epoch` and `hold` in a state, the epoch and
 velocity in `Motion`, `OwnerMotion`, and the claim, rest and hold requests;
@@ -131,7 +131,8 @@ the `Progress` request, a wheel or handle turned to so many thousandths;
 9 level changes: `LevelChange`; 10 the desync digest: `Digest` and
 `DigestReply`; 11 the `Shot` request and an enemy's `look` in a state; 12 an
 enemy's scripted animation, `script`, in a state, HM-55; 13 resin: `Resin`
-and the `Resin` request, HM-43; 14 `Loaded` and `LevelWait`, HM-46).
+and the `Resin` request, HM-43; 14 `Loaded` and `LevelWait`, HM-46; 15 the `Swing` request and the
+`TIED` flag in a prop's state, HM-74).
 Change it whenever any message's encoding changes.
 
 ## The world (protocol 3, HM-29)
@@ -208,7 +209,8 @@ The rules behind it are in `docs/projects/P-1.md`, "Replication rules".
   snapshot is needed on "map ready".
 
 An entity state is: flags u16 (`world::flags`: 1 removed, 2 open, 4 locked,
-8 fired, 16 solved, 32 broken, 64 on, 128 moving), owner u8 (255 none), has
+8 fired, 16 solved, 32 broken, 64 on, 128 moving, 256 tied: a prop still
+held by its constraints in the host's game at its rest, HM-74), owner u8 (255 none), has
 u8 (bit 0 health, bit 1 rest, bit 2 spawn, bit 3 count, bit 4 epoch, bit 5
 hold), then health i32, rest qtransform, spawn (class, name, model strings,
 qtransform, template string), count u32 (a button's presses, HM-30), epoch

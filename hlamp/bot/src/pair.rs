@@ -167,6 +167,9 @@ pub struct Options {
     /// Also check the glass-smasher zombie (`--glass`, HM-69; with
     /// `--world`, on `a2_hideout`): see [`Rig::check_glass`].
     pub glass: bool,
+    /// Also check a prop held by its constraints swinging (`--tied`,
+    /// HM-74; with `--world`, on `a2_pistol`): see [`Rig::check_tied`].
+    pub tied: bool,
     /// Measure props a puppet walks through (`--shove 1|0|auto`, HM-62;
     /// with `--world`, on `a2_pistol`), with the client's puppets'
     /// collision set so: see [`Rig::check_shove`].
@@ -276,6 +279,7 @@ impl Default for Options {
             enemies: false,
             thrown: false,
             glass: false,
+            tied: false,
             shove: None,
             shots: None,
             puzzles: None,
@@ -625,6 +629,9 @@ const LATE_SAME: f32 = 1.0;
 /// board), and setting it there would break the constraint, so it sways a
 /// little differently in each.
 const TIED_SAME: f32 = 8.0;
+/// The upward speed (units a second) the tied check knocks the lid with
+/// (HM-74): enough to swing it open on its hinge.
+const TIED_KICK: f32 = 400.0;
 /// How far a still enemy's puppet may be from the host's enemy, and a
 /// walking one's (played back 100 ms behind).
 const LATE_NPC_STILL: f32 = 4.0;
@@ -2305,6 +2312,220 @@ impl Rig<'_> {
             ));
         }
         Ok(said)
+    }
+
+    /// The lid's place and whether it is still held by its constraints, in
+    /// game `i` (HM-74).
+    fn tied_at(
+        &mut self,
+        i: usize,
+        id: u32,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<(hlamp_net::Transform, bool), Failure> {
+        let t = self.winfo_all(i, id, step, opts.reply)?;
+        let at = t
+            .get("at")
+            .and_then(|a| protocol::parse_transform(a).ok().flatten())
+            .ok_or_else(|| {
+                fail(
+                    step,
+                    format!("the {}'s prop {id} has no place", self.players[i].label),
+                )
+            })?;
+        Ok((at, t.get("tied") == Some("1")))
+    }
+
+    /// HM-74 (`--tied`, on `a2_pistol`): a hinged hazmat crate lid
+    /// (`8004_hazmat_crate_lid`, held by its constraint, so never frozen or
+    /// claimed, HM-44) swinging. Both players stand far off. Then:
+    /// 1. the host's game knocks its lid open (as nobody): the client's lid
+    ///    must open the same way, still held by its constraint;
+    /// 2. the client's game knocks its lid (as nobody, as an enemy's
+    ///    puppet did in HM-50's chapter run): the client's must go back to
+    ///    the host's, which doesn't move;
+    /// 3. the client's player, moved next to it, swings its lid
+    ///    (`hlamp_wpush ... player`): the host's lid must follow it, and the
+    ///    client's stay.
+    /// Each lid is read every 250 ms; a lid is settled when two looks in a
+    /// row are within half a degree.
+    fn check_tied(&mut self, opts: &Options) -> Result<String, Failure> {
+        let step = "tied";
+        const SAME: f32 = 2.0; // units or degrees apart that count as the same
+        const SWUNG: f32 = 20.0; // degrees a lid must turn to count as swung
+        if opts.map != "a2_pistol" {
+            return Err(fail(step, "the tied check runs on a2_pistol"));
+        }
+        self.until(
+            step,
+            opts.reply,
+            &|_| "the world is not ready in both games".to_string(),
+            &|r| {
+                r.players.iter().all(|p| p.app.world_stats().ready)
+                    && r.players[1].app.world().is_listed()
+            },
+        )?;
+        let Some(lid) = self.players[0]
+            .app
+            .world()
+            .list()
+            .iter()
+            .find(|l| l.name == "8004_hazmat_crate_lid")
+            .map(|l| l.id)
+        else {
+            return Err(fail(
+                step,
+                "the host's world lists no 8004_hazmat_crate_lid",
+            ));
+        };
+        for i in 0..2 {
+            self.players[i]
+                .app
+                .command(&format!("{} 842 460 355", opts.setpos));
+        }
+        self.run(step, Duration::from_millis(2000))?;
+        let (shut, ht) = self.tied_at(0, lid, step, opts)?;
+        let (c0, ct) = self.tied_at(1, lid, step, opts)?;
+        if !(ht && ct) || apart(&shut, &c0) > SAME {
+            return Err(fail(
+                step,
+                format!(
+                    "before: the lid {lid} isn't the same and tied in both games: host {:?} tied {ht}, client {:?} tied {ct}",
+                    shut.ang, c0.ang
+                ),
+            ));
+        }
+        // Watches both lids until `done(host, client, host settled, client
+        // settled)`, for at most 15 s. Returns the last looks and when it
+        // was done.
+        type Look = (hlamp_net::Transform, bool);
+        let watch = |r: &mut Self,
+                     what: &str,
+                     done: &dyn Fn(&Look, &Look, bool, bool) -> bool|
+         -> Result<(Look, Look, u128, Vec<String>), Failure> {
+            let t0 = Instant::now();
+            let mut prev: Option<(hlamp_net::Transform, hlamp_net::Transform)> = None;
+            let mut seen = Vec::new();
+            loop {
+                let h = r.tied_at(0, lid, step, opts)?;
+                let c = r.tied_at(1, lid, step, opts)?;
+                let (hs, cs) = prev.as_ref().map_or((false, false), |(ph, pc)| {
+                    (apart(ph, &h.0) <= 0.5, apart(pc, &c.0) <= 0.5)
+                });
+                let ms = t0.elapsed().as_millis();
+                let line = format!(
+                    "{ms} ms: host pitch {:.1} tied {}, client pitch {:.1} tied {}",
+                    h.0.ang[0], h.1, c.0.ang[0], c.1
+                );
+                if seen.last().map(|l: &String| &l[l.find(':').unwrap_or(0)..])
+                    != Some(&line[line.find(':').unwrap_or(0)..])
+                {
+                    seen.push(line);
+                }
+                if done(&h, &c, hs, cs) {
+                    return Ok((h, c, ms, seen));
+                }
+                if ms > 15_000 {
+                    return Err(fail(
+                        step,
+                        format!("{what}: not done in 15 s; {}", seen.join(" | ")),
+                    ));
+                }
+                prev = Some((h.0, c.0));
+                r.run(step, Duration::from_millis(250))?;
+            }
+        };
+        // 1. The host's lid knocked open by nobody.
+        self.players[0]
+            .app
+            .command(&format!("hlamp_wpush {lid} 0 0 {TIED_KICK}"));
+        let (h1, c1, ms1, seen1) = watch(self, "the host's lid knocked open", &|h, c, hs, cs| {
+            hs && cs && apart(&h.0, &shut) > SWUNG && apart(&h.0, &c.0) <= SAME
+        })?;
+        if !(h1.1 && c1.1) {
+            return Err(fail(
+                step,
+                format!(
+                    "the lid came loose opening (host tied {}, client tied {}): {}",
+                    h1.1,
+                    c1.1,
+                    seen1.join(" | ")
+                ),
+            ));
+        }
+        let open = h1.0;
+        // Shut again by a push the way the shut lid points (it swings open
+        // on its hinge at the back, nose up).
+        let yaw = shut.ang[1].to_radians();
+        let close = format!(
+            "{:.0} {:.0} 0",
+            TIED_KICK * yaw.cos(),
+            TIED_KICK * yaw.sin()
+        );
+        // 2. The client's lid knocked by nobody: back to the host's.
+        self.players[1]
+            .app
+            .command(&format!("hlamp_wpush {lid} {close}"));
+        let moved = std::cell::Cell::new(false);
+        let (h2, c2, ms2, seen2) = watch(
+            self,
+            "the client's lid knocked by nobody",
+            &|h, c, hs, cs| {
+                if apart(&c.0, &open) > SWUNG / 2.0 {
+                    moved.set(true);
+                }
+                moved.get() && hs && cs && apart(&c.0, &h.0) <= SAME
+            },
+        )?;
+        if apart(&h2.0, &open) > SAME || !c2.1 {
+            return Err(fail(
+                step,
+                format!(
+                    "the client's knock moved the host's lid, or the client's came loose (client tied {}): {}",
+                    c2.1,
+                    seen2.join(" | ")
+                ),
+            ));
+        }
+        // 3. The client's player, in the crafting room next to it, swings
+        // its lid: the host's follows. (From where both stood, the host
+        // refuses it as out of reach, and the client's goes back.)
+        self.players[1]
+            .app
+            .command(&format!("{} 172 1260 436", opts.setpos));
+        self.run(step, Duration::from_millis(1000))?;
+        self.players[1]
+            .app
+            .command(&format!("hlamp_wpush {lid} {close} player"));
+        let (h3, c3, ms3, seen3) = watch(
+            self,
+            "the client's player swinging the lid",
+            &|h, c, hs, cs| hs && cs && apart(&h.0, &open) > SWUNG && apart(&h.0, &c.0) <= SAME,
+        )?;
+        if !(h3.1 && c3.1) {
+            return Err(fail(
+                step,
+                format!(
+                    "the lid came loose (host tied {}, client tied {}): {}",
+                    h3.1,
+                    c3.1,
+                    seen3.join(" | ")
+                ),
+            ));
+        }
+        let ws = self.players[1].app.world_stats();
+        Ok(format!(
+            "tied: the lid {lid} (8004_hazmat_crate_lid), held by its constraint in both games throughout: knocked open in the host's game (pitch {:.1} to {:.1}), the client's the same in {ms1} ms ({:.2} apart); knocked in the client's game by nobody, put back at the host's in {ms2} ms ({:.2} apart, the host's unmoved); swung by the client's player, the host's followed to pitch {:.1} in {ms3} ms ({:.2} apart); the client asked {} swing(s). Host: {}. Client: {}",
+            shut.ang[0],
+            open.ang[0],
+            apart(&h1.0, &c1.0),
+            apart(&h2.0, &c2.0),
+            h3.0.ang[0],
+            apart(&h3.0, &c3.0),
+            ws.swings,
+            seen1.join(" | "),
+            seen3.join(" | "),
+        ))
     }
 
     /// HM-69 (`--glass`, on `a2_hideout`): the glass-smasher zombie. In
@@ -6292,6 +6513,8 @@ impl Rig<'_> {
             "hlamp_wdo remove".to_string()
         };
         let id = target.id;
+        // A prop has a first rest already (HM-73): count from there.
+        let ver0 = self.players[0].app.world().get(id).map_or(0, |e| e.ver);
         self.say(&format!(
             "removing {} {} (id {id}) in the host game with {how}",
             target.class,
@@ -6341,10 +6564,13 @@ impl Rig<'_> {
                 ),
             ));
         }
-        if ver != 1 {
+        if ver != ver0 + 1 {
             return Err(fail(
                 step,
-                format!("entity {id} changed {ver} times in the host's world, not once"),
+                format!(
+                    "entity {id} changed {} times in the host's world, not once",
+                    ver - ver0
+                ),
             ));
         }
         let echoes = after.0.echoes - before.0.echoes;
@@ -6376,7 +6602,10 @@ impl Rig<'_> {
         let mut picks: Vec<(u32, [f32; 3], String)> = world
             .list()
             .iter()
-            .filter(|l| l.class.starts_with("prop_physics") && world.get(l.id).is_none())
+            // (Since HM-73 a prop's first rest is a state: version 1 at most.)
+            .filter(|l| {
+                l.class.starts_with("prop_physics") && world.get(l.id).is_none_or(|e| e.ver <= 1)
+            })
             .filter_map(|l| {
                 let p = world.place_of(l.id)?;
                 (dist(p, client_at) > 2.0 * hlamp_app::world::REACH_USE)
@@ -6411,7 +6640,9 @@ impl Rig<'_> {
                 r.players[0].app.world_stats(),
             )
         };
-        let ver = |r: &Rig| r.players[0].app.world().get(id).map_or(0, |e| e.ver);
+        let ver0 = self.players[0].app.world().get(id).map_or(0, |e| e.ver);
+        // Changes since the step began (a first rest, HM-73, isn't one).
+        let ver = |r: &Rig| r.players[0].app.world().get(id).map_or(0, |e| e.ver) - ver0;
 
         // 1. The client's own logic fires it: drift, nothing sent.
         let before = stats(self);
@@ -8063,6 +8294,17 @@ fn steps<'a>(
         world = Some(match world {
             Some(w) => format!("{w}; {p}"),
             None => p,
+        });
+    }
+    if opts.tied {
+        if !opts.world {
+            return Err(fail("tied", "the tied check needs --world"));
+        }
+        let g = rig.check_tied(opts)?;
+        rig.say(&g);
+        world = Some(match world {
+            Some(w) => format!("{w}; {g}"),
+            None => g,
         });
     }
     if opts.glass {

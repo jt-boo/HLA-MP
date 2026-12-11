@@ -17,7 +17,7 @@ use crate::world::{
 
 /// Session protocol version. A host refuses a hello carrying any other one.
 /// Bump it whenever the encoding of any message changes.
-pub const PROTOCOL: u16 = 14;
+pub const PROTOCOL: u16 = 15;
 
 /// Slots 0..MAX_PLAYERS. Slot 0 is always the host's own player.
 pub const MAX_PLAYERS: usize = 16;
@@ -700,6 +700,10 @@ impl Message {
                         w.u8(8);
                         w.u16(*n);
                     }
+                    Action::Swing(at) => {
+                        w.u8(9);
+                        w.qt(at);
+                    }
                     Action::Hold(e, h) => {
                         w.u8(5);
                         w.u16(*e);
@@ -929,6 +933,7 @@ impl Message {
                     4 => Action::Rest(r.u16()?, r.qt()?),
                     6 => Action::Progress(r.u32()?),
                     8 => Action::Resin(r.u16()?),
+                    9 => Action::Swing(r.qt()?),
                     7 => {
                         let dmg = r.i32()?;
                         let group = r.u8()?;
@@ -1212,6 +1217,12 @@ mod tests {
                 gen: 2,
                 id: 5,
                 ver: 1,
+                action: Action::Swing(qt(3)),
+            },
+            Message::Request {
+                gen: 2,
+                id: 5,
+                ver: 1,
                 action: Action::Hold(
                     4,
                     Some(Hold {
@@ -1435,10 +1446,10 @@ mod tests {
                 "{m:?}"
             );
         }
-        let bad_action = [T_WREQUEST, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9];
+        let bad_action = [T_WREQUEST, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10];
         assert_eq!(
             Message::decode(&bad_action),
-            Err(DecodeError::UnknownTag(9))
+            Err(DecodeError::UnknownTag(10))
         );
     }
 
