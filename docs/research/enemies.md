@@ -822,6 +822,47 @@ the runs with or without HM-55 (tracked as HM-58); the runs above are
 those that got past it.
 
 
+### The glass-smasher zombie (HM-69)
+
+In `a2_hideout` a zombie waits behind an office window
+(`ss_zombie_smash_glass`, held in its pre-idle by a `logic_auto`'s
+`MoveToPosition`). A player looking at the window (a `trigger_look`) or
+walking up to it fires `logic_relay_start_glass_smash`, which begins the
+sequence; a script event in the action (`OnScriptEvent01`) sends the
+window (`func_shatterglass zombie_shatterglass_target`) `Hit`. HM-65's
+pictures showed the host's zombie through a broken window and the client's
+behind whole glass.
+
+- **The action did reach the client.** Read back every 200 ms
+  (`hlamp-bot pair --world --glass --map a2_hideout`): the client's puppet
+  played the pre-idle, then `zombie_act_busy_glass_smasher` from the same
+  look the host's enemy began it, then `zombie_classic_stand_idle_aware_01`
+  (about 5 s in), and went back to the codes when the host's ended (about
+  14 s in). HM-65's two pictures were taken seconds apart: the host's
+  early in the lunge, the client's after it.
+- **The window was the gap.** A client removes its own copies of the
+  sequences (HM-55), so its script event never hits its window, and no
+  window break was shared: the host's game never reported a window's
+  `OnBroken`, and `Break` (what a client fires for a broken entity) does
+  nothing to `func_shatterglass`.
+- **As built:** every game hooks each window's `OnBroken` and reports it
+  as `OnBreak`, which sets the shared broken state; a client's game fires
+  `Shatter` on its pane for it. A client's report is an echo of the host's
+  state or, when its player broke the window first, a request the host's
+  game answers with `Shatter`. This covers every window (85 in
+  `a2_pistol`), and a late joiner gets the broken state in the snapshot.
+- **Results** (two quiet runs): the host's window broke about 0.3 s into
+  the action, and the client's at the same 200 ms look (0 ms later at that
+  step), broken in the host's state there too. Pictures taken in both games
+  at the same moment, 1.2 s into the action (kept out of the repo), show
+  the zombie lunging through a broken window in both. The panes differ: the
+  host's is holed where the zombie hit it, the client's is shattered whole,
+  since `Shatter` breaks the whole pane (the shards are each game's own).
+- **Not checked yet:** a window a client's player breaks with a shot or a
+  thrown object. Whether its game names the player as the cause (a window
+  has no health, so HM-41's hit hooks don't see it) decides whether it
+  becomes a request or stays local.
+
 ## Thrown objects (HM-56)
 
 In one game a drum or a crate thrown at a zombie hurts it and can kill it.

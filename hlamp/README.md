@@ -829,6 +829,20 @@ it has (`hlamp_wnpcinfo`, `hlamp_whealth`):
    host's zombie (HM-52). The run prints how long after the killing shot
    the client's game showed each death (timed by the game).
 
+**`--glass`** (HM-69; with `--world`, `--map a2_hideout`) checks the
+glass-smasher zombie. The host's game fires the map's own relay
+(`logic_relay_start_glass_smash`, which a player looking at the window
+fires), so its zombie begins its scripted action and a script event in it
+breaks the window. Every 200 ms both games are read back: the host's
+script and the client's puppet's animation (`hlamp_wnpcinfo`), and whether
+each game's window broke (`hlamp_winfo`'s `shattered`). The client's puppet
+must play the host's action, and the window must break in both games within
+1.5 s of each other and be broken in the host's state. With `--shots DIR`
+(quiet games need `HLAMP_QUIET_WINDOW=1`) both players stand 80 units in
+front of the zombie, outside the window, and both games take a picture at
+the same moment 1.2 s into the action: `glass-host.jpg` and
+`glass-client.jpg` (keep `DIR` out of the repo).
+
 **`--thrown`** (HM-56; with `--world`, `--map a2_pistol`) checks thrown
 objects on enemies. The host's game makes a zombie (`check_thrown` at
 450,650,336). The client's player takes the nearest unbreakable prop both

@@ -107,7 +107,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 WOBSEND count=<lines> unknown=<n>` | End of a `hlamp_wobs` pass. |
 | `HLAMP 3 WREVIVED id=<id> ok=<0\|1>` | Answer to `hlamp_wrevive`. |
 | `HLAMP 3 WDESYNC id=<id> what=<what> ok=<0\|1>` | Answer to `hlamp_wdesync` (checks). |
-| `HLAMP 3 WINFO id=<id> valid=<0\|1> known=<flags> hp=<n\|-> class=<class> stripped=<0\|1> door=<state\|-> at=<t\|none> count=<n\|-> opens=<n\|-> mode=<m\|-> frozen=<0\|1> rest=<t\|none> fixes=<n\|-> moving=<0\|1> held=<0\|1> tied=<0\|1> puz=<kind\|-> solved=<0\|1> on=<0\|1> prog=<n\|-> stopped=<0\|1> seq=<name\|->` | Answer to `hlamp_winfo`. For checks. `door` is a door's own state as its outputs said (`closed`, `opening`, `open`, `closing`, `+locked` when a player found it locked), `at` where the entity is, `stripped` whether this game removed it at load (rule 4; HM-63), `count` the host's presses a button was given (a client) or `0` (the host), `opens` how many times the door started opening; for a prop (HM-31) its `mode` (`mine`, `host`, `player`), whether we froze it, the rest it has, how many times it was put back there, whether this game is sending it as moving, whether our player holds it and whether a constraint still holds it (HM-44); for a puzzle (HM-33) its kind (`hack`, `console`, `path`, `handle`), whether this game's puzzle is solved or powered, a handle's turn in thousandths and whether a hacking plug's trigger was taken away here; `seq` the model's animation. |
+| `HLAMP 3 WINFO id=<id> valid=<0\|1> known=<flags> hp=<n\|-> class=<class> stripped=<0\|1> shattered=<0\|1> door=<state\|-> at=<t\|none> count=<n\|-> opens=<n\|-> mode=<m\|-> frozen=<0\|1> rest=<t\|none> fixes=<n\|-> moving=<0\|1> held=<0\|1> tied=<0\|1> puz=<kind\|-> solved=<0\|1> on=<0\|1> prog=<n\|-> stopped=<0\|1> seq=<name\|->` | Answer to `hlamp_winfo`. For checks. `door` is a door's own state as its outputs said (`closed`, `opening`, `open`, `closing`, `+locked` when a player found it locked), `at` where the entity is, `stripped` whether this game removed it at load (rule 4; HM-63), `shattered` whether this window (`func_shatterglass`) broke in this game (its own `OnBroken` fired; HM-69), `count` the host's presses a button was given (a client) or `0` (the host), `opens` how many times the door started opening; for a prop (HM-31) its `mode` (`mine`, `host`, `player`), whether we froze it, the rest it has, how many times it was put back there, whether this game is sending it as moving, whether our player holds it and whether a constraint still holds it (HM-44); for a puzzle (HM-33) its kind (`hack`, `console`, `path`, `handle`), whether this game's puzzle is solved or powered, a handle's turn in thousandths and whether a hacking plug's trigger was taken away here; `seq` the model's animation. |
 | `HLAMP 3 WPUZZLES hacks=<n> consoles=<n> paths=<n> handles=<n> per_player=<n>` | HM-33: the puzzles set up when the addon became ready; `per_player` hacking plugs next to a crafting station, left alone. |
 | `HLAMP 3 WPROG id=<id> value=<0-1000> by=<player\|world>` | HM-33: a wheel or handle in this game turned (by at least 10 thousandths), not by a replay. The host: every change. A client: a request when `by=player`. |
 | `HLAMP 3 WNAMED name=<name> valid=<0\|1> at=<t\|none> seq=<name\|->` | Answer to `hlamp_wnamed` (checks, HM-33). |
@@ -214,6 +214,13 @@ addon's part of them.
   client's app matches its list to the host's (class and name, nearest place
   within 16 units, then walk order; `hlamp_net::matching`) and gives the ids
   with `hlamp_wids`.
+- **Windows (HM-69).** A `func_shatterglass` ignores `Break`, so the
+  break is shared through its `OnBroken`, reported as `WEVENT ... out=OnBreak`
+  in either game. The host's sets the window's broken state for everyone,
+  and a client's game then fires `Shatter` on its own pane (the shards are
+  each game's own). On a client the report is an echo of that state, or a
+  request when its player broke the window first; the host's game answers a
+  request with `Shatter`.
 - **Clients don't run shared logic** (rule 4). A client's `hlamp_wlist`
   disables its `trigger_changelevel`, `trigger_once`, `trigger_multiple` and
   `trigger_autosave`, and removes its `logic_autosave`, `npc_maker`,

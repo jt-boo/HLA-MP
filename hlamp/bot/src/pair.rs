@@ -164,6 +164,9 @@ pub struct Options {
     /// Also check thrown objects on enemies (`--thrown`, HM-56; with
     /// `--world`, on `a2_pistol`): see [`Rig::check_thrown`].
     pub thrown: bool,
+    /// Also check the glass-smasher zombie (`--glass`, HM-69; with
+    /// `--world`, on `a2_hideout`): see [`Rig::check_glass`].
+    pub glass: bool,
     /// Measure props a puppet walks through (`--shove 1|0|auto`, HM-62;
     /// with `--world`, on `a2_pistol`), with the client's puppets'
     /// collision set so: see [`Rig::check_shove`].
@@ -266,6 +269,7 @@ impl Default for Options {
             props: false,
             enemies: false,
             thrown: false,
+            glass: false,
             shove: None,
             shots: None,
             puzzles: None,
@@ -2276,6 +2280,260 @@ impl Rig<'_> {
             ));
         }
         Ok(said)
+    }
+
+    /// HM-69 (`--glass`, on `a2_hideout`): the glass-smasher zombie. In
+    /// the host's game the map's relay (`logic_relay_start_glass_smash`,
+    /// which a player looking at the window fires) begins its scripted
+    /// action; a script event in it hits the window (`func_shatterglass`).
+    /// The client's puppet must play the same action, and the window must
+    /// break in both games: the client's own copy of the sequence is
+    /// removed, so the break comes from the host's. Read back every 200 ms
+    /// from both games: the host's script and the client's puppet's
+    /// animation, and whether each game's window broke (`hlamp_winfo`'s
+    /// `shattered`, set by the window's own `OnBroken` in that game).
+    fn check_glass(&mut self, opts: &Options) -> Result<String, Failure> {
+        let step = "glass";
+        if opts.map != "a2_hideout" {
+            return Err(fail(step, "the glass check runs on a2_hideout"));
+        }
+        self.until(
+            step,
+            opts.reply,
+            &|_| "the world is not ready in both games".to_string(),
+            &|r| {
+                r.players.iter().all(|p| p.app.world_stats().ready)
+                    && r.players[1].app.world().is_listed()
+            },
+        )?;
+        self.run(step, Duration::from_millis(1500))?;
+        let find = |r: &Self, name: &str| {
+            r.players[0]
+                .app
+                .world()
+                .list()
+                .iter()
+                .find(|l| l.name == name)
+                .map(|l| l.id)
+        };
+        let (Some(zombie), Some(glass)) = (
+            find(self, "npc_zombie_glass_smasher"),
+            find(self, "zombie_shatterglass_target"),
+        ) else {
+            return Err(fail(
+                step,
+                "the host's world lists no npc_zombie_glass_smasher or zombie_shatterglass_target",
+            ));
+        };
+        let shattered = |t: &protocol::Tagged| t.get("shattered") == Some("1");
+        for i in 0..2 {
+            let t = self.winfo_all(i, glass, step, opts.reply)?;
+            if shattered(&t) {
+                return Err(fail(
+                    step,
+                    format!(
+                        "the window {glass} is broken in the {} before the zombie began",
+                        self.players[i].label
+                    ),
+                ));
+            }
+        }
+        // With `--shots DIR`: both players stand where HM-65's pictures were
+        // taken (80 units in front of the zombie, outside the window). The
+        // host's player faces away until the action has begun (looking at
+        // the window fires the map's own trigger), then both games take a
+        // picture at the same moment, 1.2 s into the action.
+        let mut shot_at = None;
+        let mut back = 0.0f32;
+        if opts.shots.is_some() {
+            let h = self.npc_info(0, zombie, step, opts)?;
+            let at =
+                h.at.ok_or_else(|| fail(step, "the host's zombie has no place"))?;
+            let yaw = at.ang[1].to_radians();
+            let eye = [
+                at.pos[0] + 80.0 * yaw.cos(),
+                at.pos[1] + 80.0 * yaw.sin(),
+                at.pos[2],
+            ];
+            back = at.ang[1] + 180.0;
+            for (i, face) in [(0usize, at.ang[1]), (1usize, back)] {
+                self.players[i].app.command(&format!(
+                    "{} {:.1} {:.1} {:.1};setang 15 {face:.1} 0",
+                    opts.setpos, eye[0], eye[1], eye[2]
+                ));
+            }
+            self.run(step, Duration::from_millis(1500))?;
+            shot_at = Some(1200u64);
+        }
+        self.players[0]
+            .app
+            .command("ent_fire logic_relay_start_glass_smash Trigger");
+        let t0 = Instant::now();
+        let mut turned = false;
+        let mut shot = false;
+        let ms = |t0: Instant| t0.elapsed().as_millis() as u64;
+        let (mut host_broke, mut client_broke) = (None, None);
+        let (mut host_act, mut client_entry) = (None, None);
+        let mut host_ended = None;
+        let mut timeline: Vec<String> = Vec::new();
+        let mut last = String::new();
+        let mut entry = String::new();
+        let mut played = Vec::new();
+        let until = t0 + Duration::from_secs(25);
+        loop {
+            let h = self.npc_info(0, zombie, step, opts)?;
+            let c = self.npc_info(1, zombie, step, opts)?;
+            let hg = self.winfo_all(0, glass, step, opts.reply)?;
+            let cg = self.winfo_all(1, glass, step, opts.reply)?;
+            let now = ms(t0);
+            let hs = hlamp_net::enemies::Script::parse(&h.script);
+            if let Some(s) = hs.as_ref().filter(|s| s.act) {
+                if host_act.is_none() {
+                    host_act = Some(now);
+                    entry = s.anims.first().cloned().unwrap_or_default();
+                }
+            } else if host_act.is_some() && host_ended.is_none() {
+                host_ended = Some(now);
+            }
+            if !entry.is_empty() && c.script == entry && client_entry.is_none() {
+                client_entry = Some(now);
+            }
+            if c.script != "-" && played.last() != Some(&c.script) {
+                played.push(c.script.clone());
+            }
+            if shattered(&hg) && host_broke.is_none() {
+                host_broke = Some(now);
+            }
+            if shattered(&cg) && client_broke.is_none() {
+                client_broke = Some(now);
+            }
+            let line = format!(
+                "host {} glass {} | client puppet {} (seq {}) glass {} known {}",
+                hs.as_ref()
+                    .map(|s| format!(
+                        "{} {}",
+                        if s.act { "act" } else { "idle" },
+                        s.anims.join("/")
+                    ))
+                    .unwrap_or_else(|| "-".into()),
+                hg.get("shattered").unwrap_or("?"),
+                c.script,
+                c.seq,
+                cg.get("shattered").unwrap_or("?"),
+                cg.get("known").unwrap_or("?"),
+            );
+            if line != last {
+                timeline.push(format!("{now} ms: {line}"));
+                last = line;
+            }
+            if shot_at.is_some() && !turned && host_act.is_some() {
+                turned = true;
+                self.players[0]
+                    .app
+                    .command(&format!("setang 15 {back:.1} 0"));
+            }
+            if let Some(at) = shot_at.filter(|at| !shot && now >= *at) {
+                shot = true;
+                for (i, who) in [(0usize, "host"), (1usize, "client")] {
+                    self.players[i]
+                        .app
+                        .command(&format!("jpeg_screenshot hlamp_shot_glass_{who}"));
+                }
+                timeline.push(format!(
+                    "{now} ms: pictures taken in both games (asked for at {at} ms)"
+                ));
+            }
+            let done = host_ended.is_some() && client_broke.is_some() && c.script == "-";
+            if done || Instant::now() >= until {
+                break;
+            }
+            self.run(step, Duration::from_millis(200))?;
+        }
+        for l in &timeline {
+            self.say(&format!("glass: {l}"));
+        }
+        if let (true, Some((from, to))) = (shot, opts.shots.clone()) {
+            let _ = std::fs::create_dir_all(&to);
+            fn found(dir: &std::path::Path, depth: u32, out: &mut Vec<std::path::PathBuf>) {
+                for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                    let p = e.path();
+                    if p.is_dir() {
+                        if depth > 0 {
+                            found(&p, depth - 1, out);
+                        }
+                    } else if p
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.starts_with("hlamp_shot_glass"))
+                    {
+                        out.push(p);
+                    }
+                }
+            }
+            let mut files = Vec::new();
+            let until = Instant::now() + Duration::from_secs(5);
+            while files.len() < 2 && Instant::now() < until {
+                self.run(step, Duration::from_millis(250))?;
+                files.clear();
+                found(&from, 4, &mut files);
+            }
+            for p in &files {
+                let who = if p.to_string_lossy().contains("glass_host") {
+                    "host"
+                } else {
+                    "client"
+                };
+                let dest = to.join(format!("glass-{who}.jpg"));
+                if std::fs::copy(p, &dest).is_ok() {
+                    let _ = std::fs::remove_file(p);
+                }
+            }
+            self.say(&format!(
+                "glass: {} picture(s) saved in {}",
+                files.len(),
+                to.display()
+            ));
+        }
+        let Some(act) = host_act else {
+            return Err(fail(
+                step,
+                "the relay fired, but the host's zombie reports no scripted action",
+            ));
+        };
+        let Some(c_entry) = client_entry else {
+            return Err(fail(
+                step,
+                format!("the host's zombie began {entry}; the client's puppet never played it (played {played:?})"),
+            ));
+        };
+        let Some(hb) = host_broke else {
+            return Err(fail(step, "the window never broke in the host's game"));
+        };
+        let Some(cb) = client_broke else {
+            return Err(fail(
+                step,
+                format!("the window broke in the host's game ({hb} ms) but never in the client's"),
+            ));
+        };
+        let (valid, known) = self.winfo(1, glass, step, opts.reply)?;
+        if !valid || known & hlamp_net::world::flags::BROKEN == 0 {
+            return Err(fail(
+                step,
+                format!("the client's window {glass}: valid {valid}, the host's state there {known} (no BROKEN)"),
+            ));
+        }
+        let gap = cb.saturating_sub(hb);
+        if gap > 1500 {
+            return Err(fail(
+                step,
+                format!("the window broke in the client's game {gap} ms after the host's"),
+            ));
+        }
+        Ok(format!(
+            "glass: the host's zombie {zombie} began its action at {act} ms; the client's puppet played {} (from {c_entry} ms, each look 200 ms apart); the window {glass} broke in the host's game at {hb} ms and in the client's at {cb} ms ({gap} ms later, by the host's state); the action ended in the host's game at {} ms",
+            played.join(" then "),
+            host_ended.map_or("-".to_string(), |e| e.to_string())
+        ))
     }
 
     /// HM-56 (`--thrown`): the client's player throws a prop at a zombie's
@@ -7584,6 +7842,17 @@ fn steps<'a>(
         world = Some(match world {
             Some(w) => format!("{w}; {p}"),
             None => p,
+        });
+    }
+    if opts.glass {
+        if !opts.world {
+            return Err(fail("glass", "the glass check needs --world"));
+        }
+        let g = rig.check_glass(opts)?;
+        rig.say(&g);
+        world = Some(match world {
+            Some(w) => format!("{w}; {g}"),
+            None => g,
         });
     }
     if opts.enemies {

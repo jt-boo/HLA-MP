@@ -90,6 +90,10 @@ problem. Both games are closed and the addon taken out afterwards.
                    zombie's puppet, slowly then fast; the host's zombie
                    loses what one game deals at the speed it struck, once
                    per throw, and the fast one kills it in both games
+  --glass          the glass-smasher zombie (HM-69; with --world, on
+                   a2_hideout): its scripted action begun in the host's
+                   game plays on the client's puppet, and the window it
+                   smashes breaks in both games
   --shove SOLID    props a puppet walks through (HM-62; with --world, on
                    a2_pistol): props set in a zombie's way, the zombie
                    walking through them to the client's player, with the
@@ -513,8 +517,8 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
             let mut value = |name: &str| it.next().ok_or(format!("{name} needs a value"));
             match arg.as_str() {
                 "--moves" | "--map" | "--world" | "--doors" | "--props" | "--enemies"
-                | "--thrown" | "--shove" | "--shots" | "--levels" | "--late" | "--puzzles"
-                | "--desync" | "--resin"
+                | "--thrown" | "--glass" | "--shove" | "--shots" | "--levels" | "--late"
+                | "--puzzles" | "--desync" | "--resin"
                     if chapter =>
                 {
                     return Err(format!("{arg} is for hlamp-bot pair, not chapter"))
@@ -537,6 +541,7 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
                 "--props" => opts.props = true,
                 "--enemies" => opts.enemies = true,
                 "--thrown" => opts.thrown = true,
+                "--glass" => opts.glass = true,
                 "--shove" => {
                     let v = value("--shove")?;
                     if !matches!(v.as_str(), "1" | "0" | "auto") {

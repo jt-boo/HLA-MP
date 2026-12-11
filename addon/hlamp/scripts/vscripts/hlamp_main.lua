@@ -1636,6 +1636,20 @@ local function setupKinds(w)
             hookOut(w, e, out, function(params) pressed(w, id, out, params) end)
             buttons = buttons + 1
         end
+        if class == "func_shatterglass" then
+            -- HM-69: a window's break, in either game, is told as OnBreak.
+            -- The host's goes to everyone (each game shatters its own
+            -- pane); a client's is an echo of the host's state, or its
+            -- player's request.
+            w.shattered = w.shattered or {}
+            hookOut(w, e, "OnBroken", function(params)
+                if w.shattered[id] ~= nil then
+                    return
+                end
+                w.shattered[id] = Time()
+                emit("WEVENT", { { "id", id }, { "out", "OnBreak" }, { "by", by(params, id) } })
+            end)
+        end
         if TOUCH[class] then
             if w.role == "host" then
                 for _, o in ipairs({ "OnStartTouch", "OnTrigger", "OnEndTouch" }) do
@@ -2143,7 +2157,8 @@ Convars:RegisterCommand("hlamp_wset", function(_, idText, flagsText, hpText, cou
             return
         end
         if has(flags, WF_BROKEN) and not has(old.flags, WF_BROKEN) then
-            fire(e, "Break")
+            -- A window (func_shatterglass) ignores Break: it is shattered.
+            fire(e, w.classOf[id] == "func_shatterglass" and "Shatter" or "Break")
             if w.prop ~= nil and w.prop[id] ~= nil then
                 -- A prop breaks here too (its pieces are this game's own);
                 -- what is left of it is gone.
@@ -2293,6 +2308,8 @@ Convars:RegisterCommand("hlamp_wdo", function(_, idText, what, arg, slotText, a5
         elseif what == "fire" and arg ~= nil and TOUCH[w.classOf[id] or ""]
             and (arg == "OnStartTouch" or arg == "OnEndTouch") then
             S.touchRequest(w, id, e, arg, tonumber(slotText))
+        elseif what == "fire" and arg == "OnBreak" and w.classOf[id] == "func_shatterglass" then
+            fire(e, "Shatter") -- HM-69: a client's player broke this window
         elseif what == "fire" and arg ~= nil and w.press[id] == arg then
             -- A client's press waits a moment: if the host's button is
             -- pressed meanwhile (or just was), it is the same press, done
@@ -2366,6 +2383,8 @@ Convars:RegisterCommand("hlamp_winfo", function(_, idText)
         -- HM-63: removed at map load by rule 4 (a client's makers,
         -- templates, autosaves and random pickers).
         { "stripped", w.stripped[id] and 1 or 0 },
+        -- HM-69: this game's window broke (its own OnBroken fired).
+        { "shattered", (w.shattered and w.shattered[id]) and 1 or 0 },
         { "door", d and (d.inner .. (d.locked and "+locked" or "")) or "-" },
         { "at", valid(e) and fmt(transformOf(e)) or "none" },
         { "count", w.count[id] or "-" },

@@ -291,7 +291,10 @@ which are moving; it reads 0 for all of them, p1, p3.)
   `OnAttachedToHand`/`OnDetachedFromHand`) and the `grabbity_glove_*`
   events; `item_pickup` has no entity index.
 - **Breaks:** the host's `break_prop` (or a glass `OnBroken`) becomes a
-  `Break` (or `Shatter`) on every game.
+  `Break` (or `Shatter`) on every game. (The glass half was built only in
+  HM-69: until then a window broken in the host's game stayed whole on
+  clients; see `docs/research/enemies.md`, "The glass-smasher zombie
+  (HM-69)".)
 - **Only moving props are sent.** At rest nothing moves; 125 props a frame
   would still cost only about 0.25 ms to read and move.
 
