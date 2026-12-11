@@ -21,7 +21,7 @@ the player's shots hit. Two things are left open for HM-32 and the gate:
 getting the host's enemies to go after the other players (nothing tried
 here made a zombie attack a stand-in target), and how the puppet looks in VR.
 
-Every claim names the run that showed it (`s1` to `s40`). Each run is a
+Every claim names the run that showed it (`s1` to `s43`). Each run is a
 script of console steps in `docs/research/enemies-runs/`, run on 2026-12-10
 by the `entdump` tool (`hlamp/README.md`) in a game started without VR the
 quiet way (`hlamp_check::game`), with cheats on, using the research probe
@@ -619,7 +619,8 @@ feet met the floor). Its shots hurt only the enemy aimed at.
 
 - Real VR shots: the muzzle ray and each weapon's damage (pistol, shotgun
   pellets, rapid fire) can only be checked with a headset (the gate).
-- Thrown objects and grenades against enemies on clients (s39).
+- Grenades against enemies on clients. Thrown objects: see "Thrown objects
+  (HM-56)".
 
 
 ## Scripted animations (HM-55)
@@ -743,3 +744,124 @@ zombie pounding its head.
 The enemy-shot step of `pair --enemies` (HM-53) still fails about half
 the runs with or without HM-55 (tracked as HM-58); the runs above are
 those that got past it.
+
+
+## Thrown objects (HM-56)
+
+In one game a drum or a crate thrown at a zombie hurts it and can kill it.
+In a client's game a thrown object did nothing to the host's enemies, before
+HM-53 and after (s39). Runs `s42` and `s43` (one game), then the two-game
+check (`hlamp-bot pair --map a2_pistol --world --thrown`).
+
+### What the game does (s42, s43)
+
+- **A physics prop's `GetVelocity` reads 0**, so its speed is taken from
+  its places frame to frame.
+- **Damage by speed.** A drum (mass 25) or a plastic container (38) thrown
+  at a standing zombie (45 health) with `ApplyAbsVelocityImpulse`, the
+  speed being what it had in the frame before it met the zombie:
+
+  | How it met the zombie | Speed | Damage |
+  | --- | --- | --- |
+  | Clean (it lost most of its speed) | 410, 547 | 0 |
+  | | 639 | 5 |
+  | | 685, 732, 778 (drum), 956 (container) | 100 |
+  | | 1155, 1290 (drum), 1344 (container) | 500 |
+  | Glancing (it kept most of its speed) | 535, 923 | 5 |
+  | | 1016, 1059, 1110, 1206 | 10 |
+
+  The amounts are steps of one table (Source's physics damage for NPCs has
+  5, 10, 20, 50, 100 and 500), reached at higher speeds than Half-Life 2's.
+  The two masses made no difference. The health dropped in the frame the
+  prop first touched the zombie. A glancing hit does little at any speed.
+- **A solid puppet stops a thrown prop:** a drum at 1110 slowed to 829
+  then 352 in two frames. One that isn't solid lets it pass. Neither fires a
+  damage output for it.
+- **Traces:** a box of the prop's size swept ahead of it with `MASK_SHOT`
+  meets the solid puppet two or three frames before it strikes (not the one
+  that isn't solid). `TraceCollideable` against the puppet said "hit" at any
+  distance, and the game closed in both runs that traced it against an
+  entity that had just been removed: it isn't used.
+
+### The puppet and other physics objects (the HM-53 review note)
+
+HM-53 made the puppet solid and moves it by setting its place, so it could
+shove props the host's enemy never touched.
+
+- **It does shove them.** A solid puppet moved 280 units by `SetAbsOrigin`
+  through a resting drum knocked the drum 30 to 120 units, and up to 80 up
+  (s42, s43).
+- **No setting tried keeps props out and lets shots in** (s43). Each of
+  these still shoved the drum and still took a `MASK_SHOT` ray at its eyes:
+  the keyvalues `CollisionGroupOverride 1`, `collisiongroup 1`,
+  `CollisionGroup debris` and `collision_group_override
+  COLLISION_GROUP_DEBRIS`, and `solid` 1, 3 or 6. The input
+  `DisableCollision` kept the drum still, but rays then missed the puppet
+  too, until `EnableCollision`. No method on an entity handle sets a
+  collision group (`hle_methods`). So the puppet stays solid.
+- **What happens in play.** A client's prop knocked by something other than
+  its own player is frozen and put back at the host's rest (the props code,
+  HM-31). The exception is a prop next to the client's own player, which
+  the client takes as its own, so that move is shared. A run that walks a
+  zombie through a room of loose props and counts these, with the puppets
+  solid and with their collision off, is left to HM-62.
+
+### As built
+
+- **Client:** a prop our player lets go of (`letGo`; in a check,
+  `hlamp_wthrowat`) is followed each frame for 3 seconds. Its velocity
+  comes from its places; the first one is the hand's. When the velocity
+  changes by 150 units a second or more in a frame, the prop struck
+  something. It struck an enemy if the way it was going that frame, swept
+  as a quarter-size box of the prop and traced as a shot is, meets the
+  enemy's puppet. It also counts if that way passes through the puppet's
+  box before anything else. A pair run needed this: a throw at 1000 struck
+  a puppet's box (physics) and the trace met nothing (its hitboxes are
+  smaller).
+- **The damage** is one game's for the speed it had just before (clean
+  hits, above): 5 from 600, 100 from 680, 500 from 1100, none below 600.
+  The client can't tell a glancing hit from a clean one, so a graze counts
+  as clean. Props lighter than 5 hurt nobody (a guess, not measured).
+- **Each throw hurts an enemy once.** Thrown again, the prop can hurt it
+  again. The puppet flinches at once. The hit goes to the host as plain
+  damage (`WHIT ... by=player how=thrown`, the existing `Action::Damage`,
+  checked as before: reach 4096, refused for a dead enemy). The client
+  skips the puppet's own damage output for a hit it has already sent (a
+  model that keeps health, such as a headcrab's).
+- **Host:** plain damage on an enemy is now dealt the way a shot is
+  (`S.npcHurt`: the game's own damage, so the enemy reacts; the health put
+  right when the game drops a hit; a dropped killing blow dealt again). The
+  new health goes out at once. Before, a hit that didn't kill only set
+  the health.
+- The host's copy of the flying prop, played back from the client's
+  samples, adds no damage of its own (each pair run: one request, exactly
+  the client's amount).
+
+### Results
+
+`hlamp-bot pair --map a2_pistol --world --thrown`. Every run passed (the
+prop is a 30-mass one by the zombie's place; the speed is what the client's
+game saw just before the strike):
+
+| | Plain (3 runs) | `--net bad --bots 2` (2 runs) |
+| --- | --- | --- |
+| Slow throw (650) struck at | 647 to 649: 5 damage | 649, 657: 5 |
+| The host's zombie | 45 to 40, one request | same |
+| Fast throw (1000) struck at | 993 to 1000: 100 damage | 996, 997: 100 |
+| The host's zombie | 40 to 0, one request; the ragdoll in both games | same |
+| Requests from the client | 4 (2 throws, 2 grabs) | 4 |
+
+One game gives the same for those speeds: 5 at 639 and 100 from 685 to 956
+(s43). The client's game saw the fast throw strike in the first frame after
+the let-go: two games on one PC run at a low frame rate, so the hand's speed
+is what counts there. In the same runs the client's game froze 1 to 4
+props and put 29 to 125 back at their rest. Those are counts of the props
+code's own corrections over about 35 seconds, not shoves by the puppet
+(HM-62 measures that).
+
+### Not checked yet
+
+- Real VR throws (a hand throw, a glove pull let go at an enemy): the speed
+  the hand gives, and how often a throw counts, can only be seen with a
+  headset (the gate).
+- Headcrabs, light objects and grenades.

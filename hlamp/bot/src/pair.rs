@@ -161,6 +161,9 @@ pub struct Options {
     pub props: bool,
     /// Also check enemies (`--enemies`, HM-32; `a2_pistol`).
     pub enemies: bool,
+    /// Also check thrown objects on enemies (`--thrown`, HM-56; with
+    /// `--world`, on `a2_pistol`): see [`Rig::check_thrown`].
+    pub thrown: bool,
     /// With `--enemies` (HM-52, `--shots DIR`): after the enemies step,
     /// each game's player is put in front of up to three of the host's
     /// living enemies and each game takes a picture (`jpeg_screenshot`),
@@ -248,6 +251,7 @@ impl Default for Options {
             doors: false,
             props: false,
             enemies: false,
+            thrown: false,
             shots: None,
             puzzles: None,
             levels: false,
@@ -388,6 +392,13 @@ struct NpcInfo {
     /// client whether the copy is bone merged onto the puppet.
     shots: [u32; 3],
     lastshot: String,
+    /// HM-56: thrown objects: client, hits noticed on its puppet and the
+    /// last as `speed:damage`; host, plain damage requests applied and the
+    /// last amount (`n/last`).
+    thrown: (u32, String),
+    /// Client: the biggest change of velocity a followed prop had striking
+    /// the puppet, and props followed now (failure messages).
+    tdbg: String,
     merged: bool,
     /// Client: the puppet's damage outputs, and shots that met something
     /// else when placed (for failure messages).
@@ -1201,6 +1212,12 @@ impl Rig<'_> {
                 ]
             },
             lastshot: t.get("lastshot").unwrap_or("-").to_string(),
+            thrown: {
+                let v = t.get("thrown").unwrap_or("0/-");
+                let (n, last) = v.split_once('/').unwrap_or((v, "-"));
+                (n.parse().unwrap_or(0), last.to_string())
+            },
+            tdbg: t.get("tdbg").unwrap_or("-").to_string(),
             merged: t.get("merged") == Some("1"),
             pdbg: t.get("pdbg").unwrap_or("-").to_string(),
             deathms: t.get("deathms").and_then(|v| v.parse().ok()),
@@ -2195,6 +2212,275 @@ impl Rig<'_> {
             ));
         }
         Ok(said)
+    }
+
+    /// HM-56 (`--thrown`): the client's player throws a prop at a zombie's
+    /// puppet. Its game notices the hit and asks the host for the damage
+    /// one game deals at the speed the prop struck (the addon's table,
+    /// measured in research runs s42 and s43); the host's zombie loses
+    /// exactly that, once per throw (the host's copy of the flying prop
+    /// adds nothing), and a killing throw shows the death in both games.
+    /// Two throws: a slow one (a little or no damage) and a fast one
+    /// (kills). Also says how many props the client's game froze or put
+    /// back meanwhile (the puppet is solid there).
+    fn check_thrown(&mut self, opts: &Options) -> Result<String, Failure> {
+        let step = "thrown";
+        self.until(
+            step,
+            opts.reply,
+            &|_| "the world is not ready in both games".to_string(),
+            &|r| {
+                r.players.iter().all(|p| p.app.world_stats().ready)
+                    && r.players[1].app.world().is_listed()
+            },
+        )?;
+        self.run(step, Duration::from_millis(1500))?;
+        let me = self.players[1]
+            .app
+            .slot()
+            .ok_or_else(|| fail(step, "the client has no slot"))?;
+        let mut said = Vec::new();
+        let start = self.players[1]
+            .pose
+            .ok_or_else(|| fail(step, "no pose from the client game"))?
+            .pose
+            .head
+            .pos;
+        let flat = |a: &[f32; 3], b: &[f32; 3]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
+        // Props both games have at the same place, nobody holding them, not
+        // breakable, nearest the zombie's place first.
+        let list = self.players[0].app.world().list().to_vec();
+        let mut props: Vec<Candidate> = Vec::new();
+        for l in list.iter().filter(|l| l.class == "prop_physics") {
+            let h = self.prop_info(0, l.id, step, opts)?;
+            let c = self.prop_info(1, l.id, step, opts)?;
+            if let (true, true, Some(a), Some(b)) = (h.valid, c.valid, h.at, c.at) {
+                if apart(&a, &b) < 1.0
+                    && h.mode == "mine"
+                    && c.mode == "host"
+                    && !h.hp.is_some_and(|x| x > 0)
+                    && (a.pos[2] - ZOMBIE_AT[2]).abs() < 128.0
+                {
+                    props.push((l.id, a.pos, h.hp));
+                }
+            }
+        }
+        props.sort_by(|a, b| flat(&a.1, &ZOMBIE_AT).total_cmp(&flat(&b.1, &ZOMBIE_AT)));
+        if props.is_empty() {
+            return Err(fail(step, "no unbreakable prop both games have at the same place"));
+        }
+        let props0 = self.props_count(1, step, opts)?;
+        let z = self.spawn_enemy("npc_zombie", "check_thrown", step, opts)?;
+        let full = self.npc_info(0, z, step, opts)?.hp.unwrap_or(0);
+        let requests0 = self.players[1].app.world_stats().requests;
+        let mut prop: Option<u32> = None;
+        let mut throws = 0u32;
+        let mut applied = 0u32;
+        let mut dead = false;
+        let mut misses: Vec<String> = Vec::new();
+        for (speed, kind) in [(650.0f32, "slow"), (1000.0f32, "fast")] {
+            let mut tries = 0;
+            loop {
+                tries += 1;
+                if tries > 4 {
+                    return Err(fail(
+                        step,
+                        format!(
+                            "the client's {kind} throws at zombie {z}'s puppet never struck it ({} tries: {})",
+                            tries - 1,
+                            misses.join("; ")
+                        ),
+                    ));
+                }
+                // The client's player holds a prop of at least 5 (lighter
+                // ones hurt nobody), near where it stands.
+                let id = match prop {
+                    Some(id) => id,
+                    None => {
+                        let (id, at, _) = props.remove(0);
+                        self.put_client_near(step, &at, opts)?;
+                        id
+                    }
+                };
+                self.players[1].app.command(&format!("hlamp_wgrab {id}"));
+                self.until(
+                    step,
+                    opts.reply,
+                    &|r| {
+                        format!(
+                            "the host never gave prop {id} to the client: {:?}",
+                            r.players[0].app.world().state_of(id)
+                        )
+                    },
+                    &|r| r.players[0].app.world().state_of(id).owner == me,
+                )?;
+                // It throws from where it waits for enemies (open floor).
+                self.put_client(
+                    step,
+                    [CLIENT_WAITS[0], CLIENT_WAITS[1], CLIENT_WAITS[2] + LIFT],
+                    opts,
+                )?;
+                self.run(step, Duration::from_millis(300))?;
+                let host0 = self.npc_info(0, z, step, opts)?;
+                let client0 = self.npc_info(1, z, step, opts)?;
+                let t = self.ask(
+                    1,
+                    &format!("hlamp_wthrowat {id} {z} {speed:.0} 120"),
+                    "WTHROWN",
+                    Some(id),
+                    step,
+                    opts.reply,
+                )?;
+                if t.get("ok") != Some("1") {
+                    // Ours a moment later (the host's grant on its way).
+                    misses.push(format!("not thrown: {:?}", t.get("why")));
+                    self.run(step, Duration::from_millis(500))?;
+                    continue;
+                }
+                let mass: f32 = t.get("mass").and_then(|m| m.parse().ok()).unwrap_or(0.0);
+                if mass < 5.0 {
+                    if props.is_empty() {
+                        return Err(fail(step, "no prop of 5 or more to throw"));
+                    }
+                    prop = None;
+                    tries -= 1;
+                    continue;
+                }
+                prop = Some(id);
+                // The client's game notices the hit (or the prop lands).
+                let until = Instant::now() + Duration::from_secs(3);
+                let mut trail: Vec<[i32; 3]> = Vec::new();
+                let client1 = loop {
+                    self.run(step, Duration::from_millis(50))?;
+                    if trail.len() < 8 {
+                        if let Some(a) = self.prop_info(1, id, step, opts)?.at {
+                            trail.push([a.pos[0] as i32, a.pos[1] as i32, a.pos[2] as i32]);
+                        }
+                    }
+                    let c = self.npc_info(1, z, step, opts)?;
+                    if c.thrown.0 > client0.thrown.0 || Instant::now() >= until {
+                        break c;
+                    }
+                };
+                if client1.thrown.0 == client0.thrown.0 {
+                    let pi = self.prop_info(1, id, step, opts)?;
+                    misses.push(format!(
+                        "thrown {t:?}; the prop went {trail:?} and ended at {:?}, the puppet at {:?} (biggest change of speed striking it, props followed: {})",
+                        pi.at.map(|a| a.pos),
+                        client1.pupat.map(|a| a.pos),
+                        client1.tdbg
+                    ));
+                    // Missed (the zombie moved, or something stood between).
+                    self.run(step, Duration::from_millis(1000))?;
+                    continue;
+                }
+                if client1.thrown.0 != client0.thrown.0 + 1 {
+                    return Err(fail(
+                        step,
+                        format!(
+                            "one {kind} throw: the client's puppet noted {:?} before and {:?} after ({client1:?}); before: {}",
+                            client0.thrown,
+                            client1.thrown,
+                            said.join("; ")
+                        ),
+                    ));
+                }
+                throws += 1;
+                let (struck_at, dmg) = client1
+                    .thrown
+                    .1
+                    .split_once(':')
+                    .and_then(|(a, b)| Some((a.parse::<f32>().ok()?, b.parse::<i32>().ok()?)))
+                    .ok_or_else(|| fail(step, format!("the client's thrown note {:?}", client1.thrown.1)))?;
+                let before = host0.hp.unwrap_or(0);
+                // Long enough for a request to come and go twice.
+                let until = Instant::now() + Duration::from_millis(1500);
+                let host1 = loop {
+                    self.run(step, Duration::from_millis(50))?;
+                    let h = self.npc_info(0, z, step, opts)?;
+                    let gone = !h.valid || h.hp.is_some_and(|x| x <= 0);
+                    if Instant::now() >= until || (dmg > 0 && gone) {
+                        break h;
+                    }
+                };
+                let gone = !host1.valid
+                    || host1.hp.is_some_and(|x| x <= 0)
+                    || self.players[0].app.world().state_of(z).has(flags::REMOVED);
+                let after = if gone { 0 } else { host1.hp.unwrap_or(0) };
+                let took = before - after;
+                let want = dmg.min(before);
+                let requests = i64::from(host1.thrown.0) - i64::from(host0.thrown.0);
+                if took != want || requests != i64::from(dmg > 0) {
+                    return Err(fail(
+                        step,
+                        format!(
+                            "a {kind} throw struck the client's puppet at {struck_at:.0} units a second ({dmg} damage in one game) and the host's zombie took {took} ({before} to {after}) from {requests} request(s)"
+                        ),
+                    ));
+                }
+                if dmg > 0 {
+                    applied += 1;
+                }
+                said.push(format!(
+                    "a {kind} throw ({speed:.0} units a second, a prop of {mass:.0}) struck the client's puppet at {struck_at:.0}: {dmg} damage in one game, and the host's zombie took {took} ({before} to {after}) from one request"
+                ));
+                if gone {
+                    let until = Instant::now() + opts.reply;
+                    loop {
+                        let c = self.npc_info(1, z, step, opts)?;
+                        if c.rag && !c.pup {
+                            break;
+                        }
+                        if Instant::now() >= until {
+                            return Err(fail(
+                                step,
+                                format!("zombie {z} died in the host's game but the client's never showed it: {c:?}"),
+                            ));
+                        }
+                        self.run(step, Duration::from_millis(50))?;
+                    }
+                    dead = true;
+                    said.push("both games show its death".to_string());
+                }
+                break;
+            }
+            if dead {
+                break;
+            }
+        }
+        if !dead {
+            return Err(fail(
+                step,
+                format!("the fast throw didn't kill zombie {z} ({full} health): {}", said.join("; ")),
+            ));
+        }
+        let requests = self.players[1].app.world_stats().requests - requests0;
+        let props1 = self.props_count(1, step, opts)?;
+        said.push(format!(
+            "{throws} throws struck, {applied} hurt, {requests} request(s) of any kind from the client meanwhile; the client's game froze {} and put back {} props meanwhile",
+            props1.0.saturating_sub(props0.0),
+            props1.1.saturating_sub(props0.1)
+        ));
+        // Away again: the client's player goes back where it was.
+        self.put_client(
+            step,
+            [start[0], start[1], start[2] - EYE_HEIGHT + LIFT],
+            opts,
+        )?;
+        Ok(format!("thrown: {}", said.join("; ")))
+    }
+
+    /// Game `i`'s props pushed by something not its player (frozen) and
+    /// put back at their rest so far (`hlamp_wprops`).
+    fn props_count(
+        &mut self,
+        i: usize,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<(u64, u64), Failure> {
+        let t = self.ask(i, "hlamp_wprops", "WPROPSINFO", None, step, opts.reply)?;
+        let n = |k: &str| t.get(k).and_then(|v| v.parse().ok()).unwrap_or(0);
+        Ok((n("pushed"), n("corrected")))
     }
 
     /// HM-53: the client's player shoots enemy `id`'s puppet at a part
@@ -6154,6 +6440,14 @@ fn steps<'a>(
         world = Some(match world {
             Some(w) => format!("{w}; {e}"),
             None => e,
+        });
+    }
+    if opts.thrown {
+        let t = rig.check_thrown(opts)?;
+        rig.say(&t);
+        world = Some(match world {
+            Some(w) => format!("{w}; {t}"),
+            None => t,
         });
     }
     if opts.puzzles.is_some() {

@@ -85,6 +85,11 @@ problem. Both games are closed and the addon taken out afterwards.
                    five quick hits by the client's player killing it once;
                    HM-52: each puppet, copy and ragdoll looking like the
                    host's enemy (body parts, material group, clothing)
+  --thrown         thrown objects on enemies (HM-56; with --world, on
+                   a2_pistol): the client's player throws a prop at a
+                   zombie's puppet, slowly then fast; the host's zombie
+                   loses what one game deals at the speed it struck, once
+                   per throw, and the fast one kills it in both games
   --shots DIR      with --enemies in watch mode (HM-52): pictures of up to
                    three of the host's enemies from the same place in both
                    games, saved in DIR as <id>-host.jpg and <id>-client.jpg
@@ -491,7 +496,7 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
             }
             let mut value = |name: &str| it.next().ok_or(format!("{name} needs a value"));
             match arg.as_str() {
-                "--moves" | "--map" | "--world" | "--doors" | "--props" | "--enemies"
+                "--moves" | "--map" | "--world" | "--doors" | "--props" | "--enemies" | "--thrown"
                 | "--shots" | "--levels" | "--late" | "--puzzles" | "--desync"
                     if chapter =>
                 {
@@ -514,6 +519,7 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
                 "--doors" => opts.doors = true,
                 "--props" => opts.props = true,
                 "--enemies" => opts.enemies = true,
+                "--thrown" => opts.thrown = true,
                 "--shots" => shots = Some(PathBuf::from(value("--shots")?)),
                 "--levels" => opts.levels = true,
                 "--late" => opts.late = true,

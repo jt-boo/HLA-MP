@@ -1401,4 +1401,134 @@ Convars:RegisterCommand("hle_rate", function()
     emit("HLERATE", "t=" .. f2(Time()) .. " frames=" .. frames.n .. " ft=" .. tostring(FrameTime()))
 end, "HM-27: think count", 0)
 
+---------------------------------------------------------------------------
+-- HM-56: thrown objects against enemies and puppets
+
+-- hle_mass <ent>: its mass, model, box and speed.
+Convars:RegisterCommand("hle_mass", function(_, name)
+    local e = byName(name)
+    if e == nil then
+        emit("HLEERR", "what=mass name=" .. tostring(name))
+        return
+    end
+    emit("HLEMASS", "name=" .. name .. " mass=" .. tostring(get(e, "GetMass"))
+        .. " model=" .. tostring(get(e, "GetModelName"))
+        .. " mins=" .. v3(get(e, "GetBoundingMins")) .. " maxs=" .. v3(get(e, "GetBoundingMaxs"))
+        .. " vel=" .. v3(get(e, "GetVelocity")) .. " hp=" .. tostring(get(e, "GetHealth")))
+end, "HM-56: an entity's mass and box", 0)
+
+-- hle_track <prop> <target> <secs>: each frame until secs pass, the prop's
+-- speed; reports a sharp slow-down (HLEIMPACT) with how far the prop's
+-- centre is from the target's, and what a swept box of the prop
+-- (TraceHull, MASK_SHOT) met between its last place and this one
+-- (HLESWEEP). (A TraceCollideable against the target said hit at any
+-- distance, and with the target removed it closed the game: s42.)
+local tracks = {}
+
+Convars:RegisterCommand("hle_track", function(_, name, target, secs)
+    local e, t = byName(name), byName(target)
+    if e == nil or t == nil then
+        emit("HLEERR", "what=track")
+        return
+    end
+    tracks[name] = { e = e, t = t, tname = target, untilT = Time() + (tonumber(secs) or 3),
+        last = e:GetCenter(), lastT = Time(), sp = 0, peak = 0, said = 0, hp = get(t, "GetHealth") }
+    emit("HLETRACK", "name=" .. name .. " target=" .. target .. " hp=" .. tostring(get(t, "GetHealth")))
+end, "HM-56: follow a thrown prop", 0)
+
+local function trackTick(now)
+    for name, k in pairs(tracks) do
+        if not valid(k.e) or now > k.untilT then
+            emit("HLETRACKEND", "name=" .. name .. " gone=" .. tostring(not valid(k.e))
+                .. " peak=" .. f2(k.peak) .. " at=" .. (valid(k.e) and v3(k.e:GetCenter()) or "-")
+                .. " hp=" .. tostring(valid(k.t) and get(k.t, "GetHealth") or "gone"))
+            tracks[name] = nil
+        elseif now > k.lastT then
+            -- A physics prop's GetVelocity reads 0 (s42): speed from places.
+            local c = k.e:GetCenter()
+            local vel = (c - k.last) * (1 / (now - k.lastT))
+            local sp0, sp = k.sp, vel:Length()
+            local vel0 = k.vel or vel
+            k.peak = math.max(k.peak, sp)
+            local tc = valid(k.t) and k.t:GetCenter() or c
+            local mins = get(k.e, "GetBoundingMins") or Vector(-4, -4, -4)
+            local maxs = get(k.e, "GetBoundingMaxs") or Vector(4, 4, 4)
+            local half = (maxs - mins) * 0.25
+            -- Ahead along the way it goes: as far as the next frame takes it
+            -- and a little more (it stops short of what it hits).
+            local step = c - k.last
+            local ahead = step:Length() > 0.5 and (c + step * 2 + step:Normalized() * 8) or (c + Vector(0, 0, 1))
+            local hull = { startpos = c, endpos = ahead, min = half * -1, max = half, mask = 1174421507, ignore = k.e }
+            local okH = pcall(TraceHull, hull)
+            local hullHit = okH and hull.hit and hull.enthit == k.t
+            if k.said < 12 and (hullHit or (sp0 > 100 and sp < sp0 * 0.67)) then
+                k.said = k.said + 1
+                emit("HLESWEEP", "t=" .. f2(now) .. " name=" .. name .. " sp0=" .. f2(sp0) .. " sp=" .. f2(sp)
+                    .. " v0=" .. v3(vel0) .. " v=" .. v3(vel) .. " dv=" .. f2((vel - vel0):Length())
+                    .. " d=" .. f2((c - tc):Length())
+                    .. " hull=" .. tostring(okH) .. "/" .. (okH and traceText(hull) or "-")
+                    .. " hp=" .. tostring(valid(k.t) and get(k.t, "GetHealth") or "gone"))
+            end
+            local hp = valid(k.t) and get(k.t, "GetHealth") or nil
+            if hp ~= k.hp then
+                emit("HLEHPCHG", "t=" .. f2(now) .. " name=" .. name .. " target=" .. k.tname
+                    .. " from=" .. tostring(k.hp) .. " to=" .. tostring(hp) .. " sp0=" .. f2(sp0))
+                k.hp = hp
+            end
+            k.last, k.lastT, k.sp, k.vel = c, now, sp, vel
+        end
+    end
+end
+
+-- hle_slide <ent> <dx> <dy> <dz> <frames>: moves an entity a step a frame by
+-- SetAbsOrigin (as a client moves its puppet), in all by (dx, dy, dz).
+local slides = {}
+
+Convars:RegisterCommand("hle_slide", function(_, name, dx, dy, dz, n)
+    local e = byName(name)
+    if e == nil then
+        emit("HLEERR", "what=slide name=" .. tostring(name))
+        return
+    end
+    n = tonumber(n) or 30
+    slides[name] = { e = e, left = n, step = Vector(tonumber(dx) or 0, tonumber(dy) or 0, tonumber(dz) or 0) * (1 / n) }
+end, "HM-56: move an entity by setting its place each frame", 0)
+
+local function slideTick()
+    for name, s in pairs(slides) do
+        if not valid(s.e) or s.left <= 0 then
+            slides[name] = nil
+            emit("HLESLID", "name=" .. name .. " at=" .. (valid(s.e) and v3(s.e:GetAbsOrigin()) or "gone"))
+        else
+            s.e:SetAbsOrigin(s.e:GetAbsOrigin() + s.step)
+            s.left = s.left - 1
+        end
+    end
+end
+
+-- hle_where <ent> ...: one line of places, to see what moved.
+Convars:RegisterCommand("hle_where", function(_, ...)
+    local parts = {}
+    for _, name in ipairs({ ... }) do
+        local e = byName(name)
+        table.insert(parts, name .. "=" .. (e and v3(e:GetAbsOrigin()) or "none"))
+    end
+    emit("HLEWHERE", "t=" .. f2(Time()) .. " " .. table.concat(parts, " "))
+end, "HM-56: where entities are", 0)
+
+thisEntity:SetContextThink("hle_think56", function()
+    local now = Time()
+    local ok, err = pcall(trackTick, now)
+    if not ok then
+        emit("HLEERR", "what=track err=" .. tostring(err))
+        tracks = {}
+    end
+    ok, err = pcall(slideTick)
+    if not ok then
+        emit("HLEERR", "what=slide err=" .. tostring(err))
+        slides = {}
+    end
+    return 0
+end, 0)
+
 emit("HLEHELLO", "map=" .. tostring(GetMapName and GetMapName() or "?"))

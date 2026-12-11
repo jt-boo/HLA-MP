@@ -773,6 +773,20 @@ it has (`hlamp_wnpcinfo`, `hlamp_whealth`):
    host's zombie (HM-52). The run prints how long after the killing shot
    the client's game showed each death (timed by the game).
 
+**`--thrown`** (HM-56; with `--world`, `--map a2_pistol`) checks thrown
+objects on enemies. The host's game makes a zombie (`check_thrown` at
+450,650,336). The client's player takes the nearest unbreakable prop both
+games have at the same place (`hlamp_wgrab`), stands at 600,650,336 and
+throws it at the zombie's puppet (`hlamp_wthrowat`), first at 650 units a
+second, then, if it lives, at 1000. Each throw must be noticed once on the
+puppet in the client's game, with the damage one game deals at the speed it
+struck (`hlamp_wnpcinfo`'s `thrown`). The host's zombie must lose exactly
+that, or die, from one request. A killing throw must show the ragdoll and
+no puppet in the client's game. A throw that misses is tried again (four
+tries). The run also says how many props the client's game froze and put
+back meanwhile. Measured results are in `docs/research/enemies.md`
+("Thrown objects (HM-56)").
+
 `--shots DIR` (HM-52, with `--enemies`, watch mode only) then puts each
 game's player in front of up to three of the host's living enemies and has
 each game take a picture (`jpeg_screenshot`), saved in `DIR` as `<id>-host.jpg` and

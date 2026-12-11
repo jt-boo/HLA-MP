@@ -1,0 +1,255 @@
+# HM-56, after s42: the drum's velocity before and after it meets a zombie
+# (to fit the damage the game deals), and puppet settings that might let
+# shots meet a puppet while props pass through it.
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd notarget
+cmd setpos 420 600 336
+# 1. Ways to let shots in and props through.
+cmd hle_spawnabs pc prop_dynamic 760 470 336 180 model models/creatures/zombie_classic/zombie_classic.vmdl solid 2 DefaultAnim zombie_classic_stand_idle_aware_01
+wait 1
+cmd hle_methods pc
+cmd hle_rayat pc eyes 0 -100 0
+cmd hle_fire pc DisableCollision
+wait 0.3
+cmd hle_rayat pc eyes 0 -100 0
+cmd hle_fire pc EnableCollision
+wait 0.3
+cmd hle_rayat pc eyes 0 -100 0
+cmd ent_fire pc kill
+# g1: solid 2 CollisionGroupOverride 1
+cmd hle_spawnabs rg1 prop_physics 620 470 340 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs g1 prop_dynamic 480 470 336 0 model models/creatures/zombie_classic/zombie_classic.vmdl solid 2 CollisionGroupOverride 1 DefaultAnim zombie_classic_stand_idle_aware_01
+wait 1
+cmd hle_where rg1 g1
+cmd hle_slide g1 280 0 0 40
+wait 1.2
+cmd hle_where rg1 g1
+cmd hle_rayat g1 eyes 0 -100 0
+cmd hle_rayat g1 chest -20 -100 0
+cmd ent_fire g1 kill
+cmd ent_fire rg1 kill
+wait 0.2
+# g2: solid 2 collisiongroup 1
+cmd hle_spawnabs rg2 prop_physics 620 470 340 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs g2 prop_dynamic 480 470 336 0 model models/creatures/zombie_classic/zombie_classic.vmdl solid 2 collisiongroup 1 DefaultAnim zombie_classic_stand_idle_aware_01
+wait 1
+cmd hle_where rg2 g2
+cmd hle_slide g2 280 0 0 40
+wait 1.2
+cmd hle_where rg2 g2
+cmd hle_rayat g2 eyes 0 -100 0
+cmd hle_rayat g2 chest -20 -100 0
+cmd ent_fire g2 kill
+cmd ent_fire rg2 kill
+wait 0.2
+# g3: solid 2 CollisionGroup debris
+cmd hle_spawnabs rg3 prop_physics 620 470 340 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs g3 prop_dynamic 480 470 336 0 model models/creatures/zombie_classic/zombie_classic.vmdl solid 2 CollisionGroup debris DefaultAnim zombie_classic_stand_idle_aware_01
+wait 1
+cmd hle_where rg3 g3
+cmd hle_slide g3 280 0 0 40
+wait 1.2
+cmd hle_where rg3 g3
+cmd hle_rayat g3 eyes 0 -100 0
+cmd hle_rayat g3 chest -20 -100 0
+cmd ent_fire g3 kill
+cmd ent_fire rg3 kill
+wait 0.2
+# g4: solid 2 collision_group_override COLLISION_GROUP_DEBRIS
+cmd hle_spawnabs rg4 prop_physics 620 470 340 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs g4 prop_dynamic 480 470 336 0 model models/creatures/zombie_classic/zombie_classic.vmdl solid 2 collision_group_override COLLISION_GROUP_DEBRIS DefaultAnim zombie_classic_stand_idle_aware_01
+wait 1
+cmd hle_where rg4 g4
+cmd hle_slide g4 280 0 0 40
+wait 1.2
+cmd hle_where rg4 g4
+cmd hle_rayat g4 eyes 0 -100 0
+cmd hle_rayat g4 chest -20 -100 0
+cmd ent_fire g4 kill
+cmd ent_fire rg4 kill
+wait 0.2
+# g5: solid 1
+cmd hle_spawnabs rg5 prop_physics 620 470 340 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs g5 prop_dynamic 480 470 336 0 model models/creatures/zombie_classic/zombie_classic.vmdl solid 1 DefaultAnim zombie_classic_stand_idle_aware_01
+wait 1
+cmd hle_where rg5 g5
+cmd hle_slide g5 280 0 0 40
+wait 1.2
+cmd hle_where rg5 g5
+cmd hle_rayat g5 eyes 0 -100 0
+cmd hle_rayat g5 chest -20 -100 0
+cmd ent_fire g5 kill
+cmd ent_fire rg5 kill
+wait 0.2
+# g6: solid 3
+cmd hle_spawnabs rg6 prop_physics 620 470 340 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs g6 prop_dynamic 480 470 336 0 model models/creatures/zombie_classic/zombie_classic.vmdl solid 3 DefaultAnim zombie_classic_stand_idle_aware_01
+wait 1
+cmd hle_where rg6 g6
+cmd hle_slide g6 280 0 0 40
+wait 1.2
+cmd hle_where rg6 g6
+cmd hle_rayat g6 eyes 0 -100 0
+cmd hle_rayat g6 chest -20 -100 0
+cmd ent_fire g6 kill
+cmd ent_fire rg6 kill
+wait 0.2
+# g7: solid 6
+cmd hle_spawnabs rg7 prop_physics 620 470 340 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs g7 prop_dynamic 480 470 336 0 model models/creatures/zombie_classic/zombie_classic.vmdl solid 6 DefaultAnim zombie_classic_stand_idle_aware_01
+wait 1
+cmd hle_where rg7 g7
+cmd hle_slide g7 280 0 0 40
+wait 1.2
+cmd hle_where rg7 g7
+cmd hle_rayat g7 eyes 0 -100 0
+cmd hle_rayat g7 chest -20 -100 0
+cmd ent_fire g7 kill
+cmd ent_fire rg7 kill
+wait 0.2
+# drum at 700
+cmd hle_spawnabs z1 npc_zombie 760 470 336 180
+cmd hle_spawnabs p1 prop_physics 600 470 340 0 model models/props/traffic_drum/traffic_drum.vmdl
+wait 1.2
+cmd hle_track p1 z1 1.2
+cmd hle_throw p1 z1 700
+wait 1.4
+cmd ent_fire z1 kill
+cmd ent_fire p1 kill
+cmd ent_fire prop_ragdoll kill
+wait 0.3
+# drum at 750
+cmd hle_spawnabs z2 npc_zombie 760 470 336 180
+cmd hle_spawnabs p2 prop_physics 600 470 340 0 model models/props/traffic_drum/traffic_drum.vmdl
+wait 1.2
+cmd hle_track p2 z2 1.2
+cmd hle_throw p2 z2 750
+wait 1.4
+cmd ent_fire z2 kill
+cmd ent_fire p2 kill
+cmd ent_fire prop_ragdoll kill
+wait 0.3
+# drum at 800
+cmd hle_spawnabs z3 npc_zombie 760 470 336 180
+cmd hle_spawnabs p3 prop_physics 600 470 340 0 model models/props/traffic_drum/traffic_drum.vmdl
+wait 1.2
+cmd hle_track p3 z3 1.2
+cmd hle_throw p3 z3 800
+wait 1.4
+cmd ent_fire z3 kill
+cmd ent_fire p3 kill
+cmd ent_fire prop_ragdoll kill
+wait 0.3
+# drum at 850
+cmd hle_spawnabs z4 npc_zombie 760 470 336 180
+cmd hle_spawnabs p4 prop_physics 600 470 340 0 model models/props/traffic_drum/traffic_drum.vmdl
+wait 1.2
+cmd hle_track p4 z4 1.2
+cmd hle_throw p4 z4 850
+wait 1.4
+cmd ent_fire z4 kill
+cmd ent_fire p4 kill
+cmd ent_fire prop_ragdoll kill
+wait 0.3
+# drum at 900
+cmd hle_spawnabs z5 npc_zombie 760 470 336 180
+cmd hle_spawnabs p5 prop_physics 600 470 340 0 model models/props/traffic_drum/traffic_drum.vmdl
+wait 1.2
+cmd hle_track p5 z5 1.2
+cmd hle_throw p5 z5 900
+wait 1.4
+cmd ent_fire z5 kill
+cmd ent_fire p5 kill
+cmd ent_fire prop_ragdoll kill
+wait 0.3
+# drum at 1000
+cmd hle_spawnabs z6 npc_zombie 760 470 336 180
+cmd hle_spawnabs p6 prop_physics 600 470 340 0 model models/props/traffic_drum/traffic_drum.vmdl
+wait 1.2
+cmd hle_track p6 z6 1.2
+cmd hle_throw p6 z6 1000
+wait 1.4
+cmd ent_fire z6 kill
+cmd ent_fire p6 kill
+cmd ent_fire prop_ragdoll kill
+wait 0.3
+# drum at 1100
+cmd hle_spawnabs z7 npc_zombie 760 470 336 180
+cmd hle_spawnabs p7 prop_physics 600 470 340 0 model models/props/traffic_drum/traffic_drum.vmdl
+wait 1.2
+cmd hle_track p7 z7 1.2
+cmd hle_throw p7 z7 1100
+wait 1.4
+cmd ent_fire z7 kill
+cmd ent_fire p7 kill
+cmd ent_fire prop_ragdoll kill
+wait 0.3
+# drum at 1200
+cmd hle_spawnabs z8 npc_zombie 760 470 336 180
+cmd hle_spawnabs p8 prop_physics 600 470 340 0 model models/props/traffic_drum/traffic_drum.vmdl
+wait 1.2
+cmd hle_track p8 z8 1.2
+cmd hle_throw p8 z8 1200
+wait 1.4
+cmd ent_fire z8 kill
+cmd ent_fire p8 kill
+cmd ent_fire prop_ragdoll kill
+wait 0.3
+# drum at 1300
+cmd hle_spawnabs z9 npc_zombie 760 470 336 180
+cmd hle_spawnabs p9 prop_physics 600 470 340 0 model models/props/traffic_drum/traffic_drum.vmdl
+wait 1.2
+cmd hle_track p9 z9 1.2
+cmd hle_throw p9 z9 1300
+wait 1.4
+cmd ent_fire z9 kill
+cmd ent_fire p9 kill
+cmd ent_fire prop_ragdoll kill
+wait 0.3
+# container at 900, from higher
+cmd hle_spawnabs z10 npc_zombie 760 470 336 180
+cmd hle_spawnabs p10 prop_physics 600 470 370 0 model models/props/plastic_container_1.vmdl
+wait 0.15
+cmd hle_track p10 z10 1.2
+cmd hle_throw p10 z10 900
+wait 1.4
+cmd ent_fire z10 kill
+cmd ent_fire p10 kill
+cmd ent_fire prop_ragdoll kill
+wait 0.3
+# container at 1000, from higher
+cmd hle_spawnabs z11 npc_zombie 760 470 336 180
+cmd hle_spawnabs p11 prop_physics 600 470 370 0 model models/props/plastic_container_1.vmdl
+wait 0.15
+cmd hle_track p11 z11 1.2
+cmd hle_throw p11 z11 1000
+wait 1.4
+cmd ent_fire z11 kill
+cmd ent_fire p11 kill
+cmd ent_fire prop_ragdoll kill
+wait 0.3
+# container at 1100, from higher
+cmd hle_spawnabs z12 npc_zombie 760 470 336 180
+cmd hle_spawnabs p12 prop_physics 600 470 370 0 model models/props/plastic_container_1.vmdl
+wait 0.15
+cmd hle_track p12 z12 1.2
+cmd hle_throw p12 z12 1100
+wait 1.4
+cmd ent_fire z12 kill
+cmd ent_fire p12 kill
+cmd ent_fire prop_ragdoll kill
+wait 0.3
+# container at 1200, from higher
+cmd hle_spawnabs z13 npc_zombie 760 470 336 180
+cmd hle_spawnabs p13 prop_physics 600 470 370 0 model models/props/plastic_container_1.vmdl
+wait 0.15
+cmd hle_track p13 z13 1.2
+cmd hle_throw p13 z13 1200
+wait 1.4
+cmd ent_fire z13 kill
+cmd ent_fire p13 kill
+cmd ent_fire prop_ragdoll kill
+wait 0.3

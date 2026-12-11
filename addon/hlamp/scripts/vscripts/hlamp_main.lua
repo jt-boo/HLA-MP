@@ -1870,7 +1870,7 @@ Convars:RegisterCommand("hlamp_wdo", function(_, idText, what, arg, slotText, a5
         elseif what == "fire" and arg ~= nil then
             e:FireOutput(arg, Entities:GetLocalPlayer(), e, nil, 0)
         elseif what == "damage" and w.npc[id] ~= nil then
-            S.npcDamage(e, tonumber(arg) or 0) -- HM-32: TakeDamage, so it can die
+            S.npcDamage(w, id, e, tonumber(arg) or 0) -- HM-32, HM-56
         elseif what == "shot" and w.npc[id] ~= nil then
             -- HM-53: shot <n> <part> <x,y,z> <dx,dy,dz>
             S.npcShot(w, id, e, tonumber(arg) or 0, slotText, a5, a6)
@@ -2533,6 +2533,13 @@ local function letGo(w, id)
         return
     end
     p.held = false
+    -- A throw is the player's from the moment it is let go (HM-56: what
+    -- it strikes next is followed from then).
+    w.cause[id] = Time()
+    if S.thrownStart ~= nil then
+        local v = p.vel
+        S.thrownStart(w, id, (p.mode == "mine" and v ~= nil) and Vector(v[1], v[2], v[3]) or nil)
+    end
     if p.mode == "mine" then
         p.releasedAt = Time()
         p.moving = true
@@ -2543,6 +2550,8 @@ local function letGo(w, id)
         emit("WHOLD", { { "id", id }, { "hand", "-" }, { "at", "none" } })
     end
 end
+
+S.letGo = letGo
 
 local function idOfIndex(index)
     if index == nil then
@@ -3008,6 +3017,58 @@ Convars:RegisterCommand("hlamp_wthrow", function(_, idText, vx, vy, vz)
         e:ApplyAbsVelocityImpulse(Vector(tonumber(vx) or 0, tonumber(vy) or 0, tonumber(vz) or 0))
     end)
 end, "HLA-MP: our player throws a prop it holds (checks)", 0)
+
+-- HM-56: hlamp_wthrowat <prop id> <enemy id> <speed> <dist>: our player
+-- throws a prop it holds at enemy id's puppet (checks). The prop is put
+-- between the puppet's middle and our player, at most dist units from the
+-- puppet and at least 48 from our player (a spot off to the side may have
+-- no floor), and let go at the puppet's middle at that speed, a little
+-- upward for the drop. Answers WTHROWN.
+Convars:RegisterCommand("hlamp_wthrowat", function(_, idText, npcText, speedText, distText)
+    local w = W()
+    local id = tonumber(idText) or -1
+    local p = w.prop and w.prop[id]
+    local e = w.byId[id]
+    local n = w.npc[tonumber(npcText) or -1]
+    local pl = localPlayer()
+    local pre = valid(e) and e:GetCenter() or nil
+    local from, tgt = nil, nil
+    local function answer(ok, why, mass)
+        local function at(v)
+            return v and string.format("%.0f,%.0f,%.0f", v.x, v.y, v.z) or "-"
+        end
+        emit("WTHROWN", { { "id", id }, { "npc", npcText or "-" }, { "ok", ok and 1 or 0 }, { "why", why },
+            { "mass", mass or "-" }, { "pre", at(pre) }, { "from", at(from) }, { "to", at(tgt) },
+            { "now", at(valid(e) and e:GetCenter() or nil) } })
+    end
+    local why = (p == nil and "no_prop") or (not valid(e) and "prop_gone") or (p.mode ~= "mine" and "not_ours_" .. tostring(p.mode))
+        or (n == nil and "no_enemy") or (not valid(n.puppet) and "no_puppet") or (pl == nil and "no_player") or nil
+    if why ~= nil then
+        answer(false, why)
+        return
+    end
+    local speed = tonumber(speedText) or 800
+    local dist = tonumber(distText) or 120
+    tgt = n.puppet:GetCenter()
+    local eye = pl:EyePosition()
+    local flat = Vector(eye.x - tgt.x, eye.y - tgt.y, 0)
+    local apart = flat:Length()
+    if apart < 1 then
+        flat = Vector(1, 0, 0)
+    end
+    flat = flat:Normalized()
+    from = tgt + flat * math.max(40, math.min(dist, apart - 48))
+    -- Set there frozen; let go a moment later (a moving physics body
+    -- doesn't follow SetAbsOrigin at once: the throw went from where it
+    -- was).
+    setMotion(e, false)
+    e:SetAbsOrigin(from + (e:GetAbsOrigin() - e:GetCenter()))
+    local dir = (tgt - from):Normalized()
+    local lift = 386 * (dist / speed) * 0.5
+    S.throwLater = { id = id, vel = dir * speed + Vector(0, 0, lift), due = Time() + 0.1 }
+    local okM, mass = pcall(function() return e:GetMass() end)
+    answer(true, "thrown", okM and mass and string.format("%.0f", mass) or nil)
+end, "HLA-MP: throw a held prop at an enemy's puppet (checks)", 0)
 
 Convars:RegisterCommand("hlamp_wpush", function(_, idText, vx, vy, vz)
     local w = W()
@@ -4193,23 +4254,28 @@ S.NPC_POLL = NPC_POLL
     end
 end)()
 
--- Host: a client's hit on an enemy, applied as damage (so it can die here,
--- which SetHealth alone doesn't do). The attacker is the world: our own
--- player didn't do it, and the enemy shouldn't turn on them for it.
-S.npcDamage = function(e, n)
-    -- Exactly the amount asked: the game drops a second hit in the same
-    -- moment (HM-32's runs: five requests, four applied), so health is
-    -- lowered by hand and only the killing blow is real damage.
-    local hp = health(e) or 0
-    if hp - n > 0 then
-        pcall(function() e:SetHealth(hp - n) end)
+-- Host: a client's plain hit on an enemy (a thrown object, HM-56), applied
+-- as the game's damage so the enemy reacts and can die here (SetHealth
+-- alone does neither). The attacker is the world: our own player didn't do
+-- it, and the enemy shouldn't turn on them for it. Exactly the amount
+-- asked: S.npcHurt puts the health right when the game drops a hit (HM-32's
+-- runs: five requests, four applied) and deals a dropped killing blow
+-- again. The new health goes out at once.
+S.npcDamage = function(w, id, e, amount)
+    local n = w.npc[id]
+    if n == nil or amount <= 0 or S.npcHurt == nil then
         return
     end
-    local world = Entities:FindByClassname(nil, "worldent")
-    local by = valid(world) and world or e
-    local info = CreateDamageInfo(by, by, Vector(0, 0, 0), e:GetCenter(), math.max(n, hp + 1), 2)
-    pcall(function() e:TakeDamage(info) end)
-    DestroyDamageInfo(info)
+    n.thrown = (n.thrown or 0) + 1
+    n.lastThrown = tostring(amount)
+    w.thrownNote = w.thrownNote or {}
+    w.thrownNote[id] = string.format("%d/%s", n.thrown, n.lastThrown)
+    S.npcHurt(w, n, e, amount, e:GetCenter(), Vector(0, 0, 0))
+    local hp = valid(e) and health(e) or nil
+    if hp ~= nil and hp ~= w.hp[id] then
+        w.hp[id] = hp
+        emit("WHP", { { "id", id }, { "hp", hp }, { "by", "player" } })
+    end
 end
 
 -- HM-53: shots on enemies (docs/research/enemies.md, "Shots (HM-53)").
@@ -4352,6 +4418,7 @@ end
             fire(n.puppet, "SetAnimation", name)
         end
     end
+    S.flinch = flinch
 
     -- Client: puppet n of enemy id was hurt (its damage output).
     local function puppetHit(w, id, n, params)
@@ -4403,7 +4470,12 @@ end
         local hp = health(n.puppet)
         if hp ~= nil and hp > 0 and hp < HP_PAD then
             pcall(function() n.puppet:SetHealth(HP_PAD) end)
-            emit("WHIT", { { "id", id }, { "dmg", HP_PAD - hp }, { "by", mine and "player" or "world" } })
+            -- HM-56: a throw already reported by S.thrownTick isn't sent
+            -- twice.
+            if now - (n.thrownAt or -10) > S.THROWN_SAME then
+                n.healthHitAt = now
+                emit("WHIT", { { "id", id }, { "dmg", HP_PAD - hp }, { "by", mine and "player" or "world" } })
+            end
         end
     end
 
@@ -4576,6 +4648,192 @@ end
     end, "HLA-MP: shoot an enemy's puppet as a gun would (checks)", 0)
 end)()
 
+-- HM-56: thrown objects on enemies (docs/research/enemies.md, "Thrown
+-- objects (HM-56)"). Client: a prop thrown at a puppet does no damage in
+-- this game (s39), so the hit is noticed here. A prop our player lets go of
+-- is followed each frame from that moment (its velocity from its places,
+-- the first one the hand's). When its velocity changes sharply it struck
+-- something: if the way it was going this frame, swept as a box of its
+-- size and traced as a shot is (MASK_SHOT), meets a puppet, or passes
+-- through a puppet's box before anything else, it struck that enemy, at
+-- the speed it had just before. The damage is the game's own for
+-- that speed (one game, s42 and s43) and goes to the host as plain damage
+-- (WHIT by=player); each throw hurts an enemy once. Host: applied with the
+-- game's damage, like a shot.
+;(function()
+    local SHOT_MASK = 1174421507 -- MASK_SHOT
+    local FLY_FOR = 3.0          -- seconds after a let-go a prop is followed
+    local STRUCK_DV = 150        -- units a second of sudden change: it struck something
+    local REACH_MORE = 16        -- units past where the frame took it that still count
+    local MIN_MASS = 5           -- a lighter thing hurts nobody (not measured: a guess)
+    S.THROWN_SAME = 0.5          -- seconds: the puppet's own damage output is the same hit
+    -- The damage an enemy takes in one game from a prop striking it at a
+    -- speed (s42, s43: a drum of 25 and a container of 38 hit cleanly the
+    -- same): the first row at or under the speed. 100 and 500 kill a zombie
+    -- (45) or a headcrab (20).
+    local DAMAGE = { { 1100, 500 }, { 680, 100 }, { 600, 5 } }
+
+    local function damageFor(speed)
+        for _, row in ipairs(DAMAGE) do
+            if speed >= row[1] then
+                return row[2]
+            end
+        end
+        return 0
+    end
+    S.thrownDamage = damageFor
+
+    local fly = {} -- prop id -> what is followed of it
+
+    -- The enemy whose puppet is e, if any.
+    local function puppetOf(w, e)
+        for id, n in pairs(w.npc) do
+            if n.puppet == e then
+                return id, n
+            end
+        end
+        return nil
+    end
+
+    -- The enemy whose puppet's box the way from a to b (a prop whose
+    -- sides are r out from its middle, up to rz above and below) passes
+    -- through. The puppet collides with physics by its box (solid 2), but
+    -- a shot's trace meets only its hitboxes, which a prop striking its
+    -- edge can miss (a pair run: a throw at 1000 struck its box, the trace
+    -- met nothing).
+    local function puppetOnWay(w, a, b, r, rz)
+        for id, n in pairs(w.npc) do
+            local pup = n.puppet
+            if valid(pup) then
+                local o = pup:GetAbsOrigin()
+                local mins, maxs = pup:GetBoundingMins(), pup:GetBoundingMaxs()
+                local reach = math.max(maxs.x, maxs.y, -mins.x, -mins.y) + r
+                -- Nearest point of the way to the puppet's upright axis.
+                local d = b - a
+                local flat2 = d.x * d.x + d.y * d.y
+                local k = 0
+                if flat2 > 0.001 then
+                    k = math.max(0, math.min(1, ((o.x - a.x) * d.x + (o.y - a.y) * d.y) / flat2))
+                end
+                local q = a + d * k
+                local apart = math.sqrt((q.x - o.x) ^ 2 + (q.y - o.y) ^ 2)
+                if apart <= reach and q.z >= o.z + mins.z - rz and q.z <= o.z + maxs.z + rz then
+                    return id, n
+                end
+            end
+        end
+        return nil
+    end
+
+    -- Held (a hand, or a check's hlamp_wgrab): not flying.
+    local function held(w, id)
+        local p = w.prop[id]
+        return w.held[id] or (p ~= nil and p.held)
+    end
+
+    local function struck(w, nid, n, speed, now)
+        local dmg = damageFor(speed)
+        n.thrown = (n.thrown or 0) + 1
+        n.lastThrown = string.format("%.0f:%d", speed, dmg)
+        -- Kept past the enemy's death (a killing throw), for checks.
+        w.thrownNote = w.thrownNote or {}
+        w.thrownNote[nid] = string.format("%d/%s", n.thrown, n.lastThrown)
+        if dmg <= 0 or n ~= w.npc[nid] or now - (n.healthHitAt or -10) <= S.THROWN_SAME then
+            return
+        end
+        n.thrownAt = now
+        if S.flinch ~= nil then
+            S.flinch(n)
+        end
+        emit("WHIT", { { "id", nid }, { "dmg", dmg }, { "by", "player" }, { "how", "thrown" } })
+    end
+
+    -- Client: our player let go of prop id at velocity vel (a Vector, or
+    -- nil when not known): it is followed from here.
+    S.thrownStart = function(w, id, vel)
+        local e = w.byId[id]
+        if w.role ~= "client" or w.prop == nil or w.prop[id] == nil or not valid(e) then
+            return
+        end
+        local okM, mass = pcall(function() return e:GetMass() end)
+        if not (okM and type(mass) == "number" and mass >= MIN_MASS) then
+            fly[id] = nil
+            return
+        end
+        local mins, maxs = e:GetBoundingMins(), e:GetBoundingMaxs()
+        local size = maxs - mins
+        fly[id] = { e = e, since = Time(), done = {}, half = size * 0.25,
+            r = math.max(size.x, size.y) * 0.5, rz = size.z * 0.5,
+            at = e:GetCenter(), t = Time(), v = vel }
+    end
+
+    S.thrownFlying = function()
+        local k = 0
+        for _ in pairs(fly) do
+            k = k + 1
+        end
+        return k
+    end
+
+    S.thrownTick = function(w, now)
+        local later = S.throwLater
+        if later ~= nil and now >= later.due then
+            -- hlamp_wthrowat's throw (checks): let go, at that speed.
+            S.throwLater = nil
+            local e = w.byId[later.id]
+            if valid(e) then
+                S.letGo(w, later.id)
+                S.setMotion(e, true)
+                pcall(function() e:ApplyAbsVelocityImpulse(later.vel) end)
+                S.thrownStart(w, later.id, later.vel)
+            end
+        end
+        if w.role ~= "client" or w.prop == nil or next(w.npc) == nil then
+            fly = {}
+            return
+        end
+        for id, f in pairs(fly) do
+            local e = f.e
+            if not valid(e) or now - f.since > FLY_FOR or held(w, id) then
+                fly[id] = nil
+            elseif now > f.t then
+                -- A physics prop's GetVelocity reads 0 (s42): from places.
+                local c = e:GetCenter()
+                local v = (c - f.at) * (1 / (now - f.t))
+                if f.v ~= nil then
+                    local dv = (v - f.v):Length()
+                    f.dvMax = math.max(f.dvMax or 0, dv)
+                    local sp = f.v:Length()
+                    if dv >= STRUCK_DV and sp > 1 then
+                        -- Where it was going this frame, from where it was.
+                        local way = f.v * (now - f.t) + f.v * (REACH_MORE / sp)
+                        local tr = { startpos = f.at, endpos = f.at + way, min = f.half * -1, max = f.half,
+                            mask = SHOT_MASK, ignore = e }
+                        pcall(TraceHull, tr)
+                        local nid, n = nil, nil
+                        if tr.hit and valid(tr.enthit) then
+                            nid, n = puppetOf(w, tr.enthit)
+                        end
+                        if nid == nil then
+                            -- Not a wall first: the puppet's box on the way.
+                            local stop = (tr.hit and tr.fraction ~= nil) and (f.at + way * tr.fraction) or (f.at + way)
+                            nid, n = puppetOnWay(w, f.at, stop, f.r, f.rz)
+                        end
+                        if nid ~= nil then
+                            n.tDv = math.max(n.tDv or 0, dv)
+                            if not f.done[nid] then
+                                f.done[nid] = true
+                                struck(w, nid, n, sp, now)
+                            end
+                        end
+                    end
+                end
+                f.at, f.t, f.v = c, now, v
+            end
+        end
+    end
+end)()
+
 -- hlamp_wnpc <id> <x y z pitch yaw roll> <anim>: where the host's enemy is
 -- and what it is doing (client).
 Convars:RegisterCommand("hlamp_wnpc", function(_, idText, x, y, z, p, yw, r, animText)
@@ -4732,6 +4990,14 @@ Convars:RegisterCommand("hlamp_wnpcinfo", function(_, idText)
         { "shots", n and string.format("%d,%d,%d", (n.shotN or {})[0] or 0, (n.shotN or {})[1] or 0,
             (n.shotN or {})[2] or 0) or "-" },
         { "lastshot", (n and n.lastShot) or "-" },
+        -- HM-56: thrown objects (client: hits noticed on its puppet, the
+        -- last one's speed and damage; host: plain damage requests
+        -- applied, the last one's amount).
+        { "thrown", (n and string.format("%d/%s", n.thrown or 0, n.lastThrown or "-"))
+            or (w.thrownNote and w.thrownNote[id]) or "-" },
+        -- Client: the biggest change of velocity a followed prop had
+        -- striking the puppet, and props followed now (failure messages).
+        { "tdbg", n and string.format("%.0f,%d", n.tDv or 0, S.thrownFlying and S.thrownFlying() or 0) or "-" },
         { "merged", (n and n.merged) and 1 or 0 },
         -- Client: the puppet's damage outputs, and of them shots that met
         -- something else when traced again (checks).
@@ -4858,6 +5124,12 @@ local function worldThink(now)
         local ok, err = pcall(S.npcLook, w, now)
         if not ok then
             emit("ERROR", { { "where", "npcLook" }, { "what", err } })
+        end
+    end
+    if S.thrownTick ~= nil and w.role == "client" then
+        local ok, err = pcall(S.thrownTick, w, now) -- HM-56: every frame
+        if not ok then
+            emit("ERROR", { { "where", "thrown" }, { "what", err } })
         end
     end
     if w.prop ~= nil and S.propsLook ~= nil and now >= w.nextProps then
