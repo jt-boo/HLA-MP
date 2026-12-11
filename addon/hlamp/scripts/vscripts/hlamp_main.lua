@@ -3868,7 +3868,20 @@ S.setupKind = function(w, id, e, feed, n)
                 return
             end
             w.shattered[id] = Time()
-            emit("WEVENT", { { "id", id }, { "out", "OnBreak" }, { "by", by(params, id) } })
+            local b = by(params, id)
+            -- HM-70: a window names no cause for a bullet (nor for its Hit
+            -- input); a thrown prop that breaks it is its activator. Broken
+            -- just after our player fired, in plain sight of it, it was
+            -- our player's shot.
+            if b == "world" and S.shotNear ~= nil and S.shotNear(e) then
+                b = "player"
+            end
+            -- What the game named as the cause, for checks.
+            local act = params and params.activator
+            local okC, ac = pcall(function() return act:GetClassname() end)
+            w.shatterBy = w.shatterBy or {}
+            w.shatterBy[id] = b .. ":" .. ((valid(act) and okC and ac) or "none")
+            emit("WEVENT", { { "id", id }, { "out", "OnBreak" }, { "by", b } })
         end)
     end
     if TOUCH[class] then
@@ -4809,6 +4822,8 @@ Convars:RegisterCommand("hlamp_winfo", function(_, idText)
         { "cues", (w.cueN and w.cueN[id]) or 0 },
         -- HM-69: this game's window broke (its own OnBroken fired).
         { "shattered", (w.shattered and w.shattered[id]) and 1 or 0 },
+        -- HM-70: who its break was told as made by, and the activator's class.
+        { "shatterby", (w.shatterBy and w.shatterBy[id]) or "-" },
         { "door", d and (d.inner .. (d.locked and "+locked" or "")) or "-" },
         { "at", valid(e) and fmt(transformOf(e)) or "none" },
         { "count", w.count[id] or "-" },
@@ -5163,6 +5178,49 @@ local function onBreak(data)
     end
 end
 
+-- HM-70: our player's last shot (the game's player_shoot_weapon event).
+-- (Fields of S, not locals: the main chunk is near Lua's 200 locals.)
+S.SHOT_WINDOW = 0.5 -- seconds from a shot to the window it broke
+S.SHOT_SIGHT = 4096 -- units: as far as a client's shot reaches (the host's REACH_SHOT)
+
+S.onShoot = function()
+    S.shotAt = Time()
+end
+
+-- Whether window e broke just after our player fired, in plain sight of
+-- its eyes or a hand (a gun is held out from the head): nothing solid in
+-- the way to the window's middle (a trace passes through the pane).
+S.shotNear = function(e)
+    if S.shotAt == nil or Time() - S.shotAt > S.SHOT_WINDOW then
+        return false
+    end
+    local player = localPlayer()
+    if player == nil or not valid(e) then
+        return false
+    end
+    local c = e:GetCenter()
+    local spots = { player:EyePosition() }
+    local okA, avatar = pcall(function() return player:GetHMDAvatar() end)
+    if okA and valid(avatar) then
+        for i = 0, 1 do
+            local okH, hand = pcall(function() return avatar:GetVRHand(i) end)
+            if okH and valid(hand) then
+                table.insert(spots, hand:GetAbsOrigin())
+            end
+        end
+    end
+    for _, at in ipairs(spots) do
+        if (c - at):Length() <= S.SHOT_SIGHT then
+            local tr = { startpos = at, endpos = c, mask = 1174421507, ignore = player } -- MASK_SHOT
+            pcall(TraceLine, tr)
+            if not tr.hit or tr.enthit == e or byPlayer(tr.enthit) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
 -- A client listens for the player's pickups, throws and breaks, and hooks
 -- the damage outputs of its entities that have health. Done once per list.
 local function watchCauses(w)
@@ -5170,7 +5228,8 @@ local function watchCauses(w)
         pcall(StopListeningToGameEvent, h)
     end
     S.listeners = {}
-    for ev, fn in pairs({ item_pickup = onPickup, item_released = onRelease, break_prop = onBreak }) do
+    for ev, fn in pairs({ item_pickup = onPickup, item_released = onRelease, break_prop = onBreak,
+        player_shoot_weapon = S.onShoot }) do
         local ok, h = pcall(ListenToGameEvent, ev, fn, nil)
         if ok and h ~= nil then
             table.insert(S.listeners, h)
@@ -6368,6 +6427,8 @@ Convars:RegisterCommand("hlamp_wthrowat", function(_, idText, npcText, speedText
     local p = w.prop and w.prop[id]
     local e = w.byId[id]
     local n = w.npc[tonumber(npcText) or -1]
+    -- HM-70: or any listed entity (a window), when it is no enemy.
+    local te = (n ~= nil and n.puppet) or w.byId[tonumber(npcText) or -1]
     local pl = localPlayer()
     local pre = valid(e) and e:GetCenter() or nil
     local from, tgt = nil, nil
@@ -6380,14 +6441,14 @@ Convars:RegisterCommand("hlamp_wthrowat", function(_, idText, npcText, speedText
             { "now", at(valid(e) and e:GetCenter() or nil) } })
     end
     local why = (p == nil and "no_prop") or (not valid(e) and "prop_gone") or (p.mode ~= "mine" and "not_ours_" .. tostring(p.mode))
-        or (n == nil and "no_enemy") or (not valid(n.puppet) and "no_puppet") or (pl == nil and "no_player") or nil
+        or (not valid(te) and (n == nil and "no_enemy" or "no_puppet")) or (pl == nil and "no_player") or nil
     if why ~= nil then
         answer(false, why)
         return
     end
     local speed = tonumber(speedText) or 800
     local dist = tonumber(distText) or 120
-    tgt = n.puppet:GetCenter()
+    tgt = te:GetCenter()
     local eye = pl:EyePosition()
     local flat = Vector(eye.x - tgt.x, eye.y - tgt.y, 0)
     local apart = flat:Length()
@@ -6436,6 +6497,85 @@ Convars:RegisterCommand("hlamp_wbreak", function(_, idText, who)
     end
     fire(e, "Break")
 end, "HLA-MP: break a prop, as the player or the world (checks)", 0)
+
+-- HM-70: checks on windows the client's player breaks (no gun fires in a
+-- game without a headset). hlamp_wpanespot <id> <dist>: a place to stand
+-- about dist units from window id (func_shatterglass) with floor under it
+-- and the window in plain sight from eye height. Answers WPANESPOT
+-- id=<id> ok=<0|1> stand=<x,y,z> center=<x,y,z>.
+Convars:RegisterCommand("hlamp_wpanespot", function(_, idText, distText)
+    local w = W()
+    local id = tonumber(idText) or -1
+    local e = w.byId[id]
+    local dist = tonumber(distText) or 200
+    local MASK = 1174421507 -- MASK_SHOT
+    if not valid(e) then
+        emit("WPANESPOT", { { "id", id }, { "ok", 0 }, { "stand", "none" }, { "center", "none" } })
+        return
+    end
+    local c = e:GetCenter()
+    local pl = localPlayer()
+    local stand = nil
+    local nOut, nFloor, seen = 0, 0, "-"
+    for k = 0, 15 do
+        local a = k * math.pi / 8
+        local p = c + Vector(math.cos(a), math.sin(a), 0) * dist
+        -- The way out from the window to p is clear (the window itself
+        -- aside), and there is floor under p, 24 to 120 units down.
+        local out = { startpos = c, endpos = p, mask = MASK, ignore = e }
+        pcall(TraceLine, out)
+        local down = { startpos = p, endpos = p - Vector(0, 0, 120), mask = MASK, ignore = pl }
+        pcall(TraceLine, down)
+        if out.hit then
+            nOut = nOut + 1
+        elseif not (down.hit and down.fraction > 0.2) then
+            nFloor = nFloor + 1
+        end
+        if not out.hit and down.hit and down.fraction > 0.2 then
+            local feet = down.pos
+            local eye = feet + Vector(0, 0, 64)
+            local see = { startpos = eye, endpos = c, mask = MASK, ignore = pl }
+            pcall(TraceLine, see)
+            -- A trace may pass through the pane: nothing in the way to its
+            -- middle is enough.
+            if not see.hit or see.enthit == e then
+                stand = feet
+                break
+            end
+            seen = (see.hit and valid(see.enthit) and see.enthit:GetClassname()) or (see.hit and "hit") or "nothing"
+        end
+    end
+    emit("WPANESPOT", { { "id", id }, { "ok", stand and 1 or 0 },
+        { "stand", stand and vec3(stand) or "none" }, { "center", vec3(c) },
+        { "why", "out" .. nOut .. "/floor" .. nFloor .. "/saw_" .. seen } })
+end, "HLA-MP: a place to stand in sight of a window (checks)", 0)
+
+-- hlamp_wshootat <id>: our player shoots window id (checks). No gun fires
+-- in a game without a headset, and the game's damage doesn't break a
+-- window: this counts as our player's shot (player_shoot_weapon) and sends
+-- the window `Hit`, which breaks it at a point as a bullet does, naming no
+-- cause (HM-70's probe). Answers WSHOTAT id=<id> ent=<what a ray from the
+-- eyes to its middle met first> ok=<0|1>.
+Convars:RegisterCommand("hlamp_wshootat", function(_, idText)
+    local w = W()
+    local id = tonumber(idText) or -1
+    local e = w.byId[id]
+    local pl = localPlayer()
+    if not valid(e) or pl == nil then
+        emit("WSHOTAT", { { "id", id }, { "ent", "none" }, { "ok", 0 } })
+        return
+    end
+    local from = pl:EyePosition()
+    local tr = { startpos = from, endpos = e:GetCenter(), mask = 1174421507, ignore = pl }
+    pcall(TraceLine, tr)
+    local clear = not tr.hit or tr.enthit == e
+    local what = clear and "window" or ((valid(tr.enthit) and tr.enthit:GetClassname()) or "world")
+    if clear then
+        S.onShoot()
+        fire(e, "Hit")
+    end
+    emit("WSHOTAT", { { "id", id }, { "ent", what }, { "ok", clear and 1 or 0 }, { "from", vec3(from) } })
+end, "HLA-MP: shoot a window, as our player (checks)", 0)
 
 -- hlamp_wprops: answers WPROPSINFO with counts, for checks.
 Convars:RegisterCommand("hlamp_wprops", function()

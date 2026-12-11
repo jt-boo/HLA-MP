@@ -167,6 +167,9 @@ pub struct Options {
     /// Also check the glass-smasher zombie (`--glass`, HM-69; with
     /// `--world`, on `a2_hideout`): see [`Rig::check_glass`].
     pub glass: bool,
+    /// Also check windows the client's player breaks (`--panes`, HM-70;
+    /// with `--world`, on `a2_pistol`): see [`Rig::check_panes`].
+    pub panes: bool,
     /// Also check the act-busy zombie (`--busy`, HM-60; with `--world`,
     /// on `a2_hideout`): see [`Rig::check_busy`].
     pub busy: bool,
@@ -282,6 +285,7 @@ impl Default for Options {
             enemies: false,
             thrown: false,
             glass: false,
+            panes: false,
             busy: false,
             tied: false,
             shove: None,
@@ -2898,6 +2902,220 @@ impl Rig<'_> {
             played.join(" then "),
             host_ended.map_or("-".to_string(), |e| e.to_string())
         ))
+    }
+
+    /// HM-70 (`--panes`, on `a2_pistol`): windows the client's player
+    /// breaks. A window (`func_shatterglass`) has no health, so the
+    /// client's game names its player as the cause only if the window's
+    /// own `OnBroken` does. The client's player shoots one window from a
+    /// place about 200 units off (`hlamp_wshootat`: the game's bullet
+    /// damage from its eyes), then throws a prop at another
+    /// (`hlamp_wthrowat`). Each window must break in both games and be
+    /// broken in the host's state; the report says what the client's game
+    /// named as the cause (`hlamp_winfo`'s `shatterby`).
+    fn check_panes(&mut self, opts: &Options) -> Result<String, Failure> {
+        let step = "panes";
+        if opts.map != "a2_pistol" {
+            return Err(fail(step, "the panes check runs on a2_pistol"));
+        }
+        self.until(
+            step,
+            opts.reply,
+            &|_| "the world is not ready in both games".to_string(),
+            &|r| {
+                r.players.iter().all(|p| p.app.world_stats().ready)
+                    && r.players[1].app.world().is_listed()
+            },
+        )?;
+        self.run(step, Duration::from_millis(1500))?;
+        let me = self.players[1]
+            .app
+            .slot()
+            .ok_or_else(|| fail(step, "the client has no slot"))?;
+        let list = self.players[0].app.world().list().to_vec();
+        let mut panes: Vec<u32> = list
+            .iter()
+            .filter(|l| l.class == "func_shatterglass")
+            .map(|l| l.id)
+            .collect();
+        if panes.is_empty() {
+            return Err(fail(step, "the host's world lists no func_shatterglass"));
+        }
+        let total = panes.len();
+        let mut said: Vec<String> = Vec::new();
+        let parse3 = |v: Option<&str>| -> Option<[f32; 3]> {
+            let v: Vec<f32> = v?.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+            (v.len() == 3).then(|| [v[0], v[1], v[2]])
+        };
+        // A window both games have whole, with a place to stand in sight
+        // of it; the client's player stands there.
+        let pick = |r: &mut Self, panes: &mut Vec<u32>| -> Result<(u32, [f32; 3]), Failure> {
+            let mut skipped: Vec<String> = Vec::new();
+            while let Some(id) = (!panes.is_empty()).then(|| panes.remove(0)) {
+                let h = r.winfo_all(0, id, step, opts.reply)?;
+                let c = r.winfo_all(1, id, step, opts.reply)?;
+                if h.get("valid") != Some("1")
+                    || c.get("valid") != Some("1")
+                    || h.get("shattered") == Some("1")
+                    || c.get("shattered") == Some("1")
+                {
+                    continue;
+                }
+                let t = r.ask(
+                    1,
+                    &format!("hlamp_wpanespot {id} 200"),
+                    "WPANESPOT",
+                    Some(id),
+                    step,
+                    opts.reply,
+                )?;
+                let Some(stand) = parse3(t.get("stand")).filter(|_| t.get("ok") == Some("1"))
+                else {
+                    skipped.push(format!("{id} {}", t.get("why").unwrap_or("?")));
+                    continue;
+                };
+                if r
+                    .put_client(step, [stand[0], stand[1], stand[2] + LIFT], opts)
+                    .is_err()
+                {
+                    skipped.push(format!("{id} not put at {stand:?}"));
+                    continue;
+                }
+                return Ok((id, stand));
+            }
+            Err(fail(
+                step,
+                format!(
+                    "no whole window with a place to stand in sight of it (of {total}; {})",
+                    skipped.iter().take(12).cloned().collect::<Vec<_>>().join("; ")
+                ),
+            ))
+        };
+        // Waits up to 3 s for window id to break in both games.
+        let watch = |r: &mut Self, id: u32| -> Result<String, Failure> {
+            let t0 = Instant::now();
+            let (mut hb, mut cb) = (None, None);
+            while t0.elapsed() < Duration::from_secs(3) && (hb.is_none() || cb.is_none()) {
+                r.run(step, Duration::from_millis(100))?;
+                let ms = t0.elapsed().as_millis() as u64;
+                if hb.is_none() && r.winfo_all(0, id, step, opts.reply)?.get("shattered") == Some("1") {
+                    hb = Some(ms);
+                }
+                if cb.is_none() && r.winfo_all(1, id, step, opts.reply)?.get("shattered") == Some("1") {
+                    cb = Some(ms);
+                }
+            }
+            r.run(step, Duration::from_millis(500))?;
+            let c = r.winfo_all(1, id, step, opts.reply)?;
+            let h = r.winfo_all(0, id, step, opts.reply)?;
+            let known: u16 = c.get("known").and_then(|k| k.parse().ok()).unwrap_or(0);
+            let line = format!(
+                "window {id}: broke in the client's game at {} ms (told as {}), in the host's at {} ms (told as {}); the host's state in the client's game {known}",
+                cb.map_or("never".into(), |v| v.to_string()),
+                c.get("shatterby").unwrap_or("?"),
+                hb.map_or("never".into(), |v| v.to_string()),
+                h.get("shatterby").unwrap_or("?"),
+            );
+            if cb.is_none() {
+                return Err(fail(step, format!("{line}: the client's player didn't break it")));
+            }
+            if hb.is_none() || known & hlamp_net::world::flags::BROKEN == 0 {
+                return Err(fail(step, format!("{line}: it stayed broken only in the client's game")));
+            }
+            Ok(line)
+        };
+        // 1. A shot.
+        let mut shot = None;
+        for _ in 0..4 {
+            let (id, _) = pick(self, &mut panes)?;
+            self.run(step, Duration::from_millis(300))?;
+            let t = self.ask(1, &format!("hlamp_wshootat {id}"), "WSHOTAT", Some(id), step, opts.reply)?;
+            if t.get("ok") != Some("1") {
+                said.push(format!("shot at {id} met {}", t.get("ent").unwrap_or("?")));
+                continue;
+            }
+            shot = Some(
+                watch(self, id)
+                    .map_err(|f| fail(step, format!("shot: {}", f.reason)))?,
+            );
+            break;
+        }
+        let Some(shot) = shot else {
+            return Err(fail(step, format!("no window in plain sight to shoot: {}", said.join("; "))));
+        };
+        said.clear();
+        // 2. A thrown prop: the nearest unbreakable prop both games have at
+        // the same place to the next window's standing place.
+        let (pane, stand) = pick(self, &mut panes)?;
+        let flat = |a: &[f32; 3], b: &[f32; 3]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
+        let mut props: Vec<(u32, [f32; 3])> = Vec::new();
+        for l in list.iter().filter(|l| l.class == "prop_physics") {
+            let h = self.prop_info(0, l.id, step, opts)?;
+            let c = self.prop_info(1, l.id, step, opts)?;
+            if let (true, true, Some(a), Some(b)) = (h.valid, c.valid, h.at, c.at) {
+                if apart(&a, &b) < 1.0
+                    && h.mode == "mine"
+                    && c.mode == "host"
+                    && !h.hp.is_some_and(|x| x > 0)
+                    && flat(&a.pos, &stand) < 1500.0
+                    && (a.pos[2] - stand[2]).abs() < 128.0
+                {
+                    props.push((l.id, a.pos));
+                }
+            }
+        }
+        props.sort_by(|a, b| flat(&a.1, &stand).total_cmp(&flat(&b.1, &stand)));
+        let mut thrown = None;
+        for (prop, at) in props.into_iter().take(4) {
+            self.put_client_near(step, &at, opts)?;
+            self.players[1].app.command(&format!("hlamp_wgrab {prop}"));
+            if self
+                .until(
+                    step,
+                    opts.reply,
+                    &|_| String::new(),
+                    &|r| r.players[0].app.world().state_of(prop).owner == me,
+                )
+                .is_err()
+            {
+                said.push(format!("prop {prop} never given to the client"));
+                continue;
+            }
+            self.put_client(step, [stand[0], stand[1], stand[2] + LIFT], opts)?;
+            self.run(step, Duration::from_millis(300))?;
+            let t = self.ask(
+                1,
+                &format!("hlamp_wthrowat {prop} {pane} 1500 120"),
+                "WTHROWN",
+                Some(prop),
+                step,
+                opts.reply,
+            )?;
+            if t.get("ok") != Some("1") {
+                said.push(format!("prop {prop} not thrown: {:?}", t.get("why")));
+                continue;
+            }
+            let mass = t.get("mass").unwrap_or("?").to_string();
+            match watch(self, pane) {
+                Ok(l) => {
+                    thrown = Some(format!("prop {prop} (mass {mass}) thrown at {l}"));
+                    break;
+                }
+                Err(f) if f.reason.contains("didn't break it") => {
+                    said.push(format!("prop {prop} (mass {mass}) didn't break window {pane}"));
+                }
+                Err(f) => {
+                    return Err(fail(step, format!("thrown prop {prop} (mass {mass}): {}", f.reason)));
+                }
+            }
+        }
+        let Some(thrown) = thrown else {
+            return Err(fail(
+                step,
+                format!("no thrown prop broke window {pane}: {}", said.join("; ")),
+            ));
+        };
+        Ok(format!("panes ({total} windows): shot {shot}; {thrown}"))
     }
 
     /// HM-60 (`--busy`, on `a2_hideout`): the act-busy zombie. The glass
@@ -8977,6 +9195,17 @@ fn steps<'a>(
             return Err(fail("glass", "the glass check needs --world"));
         }
         let g = rig.check_glass(opts)?;
+        rig.say(&g);
+        world = Some(match world {
+            Some(w) => format!("{w}; {g}"),
+            None => g,
+        });
+    }
+    if opts.panes {
+        if !opts.world {
+            return Err(fail("panes", "the panes check needs --world"));
+        }
+        let g = rig.check_panes(opts)?;
         rig.say(&g);
         world = Some(match world {
             Some(w) => format!("{w}; {g}"),

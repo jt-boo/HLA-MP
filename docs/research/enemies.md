@@ -901,10 +901,29 @@ behind whole glass.
   the zombie lunging through a broken window in both. The panes differ: the
   host's is holed where the zombie hit it, the client's is shattered whole,
   since `Shatter` breaks the whole pane (the shards are each game's own).
-- **Not checked yet:** a window a client's player breaks with a shot or a
-  thrown object. Whether its game names the player as the cause (a window
-  has no health, so HM-41's hit hooks don't see it) decides whether it
-  becomes a request or stays local.
+- **A window the client's player breaks (HM-70).** A one-game probe on
+  `a2_pistol` (its 85 windows) hooked every window's `OnBroken`: the
+  window's `Hit` input (what a bullet or the zombie's script event does)
+  breaks it with no activator, even when the input is sent by the player;
+  `Shatter` the same. The game's damage (bullet, club or blast, 20 to
+  1,000) breaks no window, and with `-nowindow` and no headset no gun
+  fires, so a real bullet can't be measured here: it is taken to name no
+  cause either. A prop thrown into a window (a 38-unit container at
+  1,500 units a second) breaks it with the prop as the activator. So a
+  thrown prop was already the player's when it threw it (HM-41's cause
+  list), but a shot window was `by=world` in the client's game and stayed
+  broken only there. **As built:** a client's game listens for the game's
+  `player_shoot_weapon` event; a window that breaks within 0.5 s of its
+  player's shot, in plain sight of the player's eyes or a hand (nothing
+  solid in the way to its middle; traces pass through panes) and within
+  4,096 units, is the player's. The host's reach for an `OnBreak`
+  request is now the shot's (4,096 units, was 256).
+- **Results** (`hlamp-bot pair --world --panes --map a2_pistol`, quiet):
+  the client's player shot a window from about 200 units (counted as its
+  shot, then `Hit`): it broke in both games at the same 100 ms look, told
+  as `player` by the client's game, broken in the host's state. A map prop
+  thrown into another window broke it in both games at the same look,
+  told as `player` with the prop as activator.
 
 ### Act-busy zombies (HM-60)
 

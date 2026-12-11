@@ -890,6 +890,18 @@ front of the zombie, outside the window, and both games take a picture at
 the same moment 1.2 s into the action: `glass-host.jpg` and
 `glass-client.jpg` (keep `DIR` out of the repo).
 
+**`--panes`** (HM-70; with `--world`, `--map a2_pistol`) checks windows
+the client's player breaks. The client's player stands about 200 units
+from a window both games have whole, with nothing solid in the way
+(`hlamp_wpanespot`), and shoots it (`hlamp_wshootat`: no gun fires without
+a headset and the game's damage doesn't break a window, so it counts as
+the player's shot and sends the window `Hit`, as a bullet breaks it). Then
+it takes the nearest unbreakable prop both games have at the same place,
+stands by another window and throws the prop at it (`hlamp_wthrowat` at
+1,500 units a second; up to four props). Each window must break in both
+games within 3 s and be broken in the host's state; the report says how
+each game told the break (`hlamp_winfo`'s `shatterby`).
+
 **`--busy`** (HM-60; with `--world`, `--map a2_hideout`) checks the
 act-busy zombie. Both players stand behind the glass smasher's window
 (1190,1096,0, `god` on) and the host's game fires the window's relay; once

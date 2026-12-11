@@ -279,6 +279,9 @@ pub fn reach(action: &Action) -> f32 {
         // A hit that makes the host's map logic pick at random (HM-63: a
         // nailed board shot from across a room).
         Action::Event(out) if out == "OnTakeDamage" => REACH_SHOT,
+        // HM-70: a window broken by a shot or a thrown object, from across
+        // a room (the host's addon only shatters a window for it).
+        Action::Event(out) if out == "OnBreak" => REACH_SHOT,
         Action::Event(_) | Action::Progress(_) => REACH_USE,
         // Resin (HM-43): stored from where the player could have caught it.
         // HM-74: a tied prop swung by the player's hands or body.
@@ -3036,6 +3039,8 @@ mod tests {
         // HM-63: a nailed board's hit, from a gun across a room.
         assert!(action_fits("prop_physics", &Action::Event("OnTakeDamage".into())).is_ok());
         assert_eq!(reach(&Action::Event("OnTakeDamage".into())), REACH_SHOT);
+        assert!(action_fits("func_shatterglass", &Action::Event("OnBreak".into())).is_ok());
+        assert_eq!(reach(&Action::Event("OnBreak".into())), REACH_SHOT);
         // HM-48: a client's look into a trigger_look.
         assert!(action_fits("trigger_look", &Action::Event("OnTrigger".into())).is_ok());
         assert_eq!(reach(&Action::Event("OnTrigger".into())), REACH_TOUCH);
