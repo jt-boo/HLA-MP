@@ -1,0 +1,442 @@
+# The campaign, map by map: what each chapter needs from a chapter run
+
+Research for P-2 (HM-83). P-2 runs every chapter of Half-Life: Alyx through
+`hlamp-bot chapter` with a route, so it needs to know, for every campaign
+map: where a route starts, where its level changes are and how to fire
+them, its checkpoints, doors, puzzles, enemies and scenes, what a player
+without VR can't do there, and which of these HLA-MP doesn't share yet.
+Everything here comes from the game's own files; no game was run.
+
+## How it was made, and how to check it
+
+`tools/campaign.py` reads every campaign map's entity lumps (as
+`tools/entlump.py`, `mapkeys.py`, `randomlogic.py` and `storycues.py` do)
+and prints, per map, the lines this doc quotes:
+
+    python tools/campaign.py "<game>/game/hlvr/maps"              every map
+    python tools/campaign.py "<game>/game/hlvr/maps" --chapter 3  one chapter
+    python tools/campaign.py "<game>/game/hlvr/maps" --summary    the table below
+
+- `START`: an `info_player_start` (where the map begins when loaded
+  directly).
+- `CHANGE`: a `trigger_changelevel`: its target map and landmark, the
+  trigger's box in the world (read from the brush's physics hull), the
+  landmark's place, whether the landmark stands inside the box, whether the
+  target map has the landmark, and, for a trigger that starts disabled, how
+  many outputs enable it.
+- `SAVE`: `trigger_autosave` volumes, `logic_autosave` (and how many outputs
+  fire it) and `logic_distance_autosave`.
+- `DOORS`, `PUZZLES`, `ENEMIES`, `MAKERS`, `SCENES`, `HANDS`, `SPECIAL`:
+  counts by kind (below).
+- `UNSHARED`: gameplay classes that the addon's `SHARED` class prefixes
+  (`hlamp_main.lua`) don't match, and enemy classes with no puppet kind
+  (`KINDS`). `UNTRIED`: enemy classes a puppet kind takes only by its
+  prefix (`npc_headcrab_black` by `npc_headcrab`), which no run has seen.
+- `NEW`: gameplay classes no chapter 2 map has (chapter 2 is the chapter
+  P-1 shared and ran).
+
+Counts are of entities in the map's lumps, templates included: an enemy in
+a template that an `npc_maker` spawns many times counts once. The tool
+reads the addon's tables when it runs, so `UNSHARED` follows the addon as
+it changes.
+
+## The chapters
+
+The chapter list is the game's own: `server.dll` holds the chapter table
+(the localization file `panorama/localization/hlvr_english.txt` names it,
+`rgChapters`, with the chapter titles), one row per map with its chapter
+number and a mark on the map each chapter starts in. It differs from the
+list P-2 was planned with from chapter 4 on (corrected in
+`docs/projects/P-2.md`):
+
+| # | Chapter | Maps |
+| --- | --- | --- |
+| 1 | Entanglement | `a1_intro_world`, `a1_intro_world_2` |
+| 2 | The Quarantine Zone | `a2_quarantine_entrance`, `a2_pistol`, `a2_hideout` |
+| 3 | Is or Will Be | `a2_headcrabs_tunnel`, `a2_drainage`, `a2_train_yard` |
+| 4 | Superweapon | `a3_station_street` |
+| 5 | The Northern Star | `a3_hotel_lobby_basement`, `a3_hotel_underground_pit`, `a3_hotel_interior_rooftop`, `a3_hotel_street` |
+| 6 | Arms Race | `a3_c17_processing_plant` |
+| 7 | Jeff | `a3_distillery` |
+| 8 | Captivity | `a4_c17_zoo` |
+| 9 | Revelations | `a4_c17_tanker_yard` |
+| 10 | Breaking and Entering | `a4_c17_water_tower`, `a4_c17_parking_garage` |
+| 11 | Point Extraction | `a5_vault`, `a5_ending` |
+
+These 21 maps are every map in `game/hlvr/maps` except `startup` (the main
+menu's background) and the `_commentary` copies. Each chapter starts at the
+beginning of its first map, so a chapter run can load that map directly.
+
+(The launcher's start list calls chapter 1 "Entry Point"; the game calls it
+Entanglement.)
+
+## Summary
+
+From `--summary`. "Next map" is the level change into the next map in the
+campaign: `stand` when the landmark is inside the trigger's box (putting
+the host's player on the landmark fires it), `fire` when it isn't (put the
+player on the landmark and fire the trigger by name, as `chapter2.route`'s
+last line does). "Other changes" are the level changes back to the map
+before (they start disabled; nothing in the campaign enables them) and a
+few unused ones. "Saves" counts checkpoint entities, "Scenes" choreographed
+scenes plus scripted sequences.
+
+| Ch | Map | Starts | Next map | Other changes | Saves | Doors | Hacks | Wire | Wheels | Buttons | Enemies | Scenes |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | `a1_intro_world` | 2 | no trigger | 0 | 1 | 12 | 0 | 0 | 0 | 13 | 0 | 163 |
+| 1 | `a1_intro_world_2` | 2 | `a2_quarantine_entrance` (stand) | 1 | 1 | 18 | 0 | 0 | 0 | 1 | 0 | 62 |
+| 2 | `a2_quarantine_entrance` | 2 | `a2_pistol` (stand) | 2 | 6 | 5 | 2 | 1 | 0 | 0 | 9 | 1 |
+| 2 | `a2_pistol` | 1 | `a2_hideout` (stand) | 2 | 2 | 8 | 1 | 0 | 1 | 0 | 25 | 17 |
+| 2 | `a2_hideout` | 2 | `a2_headcrabs_tunnel` (stand) | 1 | 4 | 2 | 0 | 0 | 1 | 16 | 2 | 49 |
+| 3 | `a2_headcrabs_tunnel` | 2 | `a2_drainage` (fire) | 2 | 9 | 3 | 1 | 1 | 1 | 0 | 46 | 17 |
+| 3 | `a2_drainage` | 1 | `a2_train_yard` (fire, stand) | 1 | 5 | 6 | 1 | 0 | 4 | 0 | 40 | 1 |
+| 3 | `a2_train_yard` | 2 | `a3_station_street` (stand) | 1 | 4 | 9 | 5 | 1 | 0 | 0 | 15 | 44 |
+| 4 | `a3_station_street` | 3 | `a3_hotel_lobby_basement` (stand) | 2 | 9 | 20 | 5 | 1 | 0 | 4 | 38 | 43 |
+| 5 | `a3_hotel_lobby_basement` | 3 | `a3_hotel_underground_pit` (fire) | 1 | 4 | 12 | 1 | 2 | 0 | 2 | 15 | 6 |
+| 5 | `a3_hotel_underground_pit` | 2 | `a3_hotel_interior_rooftop` (fire) | 1 | 7 | 7 | 6 | 0 | 0 | 2 | 14 | 41 |
+| 5 | `a3_hotel_interior_rooftop` | 5 | `a3_hotel_street` (stand) | 1 | 6 | 18 | 4 | 0 | 0 | 0 | 32 | 46 |
+| 5 | `a3_hotel_street` | 5 | `a3_c17_processing_plant` (stand) | 1 | 8 | 24 | 4 | 1 | 0 | 1 | 21 | 50 |
+| 6 | `a3_c17_processing_plant` | 7 | `a3_distillery` (fire) | 1 | 12 | 40 | 5 | 2 | 0 | 4 | 53 | 21 |
+| 7 | `a3_distillery` | 1 | `a4_c17_zoo` (fire) | 1 | 5 | 29 | 0 | 3 | 1 | 5 | 11 | 53 |
+| 8 | `a4_c17_zoo` | 3 | `a4_c17_tanker_yard` (fire) | 2 | 7 | 11 | 1 | 6 | 0 | 0 | 62 | 32 |
+| 9 | `a4_c17_tanker_yard` | 2 | `a4_c17_water_tower` (fire) | 2 | 8 | 12 | 4 | 1 | 0 | 0 | 78 | 75 |
+| 10 | `a4_c17_water_tower` | 3 | `a4_c17_parking_garage` (stand) | 1 | 1 | 21 | 2 | 0 | 0 | 2 | 39 | 6 |
+| 10 | `a4_c17_parking_garage` | 2 | `a5_vault` (stand) | 1 | 1 | 26 | 1 | 3 | 0 | 2 | 17 | 39 |
+| 11 | `a5_vault` | 3 | `a5_ending` (stand) | 1 | 2 | 27 | 0 | 0 | 0 | 0 | 23 | 29 |
+| 11 | `a5_ending` | 3 | - | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 40 |
+
+Doors are `prop_door_rotating_physics`, `func_door`, `func_door_rotating`
+and door-shaped `prop_animinteractable`s (sliding train doors, the
+greenhouse door). Hacks are `info_hlvr_holo_hacking_plug`s (crafting
+stations' included), Wire the multitool wire puzzles' ports
+(`info_hlvr_toner_port`), Wheels the crank wheels, Buttons
+`func_physical_button` and `func_button`. Enemies leave out
+`npc_furniture`, bullseyes, citizens and crows; barnacles are in.
+
+## Level changes
+
+Every forward level change has a landmark of the same name in its target
+map (checked by the tool, `target-landmark`). Putting the host's player on
+the landmark is always the safe place to start one from: the next map puts
+the player at the same place relative to its landmark, which the map makers
+made a place to stand. Where the trigger's middle is somewhere else, going
+there can drop the arriving players out of the next map (as `a2_hideout`'s
+did in P-1).
+
+| From | Trigger | Landmark (place in the map left) | Route line |
+| --- | --- | --- | --- |
+| `a1_intro_world` | none: a `point_clientcommand` runs `map a1_intro_world_2` | none | no route instruction yet (HM-90) |
+| `a1_intro_world_2` | `@transition_trigger` (also fired by `transition_relay`, 3 s after it triggers) | `@landmark_traincar` -1936 -5112 -12 | `change a2_quarantine_entrance -1936 -5112 -12` |
+| `a2_quarantine_entrance` | `to_tunnels` | `@tunnels_intro_landmark` -3477 3200 64 | as `chapter2.route` |
+| `a2_pistol` | `to_hideout` | `@tunnels_landmark` -1984 -861 448 | as `chapter2.route` |
+| `a2_hideout` | `change_level_to_headcrabs_tunnel` | `@tunnels_2_landmark` -424 -2112 -556 | as `chapter2.route` (it also fires the trigger) |
+| `a2_headcrabs_tunnel` | `change_level_headcrab_tunnels_to_drainage` (box 872..912 x: the landmark is 16 units outside) | `@landmark_tunnels_trainyard` 928 -2408 -128 | `change a2_drainage 928 -2408 -128 change_level_headcrab_tunnels_to_drainage` |
+| `a2_drainage` | `to_trainyard` | `@drainage_landmark` 1580 -1644 96 | `change a2_train_yard 1580 -1644 96 to_trainyard` |
+| `a2_train_yard` | unnamed | `@landmark_a2_train_yard` -2015 3675 -516 | `change a3_station_street -2015 3675 -516` |
+| `a3_station_street` | unnamed | `landmark_hotel_street_entrance` 1324 -1423 192 | stand |
+| `a3_hotel_lobby_basement` | unnamed, landmark outside | `landmark_hotel_lobbybasement_pit` 1446 -1085 -72 | no name to fire: stand in its box (1376..1504, -1160..-1152, -96..32) |
+| `a3_hotel_underground_pit` | two unnamed, landmark outside | `landmark_pit_hotel_interior` 1504 -1808 464 | no name to fire: stand in a box |
+| `a3_hotel_interior_rooftop` | unnamed | `landmark_hotel_to_street` 2252 -1484 715 | stand |
+| `a3_hotel_street` | `landmark_tenement_entrance_trigger` | `landmark_hotel_warehouse` 176 1496 248 | stand |
+| `a3_c17_processing_plant` | `landmark_processing_to_distillery_trigger` | `@landmark_processing_to_distillery` -2192 -2936 396 | fire |
+| `a3_distillery` | unnamed, landmark outside | `landmark_tunnel` -743 1507 -102 | no name to fire: stand in its box |
+| `a4_c17_zoo` | unnamed, landmark outside | `@landmark_alley1` 6300 2280 -200 | no name to fire: stand in its box |
+| `a4_c17_tanker_yard` | `changelevel_to_antlions_3` | `landmark_antlions_3` 2232 6728 112 | fire |
+| `a4_c17_water_tower` | `changelevel_antlions_to_strider` | `landmark_antlions_to_strider` -208 4928 -216 | stand |
+| `a4_c17_parking_garage` | unnamed | `landmark_strider_to_vault` 1472 -1920 960 | stand |
+| `a5_vault` | `changelevel_trigger`, starts disabled (one output enables it) | `landmark_vault_ending` 156 -18 104 | stand, after it is enabled |
+| `a5_ending` | the credits run `map startup` | | the end of the campaign |
+
+- **Two loads aren't level changes.** `a1_intro_world` ends with a
+  `point_clientcommand` sending `map a1_intro_world_2` 1.5 s after
+  `relay_stun_player` (the stun at the end of the chapter's first map): a fresh map load with no landmark, so nothing is carried over.
+  HLA-MP's level changes follow the game's `Changelevel` line; a map the
+  host's game loads by itself is followed like a save the host loads
+  (HM-34), which no run has done with the session going on. The route's
+  `change` has nothing to stand in or fire. HM-90. `a5_ending` ends with
+  `map startup` (back to the menu); nothing follows it.
+- **A `fire` needs a name.** Four forward triggers that need firing have no
+  name (chapters 5, 7 and 8); their routes must stand in the box instead.
+  Their boxes are in the tool's `CHANGE` lines, and the box's middle at its
+  floor (the box's bottom) is the place to try first.
+- `a2_drainage` has a second, disabled trigger to `a2_train_yard` whose
+  landmark the train yard doesn't have: a leftover nothing enables.
+
+## What HLA-MP shares today, and what each chapter brings
+
+HLA-MP shares, by the host's game (`docs/guide.md`): doors, buttons,
+triggers and map logic, physics objects and breakables, the enemies with a
+puppet kind (`npc_zombie`, `npc_headcrab`), the puzzle kinds of chapter 2
+(holo hacks, the multitool wire puzzle, the Combine console, crank wheels
+and handles, the winch buttons), resin, checkpoints and level changes.
+Barnacles keep their own AI in each game. Any other `npc_` class is listed
+and compared, but a client's own copy keeps thinking (only puppet kinds
+are made still, `hlamp_main.lua`'s `spawnAs`), so each game fights its
+own.
+
+A route's `solve` does hacks (`OnHackSuccess`), the console
+(`OnCompleted`), wire paths (`OnPowerOn`) and handles (turn, then
+`OnCompletionA`); `press` does both button kinds; `fire` sends any input.
+Nothing in a route fires an entity's output as a player (a pickup, the
+gravity-glove training, putting on a headset, hands up): HM-93.
+
+### Enemy kinds, by the chapter they first appear in
+
+| Kind | Class (model) | First in | Shared? |
+| --- | --- | --- | --- |
+| Headcrab, zombie | `npc_headcrab`, `npc_zombie` | 2 | yes |
+| Barnacle | `npc_barnacle` | 2 | each game's own (as designed) |
+| Armored, poison and fast headcrabs | `npc_headcrab_armored`, `npc_headcrab_black`, `npc_headcrab_fast` | 3 (`a2_headcrabs_tunnel`) | puppet by prefix only, never run (HM-94) |
+| Manhack | `npc_manhack` | 3 (`a2_drainage`, 7) | no (HM-95) |
+| Combine soldier (grunt) | `npc_combine_s` (`combine_grunt`) | 3 (`a2_train_yard`, 8) | no (HM-96) |
+| Combine captain, Combine charger | `npc_combine_s` (`combine_captain`, `combine_soldier_heavy`) | 4 | no |
+| Runner headcrab | `npc_headcrab_runner` | 5 | puppet by prefix only |
+| Reviver | `prop_reviver_heart` (the heart it carries) | 5 | no |
+| Combine suppressor | `npc_combine_s` (`combine_suppressor`) | 6 | no |
+| Jeff | `npc_zombie_blind` | 7 | puppet by prefix only (a zombie's animations; it isn't one) |
+| Antlion (and antlion spawners) | `npc_antlion`, many template makers | 8 | no |
+| Combine turret | `npc_turret_floor` | 8 | no |
+| Strider | `npc_strider` | 10 (`a4_c17_parking_garage`) | no |
+
+Xen plants that hurt (`xen_foliage_bloater` explodes, `xen_foliage_grenade_spawner`)
+first appear in chapter 5 and aren't in `SHARED`.
+
+### Puzzle and world kinds chapter 2 never had
+
+- **Point-match hacks** (`puzzletype` 4: Combine door hacks), first in
+  `a2_drainage`. Hack types, named from the game's
+  `scripts/holo_hacking_difficulty.txt` and the plugs that use them: 0
+  sphere trace (lockers), 1 point search (crafting stations; also
+  `a2_train_yard`'s console), 4 point match (doors), 5 no puzzle (the plug
+  succeeds at once). A point-search hack closes a game without VR when it
+  starts (`docs/research/puzzles-and-physics.md`): routes must `solve`, never
+  start one.
+- **The console's tank and the tank lockers** (`item_combine_tank_locker`,
+  `item_hlvr_combine_console_tank`), first in `a2_train_yard`; `solve` on the
+  console fires `OnCompleted` as in chapter 2.
+- **Battery slots** (`trigger_lerp_object` with an `item_hlvr_prop_battery`):
+  chapter 2 has them too; in `a2_headcrabs_tunnel` an armored headcrab
+  carries the battery.
+- **Combine fences** (`func_combine_barrier`): in chapters 1, 2, 3 and most
+  later ones, not in `SHARED`, so the run neither compares nor repairs them
+  (HM-92).
+- **Weapons found in the world** (`item_hlvr_weapon_energygun` in chapter 1,
+  `_shotgun` in 3, `_rapidfire` in 5; trip mines from 5): shared as items,
+  so the first player to take one takes it from everyone (HM-91).
+- Later: electrified water (`func_electrified_volume`, 5), the piano
+  (`hlvr_piano`, 5 and 11), distance autosaves (`logic_distance_autosave`,
+  7: a client's game doesn't remove them as it does `logic_autosave`), the
+  vault's tractor-beam console (`hlvr_vault_tractor_beam_console`, 10),
+  weapon stripping (`point_hlvr_strip_player`, 10 and 11), a Combine's armor
+  piece (`combine_attached_armor_prop`, 10).
+
+### Things a player without VR can't do
+
+| What | Where | Stand-in |
+| --- | --- | --- |
+| Ladders, climbs, jumps (`trigger_traversal_modifier`) | every map (`HANDS traversal=`) | `go`/`setpos` past them |
+| Hand poses on handles and wheels (`prop_handpose`, `OnHandPosed`) | every map | the shared entity's own solve or `fire` |
+| Gravity-glove training (`point_training_gravity_gloves`, `OnComplete` gives the pistol) | `a1_intro_world_2` | fire its output (HM-93) |
+| Picking up the pistol (`OnPlayerPickup` stops Russell's nags, enables the equip listener) | `a1_intro_world_2` | fire its output, give each player the weapon (HM-91, HM-93) |
+| Putting on Russell's headset (`prop_russell_headset`, `OnPutOnHeadset`) | `a1_intro_world_2` | fire its output (HM-93) |
+| Hands up (`logic_handsup_listener`) | `a1_intro_world`, `a1_intro_world_2` | `fire` its targets (`logic_hands_up SetValue`), or its output (HM-93) |
+| Picking up the shotgun (`OnPlayerPickup`) | `a2_headcrabs_tunnel` | fire its output, give each player the weapon (HM-91, HM-93) |
+| Carrying a battery into its slot | `a2_headcrabs_tunnel`, `a2_train_yard` and later | move the battery into the slot's `trigger_lerp_object`, or fire the slot's relay |
+| The shotgun bar that jams the wheel | `a2_headcrabs_tunnel` | `solve` the wheel (P-1's HM-82 shared the bar) |
+| A point-search hack | every crafting station, `a2_train_yard`'s console | `solve` (never start it) |
+
+## Chapter 1: Entanglement
+
+**Maps:** `a1_intro_world` (Alyx's refuge, the rooftops, the apartment
+block, the Combine stop), `a1_intro_world_2` (Russell's lab, the train).
+
+- **Starts:** `a1_intro_world` 2 (the title sequence, -256 1985 -1898; 39 s
+  in, the map's own relay puts the player on the balcony,
+  `elevator.route`); `a1_intro_world_2` 2.
+- **Level changes:** `a1_intro_world` has none; it ends with
+  `map a1_intro_world_2` (HM-90). `a1_intro_world_2` to
+  `a2_quarantine_entrance`: `@transition_trigger`, landmark
+  `@landmark_traincar` (-1936 -5112 -12) inside its box; `transition_relay`
+  also fires it, 3 s after the relay triggers.
+- **Checkpoints:** one `logic_autosave` in each map (`@autosave`, fired from
+  5 places in each), no trigger volumes.
+- **Doors:** 11 doors and the greenhouse door (locked, a
+  `prop_animinteractable`) in `a1_intro_world`; 18 doors in
+  `a1_intro_world_2`.
+- **Puzzles:** none of chapter 2's kinds; 13 physical buttons (the
+  elevator's and others) and 3 handles in `a1_intro_world`, 1 and 1 in
+  `a1_intro_world_2`.
+- **Enemies:** none. **Citizens:** 26 and 8 (`npc_vr_citizen_*`).
+- **Scenes:** 163 in `a1_intro_world` (35 choreographed, 128
+  scripted sequences), 62 in `a1_intro_world_2`; 14 and 6 look triggers.
+- **Hands:** 51 and 41 hand poses; the hands-up listeners, the
+  gravity-glove training, the pistol and Russell's headset (table above);
+  a `point_grabbable` camera; a train (`func_tracktrain`) in each map;
+  `point_teleport`s (11 in each) that move the player in scenes.
+- **Combine fences:** 4 in `a1_intro_world`.
+
+**Not shared yet:** citizens (a client's own citizens think and walk their
+own scenes; HM-97), Combine fences (HM-92), the pistol for every player
+(HM-91). **Route instructions missing:** the `map` load at the end of
+`a1_intro_world` (HM-90); firing a pickup's, the training's, the headset's
+and the hands-up listener's outputs (HM-93).
+
+## Chapter 2: The Quarantine Zone
+
+P-1's chapter; `chapter2.route` runs it. For the record: 9 barnacles in
+`a2_quarantine_entrance`; 13 zombies, 3 headcrabs (and a headcrab
+template) and 9 barnacles in `a2_pistol`; 1 zombie and 1 headcrab in
+`a2_hideout`. Puzzles: the locker hack (sphere trace), the console (instant
+plug), the wire puzzle (7 paths), the crafting station (point search), two
+crank wheels, the winch panel (16 buttons). One Combine fence in
+`a2_hideout` (HM-92). Its level changes all have the landmark inside the
+trigger.
+
+## Chapter 3: Is or Will Be
+
+**Maps:** `a2_headcrabs_tunnel`, `a2_drainage`, `a2_train_yard`.
+
+- **Starts:** `a2_headcrabs_tunnel` -473 -684 -48 (and one at its far end),
+  `a2_drainage` 3991 -3153 178, `a2_train_yard` 1498 -1775 32 (and one at
+  50 4050 40).
+- **Level changes:** into `a2_drainage` from
+  `change_level_headcrab_tunnels_to_drainage` (landmark
+  `@landmark_tunnels_trainyard` 928 -2408 -128, just outside the thin
+  trigger: fire it); into `a2_train_yard` from `to_trainyard` (landmark
+  `@drainage_landmark` 1580 -1644 96, outside: fire it); into
+  `a3_station_street` from an unnamed trigger (landmark
+  `@landmark_a2_train_yard` -2015 3675 -516, inside: stand). The train
+  yard's trigger back to `a2_drainage` (`to_drainage`) is enabled from the
+  start: a route must not cross its box (1607..1785, -2073..-1959).
+- **Checkpoints:** `a2_headcrabs_tunnel` 4 trigger volumes and 5
+  `logic_autosave`s (after the darkness, the barnacles, the armored
+  headcrab, the shotgun, the shotgun zombies); `a2_drainage` 4 volumes and
+  `@autosave`; `a2_train_yard` 3 volumes and `@autosave` (fired from 5
+  places).
+- **Doors:** 3, 6, and 9 (two sliding train doors, two rolling doors,
+  two `func_door_rotating`).
+- **Puzzles:** `a2_headcrabs_tunnel`: a wire puzzle (10 paths), the crafting
+  station (point search), the shotgun-bar wheel, a two-handed lift handle
+  (`twohander`), a battery slot (the battery carried by an armored
+  headcrab). `a2_drainage`: a point-match door hack, 4 crank wheels.
+  `a2_train_yard`: a wire puzzle (15 paths), the console with its tank and
+  5 tank lockers (its plug a point-search hack), a locker hack (sphere
+  trace), a point-match door hack, an instant plug on a train car, the
+  crafting station, the track switch lever, two batteries.
+- **Enemies:** `a2_headcrabs_tunnel`: 15 zombies, 11 headcrabs, 5 armored,
+  6 poison and 2 fast headcrabs, 7 barnacles, 3 headcrab templates.
+  `a2_drainage`: 7 manhacks, 6 zombies, 1 headcrab, 26 barnacles.
+  `a2_train_yard`: 8 Combine soldiers (grunts, a squad that fights
+  zombies), 7 zombies.
+- **Scenes:** 17, 1 and 44 (30 choreographed in the train yard), 7, 2 and 5
+  look triggers; one citizen in the train yard.
+- **Combine fences:** 3 and 5.
+
+**Not shared yet:** the armored, poison and fast headcrabs (HM-94), the
+manhacks (HM-95), the Combine soldiers (HM-96), the shotgun for every player
+(HM-91), Combine fences (HM-92). **Route instructions missing:** firing the
+shotgun's pickup (HM-93). The rest is `solve`, `press`, `fire` and `change`
+with the trigger names above.
+
+## Chapter 4: Superweapon
+
+`a3_station_street`. 3 starts; level change to `a3_hotel_lobby_basement`
+(unnamed, landmark inside: stand); 2 trigger and 7 logic autosaves; 20
+doors; a wire puzzle (7 paths), 3 sphere-trace hacks, an instant plug, the
+crafting station, 4 physical buttons. **Enemies:** 5 grunts, 2 captains, 5
+chargers, 2 manhacks, 7 zombies, 2 headcrabs, 2 armored and 1 poison
+headcrab, 12 barnacles. 43 scenes (42 scripted), a train, 5 explosions, a
+Combine fence. **Not shared yet:** Combine soldiers of three kinds,
+manhacks, the headcrab variants, the fence.
+
+## Chapter 5: The Northern Star
+
+Four maps, the hotel. Level changes: two need firing but have no name
+(`a3_hotel_lobby_basement`, `a3_hotel_underground_pit`); the other two
+stand. Checkpoints: 4, 7, 6 and 8. **Enemies:** poison and runner headcrabs
+throughout (an `npc_maker` of 37 poison headcrabs in
+`a3_hotel_interior_rooftop`), zombies, Revivers (`prop_reviver_heart` in
+three maps), and in `a3_hotel_street` Combine soldiers (6 grunts, 4
+captains, 2 chargers) and 2 manhacks. **Puzzles:** wire puzzles, sphere
+trace and point-match hacks, crafting stations, `func_button`s, 2
+batteries; the piano (`a3_hotel_lobby_basement`); electrified water
+(`a3_hotel_street`). Xen bloaters (17, 9) and grenade plants. The SMG
+(`item_hlvr_weapon_rapidfire`) is found in `a3_hotel_interior_rooftop`,
+trip mines in `a3_hotel_street`. 10 traversal points in
+`a3_hotel_interior_rooftop`. **Not shared yet:** Revivers, the headcrab
+variants, Combine soldiers, manhacks, Xen plants, the piano, electrified
+water, the found weapons for everyone; the unnamed triggers need a stand
+place.
+
+## Chapter 6: Arms Race
+
+`a3_c17_processing_plant`. 7 starts; level change to `a3_distillery`
+(`landmark_processing_to_distillery_trigger`: fire); 12 checkpoints; 40
+doors; 2 wire puzzles (11 paths), 3 sphere-trace hacks, 2 crafting stations,
+4 handles, 4 physical buttons, 2 batteries, electrified water. **Enemies:**
+5 grunts, 4 captains, 3 chargers, 5 suppressors, 2 manhacks, 13 zombies, 5
+poison headcrabs, 16 barnacles. 106 hand poses, 9 traversal points.
+
+## Chapter 7: Jeff
+
+`a3_distillery`. 1 start; level change to `a4_c17_zoo` (unnamed, landmark
+outside: stand in its box); checkpoints are mostly distance autosaves
+(`@autosave_bz` and two more, fired from 19 places: they save only when Jeff
+is far), which a client's game doesn't remove. 29 doors (15 of them
+`prop_animinteractable`), 3 wire puzzles, a wheel, 6 handles, 5 physical
+buttons, 6 batteries, 10 Combine fences, 6 trains (carts), 36
+`point_teleport`s. **Enemies:** Jeff (`npc_zombie_blind`, a puppet kind by
+prefix only; it hunts by sound, through 43 wander and 26 sound areas,
+`trigger_blind_zombie_*`), 5
+headcrabs, 5 barnacles, 2 Xen bloaters. 53 scenes.
+
+## Chapter 8: Captivity
+
+`a4_c17_zoo`. Level change to `a4_c17_tanker_yard` (unnamed, landmark
+outside); 7 checkpoints; 6 wire puzzles (26 paths), the crafting station.
+**Enemies:** antlions (28 placed and 20 template makers, from portals), 4
+turrets, 2 grunts, a captain, a charger, 13 zombies, poison headcrabs, 8
+barnacles. Xen bloaters (9) and grenade plants.
+
+## Chapter 9: Revelations
+
+`a4_c17_tanker_yard`. Level change to `a4_c17_water_tower`
+(`changelevel_to_antlions_3`: fire); 8 checkpoints; a wire puzzle, sphere
+trace hacks, an instant plug (a switch box), the crafting station.
+**Enemies:** antlions (59 placed, 50 template makers), 7 grunts, a captain,
+a suppressor, 4 zombies, 6 barnacles. 75 scenes, 99 hand poses.
+
+## Chapter 10: Breaking and Entering
+
+`a4_c17_water_tower`, `a4_c17_parking_garage`. Level changes stand
+(`changelevel_antlions_to_strider`, then an unnamed trigger to `a5_vault`).
+One `@autosave` per map (fired from 10 and 11 places). **Enemies:** antlions
+(with spitter templates), 8 manhacks, 2 turrets and 14 Combine soldiers of
+four kinds in the water tower; the Strider and 14 Combine soldiers in the
+parking garage. The vault's tractor-beam console, weapon stripping
+(`point_hlvr_strip_player`), a Combine's armor piece, 90 hand poses in the
+water tower.
+
+## Chapter 11: Point Extraction
+
+`a5_vault`, `a5_ending`. Level change to `a5_ending` (`changelevel_trigger`,
+enabled by the map's logic: stand once it is); `a5_ending` ends with the
+credits and `map startup`. **Enemies:** 20 grunts, a charger, 2 suppressors
+in the vault; none in the ending. The piano, weapon stripping, 13
+`func_movelinear`s and 5 teleport triggers in the vault; 40 scenes in the
+ending.
+
+## Tickets made for chapters 1 to 3 (P-2 m1)
+
+| Ticket | What | Needed by |
+| --- | --- | --- |
+| HM-90 | `a1_intro_world`'s `map` load: a route instruction, and the session following it | HM-86 |
+| HM-91 | Weapons found in the world for every player (the pistol, the shotgun) | HM-86, HM-88 |
+| HM-92 | Combine fences shared and compared | HM-86, HM-88 |
+| HM-93 | A route instruction that fires an entity's output as a player | HM-86, HM-88 |
+| HM-94 | Armored, poison and fast headcrabs | HM-88 |
+| HM-95 | Manhacks | HM-88 |
+| HM-96 | Combine soldiers (grunts) | HM-88 |
+| HM-97 | Citizens and other NPCs that aren't enemies | HM-86 |
+
+Later chapters' gaps stay in this doc for their milestones (m3, m4).
