@@ -4725,6 +4725,23 @@ impl Rig<'_> {
         let z = find(self).expect("found");
         play.zombie = Some(z);
         play.said.push(format!("a zombie made ({z})"));
+        // HM-45: the broken prop's pieces and the dead enemy's ragdoll are
+        // each game's own, never among the host's spawns.
+        let mut spawns = 0;
+        for (id, e) in self.players[0].app.world().entries() {
+            if let Some(s) = &e.state.spawn {
+                spawns += 1;
+                if !hlamp_net::digest::spawn_shared(&s.class, &s.model) {
+                    return Err(fail(
+                        step,
+                        format!("the host shared {} {} ({id}) as a spawn", s.class, s.model),
+                    ));
+                }
+            }
+        }
+        play.said.push(format!(
+            "{spawns} spawn(s) shared, no break pieces or ragdolls"
+        ));
         // HM-55: an enemy begins a scripted action that loops until it is
         // cancelled: the joiner comes in mid-way through it.
         if let Some(id) = enemies

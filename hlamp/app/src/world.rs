@@ -78,6 +78,9 @@ pub struct WorldStats {
     pub reports: u64,
     /// Host: changes that went into the world (and to everyone).
     pub changes: u64,
+    /// Host: entities our game made that stay its own and aren't shared:
+    /// break pieces and ragdolls (HM-45).
+    pub local_spawns: u64,
     /// Client: requests sent to the host.
     pub requests: u64,
     /// Client: of those, how many went for each entity in this map, and
@@ -1430,6 +1433,12 @@ impl WorldLink {
                 model,
                 at,
             } => {
+                if !digest::spawn_shared(&class, &model) {
+                    // Break pieces and ragdolls are each game's own (HM-45):
+                    // no id, so our addon never reports them.
+                    self.stats.local_spawns += 1;
+                    return Vec::new();
+                }
                 let id = spawn(
                     EntState::default(),
                     Spawn {
@@ -2040,6 +2049,46 @@ mod tests {
             },
         );
         assert_eq!(cmds, vec!["hlamp_wid 1000001 77".to_string()]);
+    }
+
+    #[test]
+    fn break_pieces_and_ragdolls_are_not_shared() {
+        // HM-45: what the HM-35 run saw the host share as spawns.
+        let mut w = WorldLink::new(true);
+        let mut spawned = Vec::new();
+        for (n, class, model) in [
+            (
+                1,
+                "prop_physics",
+                "models/props/industrial_board_01/piece_01.vmdl",
+            ),
+            (2, "prop_ragdoll", "models/creatures/zombie/zombie.vmdl"),
+            (
+                3,
+                "npc_headcrab",
+                "models/creatures/headcrab_classic/headcrab_classic.vmdl",
+            ),
+        ] {
+            let cmds = w.host_report(
+                Report::Spawn {
+                    n,
+                    class: class.into(),
+                    name: String::new(),
+                    model: model.into(),
+                    at: Transform::default(),
+                },
+                |_| EntState::default(),
+                |_, _| None,
+                |_, sp| {
+                    spawned.push(sp.class.clone());
+                    50
+                },
+            );
+            assert_eq!(cmds.len(), usize::from(n == 3), "{class}");
+        }
+        assert_eq!(spawned, vec!["npc_headcrab".to_string()]);
+        assert_eq!(w.stats().local_spawns, 2);
+        assert_eq!(w.stats().changes, 1);
     }
 
     #[test]

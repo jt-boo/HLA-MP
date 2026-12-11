@@ -22,7 +22,8 @@
 //! Entities the client's game has that the host doesn't know (made there by
 //! a script) are removed there when they are enemies or physics objects,
 //! except what is each game's own ([`unknown_goes`]: break pieces, gibs,
-//! ragdolls).
+//! ragdolls). The host's own game's new entities of those kinds aren't
+//! shared as spawns either ([`spawn_shared`], HM-45).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -218,6 +219,22 @@ pub fn unknown_goes(class: &str, model: &str) -> bool {
     !DEBRIS_WORDS.iter().any(|w| m.contains(w))
 }
 
+/// Whether an entity the host's game made after the map loaded is shared
+/// as a spawn (HM-45). Not shared: ragdolls (a dead enemy becomes a local
+/// ragdoll in each game, HM-32) and the pieces of something broken, by
+/// model (HM-31 rule 7: each game breaks its own copy and keeps its own
+/// pieces). Enemies are always shared, whatever their model.
+pub fn spawn_shared(class: &str, model: &str) -> bool {
+    if class.starts_with("prop_ragdoll") {
+        return false;
+    }
+    if class.starts_with("npc_") {
+        return true;
+    }
+    let m = model.to_ascii_lowercase();
+    !DEBRIS_WORDS.iter().any(|w| m.contains(w))
+}
+
 /// Repairs made in one map, by entity: how many times each was put back.
 /// After [`REPAIR_TRIES`] an entity is left as it is (a prop the game's
 /// physics won't keep at the host's rest would be put back forever) and
@@ -348,5 +365,45 @@ mod tests {
             "models/creatures/zombie/zombie.vmdl"
         ));
         assert!(unknown_goes("npc_headcrab", "-"));
+    }
+
+    #[test]
+    fn host_spawns_leave_out_pieces_and_ragdolls() {
+        // What the HM-35 run saw shared: a board's pieces and ragdolls.
+        assert!(!spawn_shared(
+            "prop_physics",
+            "models/props/industrial_board_01/piece_01.vmdl"
+        ));
+        assert!(!spawn_shared(
+            "prop_physics",
+            "models/props_junk/wood_crate001a_Gib01.vmdl"
+        ));
+        assert!(!spawn_shared(
+            "prop_ragdoll",
+            "models/creatures/zombie/zombie.vmdl"
+        ));
+        assert!(!spawn_shared(
+            "prop_ragdoll",
+            "models/creatures/headcrab_classic/headcrab_classic.vmdl"
+        ));
+        // Still shared: enemies, whole props, items, doors.
+        assert!(spawn_shared("npc_headcrab", "-"));
+        assert!(spawn_shared(
+            "npc_zombie",
+            "models/creatures/zombie/zombie.vmdl"
+        ));
+        assert!(spawn_shared(
+            "prop_physics",
+            "models/props/plastic_bucket_001.vmdl"
+        ));
+        assert!(spawn_shared(
+            "item_hlvr_crafting_currency_small",
+            "models/items/currency/crafting_currency_small.vmdl"
+        ));
+        assert!(spawn_shared("item_hlvr_clip_energygun", "-"));
+        assert!(spawn_shared(
+            "prop_door_rotating_physics",
+            "models/props/doors/door_01.vmdl"
+        ));
     }
 }
