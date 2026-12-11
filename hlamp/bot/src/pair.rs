@@ -469,6 +469,12 @@ const SCRIPT_ACT_EYES: f32 = 12.0;
 /// tries to knock loose (`<group>_wooden_board`, `_nail_01`, `_nail_02`,
 /// `_relay_removed_board`).
 const LATE_TIED: &str = "5822";
+/// HM-63: the nailed board groups by the train the late join hurts: in the
+/// client's game by the world, in the host's game, and by the client's
+/// player.
+const LATE_RANDOM: (&str, &str, &str) = ("5823", "5824", "5825");
+/// HM-63: how far apart (units) a fallen board may rest in the two games.
+const RANDOM_FALL_APART: f32 = 16.0;
 /// HM-55: the late join's scripted enemy in `a2_pistol`: its sequence (it
 /// loops until cancelled) and its name.
 const LATE_SCRIPTED: (&str, &str) = (
@@ -5008,7 +5014,9 @@ impl Rig<'_> {
                 enemies.push(*id);
                 continue;
             }
-            if CLIENT_REMOVES.contains(&class.as_str()) {
+            // HM-63: also what the client's addon says it removed at load
+            // (the random pickers it names by map).
+            if CLIENT_REMOVES.contains(&class.as_str()) || c[id].get("stripped") == Some("1") {
                 skipped += 1;
                 continue;
             }
@@ -5277,6 +5285,8 @@ impl Rig<'_> {
                 ));
             }
             let tied = self.late_ties(step, opts)?;
+            let random = self.late_random(step, opts)?;
+            let tied = format!("{tied}; {random}");
             let scripted = self.late_script(step, opts, play)?;
             return Ok(format!(
                 "late join: before the second game started, {}; the joiner matched {} entities ({} of its own and {} of the host's left over), and all {} shared entities are the same in both games ({same} compared, {skipped} removed in a client by design, {placed} doors and props at most {:.2} and {:.2} units apart, {alive} living enemies drawn within {worst_npc:.2} units, {dead} dead in both){roller}, nothing removed by the client's own game; {tied}{scripted}",
@@ -5381,6 +5391,112 @@ impl Rig<'_> {
         }
         Ok(format!(
             "the nailed board {group} (board and two nails held by constraints) still hangs, unfrozen, in the client's game 3 s after its nail was given a host's rest and the board parked 0.2 units off"
+        ))
+    }
+
+    /// HM-63: a nailed board's `OnTakeDamage` makes its `relay_break_or_fall`
+    /// (a `logic_case`) pick at random: break the board, or drop it. Only the
+    /// host's game may pick: the client's game has no such picker, and the
+    /// host's result reaches it as state. Three board groups are hurt
+    /// (`hlamp_whurt`): one in the client's game only by the world (a
+    /// puppet's shove: nothing happens anywhere), one in the host's game
+    /// only (the host picks; the client follows), and one by the client's
+    /// player (a shot: the client asks, the host's game picks, the client
+    /// follows). Each board must end the same in both games: hanging in
+    /// both, gone in both, or fallen (no constraint left) in both, resting
+    /// within [`RANDOM_FALL_APART`] units.
+    fn late_random(&mut self, step: &'static str, opts: &Options) -> Result<String, Failure> {
+        let world = self.players[0].app.world().clone();
+        let board = |g: &str| {
+            let name = format!("{g}_wooden_board");
+            world
+                .list()
+                .iter()
+                .find(|l| l.name == name)
+                .map(|l| l.id)
+                .ok_or_else(|| fail(step, format!("the host's list has no {name}")))
+        };
+        let (g_client, g_host, g_shot) = LATE_RANDOM;
+        let ids = [board(g_client)?, board(g_host)?, board(g_shot)?];
+        // The client's game has no random picker; the host's has.
+        let picker = format!("{g_client}_relay_break_or_fall");
+        let h = self.named(0, &picker, step, opts.reply)?;
+        let c = self.named(1, &picker, step, opts.reply)?;
+        if h.get("valid") != Some("1") || c.get("valid") != Some("0") {
+            return Err(fail(
+                step,
+                format!(
+                    "{picker} should be in the host's game only: host valid {:?}, client valid {:?}",
+                    h.get("valid"),
+                    c.get("valid")
+                ),
+            ));
+        }
+        for (i, cmd) in [
+            (1, format!("hlamp_whurt {} 5", ids[0])),
+            (0, format!("hlamp_whurt {} 5", ids[1])),
+            (1, format!("hlamp_whurt {} 5 player", ids[2])),
+        ] {
+            let t = self.ask(i, &cmd, "WHURT", None, step, opts.reply)?;
+            if t.get("ok") != Some("1") {
+                return Err(fail(step, format!("`{cmd}` did nothing: {t:?}")));
+            }
+        }
+        self.run(step, Duration::from_secs(8))?;
+        let both = self.winfo_in(&[0, 1], &ids, step, opts.reply)?;
+        let (h, c) = (&both[0], &both[1]);
+        let state = |t: &protocol::Tagged| {
+            if t.get("valid") != Some("1") {
+                "gone"
+            } else if t.get("tied") == Some("1") {
+                "hanging"
+            } else {
+                "fallen"
+            }
+        };
+        let mut said = Vec::new();
+        let mut bad = Vec::new();
+        for (what, g, id) in [
+            ("hurt in the client's game by the world", g_client, ids[0]),
+            ("hurt in the host's game", g_host, ids[1]),
+            ("shot by the client's player", g_shot, ids[2]),
+        ] {
+            let (hs, cs) = (state(&h[&id]), state(&c[&id]));
+            let at = |t: &protocol::Tagged| {
+                protocol::parse_transform(t.get("at").unwrap_or("none")).ok().flatten()
+            };
+            let apart = match (at(&h[&id]), at(&c[&id])) {
+                (Some(a), Some(b)) => Some(
+                    (0..3).map(|k| (a.pos[k] - b.pos[k]).powi(2)).sum::<f32>().sqrt(),
+                ),
+                _ => None,
+            };
+            // Hurt in the client's game by the world: nobody picks. Asked
+            // for by the host or the client's player: the host's game picks
+            // (break or fall, never hang).
+            let want_hang = g == g_client;
+            if hs != cs
+                || (hs == "hanging") != want_hang
+                || (hs == "fallen" && apart.map_or(true, |d| d > RANDOM_FALL_APART))
+            {
+                bad.push(format!(
+                    "board {g} ({id}), {what}: host {hs}, client {cs}, apart {apart:?}"
+                ));
+            }
+            said.push(format!("{g} {what}: {hs} in both"));
+        }
+        if !bad.is_empty() {
+            return Err(fail(
+                step,
+                format!(
+                    "a nailed board's random break-or-fall wasn't the host's alone: {}",
+                    bad.join("; ")
+                ),
+            ));
+        }
+        Ok(format!(
+            "the nailed boards' random pick is the host's alone ({picker} only in the host's game): {}",
+            said.join(", ")
         ))
     }
 

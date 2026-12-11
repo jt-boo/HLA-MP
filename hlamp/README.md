@@ -899,7 +899,15 @@ given places 0.2 units off (`hlamp_wown` with a host's rest for its nail,
 `hlamp_wpark` for the board, as a snapshot or the desync repair would):
 board, nails and `5822_relay_removed_board` must still be there 3 s later,
 none of them frozen, since a frozen nail let go can break the board's
-constraints.
+constraints. Then (HM-63) the random break-or-fall pick: the client's game
+must have no `5823_relay_break_or_fall` (the host's has), and three board
+groups are hurt with `hlamp_whurt`: `5823` in the client's game by the
+world (as a puppet's shove: nothing may pick, it hangs in both), `5824` in
+the host's game, and `5825` by the client's player (a shot: the client asks,
+the host's game picks). 8 s later each must be the same in both games:
+hanging, gone, or fallen (no constraint left) and resting within 16 units.
+Random pickers a client's addon removed at load (`stripped=1` in `WINFO`)
+are not compared, like the classes above.
 
 **`--desync`** (HM-40; with `--world`, on a map with doors and props such
 as `a2_quarantine_entrance`) checks the desync repair. A prop is knocked to

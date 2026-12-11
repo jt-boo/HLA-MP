@@ -734,6 +734,345 @@ local CLIENT_REMOVE = {
     point_template = true, env_entity_maker = true,
 }
 
+-- HM-63: map logic that picks at random gives a different answer in each
+-- game, so only the host's picks (rule 4). By map: `choose`, the random
+-- choosers (a logic_case sent PickRandom or PickRandomShuffle, a
+-- logic_timer with a random interval, any logic_random_outputs), which a
+-- client's game removes at map load; `feed`, `name:Output` of the props a
+-- player hits that make one pick (a2_pistol's nailed boards: OnTakeDamage),
+-- which a client reports when its player did it, so the host's game picks.
+-- What the host's pick changes in shared entities arrives as state.
+-- Generated from the maps' entity lumps by
+-- `python tools/randomlogic.py "<game>/game/hlvr/maps" --lua`
+-- (docs/research/chapter.md, "Random map logic").
+local RANDOM_CLASSES = { logic_case = true, logic_timer = true, logic_random_outputs = true }
+local RANDOM_LOGIC = {
+    a1_intro_world = {
+        choose = [[
+            case_pick_walker_courtyard case_walkers_groupA case_walkers_groupB case_window_nags
+            lcs_metrocop_idle_case logic_case_biker_groupA_spawner logic_case_biker_groupB_spawner
+            logic_case_drone_player logic_push_back logic_timer_alley_looker logic_timer_drone_player
+            metrocop_vcd_timer timer_alley_scanners timer_nag timer_spawn_pedestrian_courtyard
+        ]],
+    },
+    a1_intro_world_2 = {
+        choose = [[
+            case_figure_nag russell_gg_sparks_timer russell_out_of_ammo_case timer_get_moving
+            timer_headset_nag timer_headset_nag_end timer_rumblers traincar_move_timer
+        ]],
+    },
+    a2_drainage = {
+        choose = [[
+            2678_5756_relay_break_or_fall 2678_5757_relay_break_or_fall 2678_5758_relay_break_or_fall
+            2678_5759_relay_break_or_fall 3338_case_out_of_ammo_first 3338_case_spawn_outofammo
+            timer_overwatch_vo_1 timer_overwatch_vo_2
+        ]],
+        feed = [[
+            2678_5756_wooden_board:OnTakeDamage 2678_5757_wooden_board:OnTakeDamage
+            2678_5758_wooden_board:OnTakeDamage 2678_5759_wooden_board:OnTakeDamage
+        ]],
+    },
+    a2_headcrabs_tunnel = {
+        choose = [[
+            12712_293_case_zombie_hitting_walls 12712_293_case_zombie_hitting_walls_level_2
+            12712_293_timer_zombie_hitting_wall 12712_293_timer_zombie_hitting_wall_level_2
+            12712_293_timer_zombie_hitting_wall_level_3 12712_301_case_zombie_hitting_walls
+            12712_301_case_zombie_hitting_walls_level_2 12712_301_timer_zombie_hitting_wall
+            12712_301_timer_zombie_hitting_wall_level_2 12712_301_timer_zombie_hitting_wall_level_3
+            12712_330_case_zombie_hitting_walls 12712_330_case_zombie_hitting_walls_level_2
+            12712_330_timer_zombie_hitting_wall 12712_330_timer_zombie_hitting_wall_level_2
+            12712_330_timer_zombie_hitting_wall_level_3 12712_case_foreshadow_sounds
+            12712_timer_east_zomie_smash_wall 12712_timer_foreshadow_sounds
+            12712_timer_west_zomie_smash_wall 13988_relay_break_or_fall 13989_relay_break_or_fall
+            13990_relay_break_or_fall 5665_relay_break_or_fall 5666_relay_break_or_fall
+            5667_relay_break_or_fall 5668_relay_break_or_fall 9658_case_hc_intro_no_ammo
+            case_phys_explosion flashlight_guy_timer relay_darkness_2_wave_1_random_hc timer_outlet
+            timer_outlet_2
+        ]],
+        feed = [[
+            13988_wooden_board:OnTakeDamage 13989_wooden_board:OnTakeDamage
+            13990_wooden_board:OnTakeDamage 5665_wooden_board:OnTakeDamage
+            5666_wooden_board:OnTakeDamage 5667_wooden_board:OnTakeDamage
+            5668_wooden_board:OnTakeDamage
+        ]],
+    },
+    a2_hideout = {
+        choose = [[
+            @case_player_eat_gland case_entrance_nags case_exit_nags case_headcrabs_scream
+            case_phys_reactions case_player_hurt timer_cardboard_explosion timer_entrance_nags
+            timer_exit_nags timer_sound_overwatch
+        ]],
+    },
+    a2_pistol = {
+        choose = [[
+            2691_relay_break_or_fall 2692_relay_break_or_fall 2693_relay_break_or_fall
+            2695_relay_break_or_fall 5822_relay_break_or_fall 5823_relay_break_or_fall
+            5824_relay_break_or_fall 5825_relay_break_or_fall case_out_of_ammo_first
+        ]],
+        feed = [[
+            2691_wooden_board:OnTakeDamage 2692_wooden_board:OnTakeDamage
+            2693_wooden_board:OnTakeDamage 2695_wooden_board:OnTakeDamage
+            5822_wooden_board:OnTakeDamage 5823_wooden_board:OnTakeDamage
+            5824_wooden_board:OnTakeDamage 5825_wooden_board:OnTakeDamage
+        ]],
+    },
+    a2_quarantine_entrance = {
+        choose = [[
+            case_out_of_ammo_barnacle case_out_of_ammo_barnacles case_out_of_ammo_first timer_outlet
+            timer_wire_sparks traincar_move_timer
+        ]],
+    },
+    a2_train_yard = {
+        choose = [[
+            5325_4205_5031_sparks_timer_1 6589_case_combine_static 6589_timer_combine_static
+            6921_case_combine_static 6921_timer_combine_static eli_rescue_nag_case
+            timer_bridge_lower_left_combine_move_to_positions train_switch_control_override_nag_case
+            trainwreck_shake_timer
+        ]],
+    },
+    a3_c17_processing_plant = {
+        choose = [[
+            1517_4537_env_spark_timer_1 1517_7724_relay_break_or_fall 1517_7725_relay_break_or_fall
+            1517_7726_relay_break_or_fall 1517_7727_relay_break_or_fall 1517_7728_relay_break_or_fall
+            1519_12_sgun_zombie_timer_breathing shack_path_8_fx_spark_timer_1
+            shack_path_8_fx_spark_timer_2 shack_path_9_fx_spark_timer_1
+            shack_path_wire_2_fx_spark_1_timer skybox_sub_disconnect_pre_amble
+            skybox_sub_explode_preamble_random supp_snd_hint_far_random supp_snd_hint_far_random_timer
+            supp_snd_hint_near_random supp_snd_hint_near_random_timer
+        ]],
+        feed = [[
+            1517_7724_wooden_board:OnTakeDamage 1517_7725_wooden_board:OnTakeDamage
+            1517_7726_wooden_board:OnTakeDamage 1517_7727_wooden_board:OnTakeDamage
+            1517_7728_wooden_board:OnTakeDamage
+        ]],
+    },
+    a3_distillery = {
+        choose = [[
+            11479_elevator_sparks_timer 11479_logic_case_elevator_push_triggers
+            11479_timer_elevator_phys_props_bounce 11950_elevator_sparks_timer
+            11950_logic_case_elevator_push_triggers 11950_timer_elevator_phys_props_bounce
+            @flicker_timer_a @lc_hatresponse_helmet @lc_hatresponse_mask @lc_larry_hatresponse_hat
+            @logic_case_elevator_physexplosion @timer_bz_hc_prefight_sounds
+            @timer_elevator_malfunction_light_spark @timer_elevator_phys_props_physexplosions
+            logic_case_elevator_pre_ride_bashing logic_case_flicker out_of_ammo_case_cellar_padlock
+            timer_gun_equipped
+        ]],
+    },
+    a3_hotel_interior_rooftop = {
+        choose = [[
+            1308_3090_relay_break_or_fall 1308_3091_relay_break_or_fall
+            2_590_rev_arena_reviver_searching_timer hcr_noammo_pick_random_1 hcr_noammo_pick_random_2
+        ]],
+        feed = [[
+            1308_3090_wooden_board:OnTakeDamage 1308_3091_wooden_board:OnTakeDamage
+        ]],
+    },
+    a3_hotel_lobby_basement = {
+        choose = [[
+            hint_reviver_1_refire_timer lift_power_hint_timer_1 lift_power_hint_timer_2
+            lift_powerdown_reviver_searching_timer power_stake_wire_path_hint_timer timer_outlet
+        ]],
+    },
+    a3_hotel_street = {
+        choose = [[
+            167_18969_env_spark_timer_1 case_catwalk_nags hose_a_release hose_b_release hose_c_release
+            hose_d_release hose_e_release timer_catwalk_nags trap_spark_timer_1_1 trap_spark_timer_1_2
+            trap_spark_timer_2_1 trap_spark_timer_2_2
+        ]],
+    },
+    a3_hotel_underground_pit = {
+        choose = [[
+            2_203_elev_fx_case 2_203_elev_fx_timer_random hose_a_release hose_b_release hose_c_release
+            hose_d_release hose_e_release snd_hcr_idle_timer snd_hcr_idle_timer_nearby
+        ]],
+    },
+    a3_station_street = {
+        choose = [[
+            2_7532_relay_break_or_fall 2_7533_relay_break_or_fall 2_7534_relay_break_or_fall
+            2_7535_relay_break_or_fall 2_7536_relay_break_or_fall 2_7784_sparks_timer_1 hose_a_release
+            hose_b_release hose_c_release hose_d_release hose_e_release timer_wire_sparks_hallway
+        ]],
+        feed = [[
+            2_7532_wooden_board:OnTakeDamage 2_7533_wooden_board:OnTakeDamage
+            2_7534_wooden_board:OnTakeDamage 2_7535_wooden_board:OnTakeDamage
+            2_7536_wooden_board:OnTakeDamage
+        ]],
+    },
+    a4_c17_parking_garage = {
+        choose = [[
+            14675_1406_timer_electrical_sparks 18918_3178_10_relay_break_or_fall
+            18918_3178_11_relay_break_or_fall 18918_3178_5_relay_break_or_fall
+            18918_3178_6_relay_break_or_fall 18918_3178_8_relay_break_or_fall
+            18918_3178_9_relay_break_or_fall 19130_10_case_dust 19130_10_timer_dust 19130_11_case_dust
+            19130_11_timer_dust 19130_12_case_dust 19130_12_timer_dust 19130_13_case_dust
+            19130_13_timer_dust 19130_14_case_dust 19130_14_timer_dust 19130_15_case_dust
+            19130_15_timer_dust 19130_16_case_dust 19130_16_timer_dust 19130_17_case_dust
+            19130_17_timer_dust 19130_18_case_dust 19130_18_timer_dust 19130_19_case_dust
+            19130_19_timer_dust 19130_20_case_dust 19130_20_timer_dust 19130_21_case_dust
+            19130_21_timer_dust 19130_22_case_dust 19130_22_timer_dust 19130_30_case_dust
+            19130_30_timer_dust 19130_31_case_dust 19130_31_timer_dust 19130_32_case_dust
+            19130_32_timer_dust 19130_33_case_dust 19130_33_timer_dust 19130_34_case_dust
+            19130_34_timer_dust 19130_35_case_dust 19130_35_timer_dust 19130_36_case_dust
+            19130_36_timer_dust 19130_37_case_dust 19130_37_timer_dust 19130_38_case_dust
+            19130_38_timer_dust 19130_39_case_dust 19130_39_timer_dust 19130_40_case_dust
+            19130_40_timer_dust 19130_41_case_dust 19130_41_timer_dust 19130_42_case_dust
+            19130_42_timer_dust 19130_44_case_dust 19130_44_timer_dust 19130_45_case_dust
+            19130_45_timer_dust 19130_46_case_dust 19130_46_timer_dust 19130_48_case_dust
+            19130_48_timer_dust 19130_49_case_dust 19130_49_timer_dust 19130_50_case_dust
+            19130_50_timer_dust 19130_51_case_dust 19130_51_timer_dust 19130_54_case_dust
+            19130_54_timer_dust 19130_55_case_dust 19130_55_timer_dust 19130_56_case_dust
+            19130_56_timer_dust 19130_57_case_dust 19130_57_timer_dust 19130_58_case_dust
+            19130_58_timer_dust 19130_59_case_dust 19130_59_timer_dust 19130_5_case_dust
+            19130_5_timer_dust 19130_60_case_dust 19130_60_timer_dust 19130_61_case_dust
+            19130_61_timer_dust 19130_62_case_dust 19130_62_timer_dust 19130_63_case_dust
+            19130_63_timer_dust 19130_64_case_dust 19130_64_timer_dust 19130_65_case_dust
+            19130_65_timer_dust 19130_66_case_dust 19130_66_timer_dust 19130_67_case_dust
+            19130_67_timer_dust 19130_68_case_dust 19130_68_timer_dust 19130_69_case_dust
+            19130_69_timer_dust 19130_6_case_dust 19130_6_timer_dust 19130_70_case_dust
+            19130_70_timer_dust 19130_71_case_dust 19130_71_timer_dust 19130_72_case_dust
+            19130_72_timer_dust 19130_73_case_dust 19130_73_timer_dust 19130_74_case_dust
+            19130_74_timer_dust 19130_75_case_dust 19130_75_timer_dust 19130_76_case_dust
+            19130_76_timer_dust 19130_7_case_dust 19130_7_timer_dust 19130_82_case_dust
+            19130_82_timer_dust 19130_83_case_dust 19130_83_timer_dust 19130_84_case_dust
+            19130_84_timer_dust 19130_85_case_dust 19130_85_timer_dust 19130_86_case_dust
+            19130_86_timer_dust 19130_87_case_dust 19130_87_timer_dust 19130_88_case_dust
+            19130_88_timer_dust 19130_8_case_dust 19130_8_timer_dust 19130_90_case_dust
+            19130_90_timer_dust 19130_91_case_dust 19130_91_timer_dust 19130_92_case_dust
+            19130_92_timer_dust 19130_93_case_dust 19130_93_timer_dust 19130_94_case_dust
+            19130_94_timer_dust 19130_95_case_dust 19130_95_timer_dust 19130_96_case_dust
+            19130_96_timer_dust 19130_9_case_dust 19130_9_timer_dust debris_ufo_beam_case
+            debris_ufo_beam_timer snd_music_vault_warp_timer timer_electrical_sparks
+            timer_sparks_call_button
+        ]],
+        feed = [[
+            18918_3178_10_wooden_board:OnTakeDamage 18918_3178_11_wooden_board:OnTakeDamage
+            18918_3178_5_wooden_board:OnTakeDamage 18918_3178_6_wooden_board:OnTakeDamage
+            18918_3178_8_wooden_board:OnTakeDamage 18918_3178_9_wooden_board:OnTakeDamage
+        ]],
+    },
+    a4_c17_tanker_yard = {
+        choose = [[
+            19_7533_relay_break_or_fall 19_7534_relay_break_or_fall 19_7535_relay_break_or_fall
+            19_7536_relay_break_or_fall 19_7557_relay_break_or_fall 3_8731_514_relay_break_or_fall
+            3_8731_515_relay_break_or_fall 3_8731_516_relay_break_or_fall
+            3_8731_517_relay_break_or_fall 3_8731_616_relay_break_or_fall
+            3_8731_617_relay_break_or_fall 3_8731_6192_relay_break_or_fall
+            3_8731_6193_relay_break_or_fall 3_8731_6194_relay_break_or_fall
+            3_8731_6195_relay_break_or_fall 3_8731_6196_relay_break_or_fall
+            3_8731_6197_relay_break_or_fall 3_8731_6198_relay_break_or_fall
+            3_8731_6199_relay_break_or_fall logic_case_new_bullseye out_of_ammo_case_spitter_building
+            timer_news_bullseye
+        ]],
+        feed = [[
+            19_7533_wooden_board:OnTakeDamage 19_7534_wooden_board:OnTakeDamage
+            19_7535_wooden_board:OnTakeDamage 19_7536_wooden_board:OnTakeDamage
+            19_7557_wooden_board:OnTakeDamage 3_8731_514_wooden_board:OnTakeDamage
+            3_8731_515_wooden_board:OnTakeDamage 3_8731_516_wooden_board:OnTakeDamage
+            3_8731_517_wooden_board:OnTakeDamage 3_8731_616_wooden_board:OnTakeDamage
+            3_8731_617_wooden_board:OnTakeDamage 3_8731_6192_wooden_board:OnTakeDamage
+            3_8731_6193_wooden_board:OnTakeDamage 3_8731_6194_wooden_board:OnTakeDamage
+            3_8731_6195_wooden_board:OnTakeDamage 3_8731_6196_wooden_board:OnTakeDamage
+            3_8731_6197_wooden_board:OnTakeDamage 3_8731_6198_wooden_board:OnTakeDamage
+            3_8731_6199_wooden_board:OnTakeDamage
+        ]],
+    },
+    a4_c17_water_tower = {
+        choose = [[
+            11570_1361_10_relay_break_or_fall 11570_1361_11_relay_break_or_fall
+            11570_1361_5_relay_break_or_fall 11570_1361_6_relay_break_or_fall
+            11570_1361_8_relay_break_or_fall 11570_1361_9_relay_break_or_fall
+            11570_1570_10_relay_break_or_fall 11570_1570_11_relay_break_or_fall
+            11570_1570_5_relay_break_or_fall 11570_1570_6_relay_break_or_fall
+            11570_1570_8_relay_break_or_fall 11570_1570_9_relay_break_or_fall
+            11571_2190_10_relay_break_or_fall 11571_2190_11_relay_break_or_fall
+            11571_2190_5_relay_break_or_fall 11571_2190_6_relay_break_or_fall
+            11571_2190_8_relay_break_or_fall 11571_2190_9_relay_break_or_fall
+            11571_2294_10_relay_break_or_fall 11571_2294_11_relay_break_or_fall
+            11571_2294_5_relay_break_or_fall 11571_2294_6_relay_break_or_fall
+            11571_2294_8_relay_break_or_fall 11571_2294_9_relay_break_or_fall
+            2679_3129_10_relay_break_or_fall 2679_3129_11_relay_break_or_fall
+            2679_3129_5_relay_break_or_fall 2679_3129_6_relay_break_or_fall
+            2679_3129_8_relay_break_or_fall 2679_3129_9_relay_break_or_fall
+            2679_3280_10_relay_break_or_fall 2679_3280_11_relay_break_or_fall
+            2679_3280_5_relay_break_or_fall 2679_3280_6_relay_break_or_fall
+            2679_3280_8_relay_break_or_fall 2679_3280_9_relay_break_or_fall
+            2679_3283_10_relay_break_or_fall 2679_3283_11_relay_break_or_fall
+            2679_3283_5_relay_break_or_fall 2679_3283_6_relay_break_or_fall
+            2679_3283_8_relay_break_or_fall 2679_3283_9_relay_break_or_fall
+            2679_3690_10_relay_break_or_fall 2679_3690_11_relay_break_or_fall
+            2679_3690_5_relay_break_or_fall 2679_3690_6_relay_break_or_fall
+            2679_3690_8_relay_break_or_fall 2679_3690_9_relay_break_or_fall
+            2679_6516_10_relay_break_or_fall 2679_6516_11_relay_break_or_fall
+            2679_6516_5_relay_break_or_fall 2679_6516_6_relay_break_or_fall
+            2679_6516_8_relay_break_or_fall 2679_6516_9_relay_break_or_fall
+            2679_6790_relay_break_or_fall 2679_6791_relay_break_or_fall 2679_6792_relay_break_or_fall
+            2679_6793_relay_break_or_fall 2679_6794_relay_break_or_fall 2679_6795_relay_break_or_fall
+            out_of_ammo_case out_of_ammo_spitter_chasm_case out_of_ammo_substation_case
+        ]],
+        feed = [[
+            11570_1361_10_wooden_board:OnTakeDamage 11570_1361_11_wooden_board:OnTakeDamage
+            11570_1361_5_wooden_board:OnTakeDamage 11570_1361_6_wooden_board:OnTakeDamage
+            11570_1361_8_wooden_board:OnTakeDamage 11570_1361_9_wooden_board:OnTakeDamage
+            11570_1570_10_wooden_board:OnTakeDamage 11570_1570_11_wooden_board:OnTakeDamage
+            11570_1570_5_wooden_board:OnTakeDamage 11570_1570_6_wooden_board:OnTakeDamage
+            11570_1570_8_wooden_board:OnTakeDamage 11570_1570_9_wooden_board:OnTakeDamage
+            11571_2190_10_wooden_board:OnTakeDamage 11571_2190_11_wooden_board:OnTakeDamage
+            11571_2190_5_wooden_board:OnTakeDamage 11571_2190_6_wooden_board:OnTakeDamage
+            11571_2190_8_wooden_board:OnTakeDamage 11571_2190_9_wooden_board:OnTakeDamage
+            11571_2294_10_wooden_board:OnTakeDamage 11571_2294_11_wooden_board:OnTakeDamage
+            11571_2294_5_wooden_board:OnTakeDamage 11571_2294_6_wooden_board:OnTakeDamage
+            11571_2294_8_wooden_board:OnTakeDamage 11571_2294_9_wooden_board:OnTakeDamage
+            2679_3129_10_wooden_board:OnTakeDamage 2679_3129_11_wooden_board:OnTakeDamage
+            2679_3129_5_wooden_board:OnTakeDamage 2679_3129_6_wooden_board:OnTakeDamage
+            2679_3129_8_wooden_board:OnTakeDamage 2679_3129_9_wooden_board:OnTakeDamage
+            2679_3280_10_wooden_board:OnTakeDamage 2679_3280_11_wooden_board:OnTakeDamage
+            2679_3280_5_wooden_board:OnTakeDamage 2679_3280_6_wooden_board:OnTakeDamage
+            2679_3280_8_wooden_board:OnTakeDamage 2679_3280_9_wooden_board:OnTakeDamage
+            2679_3283_10_wooden_board:OnTakeDamage 2679_3283_11_wooden_board:OnTakeDamage
+            2679_3283_5_wooden_board:OnTakeDamage 2679_3283_6_wooden_board:OnTakeDamage
+            2679_3283_8_wooden_board:OnTakeDamage 2679_3283_9_wooden_board:OnTakeDamage
+            2679_3690_10_wooden_board:OnTakeDamage 2679_3690_11_wooden_board:OnTakeDamage
+            2679_3690_5_wooden_board:OnTakeDamage 2679_3690_6_wooden_board:OnTakeDamage
+            2679_3690_8_wooden_board:OnTakeDamage 2679_3690_9_wooden_board:OnTakeDamage
+            2679_6516_10_wooden_board:OnTakeDamage 2679_6516_11_wooden_board:OnTakeDamage
+            2679_6516_5_wooden_board:OnTakeDamage 2679_6516_6_wooden_board:OnTakeDamage
+            2679_6516_8_wooden_board:OnTakeDamage 2679_6516_9_wooden_board:OnTakeDamage
+            2679_6790_wooden_board:OnTakeDamage 2679_6791_wooden_board:OnTakeDamage
+            2679_6792_wooden_board:OnTakeDamage 2679_6793_wooden_board:OnTakeDamage
+            2679_6794_wooden_board:OnTakeDamage 2679_6795_wooden_board:OnTakeDamage
+        ]],
+    },
+    a4_c17_zoo = {
+        choose = [[
+            567_5529_case_combine_static 567_5529_timer_combine_static 589_electrical_box_1_spark_timer
+            589_timer_looping_toner_sparks 589_toner_looping_spark_random_pick
+            589_vertical_door_flicker_light_off_timer 589_vertical_door_flicker_light_on_timer
+            timer_wire_sparks_health_trap
+        ]],
+    },
+    a5_ending = {
+        choose = [[
+            case_mask_prompt gmancage_energy_case
+        ]],
+    },
+    a5_vault = {
+        choose = [[
+            firstroom_dust_particle_case firstroom_dust_particle_timer lock1_energysource_case
+            lock2_energysource_case stairwell_object_case stairwell_object_timer
+            updownapt_evac_exitdoor_creak_timer
+        ]],
+    },
+}
+
+-- The names in a RANDOM_LOGIC list, as a set.
+local function wordSet(text)
+    local set = {}
+    for word in string.gmatch(text or "", "%S+") do
+        set[word] = true
+    end
+    return set
+end
+
 -- Moving props the host reports with WMOVE, and how far one must move
 -- (units, degrees) to be reported again.
 local MOVING = { "prop_physics", "func_physbox", "item_" }
@@ -1018,10 +1357,17 @@ function S.listWorld(role)
         return
     end
     -- Rule 4: this game doesn't run shared logic by itself.
-    local stripped = 0
+    local stripped, randoms = 0, 0
+    local choose = wordSet((RANDOM_LOGIC[mapName()] or {}).choose)
     for n, ent in pairs(w.byN) do
         local class = ent:GetClassname()
-        if S.kindOf ~= nil and S.kindOf(class) ~= nil then
+        if RANDOM_CLASSES[class] and choose[ent:GetName()] then
+            -- HM-63: only the host's game picks at random.
+            w.stripped[ent] = true
+            UTIL_Remove(ent)
+            stripped = stripped + 1
+            randoms = randoms + 1
+        elseif S.kindOf ~= nil and S.kindOf(class) ~= nil then
             -- HM-32: enemies think only in the host's game.
             local copy = S.sleepCopy(ent)
             if copy ~= ent then
@@ -1038,7 +1384,7 @@ function S.listWorld(role)
             stripped = stripped + 1
         end
     end
-    emit("WSTRIP", { { "count", stripped }, { "slept", w.slept } })
+    emit("WSTRIP", { { "count", stripped }, { "slept", w.slept }, { "random", randoms } })
 end
 
 -- hlamp_wlist host|client: lists the shared entities (listWorld). HM-57: a
@@ -1250,9 +1596,30 @@ end
 
 -- Sets up doors, buttons and triggers once the ids are known (both roles).
 local function setupKinds(w)
-    local doors, buttons, triggers = 0, 0, 0
+    local doors, buttons, triggers, feeds = 0, 0, 0, 0
+    -- HM-63: name -> outputs of the props whose output makes a random
+    -- chooser pick (removed here on a client): a client reports its
+    -- player's doing, and the host fires that output in its own game.
+    local feed = {}
+    if w.role == "client" then
+        for word in pairs(wordSet((RANDOM_LOGIC[mapName()] or {}).feed)) do
+            local name, o = string.match(word, "^(.+):(%a+)$")
+            if name ~= nil then
+                feed[name] = feed[name] or {}
+                table.insert(feed[name], o)
+            end
+        end
+    end
     for id, e in pairs(w.byId) do
         local class = w.classOf[id] or ""
+        for _, o in ipairs(feed[e:GetName()] or {}) do
+            hookOut(w, e, o, function(params)
+                if not S.world.replaying and by(params, id) == "player" then
+                    emit("WEVENT", { { "id", id }, { "out", o }, { "by", "player" } })
+                end
+            end)
+            feeds = feeds + 1
+        end
         if prefixed(class, DOORS) then
             local t = transformOf(e)
             w.door[id] = { base = t, last = t, away = 0, still = DOOR_STILL,
@@ -1285,7 +1652,8 @@ local function setupKinds(w)
             triggers = triggers + 1
         end
     end
-    emit("WKINDS", { { "doors", doors }, { "buttons", buttons }, { "triggers", triggers } })
+    emit("WKINDS", { { "doors", doors }, { "buttons", buttons }, { "triggers", triggers },
+        { "feeds", feeds } })
 end
 S.setupKinds = setupKinds
 
@@ -1995,6 +2363,9 @@ Convars:RegisterCommand("hlamp_winfo", function(_, idText)
         { "known", k.flags },
         { "hp", valid(e) and (health(e) or "-") or "-" },
         { "class", w.classOf[id] or "-" },
+        -- HM-63: removed at map load by rule 4 (a client's makers,
+        -- templates, autosaves and random pickers).
+        { "stripped", w.stripped[id] and 1 or 0 },
         { "door", d and (d.inner .. (d.locked and "+locked" or "")) or "-" },
         { "at", valid(e) and fmt(transformOf(e)) or "none" },
         { "count", w.count[id] or "-" },
@@ -2917,6 +3288,21 @@ S.stillTied = function(p)
     return false
 end
 
+-- HM-63: a client's tied copy whose host's prop came loose (the host's
+-- break-or-fall pick dropped it, or the host's board was pulled off): its
+-- constraints are broken here too, before it is set where the host's is,
+-- so it doesn't hang on (or get torn apart by) constraints the host's game
+-- no longer has. Break fires their OnBreak wiring here as in the host's
+-- game (the nail pops, relay_removed_board).
+S.untie = function(p)
+    for _, c in ipairs(p.ties or {}) do
+        if valid(c) then
+            fire(c, "Break")
+        end
+    end
+    p.ties = nil
+end
+
 -- Whether a host's rest t is where tied copy e already hangs (so it isn't set).
 S.tiedNear = function(e, t)
     local here = transformOf(e)
@@ -3118,6 +3504,10 @@ Convars:RegisterCommand("hlamp_wown", function(_, idText, mode, ...)
             p.backs = 0
             p.parked = false
             local here = transformOf(e)
+            if w.role == "client" and mode ~= "mine" and not p.frozen and S.stillTied(p)
+                and not S.tiedNear(e, rest) then
+                S.untie(p) -- HM-63: the host's came loose
+            end
             if not p.frozen and S.stillTied(p) and S.tiedNear(e, rest) then
                 -- HM-44: hanging on its constraints where the host's does:
                 -- setting it even 0.2 units off breaks them. Left as it is.
@@ -3192,6 +3582,9 @@ Convars:RegisterCommand("hlamp_wpark", function(_, idText, ...)
         -- freezing and setting it would break them. Left as it is.
         p.rest = rest
         return
+    end
+    if w.role == "client" and S.stillTied(p) then
+        S.untie(p) -- HM-63: the host's came loose
     end
     w.replaying = true
     pcall(function()
@@ -5283,6 +5676,33 @@ Convars:RegisterCommand("hlamp_whit", function(_, idText, amountText, who)
         emit("ERROR", { { "where", "whit" }, { "what", err } })
     end
 end, "HLA-MP: hurt our copy of an enemy (checks)", 0)
+
+-- hlamp_whurt <id> <amount> [player]: hurts a shared entity in this game
+-- only, as a shot by our player (or the world: a puppet's shove, a zombie)
+-- would, so its OnTakeDamage wiring runs here (HM-63: a nailed board's
+-- break-or-fall pick). For checks (hlamp-bot pair --late). Prints WHURT.
+Convars:RegisterCommand("hlamp_whurt", function(_, idText, amountText, who)
+    local w = W()
+    local id = tonumber(idText)
+    local e = w.byId[id]
+    if not valid(e) then
+        emit("WHURT", { { "id", idText or "-" }, { "ok", 0 } })
+        return
+    end
+    local by = nil
+    if who == "player" then
+        by = localPlayer()
+        w.cause[id] = Time()
+    end
+    by = by or Entities:FindByClassname(nil, "worldent") or e
+    local info = CreateDamageInfo(by, by, Vector(0, 0, 0), e:GetCenter(), tonumber(amountText) or 1, 2)
+    local ok, err = pcall(function() e:TakeDamage(info) end)
+    DestroyDamageInfo(info)
+    if not ok then
+        emit("ERROR", { { "where", "whurt" }, { "what", err } })
+    end
+    emit("WHURT", { { "id", id }, { "ok", ok and 1 or 0 } })
+end, "HLA-MP: hurt a shared entity in this game only (checks)", 0)
 
 -- hlamp_wnpcinfo <id>: answers WNPCINFO with what this game has for an
 -- enemy, for checks.

@@ -380,6 +380,7 @@ fire hardly any wired outputs (`coup_gate`'s `_OnOpen`, once).
 | What triggers and buttons drive | relays, counters, `logic_*`, `math_*` | **Host-only logic**, except the outputs a client's replayed press or door input runs in its own game; their effects on shared entities come as state |
 | Cosmetic effects | sounds (`snd_event_point`, `StartSound`), particles, hints, speech, vis boxes | **Left local**: each game plays what its own inputs and outputs run. A sound or hint that only a trigger starts plays only in the host's game (see below) |
 | Changelevel and autosave triggers | `trigger_changelevel`, `trigger_autosave` | **Skipped here**: disabled on clients (rule 4); level changes and checkpoints are HM-34 |
+| Random picks | `logic_case` sent `PickRandom` or `PickRandomShuffle`, `logic_timer` with a random interval, `logic_random_outputs` | **Host-only logic** since HM-63: a client's game removes them at map load, the host's pick changes shared entities as state, and a client's player's hit that makes one pick (a nailed board's `OnTakeDamage`) is a request. See "Random map logic" below |
 | Other triggers | `trigger_look` (14 to 23 a map), `trigger_detect_bullet_fire`, `trigger_player_out_of_ammo`, `trigger_xen_flora_intercept`, `trigger_resource_analyzer`, `trigger_traversal_tp_interrupt` | **Left local for now**: still running in every game (a look or a shot is per player). Their outputs that change shared entities become local drift and are put back; whether some (`trigger_look` scenes) should be host-only is left for the chapter run (HM-36) |
 | Wheels, handles, `func_movelinear` | `OnCompletionA`, `Position` | **State** since HM-33: a `prop_animinteractable`'s turn (thousandths) and done (solved), replayed with `SetCompletionValue` and its `Position` output, which moves what it drives in each game (`docs/research/puzzles-and-physics.md`, "As built (HM-33)"); `func_movelinear` itself is not shared (it also moves the train, `@traincar_movelinear`) |
 
@@ -397,6 +398,65 @@ fire hardly any wired outputs (`coup_gate`'s `_OnOpen`, once).
 - Physics doors pushed by hand in VR, and whether their outputs fire then,
   can't be tried without a headset: the door is read from its angle either
   way, but this is a gate check.
+
+## Random map logic (HM-63)
+
+Map logic that picks at random gives a different answer in each game: in
+`a2_pistol` a nailed board's `OnTakeDamage` sends its
+`<group>_relay_break_or_fall` (a `logic_case`) `PickRandom`, and the case
+breaks the board or drops it. Hurt in one game only (a client's puppet
+shoving it, the host's zombie hitting `bullseye_boards`), the board broke in
+one game and fell, or hung on, in the other.
+
+**The rule.** Only the host's game picks. A client's game removes its
+random pickers at map load (rule 4, like its makers and templates; `WSTRIP
+random=<n>`, `stripped=1` in `WINFO`), so a hit there makes nothing pick.
+What the host's pick changes in shared entities reaches the clients as
+state: a broken board is gone, a dropped one moves and rests where the
+host's does. A client's copy still held by its constraints when the host's
+rests elsewhere has them broken first (`Break`, which also runs their own
+wiring), so it doesn't hang on in that game. When a client's player hits
+something whose output makes a picker pick (`feed` below: the boards'
+`OnTakeDamage`), the client reports it (`WEVENT by=player`) and the host's
+game fires that output itself, so its picker picks for everyone (reach as
+for a shot, 4,096 units).
+
+**How they are found.** `python tools/randomlogic.py
+"<game>/game/hlvr/maps" [map ...]` reads the maps' entity lumps and lists
+the choosers (a `logic_case` sent `PickRandom` or `PickRandomShuffle`, any
+`logic_random_outputs`), what makes each pick, the `logic_timer`s with a
+random interval, and the map scripts (`vscripts` keys; random when the
+map's `.vpk` holds the script and it calls `RandomInt` or `RandomFloat`).
+`--lua` prints the addon's `RANDOM_LOGIC` table (the choosers and timers a
+client removes, and the props it reports hits on), which covers the whole
+campaign: 272 `logic_case`s and 170 random timers in its maps (the
+commentary copies are left out). Only chapter 2's were checked in a game.
+
+**Chapter 2.**
+
+| Map | Random pickers | What makes them pick | What they do |
+| --- | --- | --- | --- |
+| `a2_quarantine_entrance` | `case_out_of_ammo_first`, `case_out_of_ammo_barnacles`, `case_out_of_ammo_barnacle` (`PickRandomShuffle`) | `trigger_player_out_of_ammo` (per player) | `ForceSpawn` a template of ammo near the player: a client's templates are removed anyway |
+| | timers `timer_wire_sparks`, `timer_outlet`, `traincar_move_timer` (random intervals) | start disabled; enabled by host-only logic | sparks, the outlet, the train car's shake |
+| `a2_pistol` | `2691`, `2692`, `2693`, `2695`, `5822` to `5825` `_relay_break_or_fall` (`PickRandom`) | the board's `OnTakeDamage` | break the board, or trigger `relay_removed_board` (its constraints break and it drops) |
+| | `case_out_of_ammo_first` | `trigger_player_out_of_ammo` | ammo template, as above |
+| `a2_hideout` | `case_entrance_nags`, `case_exit_nags`, `case_player_hurt`, `case_phys_reactions`, `case_headcrabs_scream`, `@case_player_eat_gland` (`PickRandomShuffle`) | timers, `trigger_multiple`s, the cage crabs' `OnDeath`, scripted sequences' script events | start one of a few lines (`logic_choreographed_scene`) |
+| | timers `timer_cardboard_explosion`, `timer_sound_overwatch`, `timer_entrance_nags`, `timer_exit_nags` (random intervals) | start disabled; enabled by host-only logic | sounds, the nags above |
+
+No `logic_random_outputs` in chapter 2. The only map script is
+`rotator_door`'s `rotate_arbitrary.lua` in `a2_hideout`, which isn't in the
+map's `.vpk` (it comes from the game's own files) and turns the door; the
+door is shared as state (HM-30).
+
+**What a player notices.** A line a random case starts (the vortigaunt's
+nags and reactions in `a2_hideout`) plays only in the host's game, as for
+any sound a trigger starts. A client's out-of-ammo hint spawns nothing, as
+before (its templates were already removed).
+
+**Checked** with `pair --late --map a2_pistol` (`hlamp-bot`; see
+`hlamp/README.md`): board `5823` hurt in the client's game by the world
+stays hanging in both, `5824` hurt in the host's game and `5825` shot by
+the client's player end the same in both (fallen, or gone).
 
 ## Not measured here
 

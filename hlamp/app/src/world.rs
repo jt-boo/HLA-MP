@@ -254,6 +254,9 @@ pub fn reach(action: &Action) -> f32 {
         // A wire puzzle's path can run far from the junction the player
         // turned (HM-33).
         Action::Event(out) if out == "OnPowerOn" || out == "OnPowerOff" => REACH_PATH,
+        // A hit that makes the host's map logic pick at random (HM-63: a
+        // nailed board shot from across a room).
+        Action::Event(out) if out == "OnTakeDamage" => REACH_SHOT,
         Action::Event(_) | Action::Progress(_) => REACH_USE,
         // Resin (HM-43): stored from where the player could have caught it.
         Action::Remove | Action::Resin(_) => REACH_THROW,
@@ -2576,6 +2579,9 @@ mod tests {
         assert!(action_fits("func_door", &Action::Progress(500)).is_err());
         assert_eq!(reach(&Action::Event("OnPowerOn".into())), REACH_PATH);
         assert_eq!(reach(&Action::Event("OnHackSuccess".into())), REACH_USE);
+        // HM-63: a nailed board's hit, from a gun across a room.
+        assert!(action_fits("prop_physics", &Action::Event("OnTakeDamage".into())).is_ok());
+        assert_eq!(reach(&Action::Event("OnTakeDamage".into())), REACH_SHOT);
     }
 
     #[test]

@@ -691,8 +691,9 @@ impl<T: Transport> App<T> {
             }
             "WSTRIP" => {
                 let n = t.get("count").unwrap_or("0").to_string();
+                let r = t.get("random").unwrap_or("0").to_string();
                 self.say(&format!(
-                    "this game leaves shared logic to the host ({n} triggers, saves and makers off)"
+                    "this game leaves shared logic to the host ({n} triggers, saves, makers and random pickers off; {r} random pickers)"
                 ));
             }
             "WCAUSE" => {

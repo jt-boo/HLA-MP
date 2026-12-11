@@ -75,7 +75,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 ERROR where=<smooth\|pose\|world\|wset\|wdo\|whook> what=<message>` | A Lua error inside the think or a world command, caught so the script keeps running. |
 | `HLAMP 3 WENT n=<walk> id=<id\|-> i=<index> class=<class> name=<name\|-> pos=<x,y,z>` | One per shared entity from `hlamp_wlist`, in the game's walk order (`n` is the place in it). On the host `id` is the entity's id (its `n`); on a client `-` until the app gives the host's ids. |
 | `HLAMP 3 WLIST count=<n> map=<map> role=<host\|client> time=<seconds>` | Ends `hlamp_wlist`'s answer; `time` is the game time it was made. |
-| `HLAMP 3 WSTRIP count=<n>` | A client's game took away the authority of this many shared logic entities (see "The shared world"). |
+| `HLAMP 3 WSTRIP count=<n> slept=<n> random=<n>` | A client's game took away the authority of this many shared logic entities (see "The shared world"); `random` of them are random pickers it removed (HM-63). |
 | `HLAMP 3 WREADY ids=<n> role=<role>` | The addon has its ids and reports from now on (at once on the host; after `hlamp_wready` on a client). |
 | `HLAMP 3 WGONE id=<id> by=<player\|world>` | A shared entity is gone from this game (killed, broken apart, picked up for good), and the host never said so. `by` says who caused it (see "Who caused it" below). |
 | `HLAMP 3 WHP id=<id> hp=<n> by=<player\|world>` | A shared entity's health changed to something the host never said. |
@@ -107,11 +107,11 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 WOBSEND count=<lines> unknown=<n>` | End of a `hlamp_wobs` pass. |
 | `HLAMP 3 WREVIVED id=<id> ok=<0\|1>` | Answer to `hlamp_wrevive`. |
 | `HLAMP 3 WDESYNC id=<id> what=<what> ok=<0\|1>` | Answer to `hlamp_wdesync` (checks). |
-| `HLAMP 3 WINFO id=<id> valid=<0\|1> known=<flags> hp=<n\|-> class=<class> door=<state\|-> at=<t\|none> count=<n\|-> opens=<n\|-> mode=<m\|-> frozen=<0\|1> rest=<t\|none> fixes=<n\|-> moving=<0\|1> held=<0\|1> tied=<0\|1> puz=<kind\|-> solved=<0\|1> on=<0\|1> prog=<n\|-> stopped=<0\|1> seq=<name\|->` | Answer to `hlamp_winfo`. For checks. `door` is a door's own state as its outputs said (`closed`, `opening`, `open`, `closing`, `+locked` when a player found it locked), `at` where the entity is, `count` the host's presses a button was given (a client) or `0` (the host), `opens` how many times the door started opening; for a prop (HM-31) its `mode` (`mine`, `host`, `player`), whether we froze it, the rest it has, how many times it was put back there, whether this game is sending it as moving, whether our player holds it and whether a constraint still holds it (HM-44); for a puzzle (HM-33) its kind (`hack`, `console`, `path`, `handle`), whether this game's puzzle is solved or powered, a handle's turn in thousandths and whether a hacking plug's trigger was taken away here; `seq` the model's animation. |
+| `HLAMP 3 WINFO id=<id> valid=<0\|1> known=<flags> hp=<n\|-> class=<class> stripped=<0\|1> door=<state\|-> at=<t\|none> count=<n\|-> opens=<n\|-> mode=<m\|-> frozen=<0\|1> rest=<t\|none> fixes=<n\|-> moving=<0\|1> held=<0\|1> tied=<0\|1> puz=<kind\|-> solved=<0\|1> on=<0\|1> prog=<n\|-> stopped=<0\|1> seq=<name\|->` | Answer to `hlamp_winfo`. For checks. `door` is a door's own state as its outputs said (`closed`, `opening`, `open`, `closing`, `+locked` when a player found it locked), `at` where the entity is, `stripped` whether this game removed it at load (rule 4; HM-63), `count` the host's presses a button was given (a client) or `0` (the host), `opens` how many times the door started opening; for a prop (HM-31) its `mode` (`mine`, `host`, `player`), whether we froze it, the rest it has, how many times it was put back there, whether this game is sending it as moving, whether our player holds it and whether a constraint still holds it (HM-44); for a puzzle (HM-33) its kind (`hack`, `console`, `path`, `handle`), whether this game's puzzle is solved or powered, a handle's turn in thousandths and whether a hacking plug's trigger was taken away here; `seq` the model's animation. |
 | `HLAMP 3 WPUZZLES hacks=<n> consoles=<n> paths=<n> handles=<n> per_player=<n>` | HM-33: the puzzles set up when the addon became ready; `per_player` hacking plugs next to a crafting station, left alone. |
 | `HLAMP 3 WPROG id=<id> value=<0-1000> by=<player\|world>` | HM-33: a wheel or handle in this game turned (by at least 10 thousandths), not by a replay. The host: every change. A client: a request when `by=player`. |
 | `HLAMP 3 WNAMED name=<name> valid=<0\|1> at=<t\|none> seq=<name\|->` | Answer to `hlamp_wnamed` (checks, HM-33). |
-| `HLAMP 3 WKINDS doors=<n> buttons=<n> triggers=<n>` | HM-30: the addon set up this many doors, buttons and touch triggers once ready. |
+| `HLAMP 3 WKINDS doors=<n> buttons=<n> triggers=<n> feeds=<n>` | HM-30: the addon set up this many doors, buttons and touch triggers once ready; HM-63: and (a client) this many outputs of props that make a random picker pick, reported when its player did it. |
 | `HLAMP 3 WDOOR id=<id> flags=<f> at=<t\|none> by=<player\|world>` | HM-30: a door's state as this game sees it (flags 2 open, 4 locked, 128 moving; `at` where it stopped, `none` while it moves). The host: every change. A client: only a settled door that is open where the host's is closed or the other way, not while a replayed `Open` or `Close` still moves it; once per host state. |
 | `HLAMP 3 WBACK id=<id> why=no_answer` | HM-30, a client: the host never followed our player's door push (2.5 s), so our door went back to the host's state. |
 | `HLAMP 3 WPRESS id=<id> ok=<0\|1> [why=same_press]` | HM-30, the host: a client's press was done (`ok=1`), or dropped because the host's button was pressed within 0.3 s of it (the same press). |
@@ -160,6 +160,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_wresin <id>` | HM-43, checks without VR (no backpack): stands in for our player storing resin item `id`: our player's count goes up by what it is worth (small 1, large 5 here; in VR, what the game adds), and the item is gone, our player its cause. Prints `WRESINSTORE`; `WRESIN` follows as for a real find. |
 | `hlamp_respawn [<x> <y> <z> <yaw>]` | HM-34: our player was down: full health (its maximum), and moved there when given. Prints `RESPAWN`. |
 | `hlamp_whit <id> <n> player\|world` | For checks without a gun: our copy of an enemy takes `n` damage from our player or the world (reported as plain damage). |
+| `hlamp_whurt <id> <n> [player]` | For checks (HM-63, `pair --late`): a shared entity takes `n` damage in this game only, from our player or the world, so its `OnTakeDamage` wiring runs here (a nailed board's break-or-fall pick). Prints `WHURT id=<id> ok=<0\|1>`. |
 | `hlamp_wshoot <id> <head\|chest\|center> <n>` | For checks without a gun (`hlamp-bot pair --enemies`, HM-53): our player shoots enemy `id`'s puppet as a gun would: a ray from its eyes at that part (`head`: the eyes attachment; `center`: the middle; `chest`: the stomach, shot level from at least 48 units out, since from eye height a close zombie's head is in front of its body), traced as a bullet is (`MASK_SHOT`), and the game's bullet damage `n` on what it meets; the hit is then placed like a VR shot. Answers `WSHOT`. |
 | `hlamp_wthrowat <prop> <id> <speed> <dist>` | For checks without hands (`hlamp-bot pair --thrown`, HM-56): our player throws a prop it holds at enemy `id`'s puppet. The prop is set (frozen) between the puppet's middle and our player, at most `dist` units from the puppet and at least 48 from our player, and a tenth of a second later let go at the puppet's middle at `speed`, a little upward for the drop; it is then followed like any thrown prop. Answers `WTHROWN`. |
 | `hlamp_wplace <prop> <x> <y> <z>` | For checks (`hlamp-bot pair --shove`, HM-62; on the host, whose game owns the props): sets a prop there upright and still, motion back on a tenth of a second later, as nobody; the move is shared like any other. Answers `WPLACED`. |
@@ -218,7 +219,14 @@ addon's part of them.
   `trigger_autosave`, and removes its `logic_autosave`, `npc_maker`,
   `npc_template_maker`, `point_template` and `env_entity_maker` (after they
   are listed, so the ids still match, and never reported as gone). The
-  host's game runs them, and what they do comes as state.
+  host's game runs them, and what they do comes as state. HM-63: it also
+  removes the map's random pickers (`RANDOM_LOGIC` in `hlamp_main.lua`,
+  made by `tools/randomlogic.py --lua`: each `logic_case` sent
+  `PickRandom` or `PickRandomShuffle`, each `logic_timer` with a random
+  interval, any `logic_random_outputs`), so only the host's game picks;
+  a hit by its player on a prop that makes one pick (a nailed board's
+  `OnTakeDamage`) is reported (`WEVENT by=player`) and the host's game fires
+  that output (docs/research/chapter.md, "Random map logic").
 - **Reports only what differs from the host's state** (rule 5). Each listed
   entity has a known state: the last one the host gave (`hlamp_wset`), or
   what the addon last reported. A change is reported only when it differs, so
@@ -321,8 +329,10 @@ addon's part of them.
     takes it), a host's rest or a park within 4 units and 10 degrees of
     where it hangs is only noted, and `hlamp_wobs` leaves its place out, so
     the desync repair doesn't park it. A host's rest further off (the
-    host's board fell) is set as usual, which breaks the copy's
-    constraints too. Once its constraints are gone it is an ordinary prop.
+    host's board fell) is set as usual, and (HM-63) a client breaks the
+    copy's constraints first (`Break`, which runs their own wiring), so it
+    doesn't hang on in that game. Once its constraints are gone it is an
+    ordinary prop.
   - *Taking a prop*: `item_pickup` (the nearest listed entity of that class
     to a hand or the eyes; `WHOLD` names the hand), `physgun_pickup`,
     `grabbity_glove_pull` and `grabbity_glove_catch` make it ours at once:
