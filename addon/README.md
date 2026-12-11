@@ -166,14 +166,14 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_wresin <id>` | HM-43, checks without VR (no backpack): stands in for our player storing resin item `id`: our player's count goes up by what it is worth (small 1, large 5 here; in VR, what the game adds), and the item is gone, our player its cause. Prints `WRESINSTORE`; `WRESIN` follows as for a real find. |
 | `hlamp_respawn [<x> <y> <z> <yaw>]` | HM-34: our player was down: full health (its maximum), and moved there when given. Prints `RESPAWN`. |
 | `hlamp_whit <id> <n> player\|world` | For checks without a gun: our copy of an enemy takes `n` damage from our player or the world (reported as plain damage). |
-| `hlamp_wdamage <id> <n> [player]` | For checks (HM-63, `pair --late`): a shared entity takes `n` damage in this game only, from our player or the world, so its `OnTakeDamage` wiring runs here (a nailed board's break-or-fall pick). Prints `WDAMAGE id=<id> ok=<0\|1>`. (Named `hlamp_whurt` before HM-66, which hid the enemy-hit command of the same name.) |
+| `hlamp_wdamage <id\|name> <n> [player]` | For checks (HM-63, `pair --late`): a shared entity (by id, or HM-48: by name) takes `n` damage in this game only, from our player or the world, so its `OnTakeDamage` wiring runs here (a nailed board's break-or-fall pick). Prints `WDAMAGE id=<id> ok=<0\|1>`. (Named `hlamp_whurt` before HM-66, which hid the enemy-hit command of the same name.) |
 | `hlamp_wshoot <id> <head\|chest\|center> <n>` | For checks without a gun (`hlamp-bot pair --enemies`, HM-53): our player shoots enemy `id`'s puppet as a gun would: a ray from its eyes at that part (`head`: the eyes attachment; `center`: the middle; `chest`: the stomach, shot level from at least 48 units out, since from eye height a close zombie's head is in front of its body), traced as a bullet is (`MASK_SHOT`), and the game's bullet damage `n` on what it meets; the hit is then placed like a VR shot. Answers `WSHOT`. |
 | `hlamp_wthrowat <prop> <id> <speed> <dist>` | For checks without hands (`hlamp-bot pair --thrown`, HM-56): our player throws a prop it holds at enemy `id`'s puppet. The prop is set (frozen) between the puppet's middle and our player, at most `dist` units from the puppet and at least 48 from our player, and a tenth of a second later let go at the puppet's middle at `speed`, a little upward for the drop; it is then followed like any thrown prop. Answers `WTHROWN`. |
 | `hlamp_wplace <prop> <x> <y> <z>` | For checks (`hlamp-bot pair --shove`, HM-62; on the host, whose game owns the props): sets a prop there upright and still, motion back on a tenth of a second later, as nobody; the move is shared like any other. Answers `WPLACED`. |
 | `hlamp_wpupsolid 1\|0\|auto` | Client, for checks (HM-62): the host's enemies' puppets' collision. `1` solid (the default: shots meet their hitboxes, and they can shove props); `0` off (`DisableCollision`: props and shots pass through); `auto` off, and on only while our player is within 150 units of the puppet or a hand (without hands, the eyes) points within 48 units of its middle. Answers `WPUPSOLID`. |
 | `hlamp_wnpcinfo <id>`, `hlamp_whealth` | Print `WNPCINFO`, `WHEALTH`. For checks. |
 | `hlamp_wnpcspawn <class> <x> <y> <z> <yaw> <name>` | Makes an enemy in this game as a map's maker would (checks, on the host). |
-| `hlamp_wspawn <id> <class> <model\|-> <x y z pitch yaw roll> <name\|->` | Makes an entity the host's game made (`SpawnEntityFromTableSynchronous`) and gives it the id; HM-47: on a client, an entity of its own with that class and name within 16 units and no id yet (not an enemy) is given the id instead (`WBOUND`). Once the addon is ready the entity is set up like a listed one (`WLATE`). Prints `WSPAWNED`. |
+| `hlamp_wspawn <id> <class> <model\|-> <x y z pitch yaw roll> <name\|->` | Makes an entity the host's game made (`SpawnEntityFromTableSynchronous`) and gives it the id; HM-48: an `item_item_crate` gets its contents (`MAP_KEYS.crates`, else one energy gun clip), as a crate with no `ItemClass` deletes itself, and on a client takes damage only from its own player (see "Who caused it"); HM-47: on a client, an entity of its own with that class and name within 16 units and no id yet (not an enemy) is given the id instead (`WBOUND`). Once the addon is ready the entity is set up like a listed one (`WLATE`). Prints `WSPAWNED`. |
 | `hlamp_wdo <id> remove\|fire <output> [slot]\|damage <n>\|shot <n> <part> <x,y,z> <dx,dy,dz>\|progress <n>` | On the host: applies a client's request in the host's own game. HM-53: `shot` is a player's shot on an enemy, scaled for the part with this game's skill values (a zombie's head by `sk_zombie_dmg_head`, the body by `sk_npc_chest`, times `sk_dmg_inflict_scale<skill>`) and dealt as the game's bullet damage at the same point of our enemy, pushed the way the shot went. Not a replay, so what changes is reported and goes to everyone. HM-30: a door's `OnOpen`/`OnClose` is done with `Open`/`Close`; a trigger's `OnStartTouch`/`OnEndTouch` is checked first (the avatar of `slot` inside, the trigger enabled) and answered with `WTOUCH`; a button's press waits 0.3 s and is answered with `WPRESS`; HM-33: a puzzle's solve fires its output (a hacking plug's trigger is then taken away) and `progress` turns a handle to `n` thousandths; anything else fires the output with the host's player as its activator. |
 | `hlamp_whook <id> <output>` | Reports the entity's output as `WEVENT` (`RedirectOutput`). The door, button and puzzle tickets hook what they share. |
 | `hlamp_wtest <id> <output> player\|world` | For checks: fires the entity's output in this game with the local player (or nothing) as its activator, as a player's press or the map's own logic would (`hlamp-bot pair --world`). |
@@ -228,8 +228,8 @@ addon's part of them.
   request when its player broke the window first; the host's game answers a
   request with `Shatter`.
 - **Clients don't run shared logic** (rule 4). A client's `hlamp_wlist`
-  disables its `trigger_changelevel`, `trigger_once`, `trigger_multiple` and
-  `trigger_autosave`, and removes its `logic_autosave`, `npc_maker`,
+  disables its `trigger_changelevel`, `trigger_once`, `trigger_multiple`,
+  `trigger_autosave` and (HM-48) `trigger_look`, and removes its `logic_autosave`, `npc_maker`,
   `npc_template_maker`, `point_template` and `env_entity_maker` (after they
   are listed, so the ids still match, and never reported as gone). The
   host's game runs them, and what they do comes as state. HM-63: it also
@@ -240,6 +240,13 @@ addon's part of them.
   a hit by its player on a prop that makes one pick (a nailed board's
   `OnTakeDamage`) is reported (`WEVENT by=player`) and the host's game fires
   that output (docs/research/chapter.md, "Random map logic").
+  HM-48: a client's player who looks into one of its disabled
+  `trigger_look`s (inside it, facing its target for its look time, from the
+  `MAP_KEYS.looks` table `tools/mapkeys.py --lua` makes) is reported as
+  `WEVENT out=OnTrigger by=player` (`OnTimeout` when the trigger's timeout
+  passes first); the host's game checks the avatar is inside and its own
+  trigger enabled, fires `OnStartLook` and `OnTrigger` (or `OnTimeout`) and
+  removes it if it fires once.
 - **Reports only what differs from the host's state** (rule 5). Each listed
   entity has a known state: the last one the host gave (`hlamp_wset`), or
   what the addon last reported. A change is reported only when it differs, so
@@ -262,6 +269,12 @@ addon's part of them.
   client's app sends the host a request only for `by=player`; the rest is
   local drift, put back with `hlamp_wset ... force`. The damage hooks and
   event listeners are set up on a client when it becomes ready (`WCAUSE`).
+  HM-48: every `func_physbox` is hooked too (the maps give none any
+  health). A client's `item_item_crate`s and `func_physbox`es take damage
+  only from its own player (a `filter_activator_class` for `player`, set
+  with `SetDamageFilter`; not `a5_ending`'s `brush_target`, which has a
+  filter of its own): an enemy's puppet or a shove can't break them there,
+  and what the host's game breaks arrives as state.
 - **Doors, buttons and triggers (HM-30).** Set up when the addon becomes
   ready (`WKINDS`); the evidence and the table of what is shared how are in
   `docs/research/chapter.md`.

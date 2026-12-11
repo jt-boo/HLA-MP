@@ -759,9 +759,11 @@ local SHARED = {
 
 -- What a client's game must not run by itself (rule 4): triggers that move
 -- the story are disabled, and autosaves, makers and templates are removed.
+-- HM-48: trigger_look too (its outputs start scenes, relays and templates;
+-- a fired one removes itself, in that game only).
 local CLIENT_DISABLE = {
     trigger_changelevel = true, trigger_once = true, trigger_multiple = true,
-    trigger_autosave = true,
+    trigger_autosave = true, trigger_look = true,
 }
 local CLIENT_REMOVE = {
     logic_autosave = true, npc_maker = true, npc_template_maker = true,
@@ -1107,6 +1109,264 @@ local function wordSet(text)
     return set
 end
 
+-- HM-48: key values VScript can't read, by map. S.MAP_KEYS.looks: each
+-- trigger_look by its brush model (many have no name): "model target fov
+-- looktime once timeout". A client's trigger_looks are disabled (rule 4);
+-- its addon tests its own player's look with these and asks the host's
+-- game to fire the trigger (S.lookLook). S.MAP_KEYS.crates: a named
+-- item_item_crate's contents, "name itemclass itemcount crateappearance
+-- ammobalancing_removable": a crate a client makes for the host's spawn or
+-- the desync repair needs them (a crate with no ItemClass deletes itself).
+-- Generated from the maps' entity lumps by
+-- `python tools/mapkeys.py "<game>/game/hlvr/maps" --lua`
+-- (docs/research/chapter.md, "Looks, crates and the cardboard cage").
+S.MAP_KEYS = {
+looks = {
+    a1_intro_world = [[
+            273_3620_pigeons_beer_garden_roof_look_trigger_273_3620_51 273_3620_pigeons_beer_garden_roof_target 0.7 1.5 1 0
+            273_3620_trigger_look_pigeon_beer_garden_b_273_3620_42 273_3620_info_target_pigeon_beer_garden 0.2 0 1 0
+            4754_trigger_look_metrocop_alley_4754_21 4754_alley_transport_look_target 0.6 0.3 1 0
+            greenhouse_door_look_trigger_205_5331 greenhouse_door_target 0.9 0.5 1 5
+            look_trigger_start_cyclists_273_3449 look_target_basement_window 0.6 0.5 1 0
+            look_trigger_tv_citizen_1198_86 look_target_window 0.9 0.5 1 3
+            teleport_tutorial_trigger_205_4564 teleport_tutorial_target 0.9 0.5 1 23
+            trigger_look_alley_intro_273_4072_726 @target_look_olga_alley 0.7 0.1 1 0
+            trigger_look_at_citizen_alley_lookieloo_205_5773_60 citizen_alley_lookieloo_look_at 0.9 0.1 1 0
+            trigger_look_bike_walkoff_205_5773_92 bike_walkoff_look_at 0.9 0.5 1 0
+            trigger_look_courtyard_alley_cits_1109_162 target_citizen 0.6 0.3 1 0
+            trigger_look_metrocop_alley_594_1025 tgt_look_metrocop_alley 0.6 0.3 1 0
+            trigger_look_neighbor_1109_134 @tgt_look_neighbor 0.8 0.8 1 0
+            trigger_look_patio_guy_594_1003 tgt_top_of_stairs 0.9 0.3 1 2
+        ]],
+    a1_intro_world_2 = [[
+            russell_ammo_look_trigger_621_2249_450 russell_window_target 0.9 0.5 1 0
+            trigger_look_dispenser_621_2249_462 target_gloves 0.9 0.5 1 0
+            trigger_look_russell_621_2249_466 target_russell 0.9 0.5 1 0
+            trigger_look_van_crash_3616_291 look_target_van_crash 0.9 0.5 1 0
+            trigger_see_drone_3616_443 target_drone 0.9 0.5 1 0
+            van_start_trigger_11228_292 van_divider_target 0.9 0.5 1 0
+        ]],
+    a2_drainage = [[
+            trigger_look_manhack_5956_11 manhack_start 0.9 0.5 1 0
+            trigger_see_hanging_combine_5956_40 target_hanging_combine 0.9 0.5 0 0
+        ]],
+    a2_headcrabs_tunnel = [[
+            12712_look_east_shotgun_zombie_smash_wall_12712_303 12712_target_east_shotgun_zombie_smash_wall 0.9 0.5 1 0
+            12712_look_west_shotgun_zombie_smash_wall_12712_295 12712_target_west_shotgun_zombie_smash_wall 0.9 0.5 1 0
+            12712_trigger_see_shotgun_zombie_12712_1658 12712_target_shotgun_zombie 0.9 0.5 1 2
+            flashlight_comment_trigger_11836 dark_lookat1 0.7 0.5 1 0
+            flashlight_comment_trigger_8104 darkcomment4 0.7 0.5 0 0
+            flashlight_comment_trigger_9133_30 darkcomment3 0.7 0.5 0 0
+            unnamed_11936_17 11936_lookat_headcrab_fight 0.6 0.25 0 0
+        ]],
+    a2_hideout = [[
+            trigger_black_mesa_7840_28 target_see_black_mesa 0.9 0.5 1 0
+            trigger_look_at_vortigaunt_2861_1542_813 tgt_lookat_vort 0.75 0.01 1 10
+            trigger_mural_far_7840_19 target_see_mural 0.9 0.5 1 0
+            trigger_start_barge_viewpuzzle_7566 target_start_barge_viewpuzzle 0.9 0.5 1 0
+            trigger_vorts_2_7840_26 target_see_vorts_2 0.9 0.5 1 0
+            trigger_vorts_7840_24 target_see_vorts 0.9 0.5 1 0
+            unnamed_2673_7 lookat_target 0.35 0.01 1 0
+            unnamed_7840_43 target_vort_door 0.9 0.25 1 0
+        ]],
+    a2_pistol = [[
+            look_trigger_for_hc_intro_5751_251 target_look_at_headcrabs 0.9 0.5 1 1.5
+            trigger_look_rr_key_4482 tgt_rr_key 0.9 1.5 1 0
+            trigger_look_zombie_5956 npc_zombie_spawning_a 0.9 0.35 1 0
+            trigger_see_second_headcrab_5751_868 room_headcrab 0.9 0.5 1 0
+            unnamed_7943_5 target_upgrade_station 0.9 0.5 0 0
+        ]],
+    a2_quarantine_entrance = [[
+            19551_trigger_look_rafters_rat_1_19551_45 19551_target_rat_rafters_1 0.9 0.2 1 0
+            19551_trigger_look_rafters_rat_2_19551_56 19551_target_rat_rafters_2 0.9 0.2 1 0
+            19551_trigger_look_rafters_rat_3_19551_61 19551_target_rat_rafters_3 0.9 0.2 1 0
+            19551_trigger_look_rafters_rat_4_19551_66 19551_target_rat_rafters_4 0.9 9 1 0
+            19551_trigger_rat_barnacle_room_crate_19551_33 19551_target_rat_barnacle_room_crate 0.9 0.1 1 0
+            19551_trigger_rat_garbage_animate_19551_24 19551_target_rat_garbage_bag 0.9 0 1 0
+            snd_music_gate_intro_trigger_922_180 snd_music_gate_target 0.5 0.01 1 0
+            trigger_first_zombie_3950_13 target_zombie_corpse 0.9 0.25 0 0
+            trigger_look_conduit_3950_58 target_look_conduit 0.9 0.25 1 0
+            trigger_look_health_station_3950_83 health_station 0.9 0.5 1 0
+            trigger_look_toilet_3950_76 target_toilet 0.9 0.5 1 0
+            trigger_see_console_3950_30 target_gate_console 0.9 0.5 0 0
+            trigger_see_gate_3950_64 target_gate 0.9 0.25 1 0
+            unnamed_3950_18 target_zombie_corpse_2 0.8 0.5 0 0
+        ]],
+    a2_train_yard = [[
+            Look_target_fence_lower_right_2313 target_fence_lower_right 0.9 0.5 0 0
+            eli_pod_look_trigger_5325_4205_3209 eli_pod_target 0.9 0.5 1 2
+            look_bridge_trigger_left_2070 target_bridge_look_trigger_left 0.9 0.5 1 0
+            mission_fail_look_trigger_5325_6216 mission_fail_look_target 0.9 0.5 1 10
+            traincar_01_advisor_look_5325_4205_2175_95 advisor_target 0.9 0.5 1 2
+        ]],
+    a3_c17_processing_plant = [[
+            1517_197_supp_intro_trigger_look_retreat_1517_197_54 1517_197_supp_intro_look_target 0.9 0.3 1 0
+            270_trip_trap_trigger_start_270_726 270_trip_trap_trigger_start_look_target 0.8 0.5 1 0
+            hardware_zombie_trigger_look_1519_2834 hardware_zombie_target_look 0.85 0.4 1 0
+            officer_intro_look_trigger_start_1517_5440_18 officer_intro_look_target_start 0.9 0.2 1 0
+            scanner_return_trigger_look_254_16756_4 scanner_return_trigger_look_target 0.75 0.2 1 0
+            scanner_return_trigger_start_254_16756_2 scanner_return_trigger_start_target 0.8 0.5 1 0
+            sweep_vo_warn_trigger_look_600_4846 sweep_vo_warn_trigger_look_target 0.9 0.5 1 0
+        ]],
+    a3_distillery = [[
+            look_trigger_cheeky_headcrab_escapee_b_11553_3972_37 look_target_cheeky_escape_b 0.3 0 1 0
+            look_trigger_headcrab_run_11553_797 look_target_bench_headcrab 0.5 0.1 1 0
+            trigger_gross_cough_11578_2635_515 look_target_gross_cough 0.8 1.25 1 0
+            trigger_look_larry_cough_5628_1312_146 look_target_larry_cough 0.3 2.5 1 3
+            trigger_look_larry_cough_5628_1312_151 look_target_larry_cough 0.3 3 1 0
+            trigger_look_larry_talks_5628_1312_135 look_target_larry_talks 0.9 0.25 1 0
+            trigger_russell_sees_jeff_01_11578_6913 look_target_russell_sees_jeff_whispered_01 0.8 0.2 1 0
+            trigger_russell_sees_jeff_01_11578_6965 look_target_russell_sees_jeff_01 0.8 0.2 1 0
+            trigger_russell_sees_jeff_02_11578_6916 look_target_russell_sees_jeff_whispered_02 0.8 0.2 1 0
+            trigger_russell_sees_jeff_02_11578_6967 look_target_russell_sees_jeff_02 0.8 0.2 1 0
+            unnamed_11553_2988 look_target_vent_crawl 0.7 0.1 1 0
+            unnamed_11553_3972_26 look_target_cheeky_escape 0.9 0.1 1 0
+            unnamed_11632_2922 11632_look_target_balcony_pigeons 0.9 0.1 1 0
+        ]],
+    a3_hotel_interior_rooftop = [[
+            2_590_rev_arena_intro_look_trigger_2_590_124 2_590_rev_arena_intro_look_target 0.9 0.5 1 0
+            bloater_intro_trigger_look_7_13303 bloater_intro_trigger_look_target 0.9 0.6 1 0
+            combine_barrier_look_trigger_351_16228 combine_barrier_look_trigger_target 0.9 0.5 1 0
+            crabarea_infestcrab_triggers_351_4374 crab_jumpspawn_01_target 0.9 0.5 1 5
+            crabarea_infestcrab_triggers_351_4656 raftercrab1_looktrigger_target 0.9 0.5 1 10
+            crabarea_infestcrab_triggers_351_5639 doorframecrab1_looktrigger_target 0.9 0.1 1 10
+            infest_intro_looktrigger_351_3845 infest_intro_looktrigger_target 0.9 0.5 1 0
+            rapidfiregun1_trigger_look_vo_intro_351_16784 rapidfiregun1 0.9 0.5 1 0
+            trigger_mattress_man_7_13181 target_mattress_man 0.9 0.4 1 0
+            trigger_mattress_man_close_7_13182 target_mattress_man_2 0.9 0.5 1 0
+            unnamed_351_1672 blackcrabarea_light2_flicker_target 0.3 0.1 1 0
+            vo_player_third_reviver_trigger_2_13000 vo_player_third_reviver_trigger_target 0.9 0.45 1 0
+        ]],
+    a3_hotel_lobby_basement = [[
+            bloater_intro_trigger_look_2_13303 bloater_intro_trigger_look_target 0.9 0.6 1 0
+            hint_jump_shaft_417_1794 hint_jump_shaft_target 0.9 0.5 0 0
+            lift_powerdown_look_trigger_417_524 lift_powerdown_fx_look_target 0.9 0.25 1 0
+            lobby_bar_hc_trigger_look_start_417_425 lobby_bar_hc_look_target 0.9 0.5 1 0
+            player_radio_lobby_breaker_trigger_enter_417_1642 player_radio_lobby_breaker_target 0.9 0.35 1 0
+            player_radio_lobby_ladder_trigger_look_417_1702 player_radio_lobby_ladder_target 0.8 0.2 1 0
+            player_radio_lobby_stairs_trigger_417_1433 player_radio_lobby_enter_hotel_trigger_target 0.9 0.4 1 0
+            trigger_mattress_man_2_13181 target_mattress_man 0.9 0.4 1 0
+            trigger_mattress_man_close_2_13182 target_mattress_man_2 0.9 0.5 1 0
+        ]],
+    a3_hotel_street = [[
+            167_18697_stairwell_headcrab_trigger_leaper_look_167_18697_3610 167_18697_stairwell_headcrab_trigger_leaper_look_target 0.9 0.1 1 0
+            167_mannequin_trigger_react_167_22582 167_mannequin_trigger_react_target 0.9 1.5 1 0
+            player_radio_substation_trigger_controls_1065_280 player_radio_substation_trigger_arrive_target 0.75 0.5 1 0
+        ]],
+    a3_hotel_underground_pit = [[
+            bathroom_zombie_trigger_shirtless_1908 hotel_interior_start_ragdoll_bathroom 0.9 0.5 1 0
+            player_radio_substation_trigger_controls_1646_280 player_radio_substation_trigger_arrive_target 0.75 0.5 1 0
+            player_radio_underground_trigger_see_elevator_2_8793 player_radio_underground_trigger_see_elevator_target 0.85 0.5 1 0
+            trigger_end_attract_2_121_23 target_location_hcr 0.7 0.5 1 0
+        ]],
+    a3_station_street = [[
+            gvent_hc_trigger_look_2_3801 gvent_hc_look_target 0.9 0.5 1 0
+            hint_mantle_railing_trigger_1_2_14278 hint_mantle_railing_trigger_target_1 0.75 0.1 0 0
+            player_radio_look_substation_cables_trigger_891_235 player_radio_look_substation_cables_target 0.9 0.5 1 0
+            player_radio_look_substation_trigger_891_232 player_radio_look_substation_target 0.9 0.5 1 0
+            player_radio_substation_trigger_controls_3013_280 player_radio_substation_trigger_arrive_target 0.75 0.5 1 0
+            player_radio_vault_look_trigger_2_11725 player_radio_vault_look_target 0.85 0.4 1 0
+            player_radio_vault_look_trigger_cables_2_14263 player_radio_vault_look_target 0.85 0.4 1 0
+        ]],
+    a4_c17_parking_garage = [[
+            @trigger_see_strider_19205 target_look_see_strider 0.75 0.5 1 2
+            trigger_parking_garage_combine_18918_394 target_look_spawn_charger 0.9 0.5 1 4
+            unnamed_19266 target_see_apc_gun 0.9 0.5 1 0
+        ]],
+    a4_c17_tanker_yard = [[
+            19_7493_trigger_look_at_antlions_03_19_7493_70 19_7493_target_look_at_antlions_03 0.9 0.5 1 0
+            3_8731_856_trigger_look_at_antlions_01_3_8731_856_1283 3_8731_856_target_look_at_antlions_01 0.9 0.5 1 0
+            3_8731_856_trigger_look_at_antlions_02_3_8731_856_1280 3_8731_856_target_look_at_antlions_02 0.9 0.5 1 0
+            @roof_b_look_trigger_19_6324 roof_look_target 0.9 0.1 1 0
+            eavesdrop_start_trigger_3_8731_5938 eavesdrop_look_target 0.5 0.25 1 4
+            eavesdrop_start_trigger_b_3_8731_5997 eavesdrop_look_target_b 0.7 0.25 1 0
+            roof_look_trigger_19_616 roof_look_target 0.9 0.1 1 0
+            rumpel_light_look_trigger_3_8731_950_3604 look_target_rumpel_light 0.85 0.5 1 4
+            scientist_start_look_trigger_3_8731_950_704 look_target_rumpel_scene_start 0.5 0.25 1 20
+            trigger_cables_fall_3_9306 look_target_cables_fall 0.6 0.1 1 0
+        ]],
+    a4_c17_water_tower = [[
+            trigger_look_vault_falls_11571_900 target_look_vault_falls 0.75 0.5 1 0
+        ]],
+    a4_c17_zoo = [[
+            589_look_trigger_floor_drain_hc_589_13731 589_look_target_floor_drain_hc 0.8 0.2 1 0
+            589_look_trigger_floor_drain_hc_589_13732 589_look_target_floor_drain_hc 0.8 0.2 1 0
+            look_trigger_tripmine_zombie_567_5975 look_target_tripmine_zombie 0.85 0.1 1 15
+            trigger_look_gorilla_1534 target_look_gorilla 0.5 0.5 1 0
+            unnamed_14_385 antlion_crawl_target 0.9 0.1 1 1
+            unnamed_14_7577 target_aquariumHeadcrab 0.9 1.2 1 0
+            unnamed_567_5553_381 567_5553_look_target_exhibit_b_zombie_01 0.9 0.1 1 0
+        ]],
+    a5_ending = [[
+            trigger_look_gman_1902_676 gman_balcony 0.9 0.1 1 0
+        ]],
+    a5_vault = [[
+            corridor2_looktrigger_3340_844 corridor2_boards_trigger_target 0.9 0.5 1 0
+            firstcorridor_looktrigger_4055 firstcorridor_trigger_target 0.9 0.2 1 1
+            soldiercloset_door_looktrigger_5_3714 soldiercloset_door_looktrigger_target 0.5 0.2 1 0
+            soldiers_assemble_looktrigger_3337_1942 soldiers_assemle_trigger_target 0.9 0.5 1 0
+            updownapt_evac_start_trigger_3405_1861 updownapt_evac_start_trigger_target 0.5 0.3 1 0
+        ]],
+},
+crates = {
+    a2_pistol = [[
+            crate_ammo_second_car item_healthvial 1 2 1
+        ]],
+    a2_train_yard = [[
+            track_switch_items item_hlvr_clip_energygun 1 2 0
+        ]],
+    a3_c17_processing_plant = [[
+            porto_items item_hlvr_clip_energygun 1 2 1
+            shack_items_inside item_hlvr_clip_energygun 1 2 1
+            tunnel_item_1 item_healthvial 1 2 0
+            yard_item_bin item_hlvr_clip_energygun 1 2 1
+        ]],
+    a3_hotel_lobby_basement = [[
+            upstairs_breakroom_items item_hlvr_clip_shotgun_single 1 2 1
+        ]],
+    a3_hotel_underground_pit = [[
+            basement_items item_hlvr_clip_energygun 1 2 1
+            bhc_room_items item_hlvr_clip_energygun 2 2 1
+        ]],
+    a3_station_street = [[
+            grenade_drop_items item_hlvr_clip_energygun 1 2 1
+            keycard_return_supply_crate_1 item_hlvr_clip_energygun 2 2 0
+        ]],
+    a4_c17_parking_garage = [[
+            building_core_items_1 item_hlvr_clip_energygun 1 2 1
+        ]],
+    a4_c17_tanker_yard = [[
+            alley_item_interior_2 item_hlvr_grenade_frag 1 2 1
+            rumpel_items_1 item_hlvr_clip_rapidfire 1 2 1
+            tanker_yard_arena_items_1 item_hlvr_clip_energygun 2 2 1
+            tanker_yard_arena_items_2 item_hlvr_clip_rapidfire 2 2 1
+            tanker_yard_items_1 item_hlvr_grenade_frag 1 2 1
+            tanker_yard_items_2 item_hlvr_clip_energygun 2 2 1
+            waste_ammo_building_items_1 item_hlvr_clip_rapidfire 1 2 1
+        ]],
+    a4_c17_zoo = [[
+            589_storage_toner_items_1 item_hlvr_clip_energygun 2 2 1
+            exhibit_c_items_2 item_hlvr_clip_energygun 1 2 1
+            exhibit_items_1 item_hlvr_clip_energygun 1 2 1
+        ]],
+},
+}
+
+-- The lines of an S.MAP_KEYS entry, by their first word.
+S.keyLines = function(text)
+    local out = {}
+    for line in string.gmatch(text or "", "[^\n]+") do
+        local words = {}
+        for word in string.gmatch(line, "%S+") do
+            table.insert(words, word)
+        end
+        if #words > 1 then
+            out[words[1]] = words
+        end
+    end
+    return out
+end
+
 -- Moving props the host reports with WMOVE, and how far one must move
 -- (units, degrees) to be reported again.
 local MOVING = { "prop_physics", "func_physbox", "item_" }
@@ -1142,7 +1402,7 @@ local DAMAGE_OUTPUTS = { "OnTakeDamage", "OnDamaged", "OnHealthChanged", "OnBrea
 -- buttons and triggers").
 local DOORS = { "prop_door_rotating", "func_door" }
 local PRESS = { { "func_physical_button", "OnIn" }, { "func_button", "OnPressed" } }
-local TOUCH = { trigger_once = true, trigger_multiple = true }
+local TOUCH = { trigger_once = true, trigger_multiple = true, trigger_look = true }
 local DOOR_OUTPUTS = { "OnOpen", "OnFullyOpen", "OnClose", "OnFullyClosed", "OnLockedUse" }
 local DOOR_STEP = 0.5   -- degrees or units a door turns in one look to count as moving
 local DOOR_AWAY = 3.0   -- degrees or units from closed that count as open
@@ -1288,6 +1548,30 @@ local function fire(e, input, param)
     pcall(DoEntFireByInstanceHandle, e, input, param or "", 0, nil, nil)
 end
 
+-- HM-48, client: what takes damage only from our player (S.guard). A
+-- crate breaks at the lightest knock, and in a client's game the host's
+-- enemies are puppets moved by setting their place (a2_pistol's bench
+-- zombie getting up broke the ammo crate beside it, in that game only); a
+-- func_physbox (the maps give none any health) breaks from a hard enough
+-- shove (a2_hideout's cardboard cage, when the chapter run's setpos pushed
+-- a client's player out of it). Damage our player deals still breaks them
+-- (and is sent to the host); anything else breaks them only as the host's
+-- state (Break). No map crate or func_physbox has a damage filter of its
+-- own, except the ones named here, left alone.
+S.GUARDED = { item_item_crate = true, func_physbox = true }
+S.OWN_FILTER = { brush_target = true } -- a5_ending: filter_energy_beam_only
+S.guard = function(e)
+    if S.OWN_FILTER[e:GetName()] then
+        return
+    end
+    local name = "hlamp_damage_by_player"
+    if Entities:FindByName(nil, name) == nil then
+        pcall(SpawnEntityFromTableSynchronous, "filter_activator_class",
+            { targetname = name, filterclass = "player" })
+    end
+    fire(e, "SetDamageFilter", name)
+end
+
 -- Whether e has a move parent (it moves with that, not by physics).
 S.parented = function(e)
     local ok, parent = pcall(function() return e:GetMoveParent() end)
@@ -1428,6 +1712,8 @@ function S.listWorld(role)
             w.stripped[ent] = true
             UTIL_Remove(ent)
             stripped = stripped + 1
+        elseif S.GUARDED[class] then
+            S.guard(ent)
         end
     end
     emit("WSTRIP", { { "count", stripped }, { "slept", w.slept }, { "random", randoms } })
@@ -1626,7 +1912,18 @@ local function touchAnswered(w, id)
     end
     w.touchWait[id] = nil
     local me = Entities:GetLocalPlayer()
-    if wait.out == "OnStartTouch" then
+    if w.classOf[id] == "trigger_look" then
+        -- HM-48: a client's player looked (OnTrigger) or stood in it long
+        -- enough (OnTimeout), as this trigger would have fired for ours.
+        if wait.out == "OnTrigger" then
+            e:FireOutput("OnStartLook", me, e, nil, 0)
+        end
+        e:FireOutput(wait.out, me, e, nil, 0)
+        local look = S.lookTrigger(e)
+        if look == nil or look.once then
+            DoEntFireByInstanceHandle(e, "Kill", "", 0.1, nil, nil)
+        end
+    elseif wait.out == "OnStartTouch" then
         e:FireOutput("OnStartTouch", me, e, nil, 0)
         e:FireOutput("OnTrigger", me, e, nil, 0)
         if w.classOf[id] == "trigger_once" then
@@ -1709,6 +2006,12 @@ S.setupKind = function(w, id, e, feed, n)
             end
             for _, o in ipairs({ "OnTouching", "OnNotTouching" }) do
                 hookOut(w, e, o, function() touchAnswered(w, id) end)
+            end
+        elseif class == "trigger_look" then
+            -- HM-48: a client tests its own player's look (S.lookLook).
+            local look = S.lookTrigger(e)
+            if look ~= nil then
+                w.touch[id] = { inside = false, look = look }
             end
         else
             w.touch[id] = { inside = false }
@@ -1851,7 +2154,94 @@ end
 -- A client's own touches: its triggers are disabled, so the addon tests
 -- whether its player is inside one, and asks the host (a WEVENT with
 -- by=player) when the player walks in, and out of a trigger_multiple.
+-- HM-48: what S.MAP_KEYS.looks says of trigger_look e (by its brush model):
+-- {target, fov, time, once}, or nil when the map has no entry for it.
+S.lookTrigger = function(e)
+    local ok, model = pcall(function() return e:GetModelName() end)
+    if not ok or model == nil then
+        return nil
+    end
+    local base = string.match(string.gsub(model, "\\", "/"), "([^/]+)%.vmdl$")
+    S.lookRows = S.lookRows or {}
+    local map = mapName()
+    if S.lookRows.map ~= map then
+        S.lookRows = { map = map, rows = S.keyLines(S.MAP_KEYS.looks[map]) }
+    end
+    local r = base and S.lookRows.rows[base]
+    if r == nil then
+        return nil
+    end
+    return { target = r[2], fov = tonumber(r[3]) or 0.9, time = tonumber(r[4]) or 0.5,
+        once = r[5] == "1", timeout = tonumber(r[6]) or 0 }
+end
+
+-- Where our player looks from, and which way: the headset in VR, the eyes
+-- without.
+S.viewRay = function()
+    local p = Entities:GetLocalPlayer()
+    if not valid(p) then
+        return nil
+    end
+    local okA, avatar = pcall(function() return p:GetHMDAvatar() end)
+    if okA and valid(avatar) then
+        return avatar:GetAbsOrigin(), avatar:GetForwardVector()
+    end
+    local okF, fwd = pcall(function() return p:EyeAngles():Forward() end)
+    return p:EyePosition(), okF and fwd or p:GetForwardVector()
+end
+
+-- HM-48: a client's trigger_look is disabled (rule 4). Like the trigger,
+-- the addon waits for its player to be inside it (feet or eyes) looking at its
+-- target (within FieldOfView) for LookTime seconds, then asks the host's
+-- game to fire it (a WEVENT OnTrigger by=player); a player inside it for
+-- Timeout seconds without that look asks for OnTimeout. Once per visit.
+-- How the player got inside doesn't matter (a look is the player's doing,
+-- unlike a touch, HM-59). The host checks the player's avatar is inside
+-- and that its own trigger is enabled (touchRequest).
+S.lookLook = function(w, id, e, tr)
+    local look = tr.look
+    local eye, fwd = S.viewRay()
+    local inside = false
+    for _, p in ipairs(playerPoints()) do
+        inside = inside or within(e, p, 0)
+    end
+    local now = Time()
+    if inside and not tr.inside then
+        tr.entered = now
+        tr.asked = false
+    end
+    tr.inside = inside
+    if not inside or tr.asked then
+        tr.since = nil
+        return
+    end
+    if look.timeout > 0 and now - tr.entered >= look.timeout then
+        tr.asked = true
+        emit("WEVENT", { { "id", id }, { "out", "OnTimeout" }, { "by", "player" } })
+        return
+    end
+    local target = Entities:FindByName(nil, look.target)
+    local looking = false
+    if target ~= nil and fwd ~= nil then
+        local d = target:GetCenter() - eye
+        local len = d:Length()
+        looking = len > 0 and (d.x * fwd.x + d.y * fwd.y + d.z * fwd.z) / len >= look.fov
+    end
+    if not looking then
+        tr.since = nil
+        return
+    end
+    tr.since = tr.since or now
+    if now - tr.since >= look.time then
+        tr.asked = true
+        emit("WEVENT", { { "id", id }, { "out", "OnTrigger" }, { "by", "player" } })
+    end
+end
+
 local function touchLook(w, id, e, tr)
+    if tr.look ~= nil then
+        return S.lookLook(w, id, e, tr)
+    end
     local inside = false
     for _, p in ipairs(playerPoints()) do
         if within(e, p, 0) then
@@ -1882,7 +2272,7 @@ end
 -- OnNotTouching, a disabled one nothing; docs/research/chapter.md), and
 -- touchAnswered fires it.
 local function touchRequest(w, id, e, out, slot)
-    if out == "OnStartTouch" then
+    if out == "OnStartTouch" or out == "OnTrigger" or out == "OnTimeout" then
         local av = slot and S.slots[slot]
         local head = av and valid(av.head) and av.head:GetAbsOrigin()
         if not head or not (within(e, head, TOUCH_ROOM) or within(e, head - Vector(0, 0, 56), TOUCH_ROOM)) then
@@ -2380,6 +2770,15 @@ local function spawnAs(w, id, class, model, t, name)
     if name ~= nil and name ~= "-" then
         kv.targetname = name
     end
+    if class == "item_item_crate" then
+        -- HM-48: a crate with no ItemClass deletes itself as it spawns. Its
+        -- map's contents when the map names it, else an ammo clip.
+        local c = S.keyLines(S.MAP_KEYS.crates[mapName()])[name or ""]
+        kv.itemclass = c and c[2] or "item_hlvr_clip_energygun"
+        kv.itemcount = c and c[3] or "1"
+        kv.crateappearance = c and c[4] or "2"
+        kv.ammobalancing_removable = c and c[5] or "1"
+    end
     if w.role == "client" and S.kindOf ~= nil and S.kindOf(class) ~= nil then
         kv.sleepstate = "3"
         kv.rendermode = "10"
@@ -2388,6 +2787,9 @@ local function spawnAs(w, id, class, model, t, name)
     local ok, e = pcall(SpawnEntityFromTableSynchronous, class, kv)
     w.replaying = false
     if ok and valid(e) then
+        if w.role == "client" and S.GUARDED[class] then
+            S.guard(e)
+        end
         assign(w, e, id)
         w.known[id] = { flags = 0 }
         return e
@@ -2439,7 +2841,8 @@ Convars:RegisterCommand("hlamp_wdo", function(_, idText, what, arg, slotText, a5
             end
             w.door[id].cause = Time()
         elseif what == "fire" and arg ~= nil and TOUCH[w.classOf[id] or ""]
-            and (arg == "OnStartTouch" or arg == "OnEndTouch") then
+            and (arg == "OnStartTouch" or arg == "OnEndTouch"
+                or (w.classOf[id] == "trigger_look" and (arg == "OnTrigger" or arg == "OnTimeout"))) then
             S.touchRequest(w, id, e, arg, tonumber(slotText))
         elseif what == "fire" and arg == "OnBreak" and w.classOf[id] == "func_shatterglass" then
             fire(e, "Shatter") -- HM-69: a client's player broke this window
@@ -2884,7 +3287,9 @@ local function watchCauses(w)
     local hooked = 0
     for id, e in pairs(w.byId) do
         local hp = health(e)
-        if hp ~= nil and hp > 0 then
+        local class = w.classOf[id] or ""
+        -- HM-48: a func_physbox has no health, yet our player can break it.
+        if (hp ~= nil and hp > 0) or class == "func_physbox" then
             local scope = e:GetOrCreatePrivateScriptScope()
             scope.HLAMP_CAUSE = function(params)
                 if params and byPlayer(params.activator) then
@@ -5837,7 +6242,7 @@ Convars:RegisterCommand("hlamp_whit", function(_, idText, amountText, who)
     end
 end, "HLA-MP: hurt our copy of an enemy (checks)", 0)
 
--- hlamp_wdamage <id> <amount> [player]: hurts a shared entity in this game
+-- hlamp_wdamage <id|name> <amount> [player]: hurts a shared entity in this game
 -- only, as a shot by our player (or the world: a puppet's shove, a zombie)
 -- would, so its OnTakeDamage wiring runs here (HM-63: a nailed board's
 -- break-or-fall pick). For checks (hlamp-bot pair --late). Prints WDAMAGE.
@@ -5846,7 +6251,12 @@ end, "HLA-MP: hurt our copy of an enemy (checks)", 0)
 Convars:RegisterCommand("hlamp_wdamage", function(_, idText, amountText, who)
     local w = W()
     local id = tonumber(idText)
-    local e = w.byId[id]
+    if id == nil and idText ~= nil then
+        -- HM-48: or by name (a route can't know a spawn's id).
+        local named = Entities:FindByName(nil, idText)
+        id = named and w.idOf[named]
+    end
+    local e = id and w.byId[id]
     if not valid(e) then
         emit("WDAMAGE", { { "id", idText or "-" }, { "ok", 0 } })
         return

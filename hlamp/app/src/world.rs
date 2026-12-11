@@ -254,6 +254,10 @@ pub fn action_fits(class: &str, action: &Action) -> Result<(), String> {
 pub fn reach(action: &Action) -> f32 {
     match action {
         Action::Event(out) if out == "OnStartTouch" || out == "OnEndTouch" => REACH_TOUCH,
+        // HM-48: a client's player looked into a trigger_look (or stood in
+        // it until its timeout); as big as touch triggers, and the host's
+        // addon checks the avatar is inside.
+        Action::Event(out) if out == "OnTrigger" || out == "OnTimeout" => REACH_TOUCH,
         // A wire puzzle's path can run far from the junction the player
         // turned (HM-33).
         Action::Event(out) if out == "OnPowerOn" || out == "OnPowerOff" => REACH_PATH,
@@ -2641,6 +2645,10 @@ mod tests {
         // HM-63: a nailed board's hit, from a gun across a room.
         assert!(action_fits("prop_physics", &Action::Event("OnTakeDamage".into())).is_ok());
         assert_eq!(reach(&Action::Event("OnTakeDamage".into())), REACH_SHOT);
+        // HM-48: a client's look into a trigger_look.
+        assert!(action_fits("trigger_look", &Action::Event("OnTrigger".into())).is_ok());
+        assert_eq!(reach(&Action::Event("OnTrigger".into())), REACH_TOUCH);
+        assert_eq!(reach(&Action::Event("OnTimeout".into())), REACH_TOUCH);
     }
 
     #[test]

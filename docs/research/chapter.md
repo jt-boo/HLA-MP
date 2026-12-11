@@ -391,7 +391,8 @@ fire hardly any wired outputs (`coup_gate`'s `_OnOpen`, once).
 | Cosmetic effects | sounds (`snd_event_point`, `StartSound`), particles, hints, speech, vis boxes | **Left local**: each game plays what its own inputs and outputs run. A sound or hint that only a trigger starts plays only in the host's game (see below) |
 | Changelevel and autosave triggers | `trigger_changelevel`, `trigger_autosave` | **Skipped here**: disabled on clients (rule 4); level changes and checkpoints are HM-34 |
 | Random picks | `logic_case` sent `PickRandom` or `PickRandomShuffle`, `logic_timer` with a random interval, `logic_random_outputs` | **Host-only logic** since HM-63: a client's game removes them at map load, the host's pick changes shared entities as state, and a client's player's hit that makes one pick (a nailed board's `OnTakeDamage`) is a request. See "Random map logic" below |
-| Other triggers | `trigger_look` (14 to 23 a map), `trigger_detect_bullet_fire`, `trigger_player_out_of_ammo`, `trigger_xen_flora_intercept`, `trigger_resource_analyzer`, `trigger_traversal_tp_interrupt` | **Left local for now**: still running in every game (a look or a shot is per player). Their outputs that change shared entities become local drift and are put back; whether some (`trigger_look` scenes) should be host-only is left for the chapter run (HM-36) |
+| Look triggers | `trigger_look` (143 in the campaign) | **Host-only logic** since HM-48: disabled on clients (rule 4); a client's addon tests its own player's look and asks the host's game to fire it. See "Looks, crates and the cardboard cage" below |
+| Other triggers | `trigger_detect_bullet_fire`, `trigger_player_out_of_ammo`, `trigger_xen_flora_intercept`, `trigger_resource_analyzer`, `trigger_traversal_tp_interrupt` | **Left local for now**: still running in every game (a shot is per player). Their outputs that change shared entities become local drift and are put back |
 | Wheels, handles, `func_movelinear` | `OnCompletionA`, `Position` | **State** since HM-33: a `prop_animinteractable`'s turn (thousandths) and done (solved), replayed with `SetCompletionValue` and its `Position` output, which moves what it drives in each game (`docs/research/puzzles-and-physics.md`, "As built (HM-33)"); `func_movelinear` itself is not shared (it also moves the train, `@traincar_movelinear`) |
 
 **Known limits.**
@@ -467,6 +468,81 @@ before (its templates were already removed).
 `hlamp/README.md`): board `5823` hurt in the client's game by the world
 stays hanging in both, `5824` hurt in the host's game and `5825` shot by
 the client's player end the same in both (fallen, or gone).
+
+## Looks, crates and the cardboard cage (HM-48)
+
+The chapter run (HM-36) found three shared entities a client's game lost by
+itself while the host's kept them. Each had its own cause.
+
+**`trigger_look` (`a2_hideout`'s `trigger_mural_far`).** A `trigger_look`
+fires when a player inside it looks at its target (within `FieldOfView`, a
+dot product, for `LookTime` seconds), or fires `OnTimeout` after `Timeout`
+seconds inside without that look. Most fire once and then remove
+themselves. They were left running in every game, so the client's player
+looking at the mural fired the client's copy, which removed itself there
+only. Their outputs are not only voice lines: across the campaign's 143,
+87 outputs trigger a `logic_relay`, 16 begin a `scripted_sequence`, 7
+`ForceSpawn` a template, and others start scenes and kill or enable other
+triggers. So they are now host-only logic, like `trigger_once`:
+
+- A client's game disables its `trigger_look`s at map load (rule 4).
+- VScript can't read an entity's key values, so `tools/mapkeys.py --lua`
+  reads every `trigger_look` from the maps' entity lumps into the addon's
+  `MAP_KEYS.looks` table: by its brush model (many have no name), its target,
+  field of view, look time, fire once and timeout.
+- A client's addon checks, every look (0.1 s), whether its player is
+  inside the trigger (feet or eyes) and looking at the target, from the
+  headset in VR or the eyes without, for the look time. It then sends
+  `WEVENT out=OnTrigger by=player`, once per visit (`OnTimeout` when the
+  timeout passes first). How the player got inside doesn't matter: a look
+  is the player's own doing, unlike a touch (HM-59).
+- The host's game checks the player's avatar is inside and that its own
+  trigger is enabled (`TouchTest`, as for touches), then fires
+  `OnStartLook` and `OnTrigger` (or `OnTimeout`) and removes a fire-once
+  trigger. Its removal reaches every game as state.
+- Not copied: `test_occlusion` (no look test goes through walls here) and
+  "use velocity". A line a look starts (the radio's "see the mural") plays
+  only in the host's game, as for any trigger.
+
+**`item_item_crate` (`a2_pistol`'s `crate_ammo_second_car`).** A template
+the host's `trigger_once` spawns makes the crate in the host's game; a
+client's templates are removed (rule 4), so the client makes the host's
+spawn itself (`hlamp_wspawn`). It made it with class, model and name only,
+and a crate with no `ItemClass` deletes itself as it spawns (the game logs
+`CRATE_SPECIFIC_ITEM with NULL ItemClass string (deleted)`). The desync
+repair then made it again, three times, with the same result. A client's
+crate now gets its contents: from the addon's `MAP_KEYS.crates` table
+(`tools/mapkeys.py --lua`: the 22 named crates of the campaign) when the
+map names it, else one energy gun clip.
+
+Whole, the crate then broke in the client's game a few seconds later (and
+dropped that game's own health pen): the zombie on the bench beside it
+gets up, and in a client's game that zombie is a puppet moved by setting
+its place (HM-32), which knocks the crate harder than the host's real
+zombie does. A crate breaks at the lightest knock. So a client's crates
+(listed ones and the ones it makes) take damage only from its own player:
+a damage filter (`filter_activator_class`, class `player`) set with
+`SetDamageFilter`. Damage its player deals still breaks the crate there and
+is sent to the host as before; anything else breaks it only as the host's
+state (`Break`). No crate in the campaign has a damage filter of its own.
+Checked with a route through `a2_pistol`'s train cars: the client's crate
+taking 50 damage from the world stays whole, 50 from the client's player
+breaks it in both games.
+
+**`func_physbox` (`a2_hideout`'s `blocker_cardboard_cage`).** The route puts
+both players at the cage after the coup gate (`go 303 1060 -130`, partly
+inside it: the game prints "setpos into world" and pushes the player out).
+In 2 of 3 runs that shove broke the client's cage (4 damage from the world,
+a quarter second after the player arrived) and the host's survived its own;
+nothing in the map's logic removes it. Every `func_physbox` in the campaign
+(44) has no health in its map, so only such knocks break one. A client's
+`func_physbox`es now get the same player-only damage filter as its crates
+(except `a5_ending`'s `brush_target`, which has a filter of its own), and
+its damage outputs are hooked although it has no health, so a break by the
+client's own player is still sent to the host (`WGONE by=player`).
+Checked with a route in `a2_hideout`: 1000 damage from the world leaves the
+client's cage whole; 1000 from the client's player breaks it, the host's
+game breaks its own, and the step has no difference.
 
 ## Not measured here
 

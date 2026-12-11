@@ -1040,7 +1040,7 @@ games. What the runs found, each now a ticket: the crank wheels a template
 makes after a level change aren't shared as puzzles, so the roller door in
 `a2_hideout` opened in the host's game only (HM-47); the client's own game
 removes `a2_hideout`'s `trigger_mural_far` and cardboard cage and
-`a2_pistol`'s ammo crate (HM-48) besides HM-44's boards; once, the client's
+`a2_pistol`'s ammo crate (HM-48, which stops all three: `docs/research/chapter.md`, "Looks, crates and the cardboard cage") besides HM-44's boards; once, the client's
 sleeping copy of a zombie was killed by its own world (HM-49); under `--net
 bad`, a spawned trigger the host's game had fired stayed in the client's,
 and props by the train cars rested a few units apart (HM-50). In
