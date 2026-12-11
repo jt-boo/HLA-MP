@@ -843,9 +843,14 @@ fn every_player_gets_all_the_resin_found() {
     });
     thread::sleep(Duration::from_millis(500));
     assert_eq!((resin(&a), resin(&b)), (2, 2), "both have all of it");
-    assert_eq!((gives(&a), gives(&b)), (1, 1), "each given only the other's find");
+    assert_eq!(
+        (gives(&a), gives(&b)),
+        (1, 1),
+        "each given only the other's find"
+    );
     let saved = std::fs::read_to_string(
-        dir.join("game/hlvr/save/hlamp_1").join(hlamp_net::resin::LEDGER_FILE),
+        dir.join("game/hlvr/save/hlamp_1")
+            .join(hlamp_net::resin::LEDGER_FILE),
     )
     .unwrap();
     assert!(saved.contains("credited 2"), "{saved:?}");

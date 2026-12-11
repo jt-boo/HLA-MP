@@ -303,7 +303,10 @@ pub struct Report {
 impl Report {
     pub fn describe(&self) -> String {
         let mut s = if self.moves == 0 {
-            format!("two games: each drew the other player within {:.2} units", self.worst_player)
+            format!(
+                "two games: each drew the other player within {:.2} units",
+                self.worst_player
+            )
         } else {
             format!(
                 "two games: each drew the other player within {:.2} units after {} moves \
@@ -694,7 +697,10 @@ impl<'a> Player<'a> {
         // goes to <folder>/<label>.log (for finding out why a step failed;
         // the log can show the Steam name, so keep it out of the repo).
         let mut file = std::env::var_os("HLAMP_PAIR_CONSOLE").and_then(|d| {
-            std::fs::File::create(std::path::Path::new(&d).join(format!("{}.log", label.replace(' ', "_")))).ok()
+            std::fs::File::create(
+                std::path::Path::new(&d).join(format!("{}.log", label.replace(' ', "_"))),
+            )
+            .ok()
         });
         let t0 = Instant::now();
         app.tap_console(Box::new(move |l: &str| {
@@ -761,11 +767,18 @@ pub struct Timing {
 
 impl Timing {
     fn phase(&mut self, step: &str, part: &str) -> &mut Phase {
-        let name = if part.is_empty() { step.to_string() } else { format!("{step}: {part}") };
+        let name = if part.is_empty() {
+            step.to_string()
+        } else {
+            format!("{step}: {part}")
+        };
         match self.phases.iter().position(|p| p.name == name) {
             Some(i) => &mut self.phases[i],
             None => {
-                self.phases.push(Phase { name, ..Default::default() });
+                self.phases.push(Phase {
+                    name,
+                    ..Default::default()
+                });
                 self.phases.last_mut().unwrap()
             }
         }
@@ -786,7 +799,9 @@ impl Timing {
     /// The table, one phase a line: total, fixed waits, condition waits
     /// and sped-up time, in seconds.
     pub fn table(&self) -> String {
-        let mut s = String::from("timing (s): phase | total | fixed waits | waiting on a condition | sped up");
+        let mut s = String::from(
+            "timing (s): phase | total | fixed waits | waiting on a condition | sped up",
+        );
         let mut sum = Duration::ZERO;
         for p in &self.phases {
             sum += p.total;
@@ -1554,7 +1569,9 @@ impl Rig<'_> {
             if !c.merged {
                 return Err(fail(
                     step,
-                    format!("enemy {id}: the client's copy is not bone merged onto its puppet ({c:?})"),
+                    format!(
+                        "enemy {id}: the client's copy is not bone merged onto its puppet ({c:?})"
+                    ),
                 ));
             }
             worst = worst.max(d);
@@ -1649,7 +1666,11 @@ impl Rig<'_> {
         let (_, clothed) = self.looks_match(&[z], step, opts)?;
         said.push(format!(
             "the zombie the host's game made looks alike in the client's ({})",
-            if clothed > 0 { "wearing clothing" } else { "no clothing" }
+            if clothed > 0 {
+                "wearing clothing"
+            } else {
+                "no clothing"
+            }
         ));
 
         // 3. The client's player is the nearest player: the host's zombie
@@ -1727,7 +1748,9 @@ impl Rig<'_> {
                             flinch_ms = shot_at.elapsed().as_millis();
                             let (amount, host) = self.shot_applied(z, hp_before, step, opts)?;
                             let c = self.npc_info(1, z, step, opts)?;
-                            if !host.lastshot.starts_with("head:") || !c.lastshot.starts_with("head:") {
+                            if !host.lastshot.starts_with("head:")
+                                || !c.lastshot.starts_with("head:")
+                            {
                                 return Err(fail(
                                     step,
                                     format!(
@@ -1736,7 +1759,8 @@ impl Rig<'_> {
                                     ),
                                 ));
                             }
-                            walking_shot = Some((amount, format!("{:?} -> {:?}", hp_before, host.hp)));
+                            walking_shot =
+                                Some((amount, format!("{:?} -> {:?}", hp_before, host.hp)));
                         }
                     }
                 }
@@ -1866,7 +1890,9 @@ impl Rig<'_> {
         let Some((head_amount, head_hp)) = walking_shot else {
             return Err(fail(
                 step,
-                format!("the client's player never shot the walking zombie's head ({walk_tries} tries)"),
+                format!(
+                    "the client's player never shot the walking zombie's head ({walk_tries} tries)"
+                ),
             ));
         };
         if head_amount <= SHOT_DMG as f32 {
@@ -1959,7 +1985,9 @@ impl Rig<'_> {
                 format!("{total} shots became {sent} request(s), {placed} of them placed shots"),
             ));
         }
-        said.push(format!("every shot was one request ({total} after the walking one)"));
+        said.push(format!(
+            "every shot was one request ({total} after the walking one)"
+        ));
         // Away again: the client's player goes back where it was.
         self.put_client(
             step,
@@ -2282,7 +2310,8 @@ impl Rig<'_> {
             .pose
             .head
             .pos;
-        let flat = |a: &[f32; 3], b: &[f32; 3]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
+        let flat =
+            |a: &[f32; 3], b: &[f32; 3]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
         // Props both games have at the same place, nobody holding them, not
         // breakable, nearest the zombie's place first.
         let list = self.players[0].app.world().list().to_vec();
@@ -2303,7 +2332,10 @@ impl Rig<'_> {
         }
         props.sort_by(|a, b| flat(&a.1, &ZOMBIE_AT).total_cmp(&flat(&b.1, &ZOMBIE_AT)));
         if props.is_empty() {
-            return Err(fail(step, "no unbreakable prop both games have at the same place"));
+            return Err(fail(
+                step,
+                "no unbreakable prop both games have at the same place",
+            ));
         }
         let props0 = self.props_count(1, step, opts)?;
         let z = self.spawn_enemy("npc_zombie", "check_thrown", step, opts)?;
@@ -2427,7 +2459,12 @@ impl Rig<'_> {
                     .1
                     .split_once(':')
                     .and_then(|(a, b)| Some((a.parse::<f32>().ok()?, b.parse::<i32>().ok()?)))
-                    .ok_or_else(|| fail(step, format!("the client's thrown note {:?}", client1.thrown.1)))?;
+                    .ok_or_else(|| {
+                        fail(
+                            step,
+                            format!("the client's thrown note {:?}", client1.thrown.1),
+                        )
+                    })?;
                 let before = host0.hp.unwrap_or(0);
                 // Long enough for a request to come and go twice.
                 let until = Instant::now() + Duration::from_millis(1500);
@@ -2487,7 +2524,10 @@ impl Rig<'_> {
         if !dead {
             return Err(fail(
                 step,
-                format!("the fast throw didn't kill zombie {z} ({full} health): {}", said.join("; ")),
+                format!(
+                    "the fast throw didn't kill zombie {z} ({full} health): {}",
+                    said.join("; ")
+                ),
             ));
         }
         let requests = self.players[1].app.world_stats().requests - requests0;
@@ -2531,11 +2571,22 @@ impl Rig<'_> {
             },
         )?;
         self.run(step, Duration::from_millis(1500))?;
-        let t = self.ask(1, &format!("hlamp_wpupsolid {mode}"), "WPUPSOLID", None, step, opts.reply)?;
+        let t = self.ask(
+            1,
+            &format!("hlamp_wpupsolid {mode}"),
+            "WPUPSOLID",
+            None,
+            step,
+            opts.reply,
+        )?;
         if t.get("mode") != Some(mode) {
-            return Err(fail(step, format!("the client's game didn't take collision {mode}: {t:?}")));
+            return Err(fail(
+                step,
+                format!("the client's game didn't take collision {mode}: {t:?}"),
+            ));
         }
-        let flat = |a: &[f32; 3], b: &[f32; 3]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
+        let flat =
+            |a: &[f32; 3], b: &[f32; 3]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
         let list = self.players[0].app.world().list().to_vec();
         let mut props: Vec<Candidate> = Vec::new();
         for l in list.iter().filter(|l| l.class == "prop_physics") {
@@ -2568,7 +2619,10 @@ impl Rig<'_> {
         if props.len() < spots.len() {
             return Err(fail(
                 step,
-                format!("only {} unbreakable props both games have at the same place", props.len()),
+                format!(
+                    "only {} unbreakable props both games have at the same place",
+                    props.len()
+                ),
             ));
         }
         let ids: Vec<u32> = props.iter().take(spots.len()).map(|p| p.0).collect();
@@ -2586,14 +2640,22 @@ impl Rig<'_> {
         for (id, s) in ids.iter().zip(spots.iter()) {
             let t = self.ask(
                 0,
-                &format!("hlamp_wplace {id} {} {} {}", s[0], s[1], ZOMBIE_AT[2] + 32.0),
+                &format!(
+                    "hlamp_wplace {id} {} {} {}",
+                    s[0],
+                    s[1],
+                    ZOMBIE_AT[2] + 32.0
+                ),
                 "WPLACED",
                 Some(*id),
                 step,
                 opts.reply,
             )?;
             if t.get("ok") != Some("1") {
-                return Err(fail(step, format!("the host's game couldn't place prop {id}: {t:?}")));
+                return Err(fail(
+                    step,
+                    format!("the host's game couldn't place prop {id}: {t:?}"),
+                ));
             }
         }
         // Both games settle them, and the client's follows the host's.
@@ -2648,7 +2710,8 @@ impl Rig<'_> {
         // It walks to the player and stays there a while (its attacks).
         let t0 = Instant::now();
         let mut arrived: Option<Instant> = None;
-        let mut ever_apart: std::collections::BTreeMap<u32, f32> = std::collections::BTreeMap::new();
+        let mut ever_apart: std::collections::BTreeMap<u32, f32> =
+            std::collections::BTreeMap::new();
         while t0.elapsed() < Duration::from_secs(20) {
             let h = self.npc_info(0, z, step, opts)?;
             if arrived.is_none() && h.at.is_some_and(|a| flat(&a.pos, &CLIENT_WAITS) < 80.0) {
@@ -2735,9 +2798,12 @@ impl Rig<'_> {
     /// Our player's resin in game `i` (`hlamp_resinq`).
     fn resin_of(&mut self, i: usize, step: &'static str, opts: &Options) -> Result<u32, Failure> {
         let t = self.ask(i, "hlamp_resinq", "RESIN", None, step, opts.reply)?;
-        t.get("n")
-            .and_then(|v| v.parse().ok())
-            .ok_or_else(|| fail(step, format!("no resin count from the {}", self.players[i].label)))
+        t.get("n").and_then(|v| v.parse().ok()).ok_or_else(|| {
+            fail(
+                step,
+                format!("no resin count from the {}", self.players[i].label),
+            )
+        })
     }
 
     /// Resin items still there in the host's world, by id, with where
@@ -2761,11 +2827,21 @@ impl Rig<'_> {
         step: &'static str,
         opts: &Options,
     ) -> Result<u32, Failure> {
-        let t = self.ask(i, &format!("hlamp_wresin {id}"), "WRESINSTORE", Some(id), step, opts.reply)?;
+        let t = self.ask(
+            i,
+            &format!("hlamp_wresin {id}"),
+            "WRESINSTORE",
+            Some(id),
+            step,
+            opts.reply,
+        )?;
         if t.get("ok") != Some("1") {
             return Err(fail(
                 step,
-                format!("the {} could not store resin item {id}", self.players[i].label),
+                format!(
+                    "the {} could not store resin item {id}",
+                    self.players[i].label
+                ),
             ));
         }
         Ok(t.get("n").and_then(|v| v.parse().ok()).unwrap_or(1))
@@ -2777,7 +2853,10 @@ impl Rig<'_> {
         let step = "resin: before the join";
         let items = self.resin_items();
         if items.len() < 5 {
-            return Err(fail(step, format!("only {} resin items in {}", items.len(), opts.map)));
+            return Err(fail(
+                step,
+                format!("only {} resin items in {}", items.len(), opts.map),
+            ));
         }
         let before = self.resin_of(0, step, opts)?;
         let mut worth = 0;
@@ -2826,7 +2905,10 @@ impl Rig<'_> {
         if have != want {
             return Err(fail(
                 step,
-                format!("the {}'s player has {have} resin, not {want}", self.players[i].label),
+                format!(
+                    "the {}'s player has {have} resin, not {want}",
+                    self.players[i].label
+                ),
             ));
         }
         self.run(step, Duration::from_secs(2))?;
@@ -2849,7 +2931,14 @@ impl Rig<'_> {
         for i in 0..2 {
             let until = Instant::now() + opts.reply;
             loop {
-                let t = self.ask(i, &format!("hlamp_winfo {id}"), "WINFO", Some(id), step, opts.reply)?;
+                let t = self.ask(
+                    i,
+                    &format!("hlamp_winfo {id}"),
+                    "WINFO",
+                    Some(id),
+                    step,
+                    opts.reply,
+                )?;
                 if t.get("valid") == Some("0") {
                     break;
                 }
@@ -2929,7 +3018,9 @@ impl Rig<'_> {
         self.resin_settles(1, c + w, step, opts)?;
         self.resin_settles(0, h + w, step, opts)?;
         (h, c) = (h + w, c + w);
-        said.push(format!("the client's player stored item {cid}: {w} more for both, the item gone in both games"));
+        said.push(format!(
+            "the client's player stored item {cid}: {w} more for both, the item gone in both games"
+        ));
         let hid = self
             .resin_items()
             .into_iter()
@@ -2990,11 +3081,7 @@ impl Rig<'_> {
             // a moment to make the ragdoll).
             let dead = !h.valid
                 || h.hp.is_some_and(|x| x <= 0)
-                || self.players[0]
-                    .app
-                    .world()
-                    .state_of(id)
-                    .has(flags::REMOVED);
+                || self.players[0].app.world().state_of(id).has(flags::REMOVED);
             if dead || h.hp != before {
                 let after = if dead { 0 } else { h.hp.unwrap_or(0) };
                 let amount = (before.unwrap_or(0) - after).max(0) as f32;
@@ -3044,7 +3131,10 @@ impl Rig<'_> {
             if run.shots >= 20 {
                 return Err(fail(
                     step,
-                    format!("enemy {id} still lives after {} shots at the {aim} ({:?})", run.shots, run.hp),
+                    format!(
+                        "enemy {id} still lives after {} shots at the {aim} ({:?})",
+                        run.shots, run.hp
+                    ),
                 ));
             }
             // A zombie swinging at the player leans its head over its body:
@@ -3058,7 +3148,8 @@ impl Rig<'_> {
                 let h = self.npc_info(0, id, step, opts)?;
                 if matches!(
                     h.anim,
-                    Some(hlamp_net::enemies::anim::ATTACK) | Some(hlamp_net::enemies::anim::ATTACK2)
+                    Some(hlamp_net::enemies::anim::ATTACK)
+                        | Some(hlamp_net::enemies::anim::ATTACK2)
                 ) {
                     self.run(step, Duration::from_millis(100))?;
                     continue;
@@ -3106,7 +3197,10 @@ impl Rig<'_> {
             if !dead && (took - amount).abs() > 0.5 {
                 return Err(fail(
                     step,
-                    format!("a {part} shot took {took} health in the host's game, not {amount} ({:?})", run.hp),
+                    format!(
+                        "a {part} shot took {took} health in the host's game, not {amount} ({:?})",
+                        run.hp
+                    ),
                 ));
             }
             if c.valid && c.hp.is_some_and(|x| x < HP_PAD - 1000) {
@@ -3139,7 +3233,10 @@ impl Rig<'_> {
                         break;
                     }
                     if Instant::now() >= until {
-                        return Err(fail(step, format!("no ragdoll of enemy {id} in the host's game: {h:?}")));
+                        return Err(fail(
+                            step,
+                            format!("no ragdoll of enemy {id} in the host's game: {h:?}"),
+                        ));
                     }
                     self.run(step, Duration::from_millis(100))?;
                 }
@@ -3188,7 +3285,10 @@ impl Rig<'_> {
                 break;
             }
             if Instant::now() >= until {
-                return Err(fail(step, format!("the client's game never drew the host's new {class} {id}: {c:?}")));
+                return Err(fail(
+                    step,
+                    format!("the client's game never drew the host's new {class} {id}: {c:?}"),
+                ));
             }
             self.run(step, Duration::from_millis(200))?;
         }
@@ -3266,7 +3366,11 @@ impl Rig<'_> {
             ));
             // 80 units in front of where it faces, looking back at it.
             let yaw = at.ang[1].to_radians();
-            let eye = [at.pos[0] + 80.0 * yaw.cos(), at.pos[1] + 80.0 * yaw.sin(), at.pos[2]];
+            let eye = [
+                at.pos[0] + 80.0 * yaw.cos(),
+                at.pos[1] + 80.0 * yaw.sin(),
+                at.pos[2],
+            ];
             let back = at.ang[1] + 180.0;
             for (i, who) in [(0usize, "host"), (1usize, "client")] {
                 self.players[i].app.command(&format!(
@@ -3275,7 +3379,9 @@ impl Rig<'_> {
                 ));
                 self.run(step, Duration::from_millis(1500))?;
                 let name = format!("hlamp_shot_{id}_{who}");
-                self.players[i].app.command(&format!("jpeg_screenshot {name}"));
+                self.players[i]
+                    .app
+                    .command(&format!("jpeg_screenshot {name}"));
                 let until = Instant::now() + Duration::from_secs(5);
                 let found = loop {
                     self.run(step, Duration::from_millis(250))?;
@@ -3285,7 +3391,11 @@ impl Rig<'_> {
                     }
                 };
                 if let Some(p) = found {
-                    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("jpg").to_string();
+                    let ext = p
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .unwrap_or("jpg")
+                        .to_string();
                     let dest = to.join(format!("{}-{who}.{ext}", **id));
                     if std::fs::copy(&p, &dest).is_ok() {
                         let _ = std::fs::remove_file(&p);
@@ -3612,7 +3722,14 @@ impl Rig<'_> {
         opts: &Options,
     ) -> Result<(), Failure> {
         let mut last = None;
-        let mut sides = vec![(40.0f32, 0.0f32), (-40.0, 0.0), (0.0, 40.0), (0.0, -40.0), (56.0, 56.0), (-56.0, -56.0)];
+        let mut sides = vec![
+            (40.0f32, 0.0f32),
+            (-40.0, 0.0),
+            (0.0, 40.0),
+            (0.0, -40.0),
+            (56.0, 56.0),
+            (-56.0, -56.0),
+        ];
         if let Some(a) = avoid {
             let d = |(dx, dy): &(f32, f32)| (p[0] + dx - a[0]).powi(2) + (p[1] + dy - a[1]).powi(2);
             sides.sort_by(|x, y| d(y).total_cmp(&d(x)));
@@ -3622,11 +3739,17 @@ impl Rig<'_> {
             match self.put_client(step, at, opts) {
                 Ok(()) => {
                     self.run(step, Duration::from_millis(1500))?;
-                    let z = self.players[1].pose.map(|q| q.pose.head.pos[2]).unwrap_or(f32::MIN);
+                    let z = self.players[1]
+                        .pose
+                        .map(|q| q.pose.head.pos[2])
+                        .unwrap_or(f32::MIN);
                     if z >= at[2] + EYE_HEIGHT - 128.0 {
                         return Ok(());
                     }
-                    last = Some(fail(step, format!("the client player fell from {at:?} (head at z {z:.0})")));
+                    last = Some(fail(
+                        step,
+                        format!("the client player fell from {at:?} (head at z {z:.0})"),
+                    ));
                 }
                 Err(f) => last = Some(f),
             }
@@ -3642,7 +3765,14 @@ impl Rig<'_> {
         step: &'static str,
         timeout: Duration,
     ) -> Result<protocol::Tagged, Failure> {
-        self.ask(i, &format!("hlamp_wnamed {name}"), "WNAMED", None, step, timeout)
+        self.ask(
+            i,
+            &format!("hlamp_wnamed {name}"),
+            "WNAMED",
+            None,
+            step,
+            timeout,
+        )
     }
 
     /// Waits until game `i`'s addon says `want` of puzzle `id`.
@@ -3750,7 +3880,10 @@ impl Rig<'_> {
                 (a, b) => {
                     return Err(fail(
                         step,
-                        format!("{} {} is puzzle {a:?} on the host, {b:?} on the client", l.class, l.name),
+                        format!(
+                            "{} {} is puzzle {a:?} on the host, {b:?} on the client",
+                            l.class, l.name
+                        ),
                     ))
                 }
             }
@@ -3778,9 +3911,17 @@ impl Rig<'_> {
             if kind == "handle" && !l.name.contains("wheel") {
                 continue;
             }
-            let place = self.players[0].app.world().place_of(l.id).unwrap_or([0.0; 3]);
+            let place = self.players[0]
+                .app
+                .world()
+                .place_of(l.id)
+                .unwrap_or([0.0; 3]);
             if s == 1 {
-                let near = if kind == "path" { port.unwrap_or(place) } else { place };
+                let near = if kind == "path" {
+                    port.unwrap_or(place)
+                } else {
+                    place
+                };
                 let mut avoid = None;
                 if kind == "handle" {
                     for (name, eff, _) in &effects {
@@ -3805,10 +3946,23 @@ impl Rig<'_> {
                     self.until(
                         step,
                         opts.reply,
-                        &|r| format!("the host never had wire path {} powered: {:?}", l.name, state(r, id)),
+                        &|r| {
+                            format!(
+                                "the host never had wire path {} powered: {:?}",
+                                l.name,
+                                state(r, id)
+                            )
+                        },
                         &|r| state(r, id).has(flags::ON),
                     )?;
-                    self.until_puzzle(o, id, "power", &|t| t.get("on") == Some("1"), step, opts.reply)?;
+                    self.until_puzzle(
+                        o,
+                        id,
+                        "power",
+                        &|t| t.get("on") == Some("1"),
+                        step,
+                        opts.reply,
+                    )?;
                     "powered".into()
                 }
                 "handle" => {
@@ -3816,14 +3970,24 @@ impl Rig<'_> {
                     self.until(
                         step,
                         opts.reply,
-                        &|r| format!("the host's wheel {} never turned half way: {:?}", l.name, state(r, id)),
+                        &|r| {
+                            format!(
+                                "the host's wheel {} never turned half way: {:?}",
+                                l.name,
+                                state(r, id)
+                            )
+                        },
                         &|r| state(r, id).count.abs_diff(500) <= 10,
                     )?;
                     let t = self.until_puzzle(
                         o,
                         id,
                         "a half turn",
-                        &|t| t.get("prog").and_then(|p| p.parse::<u32>().ok()).is_some_and(|p| p.abs_diff(500) <= 10),
+                        &|t| {
+                            t.get("prog")
+                                .and_then(|p| p.parse::<u32>().ok())
+                                .is_some_and(|p| p.abs_diff(500) <= 10)
+                        },
                         step,
                         opts.reply,
                     )?;
@@ -3835,8 +3999,12 @@ impl Rig<'_> {
                         if matches!(eff, Effect::Moves) && name.contains("verticaldoor") {
                             let a = self.named(0, name, step, opts.reply)?;
                             let b = self.named(1, name, step, opts.reply)?;
-                            let za = protocol::parse_transform(a.get("at").unwrap_or("none")).ok().flatten();
-                            let zb = protocol::parse_transform(b.get("at").unwrap_or("none")).ok().flatten();
+                            let za = protocol::parse_transform(a.get("at").unwrap_or("none"))
+                                .ok()
+                                .flatten();
+                            let zb = protocol::parse_transform(b.get("at").unwrap_or("none"))
+                                .ok()
+                                .flatten();
                             if let (Some(za), Some(zb)) = (za, zb) {
                                 half = format!(
                                     ", {name} half way at z {:.1} (host) and {:.1} (client)",
@@ -3864,29 +4032,64 @@ impl Rig<'_> {
                             if matches!(eff, Effect::Moves) && name.contains("verticaldoor") {
                                 let a = self.named(0, name, step, opts.reply)?;
                                 let b = self.named(1, name, step, opts.reply)?;
-                                trace.push(format!("{k}: host {:?} client {:?}", a.get("at"), b.get("at")));
+                                trace.push(format!(
+                                    "{k}: host {:?} client {:?}",
+                                    a.get("at"),
+                                    b.get("at")
+                                ));
                             }
                         }
                     }
                     self.until(
                         step,
                         opts.reply,
-                        &|r| format!("the host's wheel {} was never done: {:?}", l.name, state(r, id)),
+                        &|r| {
+                            format!(
+                                "the host's wheel {} was never done: {:?}",
+                                l.name,
+                                state(r, id)
+                            )
+                        },
                         &|r| state(r, id).has(flags::SOLVED),
                     )?;
-                    self.until_puzzle(o, id, "done", &|t| t.get("solved") == Some("1"), step, opts.reply)?;
+                    self.until_puzzle(
+                        o,
+                        id,
+                        "done",
+                        &|t| t.get("solved") == Some("1"),
+                        step,
+                        opts.reply,
+                    )?;
                     format!("turned half way (watched in the other game){half}, then all the way")
                 }
                 _ => {
-                    let out = if kind == "console" { "OnCompleted" } else { "OnHackSuccess" };
+                    let out = if kind == "console" {
+                        "OnCompleted"
+                    } else {
+                        "OnHackSuccess"
+                    };
                     fire(self, format!("hlamp_wtest {id} {out} player"));
                     self.until(
                         step,
                         opts.reply,
-                        &|r| format!("the host never had {} {} solved: {:?}", l.class, l.name, state(r, id)),
+                        &|r| {
+                            format!(
+                                "the host never had {} {} solved: {:?}",
+                                l.class,
+                                l.name,
+                                state(r, id)
+                            )
+                        },
                         &|r| state(r, id).has(flags::SOLVED),
                     )?;
-                    self.until_puzzle(o, id, "solved", &|t| t.get("solved") == Some("1"), step, opts.reply)?;
+                    self.until_puzzle(
+                        o,
+                        id,
+                        "solved",
+                        &|t| t.get("solved") == Some("1"),
+                        step,
+                        opts.reply,
+                    )?;
                     "solved".into()
                 }
             };
@@ -3914,7 +4117,11 @@ impl Rig<'_> {
                 let t = self.winfo_all(o, id, step, opts.reply)?;
                 note.push_str(&format!(
                     ", the plug's trigger {} in the {}",
-                    if t.get("stopped") == Some("1") { "removed" } else { "not found" },
+                    if t.get("stopped") == Some("1") {
+                        "removed"
+                    } else {
+                        "not found"
+                    },
                     self.players[o].label
                 ));
             }
@@ -3926,15 +4133,26 @@ impl Rig<'_> {
         for name in WINCH_SOLUTION {
             if let Some(l) = list.iter().find(|l| l.name == *name) {
                 if s == 1 {
-                    let place = self.players[0].app.world().place_of(l.id).unwrap_or([0.0; 3]);
+                    let place = self.players[0]
+                        .app
+                        .world()
+                        .place_of(l.id)
+                        .unwrap_or([0.0; 3]);
                     self.put_client_firm(step, &place, None, opts)?;
                 }
                 let id = l.id;
-                self.players[s].app.command(&format!("hlamp_wtest {id} OnIn player"));
+                self.players[s]
+                    .app
+                    .command(&format!("hlamp_wtest {id} OnIn player"));
                 self.until(
                     step,
                     opts.reply,
-                    &|r| format!("the host never counted the press of {name}: {:?}", state(r, id)),
+                    &|r| {
+                        format!(
+                            "the host never counted the press of {name}: {:?}",
+                            state(r, id)
+                        )
+                    },
                     &|r| state(r, id).count >= 1,
                 )?;
                 pressed.push(l.clone());
@@ -3943,23 +4161,37 @@ impl Rig<'_> {
         }
         if !pressed.is_empty() {
             self.run(step, Duration::from_secs(3))?;
-            for l in list.iter().filter(|l| l.name.starts_with("8271_winch_buttons")) {
+            for l in list
+                .iter()
+                .filter(|l| l.name.starts_with("8271_winch_buttons"))
+            {
                 let c = self.winfo_all(1, l.id, step, opts.reply)?;
                 let host_count = state(self, l.id).count;
                 if c.get("count") != Some(&host_count.to_string()) {
                     return Err(fail(
                         step,
-                        format!("winch button {} counts {host_count} on the host, {:?} on the client", l.name, c.get("count")),
+                        format!(
+                            "winch button {} counts {host_count} on the host, {:?} on the client",
+                            l.name,
+                            c.get("count")
+                        ),
                     ));
                 }
             }
             solved.push(format!(
                 "winch panel: {} pressed, every button's count the same in both games",
-                pressed.iter().map(|l| l.name.as_str()).collect::<Vec<_>>().join(" and ")
+                pressed
+                    .iter()
+                    .map(|l| l.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" and ")
             ));
         }
         if solved.is_empty() {
-            return Err(fail(step, format!("{} has no puzzle both games share", opts.map)));
+            return Err(fail(
+                step,
+                format!("{} has no puzzle both games share", opts.map),
+            ));
         }
 
         // Every shared puzzle ends the same in both games.
@@ -3967,8 +4199,15 @@ impl Rig<'_> {
         for (l, _) in &puzzles {
             let h = self.winfo_all(0, l.id, step, opts.reply)?;
             let c = self.winfo_all(1, l.id, step, opts.reply)?;
-            let prog = |t: &protocol::Tagged| t.get("prog").and_then(|p| p.parse::<u32>().ok()).unwrap_or(0);
-            if h.get("solved") != c.get("solved") || h.get("on") != c.get("on") || prog(&h).abs_diff(prog(&c)) > 10 {
+            let prog = |t: &protocol::Tagged| {
+                t.get("prog")
+                    .and_then(|p| p.parse::<u32>().ok())
+                    .unwrap_or(0)
+            };
+            if h.get("solved") != c.get("solved")
+                || h.get("on") != c.get("on")
+                || prog(&h).abs_diff(prog(&c)) > 10
+            {
                 return Err(fail(
                     step,
                     format!(
@@ -3984,7 +4223,11 @@ impl Rig<'_> {
         for (name, eff, at0) in &effects {
             let h = self.named(0, name, step, opts.reply)?;
             let c = self.named(1, name, step, opts.reply)?;
-            let pos = |t: &protocol::Tagged| protocol::parse_transform(t.get("at").unwrap_or("none")).ok().flatten();
+            let pos = |t: &protocol::Tagged| {
+                protocol::parse_transform(t.get("at").unwrap_or("none"))
+                    .ok()
+                    .flatten()
+            };
             let ok = match eff {
                 Effect::Gone => h.get("valid") == Some("0") && c.get("valid") == Some("0"),
                 Effect::Plays(what) => {
@@ -4008,7 +4251,13 @@ impl Rig<'_> {
                     .into_iter()
                     .map(|id| {
                         let t = self.winfo_all(1, id, step, opts.reply);
-                        format!("client wheel {id}: {:?}", t.ok().map(|t| (t.get("prog").map(str::to_string), t.get("turns").map(str::to_string))))
+                        format!(
+                            "client wheel {id}: {:?}",
+                            t.ok().map(|t| (
+                                t.get("prog").map(str::to_string),
+                                t.get("turns").map(str::to_string)
+                            ))
+                        )
                     })
                     .collect();
                 return Err(fail(
@@ -4545,7 +4794,8 @@ impl Rig<'_> {
             }
         }
         if play.trigger.is_none() {
-            play.said.push("no trigger_once fired for the host's player".into());
+            play.said
+                .push("no trigger_once fired for the host's player".into());
         }
         put_host(self, [start[0], start[1], start[2] - EYE_HEIGHT + LIFT]);
         self.wait_game(step, Duration::from_secs(1))?;
@@ -4553,7 +4803,9 @@ impl Rig<'_> {
         // 2. A door opens.
         let doors: Vec<hlamp_net::Listed> = list
             .iter()
-            .filter(|l| l.class.starts_with("prop_door_rotating") || l.class.starts_with("func_door"))
+            .filter(|l| {
+                l.class.starts_with("prop_door_rotating") || l.class.starts_with("func_door")
+            })
             .cloned()
             .collect();
         for d in doors.iter().take(12) {
@@ -4567,18 +4819,14 @@ impl Rig<'_> {
                 None,
             ));
             let id = d.id;
-            let opened = self.until(
-                step,
-                opts.reply,
-                &|_| String::new(),
-                &|r| {
-                    let s = state(r, id);
-                    s.has(flags::OPEN) && !s.has(flags::MOVING)
-                },
-            );
+            let opened = self.until(step, opts.reply, &|_| String::new(), &|r| {
+                let s = state(r, id);
+                s.has(flags::OPEN) && !s.has(flags::MOVING)
+            });
             if opened.is_ok() {
                 play.door = Some(id);
-                play.said.push(format!("{} {} ({id}) opened", d.class, named(d)));
+                play.said
+                    .push(format!("{} {} ({id}) opened", d.class, named(d)));
                 break;
             }
         }
@@ -4619,7 +4867,8 @@ impl Rig<'_> {
             &|r| state(r, id).has(flags::SOLVED),
         )?;
         play.wheel = Some(id);
-        play.said.push(format!("the crank wheel {} ({id}) solved", wheel.name));
+        play.said
+            .push(format!("the crank wheel {} ({id}) solved", wheel.name));
 
         // 4. Props: one knocked to a new rest, one breakable broken.
         let props: Vec<u32> = list
@@ -4634,22 +4883,22 @@ impl Rig<'_> {
             .copied()
             .filter(|id| info[id].get("valid") == Some("1") && info[id].get("mode") != Some("-"))
             .collect();
-        for id in live.iter().copied().filter(|id| !hp(id).is_some_and(|h| h > 0)).take(3) {
+        for id in live
+            .iter()
+            .copied()
+            .filter(|id| !hp(id).is_some_and(|h| h > 0))
+            .take(3)
+        {
             let epoch = state(self, id).epoch;
             self.players[0]
                 .app
                 .command(&format!("hlamp_wpush {id} 0 0 220"));
-            let rested = self.until(
-                step,
-                Duration::from_secs(30),
-                &|_| String::new(),
-                &|r| {
-                    let s = state(r, id);
-                    s.owner == hlamp_net::world::NO_OWNER
-                        && s.rest.is_some()
-                        && s.epoch.wrapping_sub(epoch) as i16 > 0
-                },
-            );
+            let rested = self.until(step, Duration::from_secs(30), &|_| String::new(), &|r| {
+                let s = state(r, id);
+                s.owner == hlamp_net::world::NO_OWNER
+                    && s.rest.is_some()
+                    && s.epoch.wrapping_sub(epoch) as i16 > 0
+            });
             if rested.is_ok() {
                 play.pushed = Some(id);
                 play.said.push(format!("prop {id} knocked to a new rest"));
@@ -4659,7 +4908,12 @@ impl Rig<'_> {
         if play.pushed.is_none() {
             return Err(fail(step, "no prop came to a new rest in the host's world"));
         }
-        for id in live.iter().copied().filter(|id| hp(id).is_some_and(|h| h > 0)).take(3) {
+        for id in live
+            .iter()
+            .copied()
+            .filter(|id| hp(id).is_some_and(|h| h > 0))
+            .take(3)
+        {
             self.players[0]
                 .app
                 .command(&format!("hlamp_wbreak {id} player"));
@@ -4700,7 +4954,8 @@ impl Rig<'_> {
             });
             if died.is_ok() {
                 play.killed = Some(id);
-                play.said.push(format!("{} {} ({id}) killed", e.class, named(e)));
+                play.said
+                    .push(format!("{} {} ({id}) killed", e.class, named(e)));
                 break;
             }
         }
@@ -4717,7 +4972,12 @@ impl Rig<'_> {
                 .world()
                 .entries()
                 .iter()
-                .find(|(_, e)| e.state.spawn.as_ref().is_some_and(|s| s.name == "late_zombie"))
+                .find(|(_, e)| {
+                    e.state
+                        .spawn
+                        .as_ref()
+                        .is_some_and(|s| s.name == "late_zombie")
+                })
                 .map(|(id, _)| *id)
         };
         self.until(
@@ -4799,8 +5059,12 @@ impl Rig<'_> {
         let h = self.players[0].app.world();
         let c = self.players[1].app.world();
         let mut out = Vec::new();
-        let ids: std::collections::BTreeSet<u32> =
-            h.entries().keys().chain(c.entries().keys()).copied().collect();
+        let ids: std::collections::BTreeSet<u32> = h
+            .entries()
+            .keys()
+            .chain(c.entries().keys())
+            .copied()
+            .collect();
         for id in ids {
             let (a, b) = (h.get(id), c.get(id));
             if a != b {
@@ -4812,7 +5076,10 @@ impl Rig<'_> {
         } else {
             let n = out.len();
             out.truncate(6);
-            format!("{n} entities differ in the client's copy of the host's world: {}", out.join(" | "))
+            format!(
+                "{n} entities differ in the client's copy of the host's world: {}",
+                out.join(" | ")
+            )
         }
     }
 
@@ -4824,7 +5091,10 @@ impl Rig<'_> {
             step,
             opts.reply,
             &|_| "the world is not ready in both games".to_string(),
-            &|r| r.players.iter().all(|p| p.app.world_stats().ready) && r.players[1].app.world().is_listed(),
+            &|r| {
+                r.players.iter().all(|p| p.app.world_stats().ready)
+                    && r.players[1].app.world().is_listed()
+            },
         )?;
         let list = self.players[0].app.world().list().to_vec();
         let props: Vec<u32> = list
@@ -4834,7 +5104,11 @@ impl Rig<'_> {
             .collect();
         let info = self.winfo_many(1, &props, step, opts.reply)?;
         let hinfo = self.winfo_many(0, &props, step, opts.reply)?;
-        let whole = |t: &protocol::Tagged| t.get("hp").and_then(|h| h.parse::<i32>().ok()).map_or(true, |h| h <= 0);
+        let whole = |t: &protocol::Tagged| {
+            t.get("hp")
+                .and_then(|h| h.parse::<i32>().ok())
+                .map_or(true, |h| h <= 0)
+        };
         let live: Vec<u32> = props
             .iter()
             .copied()
@@ -4854,10 +5128,14 @@ impl Rig<'_> {
         let mut pushed = None;
         for id in live.iter().copied().take(6) {
             let epoch = state(self, id).epoch;
-            self.players[0].app.command(&format!("hlamp_wpush {id} 0 0 220"));
+            self.players[0]
+                .app
+                .command(&format!("hlamp_wpush {id} 0 0 220"));
             let rested = self.until(step, Duration::from_secs(30), &|_| String::new(), &|r| {
                 let s = state(r, id);
-                s.owner == hlamp_net::world::NO_OWNER && s.rest.is_some() && s.epoch.wrapping_sub(epoch) as i16 > 0
+                s.owner == hlamp_net::world::NO_OWNER
+                    && s.rest.is_some()
+                    && s.epoch.wrapping_sub(epoch) as i16 > 0
             });
             if rested.is_ok() {
                 pushed = Some(id);
@@ -4884,7 +5162,12 @@ impl Rig<'_> {
         let door = doors
             .iter()
             .copied()
-            .find(|id| dinfo[id].get("valid") == Some("1") && dinfo[id].get("door").is_some_and(|d| d.starts_with("closed")))
+            .find(|id| {
+                dinfo[id].get("valid") == Some("1")
+                    && dinfo[id]
+                        .get("door")
+                        .is_some_and(|d| d.starts_with("closed"))
+            })
             .ok_or_else(|| fail(step, "no shut door in the client's game"))?;
         // Past the grace after the rest was written to the client's game.
         self.wait_game(step, Duration::from_secs(4))?;
@@ -4903,7 +5186,9 @@ impl Rig<'_> {
         let t0 = Instant::now();
         self.run(step, Duration::from_millis(300))?;
         let c = self.winfo_many(1, &[door, moved, lost], step, opts.reply)?;
-        if c[&lost].get("valid") != Some("0") || !c[&door].get("door").is_some_and(|d| d.starts_with("open")) {
+        if c[&lost].get("valid") != Some("0")
+            || !c[&door].get("door").is_some_and(|d| d.starts_with("open"))
+        {
             return Err(fail(
                 step,
                 format!(
@@ -4923,8 +5208,11 @@ impl Rig<'_> {
                 .get("at")
                 .and_then(|a| protocol::parse_transform(a).ok().flatten())
                 .map(|t| apart(&t, &rest));
-            let door_ok = c[&door].get("door").map(door_word) == h[&door].get("door").map(door_word)
-                && c[&door].get("door").is_some_and(|d| d.starts_with("closed"));
+            let door_ok = c[&door].get("door").map(door_word)
+                == h[&door].get("door").map(door_word)
+                && c[&door]
+                    .get("door")
+                    .is_some_and(|d| d.starts_with("closed"));
             let ok = door_ok
                 && place.is_some_and(|d| d <= 1.0)
                 && c[&lost].get("valid") == Some("1")
@@ -4944,7 +5232,10 @@ impl Rig<'_> {
             if t0.elapsed() > DESYNC_WITHIN + Duration::from_secs(10) {
                 return Err(fail(
                     step,
-                    format!("the client's game was not put back: {last}; {}", self.world_copies_differ()),
+                    format!(
+                        "the client's game was not put back: {last}; {}",
+                        self.world_copies_differ()
+                    ),
                 ));
             }
             self.run(step, Duration::from_millis(250))?;
@@ -4968,13 +5259,20 @@ impl Rig<'_> {
         let host_after = self.players[0].app.world_stats().clone();
         for id in [door, moved, lost] {
             if !s.repairs.contains_key(&id) {
-                return Err(fail(step, format!("entity {id} came back, but not by the repair ({last})")));
+                return Err(fail(
+                    step,
+                    format!("entity {id} came back, but not by the repair ({last})"),
+                ));
             }
         }
         if took > DESYNC_WITHIN {
             return Err(fail(
                 step,
-                format!("the repair took {:.1} s, more than {} s ({last})", took.as_secs_f32(), DESYNC_WITHIN.as_secs()),
+                format!(
+                    "the repair took {:.1} s, more than {} s ({last})",
+                    took.as_secs_f32(),
+                    DESYNC_WITHIN.as_secs()
+                ),
             ));
         }
         Ok(format!(
@@ -5099,7 +5397,9 @@ impl Rig<'_> {
                 && b.get("valid") == Some("0")
                 && b.get("class") == Some("-");
             if known != want && !never_here {
-                diff.push(format!("the client knows flags {known}, the host's state has {want}"));
+                diff.push(format!(
+                    "the client knows flags {known}, the host's state has {want}"
+                ));
             }
             let prop = class.starts_with("prop_physics");
             let door = class.starts_with("prop_door_rotating")
@@ -5133,7 +5433,11 @@ impl Rig<'_> {
             if diff.is_empty() {
                 same += 1;
             } else {
-                bad.push(format!("{class} {} ({id}): {}", name_of(*id), diff.join(", ")));
+                bad.push(format!(
+                    "{class} {} ({id}): {}",
+                    name_of(*id),
+                    diff.join(", ")
+                ));
             }
         }
 
@@ -5268,8 +5572,12 @@ impl Rig<'_> {
                 if matches!(eff, Effect::Moves) && name.contains("verticaldoor") {
                     let a = self.named(0, name, step, opts.reply)?;
                     let b = self.named(1, name, step, opts.reply)?;
-                    let za = protocol::parse_transform(a.get("at").unwrap_or("none")).ok().flatten();
-                    let zb = protocol::parse_transform(b.get("at").unwrap_or("none")).ok().flatten();
+                    let za = protocol::parse_transform(a.get("at").unwrap_or("none"))
+                        .ok()
+                        .flatten();
+                    let zb = protocol::parse_transform(b.get("at").unwrap_or("none"))
+                        .ok()
+                        .flatten();
                     if let (Some(za), Some(zb)) = (za, zb) {
                         if (za.pos[2] - zb.pos[2]).abs() > LATE_SAME {
                             bad.push(format!(
@@ -5277,7 +5585,8 @@ impl Rig<'_> {
                                 za.pos[2], zb.pos[2]
                             ));
                         }
-                        roller = format!(", the roller door it opens at z {:.1} in both", zb.pos[2]);
+                        roller =
+                            format!(", the roller door it opens at z {:.1} in both", zb.pos[2]);
                     }
                 }
             }
@@ -5385,11 +5694,14 @@ impl Rig<'_> {
         };
         let (board, nail) = (ids[0], ids[1]);
         let (Some(nail_at), Some(board_at)) = (off(&c[&nail]), off(&c[&board])) else {
-            return Err(fail(step, "no place for the nailed board's props in the client's game"));
+            return Err(fail(
+                step,
+                "no place for the nailed board's props in the client's game",
+            ));
         };
-        self.players[1]
-            .app
-            .command(&format!("hlamp_wown {nail} host {nail_at};hlamp_wpark {board} {board_at}"));
+        self.players[1].app.command(&format!(
+            "hlamp_wown {nail} host {nail_at};hlamp_wpark {board} {board_at}"
+        ));
         self.run(step, Duration::from_secs(3))?;
         let c = self.winfo_many(1, &ids, step, opts.reply)?;
         let relay = format!("{group}_relay_removed_board");
@@ -5497,11 +5809,16 @@ impl Rig<'_> {
         ] {
             let (hs, cs) = (state(&h[&id]), state(&c[&id]));
             let at = |t: &protocol::Tagged| {
-                protocol::parse_transform(t.get("at").unwrap_or("none")).ok().flatten()
+                protocol::parse_transform(t.get("at").unwrap_or("none"))
+                    .ok()
+                    .flatten()
             };
             let apart = match (at(&h[&id]), at(&c[&id])) {
                 (Some(a), Some(b)) => Some(
-                    (0..3).map(|k| (a.pos[k] - b.pos[k]).powi(2)).sum::<f32>().sqrt(),
+                    (0..3)
+                        .map(|k| (a.pos[k] - b.pos[k]).powi(2))
+                        .sum::<f32>()
+                        .sqrt(),
                 ),
                 _ => None,
             };
@@ -6318,11 +6635,20 @@ impl Rig<'_> {
     fn route_put(&mut self, i: usize, at: [f32; 3], opts: &Options) -> Result<(), Failure> {
         let step = "chapter";
         let mut last = None;
-        for (dx, dy) in [(0.0f32, 0.0f32), (40.0, 0.0), (-40.0, 0.0), (0.0, 40.0), (0.0, -40.0)] {
+        for (dx, dy) in [
+            (0.0f32, 0.0f32),
+            (40.0, 0.0),
+            (-40.0, 0.0),
+            (0.0, 40.0),
+            (0.0, -40.0),
+        ] {
             let p = [at[0] + dx, at[1] + dy, at[2] + LIFT];
             match self.put(i, step, p, opts) {
                 Ok(()) => {
-                    let z = self.players[i].pose.map(|q| q.pose.head.pos[2]).unwrap_or(f32::MIN);
+                    let z = self.players[i]
+                        .pose
+                        .map(|q| q.pose.head.pos[2])
+                        .unwrap_or(f32::MIN);
                     if z >= p[2] + EYE_HEIGHT - 160.0 {
                         return Ok(());
                     }
@@ -6432,7 +6758,13 @@ impl Rig<'_> {
                     self.until(
                         step,
                         opts.reply,
-                        &|r| format!("the host never counted a press of {}: {:?}", l.name, state(r, id)),
+                        &|r| {
+                            format!(
+                                "the host never counted a press of {}: {:?}",
+                                l.name,
+                                state(r, id)
+                            )
+                        },
                         &|r| state(r, id).count != count0,
                     )
                 }
@@ -6444,7 +6776,13 @@ impl Rig<'_> {
                     self.until(
                         step,
                         opts.reply,
-                        &|r| format!("the host never had wire path {} powered: {:?}", l.name, state(r, id)),
+                        &|r| {
+                            format!(
+                                "the host never had wire path {} powered: {:?}",
+                                l.name,
+                                state(r, id)
+                            )
+                        },
                         &|r| state(r, id).has(flags::ON),
                     )
                 }
@@ -6470,12 +6808,23 @@ impl Rig<'_> {
                     if state(self, id).has(flags::SOLVED) {
                         continue;
                     }
-                    let out = if kind == "console" { "OnCompleted" } else { "OnHackSuccess" };
+                    let out = if kind == "console" {
+                        "OnCompleted"
+                    } else {
+                        "OnHackSuccess"
+                    };
                     fire(self, format!("hlamp_wtest {id} {out} player"));
                     self.until(
                         step,
                         opts.reply,
-                        &|r| format!("the host never had {} {} solved: {:?}", l.class, l.name, state(r, id)),
+                        &|r| {
+                            format!(
+                                "the host never had {} {} solved: {:?}",
+                                l.class,
+                                l.name,
+                                state(r, id)
+                            )
+                        },
                         &|r| state(r, id).has(flags::SOLVED),
                     )
                 }
@@ -6507,7 +6856,8 @@ impl Rig<'_> {
         // what it removed there, by class and name: (first step, how many).
         let mut repaired: BTreeMap<String, (String, u32)> = BTreeMap::new();
         let mut unknown: BTreeMap<String, (String, u32)> = BTreeMap::new();
-        let (mut compared, mut worst_prop, mut worst_door, mut worst_npc) = (0usize, 0.0f32, 0.0f32, 0.0f32);
+        let (mut compared, mut worst_prop, mut worst_door, mut worst_npc) =
+            (0usize, 0.0f32, 0.0f32, 0.0f32);
         let mut changes = Vec::new();
         // HM-54: the differences the last step ended with. Looking again
         // can't mend one that a whole step (and its re-looks) left exactly
@@ -6523,12 +6873,21 @@ impl Rig<'_> {
                     r.players[1].app.world_stats()
                 )
             },
-            &|r| r.players.iter().all(|p| p.app.world_stats().ready) && r.players[1].app.world().is_listed(),
+            &|r| {
+                r.players.iter().all(|p| p.app.world_stats().ready)
+                    && r.players[1].app.world().is_listed()
+            },
         )?;
 
         for (n, st) in route.steps.iter().enumerate() {
             let ts = Instant::now();
-            let label = format!("step {}/{} \"{}\" (line {})", n + 1, route.steps.len(), st.name, st.line);
+            let label = format!(
+                "step {}/{} \"{}\" (line {})",
+                n + 1,
+                route.steps.len(),
+                st.name,
+                st.line
+            );
             self.say(&format!("{label}: in {map}"));
             let mut problems: Vec<String> = Vec::new();
             let mut did: Vec<String> = Vec::new();
@@ -6599,7 +6958,9 @@ impl Rig<'_> {
                             Some(t) => {
                                 let r = self.route_put(0, *at, opts);
                                 self.soft(r, &mut problems)?;
-                                self.players[0].app.command(&format!("ent_fire {t} ChangeLevel"));
+                                self.players[0]
+                                    .app
+                                    .command(&format!("ent_fire {t} ChangeLevel"));
                             }
                             None => self.players[0].app.command(&format!(
                                 "{} {:.2} {:.2} {:.2}",
@@ -6615,7 +6976,10 @@ impl Rig<'_> {
                                     .iter()
                                     .map(|p| format!("the {} is {:?}", p.label, p.app.state()))
                                     .collect();
-                                format!("{label}: the games did not both go to {next}: {}", s.join(", "))
+                                format!(
+                                    "{label}: the games did not both go to {next}: {}",
+                                    s.join(", ")
+                                )
                             },
                             &|r| r.players.iter().all(|p| p.running(next)),
                         )?;
@@ -6637,7 +7001,9 @@ impl Rig<'_> {
                         )?;
                         let gen1 = self.players[0].app.world().gen();
                         if gen1 <= gen0 {
-                            problems.push(format!("the host's map generation stayed {gen0} after the level change"));
+                            problems.push(format!(
+                                "the host's map generation stayed {gen0} after the level change"
+                            ));
                         }
                         map = next.clone();
                         self.run(step, opts.join_after)?;
@@ -6650,7 +7016,9 @@ impl Rig<'_> {
                         self.soft(r, &mut problems)?;
                         let took = tc.elapsed().as_secs_f32();
                         changes.push(format!("{next} in {took:.0}s"));
-                        did.push(format!("level change to {next} ({took:.0}s, map generation {gen0} -> {gen1})"));
+                        did.push(format!(
+                            "level change to {next} ({took:.0}s, map generation {gen0} -> {gen1})"
+                        ));
                     }
                 }
             }
@@ -6662,16 +7030,28 @@ impl Rig<'_> {
             self.soft(r, &mut problems)?;
             for p in &self.players {
                 if !p.running(&map) {
-                    problems.push(format!("the {} is {:?}, not running {map}", p.label, p.app.state()));
+                    problems.push(format!(
+                        "the {} is {:?}, not running {map}",
+                        p.label,
+                        p.app.state()
+                    ));
                 }
             }
             if problems.iter().any(|p| p.contains("not running")) {
                 differ.push((label.clone(), problems));
-                return Err(fail(step, format!("{label}: a game left the route: {:?}", differ.last())));
+                return Err(fail(
+                    step,
+                    format!("{label}: a game left the route: {:?}", differ.last()),
+                ));
             }
-            let (g0, g1) = (self.players[0].app.world().gen(), self.players[1].app.world().gen());
+            let (g0, g1) = (
+                self.players[0].app.world().gen(),
+                self.players[1].app.world().gen(),
+            );
             if g0 != g1 {
-                problems.push(format!("map generation {g0} in the host's world, {g1} in the client's"));
+                problems.push(format!(
+                    "map generation {g0} in the host's world, {g1} in the client's"
+                ));
             }
             self.part = "compare";
             if self.scale != 1.0 {
@@ -6696,7 +7076,11 @@ impl Rig<'_> {
                 self.say(&format!(
                     "{label}: {} differ, looking again in 3 s (first: {})",
                     c.bad.len() + avatars.iter().count(),
-                    avatars.as_ref().or(c.bad.first()).cloned().unwrap_or_default()
+                    avatars
+                        .as_ref()
+                        .or(c.bad.first())
+                        .cloned()
+                        .unwrap_or_default()
                 ));
                 self.run(step, Duration::from_secs(3))?;
             }
@@ -6710,7 +7094,9 @@ impl Rig<'_> {
             let mut new_drift = Vec::new();
             for (class, name, id) in &c.drift {
                 if seen_drift.insert((g0, *id)) {
-                    let e = drift.entry(format!("{class} {name}")).or_insert((st.name.clone(), 0));
+                    let e = drift
+                        .entry(format!("{class} {name}"))
+                        .or_insert((st.name.clone(), 0));
                     e.1 += 1;
                     new_drift.push(format!("{class} {name} ({id})"));
                 }
@@ -6813,12 +7199,18 @@ impl Rig<'_> {
         let repaired = if repaired.is_empty() {
             "nothing repaired by the desync repair".to_string()
         } else {
-            format!("repaired by the desync repair (HM-40), by name: {}", group(&repaired))
+            format!(
+                "repaired by the desync repair (HM-40), by name: {}",
+                group(&repaired)
+            )
         };
         let made = if unknown.is_empty() {
             String::new()
         } else {
-            format!("; made by the client's game by itself (removed or kept as its own): {}", group(&unknown))
+            format!(
+                "; made by the client's game by itself (removed or kept as its own): {}",
+                group(&unknown)
+            )
         };
         let summary = format!(
             "chapter run: {} steps through {} in {mins:.1} min (level changes: {}), up to {compared} shared entities compared after each step, doors within {worst_door:.2} and props within {worst_prop:.2} units, enemies' puppets within {worst_npc:.2}; {} step(s) with differences; {drifted}; {repaired}{made}",
@@ -6838,7 +7230,10 @@ impl Rig<'_> {
             p.truncate(6);
             lines.push(format!("{label}: {n}: {}", p.join("; ")));
         }
-        Err(fail(step, format!("{summary}. Differences: {}", lines.join(" | "))))
+        Err(fail(
+            step,
+            format!("{summary}. Differences: {}", lines.join(" | ")),
+        ))
     }
 
     fn check_drawn(
@@ -7083,7 +7478,10 @@ fn steps<'a>(
     rig.run("load the map", opts.join_after)?;
     let late = if opts.late {
         let p = rig.late_play(opts)?;
-        rig.say(&format!("before anyone joins, in the host's game: {}", p.said.join(", ")));
+        rig.say(&format!(
+            "before anyone joins, in the host's game: {}",
+            p.said.join(", ")
+        ));
         Some(p)
     } else {
         None
@@ -7157,7 +7555,11 @@ fn steps<'a>(
             rig.say(&format!("{} bots joining the host", opts.bots));
             rig.until_drawn("bots join", opts.reply)?;
             rig.run("bots join", Duration::from_secs(1))?;
-            rig.say(&format!("{} players: two games and {} bots", opts.bots + 2, opts.bots));
+            rig.say(&format!(
+                "{} players: two games and {} bots",
+                opts.bots + 2,
+                opts.bots
+            ));
         }
         let c = rig.chapter(route, opts)?;
         Some(c)
@@ -7257,7 +7659,11 @@ fn steps<'a>(
     // 4. Both players move; each game's avatar of the other follows.
     let mut shortest = f32::INFINITY;
     let mut moves = 0;
-    let planned = if opts.chapter.is_some() { 0 } else { opts.moves };
+    let planned = if opts.chapter.is_some() {
+        0
+    } else {
+        opts.moves
+    };
     for n in 0..planned {
         let (s, wp, _) = rig.move_players(n, opts)?;
         shortest = shortest.min(s);
@@ -7361,11 +7767,18 @@ mod tests {
         let flat: Vec<u32> = chunks.iter().flat_map(|c| c.iter().copied()).collect();
         assert_eq!(flat, ids);
         for c in &chunks {
-            let cmd: Vec<String> = c.iter().map(|id| hlamp_check::world::info_command(*id)).collect();
+            let cmd: Vec<String> = c
+                .iter()
+                .map(|id| hlamp_check::world::info_command(*id))
+                .collect();
             assert!(cmd.join(";").len() <= hlamp_check::world::MAX_COMMAND);
         }
         // Far fewer commands than 16 ids a command.
-        assert!(chunks.len() < ids.len().div_ceil(16), "{} chunks", chunks.len());
+        assert!(
+            chunks.len() < ids.len().div_ceil(16),
+            "{} chunks",
+            chunks.len()
+        );
         assert!(info_chunks(&[]).is_empty());
     }
 
@@ -7383,7 +7796,10 @@ mod tests {
         assert_eq!(t.phases[0].fast, t.phases[0].total);
         let table = t.table();
         assert!(table.starts_with("timing (s):"), "{table}");
-        assert!(table.contains("\n  chapter: walking | 0.0") || table.contains("chapter: walking |"), "{table}");
+        assert!(
+            table.contains("\n  chapter: walking | 0.0") || table.contains("chapter: walking |"),
+            "{table}"
+        );
         assert!(table.contains("all of the check"), "{table}");
     }
 }

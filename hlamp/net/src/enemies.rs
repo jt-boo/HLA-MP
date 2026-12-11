@@ -382,7 +382,10 @@ mod tests {
         assert_eq!(l.mask, 6478392321118212);
         assert_eq!(l.scale, 100);
         assert_eq!(l.color, [255, 255, 255]);
-        assert_eq!(l.kids, vec!["models/creatures/zombie_classic/zombie_jacket.vmdl"]);
+        assert_eq!(
+            l.kids,
+            vec!["models/creatures/zombie_classic/zombie_jacket.vmdl"]
+        );
         assert_eq!(l.text(), text);
         // No clothing.
         let bare = Look::parse("0,18446744073709551615,100,1,2,3").unwrap();
@@ -460,7 +463,10 @@ mod tests {
             ("-3.25,0.5,2".to_string(), "0.6,-0.8,0".to_string())
         );
         // Out of range is clamped; junk is refused.
-        assert_eq!(shot_numbers("99999,0,0", "2,0,0").unwrap(), ([32000, 0, 0], [1000, 0, 0]));
+        assert_eq!(
+            shot_numbers("99999,0,0", "2,0,0").unwrap(),
+            ([32000, 0, 0], [1000, 0, 0])
+        );
         assert!(shot_numbers("1,2", "0,0,1").is_none());
         assert!(shot_numbers("1,2,x", "0,0,1").is_none());
         assert!(shot_numbers("1,2,3", "nan,0,1").is_none());

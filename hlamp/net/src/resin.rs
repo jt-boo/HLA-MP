@@ -186,7 +186,10 @@ mod tests {
         };
         assert_eq!(Ledger::from_text(&l.to_text()), Some(l));
         assert_eq!(Ledger::from_text("something else"), None);
-        assert_eq!(Ledger::from_text("hlamp-resin 1\ncampaign zz\ncredited 1\n"), None);
+        assert_eq!(
+            Ledger::from_text("hlamp-resin 1\ncampaign zz\ncredited 1\n"),
+            None
+        );
     }
 
     #[test]

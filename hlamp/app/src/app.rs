@@ -1107,7 +1107,9 @@ impl<T: Transport> App<T> {
             return;
         };
         if !self.resin_items.insert((self.world().gen(), id)) {
-            self.say(&format!("our player's find of resin item {id} was counted already"));
+            self.say(&format!(
+                "our player's find of resin item {id} was counted already"
+            ));
             return;
         }
         match self.campaign_resin() {
@@ -1128,7 +1130,9 @@ impl<T: Transport> App<T> {
                         "our player found {n} resin (item {id}): {} found by everyone so far",
                         r.total
                     ),
-                    Err(why) => format!("our player found {n} resin (item {id}), not counted: {why}"),
+                    Err(why) => {
+                        format!("our player found {n} resin (item {id}), not counted: {why}")
+                    }
                 };
                 self.say(&line);
                 self.give_resin();

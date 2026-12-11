@@ -331,8 +331,9 @@ pub fn check_request(
         // than SHOT_NEAR must point the enemy's way (within 90 degrees).
         if let Action::Shot(s) = action {
             let to = [p[0] - at[0], p[1] - at[1], p[2] - at[2]];
-            let along = (to[0] * s.dir[0] as f32 + to[1] * s.dir[1] as f32 + to[2] * s.dir[2] as f32)
-                / 1000.0;
+            let along =
+                (to[0] * s.dir[0] as f32 + to[1] * s.dir[1] as f32 + to[2] * s.dir[2] as f32)
+                    / 1000.0;
             if d > SHOT_NEAR && along <= 0.0 {
                 return Err(format!(
                     "the shot went away from the {class} ({d:.0} units from the player)"
@@ -830,8 +831,17 @@ impl WorldLink {
         let line = match &new {
             Some(sc) => format!(
                 "enemy {id} {} {}",
-                if sc.act { "begins its scripted action" } else { "waits in its scripted pose" },
-                sc.anims.iter().filter(|a| !a.is_empty()).cloned().collect::<Vec<_>>().join(" then ")
+                if sc.act {
+                    "begins its scripted action"
+                } else {
+                    "waits in its scripted pose"
+                },
+                sc.anims
+                    .iter()
+                    .filter(|a| !a.is_empty())
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(" then ")
             ),
             None => format!("enemy {id} is back to its own animation"),
         };
@@ -2714,13 +2724,22 @@ mod tests {
             })
         };
         let head = enemies::group::HEAD;
-        assert_eq!(check_request(&w, 4, &shot(head, [1000, 0, 0]), from(0.0)), Ok(()));
-        assert_eq!(check_request(&w, 4, &shot(head, [-1000, 0, 0]), from(600.0)), Ok(()));
+        assert_eq!(
+            check_request(&w, 4, &shot(head, [1000, 0, 0]), from(0.0)),
+            Ok(())
+        );
+        assert_eq!(
+            check_request(&w, 4, &shot(head, [-1000, 0, 0]), from(600.0)),
+            Ok(())
+        );
         // Going away from it, from across the room.
         let e = check_request(&w, 4, &shot(head, [-1000, 0, 0]), from(0.0)).unwrap_err();
         assert!(e.contains("went away"), "{e}");
         // Up close the gun can be past the head: not checked.
-        assert_eq!(check_request(&w, 4, &shot(head, [-1000, 0, 0]), from(300.0)), Ok(()));
+        assert_eq!(
+            check_request(&w, 4, &shot(head, [-1000, 0, 0]), from(300.0)),
+            Ok(())
+        );
         // An unknown part, no damage, too far, not an enemy.
         assert!(check_request(&w, 4, &shot(9, [1000, 0, 0]), from(0.0)).is_err());
         let none = Action::Shot(Shot {

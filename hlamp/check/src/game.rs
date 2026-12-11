@@ -90,7 +90,13 @@ impl Launch {
                     // (`-nowindow` saves blank ones). Still no sound and
                     // never the focus.
                     let (w, h) = QUIET_WINDOW_SIZE;
-                    args.extend(["-windowed".into(), "-w".into(), w.to_string(), "-h".into(), h.to_string()]);
+                    args.extend([
+                        "-windowed".into(),
+                        "-w".into(),
+                        w.to_string(),
+                        "-h".into(),
+                        h.to_string(),
+                    ]);
                 } else {
                     args.push("-nowindow".into());
                 }
@@ -890,7 +896,10 @@ mod tests {
         let line = a.join(" ");
         assert!(line.contains("-windowed -w 960 -h 540"), "{line}");
         assert!(a.iter().any(|s| s == "-nosound"));
-        assert!(!a.iter().any(|s| s == "-nowindow" || s.starts_with('+')), "{line}");
+        assert!(
+            !a.iter().any(|s| s == "-nowindow" || s.starts_with('+')),
+            "{line}"
+        );
     }
 
     #[test]

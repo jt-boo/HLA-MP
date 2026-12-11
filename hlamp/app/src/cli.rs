@@ -430,6 +430,9 @@ mod tests {
         use hlamp_net::resin::Mode as Resin;
         assert_eq!(l("--host").unwrap().plan.resin, Resin::Everyone);
         assert_eq!(l("--host --resin first").unwrap().plan.resin, Resin::First);
-        assert_eq!(l("--host --resin everyone").unwrap().plan.resin, Resin::Everyone);
+        assert_eq!(
+            l("--host --resin everyone").unwrap().plan.resin,
+            Resin::Everyone
+        );
     }
 }

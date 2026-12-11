@@ -668,43 +668,61 @@ fn played_world() -> World {
     };
     w.set(3, with(flags::OPEN)).unwrap();
     w.set(4, with(flags::FIRED)).unwrap();
-    w.set(5, EntState {
-        flags: flags::SOLVED,
-        count: 1000,
-        ..EntState::default()
-    })
+    w.set(
+        5,
+        EntState {
+            flags: flags::SOLVED,
+            count: 1000,
+            ..EntState::default()
+        },
+    )
     .unwrap();
     // A prop that moved, then broke: its motion must not reach a newcomer.
-    w.set_motion(10, Moving {
-        id: 6,
-        at: q(6),
-        ..Moving::default()
-    });
+    w.set_motion(
+        10,
+        Moving {
+            id: 6,
+            at: q(6),
+            ..Moving::default()
+        },
+    );
     w.set(6, with(flags::BROKEN)).unwrap();
     // An enemy that walked, then died.
-    w.set(7, EntState {
-        health: Some(50),
-        ..EntState::default()
-    })
+    w.set(
+        7,
+        EntState {
+            health: Some(50),
+            ..EntState::default()
+        },
+    )
     .unwrap();
-    w.set_motion(11, Moving {
-        id: 7,
-        at: q(7),
-        anim: 2,
-        ..Moving::default()
-    });
-    w.set(7, EntState {
-        flags: flags::REMOVED,
-        health: Some(0),
-        ..EntState::default()
-    })
+    w.set_motion(
+        11,
+        Moving {
+            id: 7,
+            at: q(7),
+            anim: 2,
+            ..Moving::default()
+        },
+    );
+    w.set(
+        7,
+        EntState {
+            flags: flags::REMOVED,
+            health: Some(0),
+            ..EntState::default()
+        },
+    )
     .unwrap();
     // A prop knocked to a new rest.
-    w.set(8, EntState {
-        rest: Some(q(8)),
-        epoch: 2,
-        ..EntState::default()
-    })
+    w.set(
+        8,
+        EntState {
+            rest: Some(q(8)),
+            epoch: 2,
+            ..EntState::default()
+        },
+    )
     .unwrap();
     // An enemy made later, alive and walking.
     let (z, _) = w.spawn(
@@ -719,12 +737,15 @@ fn played_world() -> World {
             ..Spawn::default()
         },
     );
-    w.set_motion(12, Moving {
-        id: z,
-        at: q(10),
-        anim: 1,
-        ..Moving::default()
-    });
+    w.set_motion(
+        12,
+        Moving {
+            id: z,
+            at: q(10),
+            anim: 1,
+            ..Moving::default()
+        },
+    );
     w.set_checkpoint("save_top_of_train", q(11));
     w
 }
@@ -771,11 +792,14 @@ fn a_snapshot_crossing_live_messages_never_goes_back() {
     // The door closes and the zombie is hurt after the snapshot was made;
     // the client gets those live first, the snapshot after.
     host.set(3, EntState::default()).unwrap();
-    host.set(21, EntState {
-        health: Some(40),
-        spawn: host.state_of(21).spawn,
-        ..EntState::default()
-    })
+    host.set(
+        21,
+        EntState {
+            health: Some(40),
+            spawn: host.state_of(21).spawn,
+            ..EntState::default()
+        },
+    )
     .unwrap();
     let mut client = World::new();
     client.enter(host.gen(), host.map());
@@ -874,7 +898,10 @@ fn a_digest_finds_a_desync_and_the_repair_comes_back() {
     }
     for (i, d) in digests.iter().enumerate() {
         let mine = digest::digest(sim.clients[i].world());
-        assert!(digest::differing(d.as_ref().unwrap(), &mine).is_empty(), "client {i}");
+        assert!(
+            digest::differing(d.as_ref().unwrap(), &mine).is_empty(),
+            "client {i}"
+        );
     }
     // Client 1's game shows door 3 shut although the host has it open.
     let differs = [3u32].into_iter().collect();
@@ -959,7 +986,15 @@ fn resin_found_is_counted_once_and_reaches_everyone() {
     sim.until("three requests reach the host", |s| {
         s.host_events
             .iter()
-            .filter(|e| matches!(e, HostEvent::Request { action: Action::Resin(_), .. }))
+            .filter(|e| {
+                matches!(
+                    e,
+                    HostEvent::Request {
+                        action: Action::Resin(_),
+                        ..
+                    }
+                )
+            })
             .count()
             == 3
     });
@@ -996,7 +1031,8 @@ fn resin_found_is_counted_once_and_reaches_everyone() {
     // A level change: a new map generation keeps the campaign's resin, and
     // the new map's first item counts.
     sim.host.new_map("a2_pistol");
-    sim.host.set_list(vec![resin(1, "item_hlvr_crafting_currency_small")]);
+    sim.host
+        .set_list(vec![resin(1, "item_hlvr_crafting_currency_small")]);
     let r = sim.host.count_resin(1, 1).unwrap();
     assert_eq!((r.campaign, r.total), (campaign, 7));
     sim.until("both clients have the new total", |s| {

@@ -12,8 +12,7 @@
 use std::fmt;
 
 use crate::world::{
-    Action, Checkpoint, EntState, Hold, Listed, MatchReport, Moving, QTransform, Resin, Shot,
-    Spawn,
+    Action, Checkpoint, EntState, Hold, Listed, MatchReport, Moving, QTransform, Resin, Shot, Spawn,
 };
 
 /// Session protocol version. A host refuses a hello carrying any other one.

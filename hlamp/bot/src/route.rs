@@ -134,7 +134,9 @@ impl Route {
             let (verb, rest) = (words[0], &words[1..]);
             if verb == "map" {
                 if map.is_some() {
-                    return Err(err("only one `map` line (at the start); use `change` for a level change"));
+                    return Err(err(
+                        "only one `map` line (at the start); use `change` for a level change",
+                    ));
                 }
                 match rest {
                     [m] if is_map_name(m) => map = Some(m.to_string()),
@@ -206,7 +208,8 @@ impl Route {
                 "change" => match rest {
                     [m, x, y, z] if is_map_name(m) => Action::Change(
                         m.to_string(),
-                        point(&[x, y, z]).ok_or_else(|| err("`change` takes MAP X Y Z [TRIGGER]"))?,
+                        point(&[x, y, z])
+                            .ok_or_else(|| err("`change` takes MAP X Y Z [TRIGGER]"))?,
                         None,
                     ),
                     [m, x, y, z, t] if is_map_name(m) && is_map_name(t.trim_start_matches('@')) => {
@@ -317,7 +320,12 @@ mod tests {
                 Action::Put(Who::Host, [4.0, 5.0, 6.0]),
                 Action::Put(Who::Client, [7.0, 8.0, 9.0]),
                 Action::Fire(Who::Host, "@door".into(), "Open".into(), None),
-                Action::Fire(Who::Client, "relay".into(), "Trigger".into(), Some("2".into())),
+                Action::Fire(
+                    Who::Client,
+                    "relay".into(),
+                    "Trigger".into(),
+                    Some("2".into())
+                ),
                 Action::Solve(Who::Client, "toner_path_*".into()),
                 Action::Press(Who::Host, "winch_*".into()),
                 Action::Cmd(Who::Host, "hlamp_whurt 11 0".into()),
@@ -361,7 +369,10 @@ mod tests {
         assert!(name_matches("@intro_door", "@intro_door"));
         assert!(!name_matches("@intro_door", "@intro_door2"));
         assert!(!name_matches("*", ""));
-        assert!(name_matches("*interactive_wheel", "4464_135_interactive_wheel"));
+        assert!(name_matches(
+            "*interactive_wheel",
+            "4464_135_interactive_wheel"
+        ));
         assert!(!name_matches("*interactive_wheel", "interactive_wheel_2"));
         assert!(name_matches("8271_*_c", "8271_winch_buttons_c"));
         assert!(name_matches("*winch*", "8271_winch_buttons_o"));
@@ -375,7 +386,12 @@ mod tests {
         assert_eq!(r.map, "a2_quarantine_entrance");
         assert_eq!(
             r.maps(),
-            vec!["a2_quarantine_entrance", "a2_pistol", "a2_hideout", "a2_headcrabs_tunnel"]
+            vec![
+                "a2_quarantine_entrance",
+                "a2_pistol",
+                "a2_hideout",
+                "a2_headcrabs_tunnel"
+            ]
         );
     }
 }

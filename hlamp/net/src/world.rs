@@ -413,7 +413,10 @@ impl World {
     pub fn resin_key(&self, id: u32) -> Option<String> {
         if let Some(l) = self.list.iter().find(|l| l.id == id) {
             let p = l.pos;
-            return Some(format!("{}/{}/{},{},{}", self.map, l.class, p[0], p[1], p[2]));
+            return Some(format!(
+                "{}/{}/{},{},{}",
+                self.map, l.class, p[0], p[1], p[2]
+            ));
         }
         let sp = self.ents.get(&id)?.state.spawn.as_ref()?;
         Some(format!("{}/{}/g{}/{id}", self.map, sp.class, self.gen))

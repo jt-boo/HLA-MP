@@ -66,7 +66,10 @@ impl Run<'_> {
             if left.is_zero() {
                 return None;
             }
-            match self.client.recv_timeout(left.min(Duration::from_millis(250))) {
+            match self
+                .client
+                .recv_timeout(left.min(Duration::from_millis(250)))
+            {
                 Some(Event::Line { text, buffered }) => {
                     if !buffered {
                         let _ = writeln!(
@@ -103,13 +106,18 @@ impl Run<'_> {
                 let t = Instant::now();
                 self.until(Duration::from_secs(240), |_| {}, |l| l.contains(JOINED))
                     .ok_or(format!("map {rest} did not load"))?;
-                self.note(&format!("map {rest} loaded in {:.1}s", t.elapsed().as_secs_f32()));
+                self.note(&format!(
+                    "map {rest} loaded in {:.1}s",
+                    t.elapsed().as_secs_f32()
+                ));
             }
             "start" => {
                 self.send(&start_command())?;
-                self.until(Duration::from_secs(20), |_| {}, |l| {
-                    protocol::parse(l).is_some_and(|m| m.tag == "HELLO")
-                })
+                self.until(
+                    Duration::from_secs(20),
+                    |_| {},
+                    |l| protocol::parse(l).is_some_and(|m| m.tag == "HELLO"),
+                )
                 .ok_or("the addon did not say hello")?;
                 self.note("addon started");
             }
@@ -132,8 +140,13 @@ impl Run<'_> {
                 text.push('\n');
                 text.push_str(done.trim_end());
                 text.push('\n');
-                fs::write(&path, text).map_err(|e| format!("could not write {}: {e}", path.display()))?;
-                self.note(&format!("dump {rest}: {} ENT lines; {}", ents.len(), done.trim()));
+                fs::write(&path, text)
+                    .map_err(|e| format!("could not write {}: {e}", path.display()))?;
+                self.note(&format!(
+                    "dump {rest}: {} ENT lines; {}",
+                    ents.len(),
+                    done.trim()
+                ));
             }
             "wait" => {
                 let secs: f32 = rest.parse().map_err(|_| format!("bad wait: {rest}"))?;
@@ -159,9 +172,11 @@ impl Run<'_> {
             }
             "ping" => {
                 self.send("hlamp_ping 4242")?;
-                let seen = self.until(Duration::from_secs(5), |_| {}, |l| {
-                    protocol::parse(l).is_some_and(|m| m.tag == "PONG")
-                });
+                let seen = self.until(
+                    Duration::from_secs(5),
+                    |_| {},
+                    |l| protocol::parse(l).is_some_and(|m| m.tag == "PONG"),
+                );
                 match seen {
                     Some(l) => self.note(&format!("ping: answered: {}", l.trim())),
                     None => self.note("ping: NO answer within 5s"),
@@ -178,7 +193,9 @@ impl Run<'_> {
         loop {
             match self.client.send_command(cmd) {
                 Ok(()) => return Ok(()),
-                Err(e) if Instant::now() >= end => return Err(format!("could not send `{cmd}`: {e}")),
+                Err(e) if Instant::now() >= end => {
+                    return Err(format!("could not send `{cmd}`: {e}"))
+                }
                 Err(_) => {
                     self.client.wait_connected(Duration::from_millis(500));
                 }
@@ -246,11 +263,19 @@ fn run_copy(args: &Args, index: usize, started: Instant) -> Result<(game::Game, 
     let launch = game::Launch {
         port,
         view: View::for_screen(
-            if args.quiet { view::Mode::Quiet } else { view::load() },
-            Copy { index, count: args.copies },
+            if args.quiet {
+                view::Mode::Quiet
+            } else {
+                view::load()
+            },
+            Copy {
+                index,
+                count: args.copies,
+            },
         ),
     };
-    let mut g = game::Game::start(&args.game_dir, &launch).map_err(|e| format!("could not start the game: {e}"))?;
+    let mut g = game::Game::start(&args.game_dir, &launch)
+        .map_err(|e| format!("could not start the game: {e}"))?;
     let client = Client::connect(Options::new(SocketAddr::from(([127, 0, 0, 1], port))));
     let prefix = format!("{}-{}", args.tag, index + 1);
     let log = File::create(args.out.join(format!("{prefix}.log"))).map_err(|e| e.to_string())?;
@@ -262,7 +287,11 @@ fn run_copy(args: &Args, index: usize, started: Instant) -> Result<(game::Game, 
         started,
         game: &mut g,
     };
-    run.note(&format!("started copy {} ({}) on port {port}", index + 1, launch.view.describe()));
+    run.note(&format!(
+        "started copy {} ({}) on port {port}",
+        index + 1,
+        launch.view.describe()
+    ));
     if !client.wait_connected(Duration::from_secs(120)) {
         return Err("the game's console did not answer".into());
     }

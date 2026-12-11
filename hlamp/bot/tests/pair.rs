@@ -28,7 +28,10 @@ fn run_pair(stuck_client: bool, opts: Options) -> (Result<Report, Failure>, Vec<
 }
 
 /// Also every command the two games were sent.
-fn run_pair_cmds(stuck_client: bool, opts: Options) -> (Result<Report, Failure>, Vec<String>, Vec<String>) {
+fn run_pair_cmds(
+    stuck_client: bool,
+    opts: Options,
+) -> (Result<Report, Failure>, Vec<String>, Vec<String>) {
     let host_game = FakeGame::start();
     let client_game = FakeGame::start_with(stuck_client);
     let net = opts.net;
@@ -145,13 +148,25 @@ fn the_check_fails_when_setpos_does_not_move_a_player() {
 /// bots) never changes the games' time scale, even with --fast on.
 #[test]
 fn the_run_says_where_its_time_went_and_moves_stay_at_real_time() {
-    let (r, lines, cmds) = run_pair_cmds(false, Options { fast: 4.0, ..fast() });
+    let (r, lines, cmds) = run_pair_cmds(
+        false,
+        Options {
+            fast: 4.0,
+            ..fast()
+        },
+    );
     r.unwrap_or_else(|f| panic!("{f}\n{}", lines.join("\n")));
     let table = lines
         .iter()
         .find(|l| l.starts_with("timing (s):"))
         .unwrap_or_else(|| panic!("no timing table in\n{}", lines.join("\n")));
-    for phase in ["load the map", "see each other", "move", "bots join", "all of the check"] {
+    for phase in [
+        "load the map",
+        "see each other",
+        "move",
+        "bots join",
+        "all of the check",
+    ] {
         assert!(table.contains(phase), "no {phase:?} in\n{table}");
     }
     assert!(
