@@ -77,7 +77,9 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 ERROR where=<smooth\|pose\|world\|wset\|wdo\|whook> what=<message>` | A Lua error inside the think or a world command, caught so the script keeps running. |
 | `HLAMP 3 WENT n=<walk> id=<id\|-> i=<index> class=<class> name=<name\|-> pos=<x,y,z>` | One per shared entity from `hlamp_wlist`, in the game's walk order (`n` is the place in it). On the host `id` is the entity's id (its `n`); on a client `-` until the app gives the host's ids. |
 | `HLAMP 3 WLIST count=<n> map=<map> role=<host\|client> time=<seconds>` | Ends `hlamp_wlist`'s answer; `time` is the game time it was made. |
-| `HLAMP 3 WSTRIP count=<n> slept=<n> random=<n>` | A client's game took away the authority of this many shared logic entities (see "The shared world"); `random` of them are random pickers it removed (HM-63). |
+| `HLAMP 3 WSTRIP count=<n> slept=<n> random=<n> guarded=<n>` | A client's game took away the authority of this many shared logic entities (see "The shared world"); `random` of them are random pickers it removed (HM-63); `guarded` props and breakables take damage only from its own player (HM-48, HM-72). |
+| `HLAMP 3 WTIES held=<n> missing=<n>` | HM-72, client: this many constraints whose break runs map logic (`MAP_KEYS.ties`) are held by unbreakable stand-ins, the map's own turned off; `missing` listed ones weren't found. |
+| `HLAMP 3 WUNTIE id=<id> ties=<n>` | HM-63, HM-72, client: the host's prop came loose, so its constraints here (stand-ins and the map's own) were broken too, running their wiring. |
 | `HLAMP 3 WREADY ids=<n> role=<role>` | The addon has its ids and reports from now on (at once on the host; after `hlamp_wready` on a client). |
 | `HLAMP 3 WGONE id=<id> by=<player\|world>` | A shared entity is gone from this game (killed, broken apart, picked up for good), and the host never said so. `by` says who caused it (see "Who caused it" below). |
 | `HLAMP 3 WHP id=<id> hp=<n> by=<player\|world>` | A shared entity's health changed to something the host never said. |
@@ -151,7 +153,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_wmove <id> <x y z pitch yaw roll> [<vx vy vz>]` | Places an entity where another game has it. A prop another game simulates is frozen (`DisableMotion`) and placed (angles, then origin); its velocity is kept in case our player takes it over (HM-31). Ignored for a prop this game simulates or one riding a hand. |
 | `hlamp_wown <id> <mine\|host\|player> [<x y z pitch yaw roll>]` | Who simulates a prop now (HM-31): this game, the host's (a client: at rest here, frozen while the host moves it), or another player's (frozen here, following). With a transform, the prop has settled there: it is set exactly (angles, then origin) with motion on, in every game. A prop of ours given to another player is dropped and frozen. |
 | `hlamp_wride <id> <slot> <hand> <x y z pitch yaw roll>` / `hlamp_wride <id> -` | A prop another player holds rides that player's avatar glove (`SetParent`, local origin and angles), or stops riding (HM-31). |
-| `hlamp_wgrab <id>`, `hlamp_wthrow <id> <vx vy vz>`, `hlamp_wpush <id> <vx vy vz>`, `hlamp_wbreak <id> player\|world` | For checks without VR (`hlamp-bot pair --props`): our player picks a prop up; lets go of it at that speed (`ApplyAbsVelocityImpulse`); the prop is knocked by nobody; the prop breaks (`Break`), as our player or the world. |
+| `hlamp_wgrab <id>`, `hlamp_wthrow <id> <vx vy vz>`, `hlamp_wpush <id> <vx vy vz>`, `hlamp_wbreak <id> player\|world` | For checks without VR (`hlamp-bot pair --props`): our player picks a prop up; lets go of it at that speed (`ApplyAbsVelocityImpulse`); the prop is knocked by nobody; the prop breaks (`Break`), as our player or the world. HM-72: `hlamp_wgrab`, `hlamp_wthrow` and `hlamp_wpush` also take a name, for routes. |
 | `hlamp_wprops` | Prints `WPROPSINFO`. For checks. |
 | `hlamp_wnpc <id> <x y z pitch yaw roll> <anim>` | Client (HM-32): where the host's enemy is and what it does: moves the puppet there (and our hidden copy, which HM-53 bone merges onto the puppet, with it) and plays the code's animation; a flinch the puppet plays for our own shot (HM-53) plays out first (0.5 s). |
 | `hlamp_wlook <id> <look>` | Client (HM-52): the host's look for an enemy (as in `WLOOK`): sets the mesh group mask, material group, scale and colour on the puppet and swaps its own clothing for the host's (bone merged); the hidden copy gets the mask and material group and loses its clothing. Kept for a puppet made later and for the ragdoll. |
@@ -275,6 +277,20 @@ addon's part of them.
   with `SetDamageFilter`; not `a5_ending`'s `brush_target`, which has a
   filter of its own): an enemy's puppet or a shove can't break them there,
   and what the host's game breaks arrives as state.
+  HM-72: the same rule for everything whose damage or break drives map
+  logic, from the maps' own lists (`MAP_KEYS.damage` and `MAP_KEYS.ties`,
+  `tools/mapkeys.py --lua`): a client's listed props and breakables take
+  damage only from its own player (unless the map gives one a filter of
+  its own), and the damage outputs its player causes (`OnTakeDamage`,
+  `OnDamaged`, `OnHealthChanged`, `OnHitByPlayer`) are sent as `WEVENT
+  by=player`, which the host's game fires. A listed constraint is turned
+  off and an unbreakable stand-in of the same name holds what it held, so
+  a shove or a puppet can't break it; a `Break` input (the map's wiring
+  its player's hit or pickup runs, or the host's prop coming loose,
+  `WUNTIE`) breaks both and the map's own still fires its `OnBreak`. While
+  its player holds the prop, the map's own constraint holds it instead, so
+  a pull tears it loose as in a plain game. See
+  `docs/research/chapter.md`, "Damage and constraint breaks".
 - **Doors, buttons and triggers (HM-30).** Set up when the addon becomes
   ready (`WKINDS`); the evidence and the table of what is shared how are in
   `docs/research/chapter.md`.

@@ -784,8 +784,25 @@ impl<T: Transport> App<T> {
             "WSTRIP" => {
                 let n = t.get("count").unwrap_or("0").to_string();
                 let r = t.get("random").unwrap_or("0").to_string();
+                let g = t.get("guarded").unwrap_or("0").to_string();
                 self.say(&format!(
-                    "this game leaves shared logic to the host ({n} triggers, saves, makers and random pickers off; {r} random pickers)"
+                    "this game leaves shared logic to the host ({n} triggers, saves, makers and random pickers off; {r} random pickers; {g} props hurt only by our player)"
+                ));
+            }
+            "WUNTIE" => {
+                // HM-63, HM-72: the host's prop came loose from its constraints.
+                let id = t.get("id").unwrap_or("-").to_string();
+                let n = t.get("ties").unwrap_or("0").to_string();
+                self.say(&format!(
+                    "entity {id} came loose in the host's game: its {n} constraints broken here too, running their wiring"
+                ));
+            }
+            "WTIES" => {
+                // HM-72: constraints whose break runs map logic.
+                let held = t.get("held").unwrap_or("0").to_string();
+                let missing = t.get("missing").unwrap_or("0").to_string();
+                self.say(&format!(
+                    "{held} constraints that run map logic when they break are held here until the host's break ({missing} not found)"
                 ));
             }
             "WCAUSE" => {

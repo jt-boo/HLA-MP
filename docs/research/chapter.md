@@ -392,6 +392,7 @@ fire hardly any wired outputs (`coup_gate`'s `_OnOpen`, once).
 | Changelevel and autosave triggers | `trigger_changelevel`, `trigger_autosave` | **Skipped here**: disabled on clients (rule 4); level changes and checkpoints are HM-34 |
 | Random picks | `logic_case` sent `PickRandom` or `PickRandomShuffle`, `logic_timer` with a random interval, `logic_random_outputs` | **Host-only logic** since HM-63: a client's game removes them at map load, the host's pick changes shared entities as state, and a client's player's hit that makes one pick (a nailed board's `OnTakeDamage`) is a request. See "Random map logic" below |
 | Look triggers | `trigger_look` (143 in the campaign) | **Host-only logic** since HM-48: disabled on clients (rule 4); a client's addon tests its own player's look and asks the host's game to fire it. See "Looks, crates and the cardboard cage" below |
+| Damage and constraint breaks | `OnTakeDamage`, `OnDamaged`, `OnHealthChanged`, `OnHitByPlayer`, `OnBreak` of a prop or breakable; `OnBreak` of a constraint (962 props and breakables, 588 constraints in the campaign whose wiring drives map logic) | **Host-only logic** since HM-72: a client's listed props take damage only from its own player, whose hit is a request the host's game fires; its listed constraints are held by unbreakable stand-ins and break only by a `Break` input (the map's wiring, or the host's prop coming loose). See "Damage and constraint breaks" below |
 | Other triggers | `trigger_detect_bullet_fire`, `trigger_player_out_of_ammo`, `trigger_xen_flora_intercept`, `trigger_resource_analyzer`, `trigger_traversal_tp_interrupt` | **Left local for now**: still running in every game (a shot is per player). Their outputs that change shared entities become local drift and are put back |
 | Wheels, handles, `func_movelinear` | `OnCompletionA`, `Position` | **State** since HM-33: a `prop_animinteractable`'s turn (thousandths) and done (solved), replayed with `SetCompletionValue` and its `Position` output, which moves what it drives in each game (`docs/research/puzzles-and-physics.md`, "As built (HM-33)"); `func_movelinear` itself is not shared (it also moves the train, `@traincar_movelinear`) |
 
@@ -543,6 +544,115 @@ client's own player is still sent to the host (`WGONE by=player`).
 Checked with a route in `a2_hideout`: 1000 damage from the world leaves the
 client's cage whole; 1000 from the client's player breaks it, the host's
 game breaks its own, and the step has no difference.
+
+## Damage and constraint breaks (HM-72)
+
+The chapter run found a fourth case of one pattern. In `a2_pistol` the
+train door's rebar (`prop_physics 9075_rebar`, held by `phys_constraint
+9075_constraint_rebar`) sends `OnTakeDamage` to `9075_relay_shot_rebar`,
+which breaks the constraint; the constraint's `OnBreak` kills
+`trigger_multiple 9075_filter_hands` and unlocks the two sliding doors.
+The constraint also breaks by force (`forcelimit` 900). In the client's
+game something other than its player hurt or shoved the rebar, and that
+game ran the logic by itself. The nailed boards (HM-44, HM-63), the crate
+and the cardboard cage (HM-48) were the same thing: an entity whose damage
+or break drives map logic, hurt or knocked in one game only (an enemy's
+puppet, a shove, a `setpos`). Fixing the next case by hand would leave the
+rest of the campaign, so the rule now covers every such entity.
+
+**The rule.** For everything whose damage or break outputs drive map
+logic other than its own removal:
+
+- A client's copy of a prop or breakable (`prop_*`, `func_*`) takes damage
+  only from its own player: the player-only damage filter of HM-48, unless
+  the map gives it a filter of its own (27 do; they keep theirs). Its
+  player's hit is a request: the damage outputs it causes (`OnTakeDamage`,
+  `OnDamaged`, `OnHealthChanged`, `OnHitByPlayer`) are sent as `WEVENT
+  by=player` and the host's game fires them, as HM-63's feeds. Its
+  player's break is sent as before (`WGONE by=player`). Anything else
+  reaches it as the host's state.
+- A client's constraint whose `OnBreak` drives map logic is turned off at
+  load (`TurnOff`), and an unbreakable stand-in of the same class and name
+  (force and torque limits 0) holds what it held: a `phys_constraint` is a
+  weld; a `phys_genericconstraint` gets the map's locked and free axes
+  (limited ones locked); a `phys_ballsocket` the same point. A shove or a
+  puppet can't break it then. A `Break` input reaches both (same name):
+  the map's own wiring that the client's player runs (its shot, its
+  pickup), or the host's prop coming loose (HM-63's `S.untie`, now
+  reported as `WUNTIE`). A turned-off constraint still fires its `OnBreak`
+  on `Break`, so that game runs the same wiring the host's did.
+- While a client's player holds the prop (a pickup, `hlamp_wgrab`), the
+  map's own constraint is on and the stand-in off, so a pull can tear it
+  loose there as in a plain game; let go, the stand-in holds again (or is
+  removed when the pull broke the map's own).
+
+This replaces "hook a constraint's `OnBreak` and drop it": an output can't
+be stopped once the constraint breaks, so the client's constraint is kept
+from breaking by itself instead.
+
+**What the engine does (a plain game, `a2_pistol`'s rebars and board
+`2691`).** `ApplyAbsVelocityImpulse` of 3000 on a rebar breaks its two
+constraints and kills its trigger. With a stand-in (`SpawnEntityFromTableSynchronous`
+with `targetname`, `attach1`, `forcelimit 0`, `torquelimit 0`, the
+original's place and angles) and the original turned off (or killed:
+neither fires `OnBreak`), the same impulse moves nothing and the trigger
+stays. `ent_fire <name> Break` then breaks both and the trigger is
+killed: the turned-off original's wiring runs. A generic stand-in with the
+board's axes held board `2691` through a kick that broke board `2692`
+(unchanged) and let go when `2691_relay_removed_board` fired. `AddOutput`
+only adds outputs (`AddOutput fired with bad string` for `forcelimit 0`),
+so a constraint's limits can't be changed in a game.
+
+**Not treated** (counted in the table): an enemy's damage outputs (it is
+a puppet in a client's game, and its death comes from the host, HM-32);
+`a3_hotel_interior_rooftop`'s `phys_hinge_local` and
+`a3_hotel_underground_pit`'s `phys_ragdollconstraint` (a stand-in would
+need their axes, which VScript can't read: left to each game's physics);
+`a3_hotel_interior_rooftop`'s `logic_collision_pair`. A constraint with no
+name, or one name on two constraints holding different things, is left
+out too (none in the campaign).
+
+**The lists.** `python tools/mapkeys.py "<game>/game/hlvr/maps" --damage`
+prints the count per map; `--lua` makes the addon's `MAP_KEYS.damage`
+(name, or `@x,y,z` for an unnamed prop, found within 16 units of its map
+place; its outputs, whether it has its own filter, its class) and
+`MAP_KEYS.ties` (name, class, `attach1`, `attach2`, axes). `a2_hideout`
+has none.
+
+| Map | Props and breakables (own filter) | Constraints held | Not treated |
+| --- | --- | --- | --- |
+| `a1_intro_world` | 12 (0) | 0 | 0 |
+| `a1_intro_world_2` | 56 (1) | 0 | 0 |
+| `a2_drainage` | 102 (5) | 20 | npc_* 2 |
+| `a2_headcrabs_tunnel` | 24 (2) | 35 | npc_* 4 |
+| `a2_pistol` | 27 (1) | 42 | npc_* 13 |
+| `a2_quarantine_entrance` | 7 (2) | 1 | 0 |
+| `a3_c17_processing_plant` | 53 (4) | 25 | npc_* 3 |
+| `a3_distillery` | 3 (2) | 2 | npc_* 2 |
+| `a3_hotel_interior_rooftop` | 31 (1) | 11 | logic_collision_pair 1, npc_* 7, phys_hinge_local 1 |
+| `a3_hotel_lobby_basement` | 7 (0) | 0 | npc_* 1 |
+| `a3_hotel_street` | 50 (0) | 0 | npc_* 1 |
+| `a3_hotel_underground_pit` | 9 (0) | 0 | phys_ragdollconstraint 1 |
+| `a3_station_street` | 62 (1) | 25 | 0 |
+| `a4_c17_parking_garage` | 155 (0) | 30 | npc_* 6 |
+| `a4_c17_tanker_yard` | 112 (0) | 96 | npc_* 11 |
+| `a4_c17_water_tower` | 228 (2) | 301 | npc_* 2 |
+| `a4_c17_zoo` | 15 (1) | 0 | npc_* 15 |
+| `a5_ending` | 1 (1) | 0 | 0 |
+| `a5_vault` | 8 (4) | 0 | 0 |
+| All | 962 (27) | 588 | 70 |
+
+**Checked** with a route in `a2_pistol` (`hlamp-bot chapter --route`):
+50 damage from the world on the client's rebar, a 3000 shove of each
+rebar in the client's game, and a shove of board `5823` in the client's
+game change nothing in either game; the same route with the addon before
+this change lost `9075_filter_hands`, `9074_filter_hands`, board `5823`'s
+relays and nails in the client's game only. The host's rebar knocked loose
+breaks the client's constraints too (`WUNTIE ties=3`) and both games end
+the same; 50 damage from the client's player on the other rebar removes
+its trigger in both games; the client's player pulling board `2692` tears
+it loose in both. Two full chapter runs (plain and `--net bad`) list
+nothing gone in the client's game by its own logic.
 
 ## Not measured here
 

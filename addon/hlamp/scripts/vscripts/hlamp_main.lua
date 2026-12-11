@@ -1117,6 +1117,10 @@ end
 -- item_item_crate's contents, "name itemclass itemcount crateappearance
 -- ammobalancing_removable": a crate a client makes for the host's spawn or
 -- the desync repair needs them (a crate with no ItemClass deletes itself).
+-- HM-72: S.MAP_KEYS.damage: each prop or breakable whose damage or break
+-- outputs drive map logic, "name|@x,y,z outputs ownfilter class" (S.guard,
+-- S.damageFeeds); S.MAP_KEYS.ties: each constraint whose OnBreak drives
+-- map logic, "name class attach1 attach2 axes" (S.holdTies).
 -- Generated from the maps' entity lumps by
 -- `python tools/mapkeys.py "<game>/game/hlvr/maps" --lua`
 -- (docs/research/chapter.md, "Looks, crates and the cardboard cage").
@@ -1350,6 +1354,1620 @@ crates = {
             exhibit_items_1 item_hlvr_clip_energygun 1 2 1
         ]],
 },
+damage = {
+    a1_intro_world = [[
+            1658_132_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            1658_133_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            1658_134_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            1658_135_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            1658_car_bonnet OnTakeDamage 0 prop_dynamic
+            1658_car_door_rear_window OnTakeDamage 0 prop_physics
+            1658_car_door_right_front_window OnTakeDamage 0 prop_physics
+            1658_car_front_grille OnTakeDamage 0 prop_dynamic
+            1658_car_headlight_left OnTakeDamage 0 prop_dynamic
+            1658_car_headlight_right OnTakeDamage 0 prop_dynamic
+            1658_car_right_rear_window OnTakeDamage 0 prop_physics
+            1658_car_windscreen OnTakeDamage 0 prop_physics
+        ]],
+    a1_intro_world_2 = [[
+            4962_137_car_sedan_a03_tire OnTakeDamage 0 prop_dynamic
+            4962_138_car_sedan_a03_tire OnTakeDamage 0 prop_dynamic
+            4962_139_car_sedan_a03_tire OnTakeDamage 0 prop_dynamic
+            4962_140_car_sedan_a03_tire OnTakeDamage 0 prop_dynamic
+            4962_car_bonnet OnTakeDamage 0 prop_dynamic
+            4962_car_door_left_front_window OnTakeDamage 0 prop_physics
+            4962_car_door_rear_window OnTakeDamage 0 prop_physics
+            4962_car_front_grille OnTakeDamage 0 prop_dynamic
+            4962_car_headlight_left OnTakeDamage 0 prop_dynamic
+            4962_car_headlight_right OnTakeDamage 0 prop_dynamic
+            4962_car_left_rear_window OnTakeDamage 0 prop_physics
+            4962_car_windscreen OnTakeDamage 0 prop_physics
+            621_3389_137_car_sedan_a03_tire OnTakeDamage 0 prop_dynamic
+            621_3389_138_car_sedan_a03_tire OnTakeDamage 0 prop_dynamic
+            621_3389_139_car_sedan_a03_tire OnTakeDamage 0 prop_dynamic
+            621_3389_140_car_sedan_a03_tire OnTakeDamage 0 prop_dynamic
+            621_3389_car_bonnet OnTakeDamage 0 prop_dynamic
+            621_3389_car_door_rear_window OnTakeDamage 0 prop_physics
+            621_3389_car_door_right_front_window OnTakeDamage 0 prop_physics
+            621_3389_car_front_grille OnTakeDamage 0 prop_dynamic
+            621_3389_car_headlight_left OnTakeDamage 0 prop_dynamic
+            621_3389_car_headlight_right OnTakeDamage 0 prop_dynamic
+            621_3389_car_right_rear_window OnTakeDamage 0 prop_physics
+            621_3389_car_windscreen OnTakeDamage 0 prop_physics
+            621_4001_toilet_cistern OnBreak 0 prop_physics
+            621_4219_256_car_hatchback_b01_tire OnTakeDamage 0 prop_dynamic
+            621_4219_257_car_hatchback_b01_tire OnTakeDamage 0 prop_dynamic
+            621_4219_258_car_hatchback_b01_tire OnTakeDamage 0 prop_dynamic
+            621_4219_259_car_hatchback_b01_tire OnTakeDamage 0 prop_dynamic
+            621_4219_car_bonnet OnTakeDamage 0 prop_dynamic
+            621_4219_car_door_left_front_window OnTakeDamage 0 prop_physics
+            621_4219_car_door_rear_window OnTakeDamage 0 prop_physics
+            621_4219_car_door_right_front_window OnTakeDamage 0 prop_physics
+            621_4219_car_front_grille OnTakeDamage 0 prop_dynamic
+            621_4219_car_front_grille_frame OnTakeDamage 0 prop_dynamic
+            621_4219_car_headlight_left OnTakeDamage 0 prop_dynamic
+            621_4219_car_headlight_right OnTakeDamage 0 prop_dynamic
+            621_4219_car_left_rear_window OnTakeDamage 0 prop_physics
+            621_4219_car_right_rear_window OnTakeDamage 0 prop_physics
+            621_4219_car_windscreen OnTakeDamage 0 prop_physics
+            621_5007_padlock OnTakeDamage 1 prop_physics
+            621_6568_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            621_6569_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            621_6570_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            621_6571_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            @-2153,141,80 OnBreak 0 prop_physics
+            car_bonnet OnTakeDamage 0 prop_dynamic
+            car_door_left_front_window OnTakeDamage 0 prop_physics
+            car_door_rear_window OnTakeDamage 0 prop_physics
+            car_door_right_front_window OnTakeDamage 0 prop_physics
+            car_front_grille OnTakeDamage 0 prop_dynamic
+            car_headlight_left OnTakeDamage 0 prop_dynamic
+            car_headlight_right OnTakeDamage 0 prop_dynamic
+            car_left_rear_window OnTakeDamage 0 prop_physics
+            car_right_rear_window OnTakeDamage 0 prop_physics
+            car_windscreen OnTakeDamage 0 prop_physics
+        ]],
+    a2_drainage = [[
+            2678_5756_nail_01 OnBreak 0 prop_physics
+            2678_5756_nail_02 OnBreak 0 prop_physics
+            2678_5756_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2678_5757_nail_01 OnBreak 0 prop_physics
+            2678_5757_nail_02 OnBreak 0 prop_physics
+            2678_5757_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2678_5758_nail_01 OnBreak 0 prop_physics
+            2678_5758_nail_02 OnBreak 0 prop_physics
+            2678_5758_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2678_5759_nail_01 OnBreak 0 prop_physics
+            2678_5759_nail_02 OnBreak 0 prop_physics
+            2678_5759_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            3338_2522_padlock OnTakeDamage 1 prop_physics
+            3338_3018_industrial_door_1_padlock OnBreak 1 prop_physics
+            3338_motion_disabled_explosive_props OnHealthChanged 0 prop_physics
+            3338_rolling_tank OnHealthChanged 0 prop_physics
+            @1000,-1881,203 OnHealthChanged 0 prop_physics
+            @1004,-1513,114 OnHealthChanged 0 prop_physics
+            @1015,-2039,101 OnHealthChanged 0 prop_physics
+            @1027,-1814,205 OnHealthChanged 0 prop_physics
+            @1033,-2783,62 OnHealthChanged 0 prop_physics
+            @1099,-2749,114 OnHealthChanged 0 prop_physics
+            @1119,-1734,-32 OnHealthChanged 0 prop_physics
+            @1135,-2219,265 OnHealthChanged 0 prop_physics
+            @1139,-2850,170 OnHealthChanged 0 prop_physics
+            @1141,-2161,264 OnHealthChanged 0 prop_physics
+            @1144,-1610,123 OnHealthChanged 0 prop_physics
+            @1158,-2385,258 OnHealthChanged 0 prop_physics
+            @1174,-2195,264 OnHealthChanged 0 prop_physics
+            @1174,-2729,132 OnHealthChanged 0 prop_physics
+            @1177,-2105,266 OnHealthChanged 0 prop_physics
+            @1177,-2140,275 OnHealthChanged 0 prop_physics
+            @1182,-1646,69 OnHealthChanged 0 prop_physics
+            @1182,-2167,275 OnHealthChanged 0 prop_physics
+            @1187,-2598,178 OnHealthChanged 0 prop_physics
+            @1194,-2331,254 OnHealthChanged 0 prop_physics
+            @1195,-1607,31 OnHealthChanged 0 prop_physics
+            @1195,-2837,74 OnHealthChanged 0 prop_physics
+            @1196,-2530,259 OnHealthChanged 0 prop_physics
+            @1201,-2449,256 OnHealthChanged 0 prop_physics
+            @1252,-1933,32 OnHealthChanged 0 prop_physics
+            @1254,-2625,107 OnHealthChanged 0 prop_physics
+            @1273,-2578,198 OnHealthChanged 0 prop_physics
+            @1293,-2056,116 OnHealthChanged 0 prop_physics
+            @1301,-2855,39 OnHealthChanged 0 prop_physics
+            @1330,-2758,167 OnHealthChanged 0 prop_physics
+            @1341,-1784,194 OnHealthChanged 0 prop_physics
+            @1351,-2036,122 OnHealthChanged 0 prop_physics
+            @1351,-2815,192 OnHealthChanged 0 prop_physics
+            @1370,-2566,221 OnHealthChanged 0 prop_physics
+            @1375,-1948,32 OnHealthChanged 0 prop_physics
+            @1377,-2557,192 OnHealthChanged 0 prop_physics
+            @1390,-2027,78 OnHealthChanged 0 prop_physics
+            @1448,-1975,54 OnHealthChanged 0 prop_physics
+            @1490,-1974,117 OnHealthChanged 0 prop_physics
+            @1497,-1933,98 OnHealthChanged 0 prop_physics
+            @238,-1761,-32 OnHealthChanged 0 prop_physics
+            @2631,-3795,40 OnHealthChanged 1 func_breakable
+            @266,-1578,3 OnHealthChanged 0 prop_physics
+            @267,-1546,36 OnHealthChanged 0 prop_physics
+            @269,-1675,-32 OnHealthChanged 0 prop_physics
+            @2751,-3846,39 OnHealthChanged 1 func_breakable
+            @286,-1711,-32 OnHealthChanged 0 prop_physics
+            @2944,-4061,21 OnHealthChanged 1 func_breakable
+            @358,-1407,54 OnHealthChanged 0 prop_physics
+            @362,-1411,6 OnHealthChanged 0 prop_physics
+            @375,-1586,202 OnHealthChanged 0 prop_physics
+            @388,-1770,0 OnHealthChanged 0 prop_physics
+            @432,-1470,200 OnHealthChanged 0 prop_physics
+            @440,-1394,-32 OnHealthChanged 0 prop_physics
+            @493,-2633,139 OnHealthChanged 0 prop_physics
+            @508,-1340,-1 OnHealthChanged 0 prop_physics
+            @516,-2603,89 OnHealthChanged 0 prop_physics
+            @530,-1343,39 OnHealthChanged 0 prop_physics
+            @578,-1857,198 OnHealthChanged 0 prop_physics
+            @593,-1829,205 OnHealthChanged 0 prop_physics
+            @597,-1860,18 OnHealthChanged 0 prop_physics
+            @637,-1792,197 OnHealthChanged 0 prop_physics
+            @641,-1820,206 OnHealthChanged 0 prop_physics
+            @641,-2664,90 OnHealthChanged 0 prop_physics
+            @652,-2750,159 OnHealthChanged 0 prop_physics
+            @661,-2867,59 OnHealthChanged 0 prop_physics
+            @684,-2936,137 OnHealthChanged 0 prop_physics
+            @696,-1902,203 OnHealthChanged 0 prop_physics
+            @698,-3038,102 OnHealthChanged 0 prop_physics
+            @730,-2964,107 OnHealthChanged 0 prop_physics
+            @734,-1895,199 OnHealthChanged 0 prop_physics
+            @746,-2676,84 OnHealthChanged 0 prop_physics
+            @761,-2533,92 OnHealthChanged 0 prop_physics
+            @762,-1986,201 OnHealthChanged 0 prop_physics
+            @779,-1959,198 OnHealthChanged 0 prop_physics
+            @845,-2935,55 OnHealthChanged 0 prop_physics
+            @873,-2117,197 OnHealthChanged 0 prop_physics
+            @887,-2037,199 OnHealthChanged 0 prop_physics
+            @888,-2845,121 OnHealthChanged 0 prop_physics
+            @890,-2029,-32 OnHealthChanged 0 prop_physics
+            @895,-1972,-32 OnHealthChanged 0 prop_physics
+            @913,-2910,170 OnHealthChanged 0 prop_physics
+            @924,-1950,202 OnHealthChanged 0 prop_physics
+            @941,-2799,143 OnHealthChanged 0 prop_physics
+            @956,-1874,200 OnHealthChanged 0 prop_physics
+            @996,-2807,130 OnHealthChanged 0 prop_physics
+        ]],
+    a2_headcrabs_tunnel = [[
+            13988_nail_01 OnBreak 0 prop_physics
+            13988_nail_02 OnBreak 0 prop_physics
+            13988_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            13989_nail_01 OnBreak 0 prop_physics
+            13989_nail_02 OnBreak 0 prop_physics
+            13989_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            13990_nail_01 OnBreak 0 prop_physics
+            13990_nail_02 OnBreak 0 prop_physics
+            13990_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            5665_nail_01 OnBreak 0 prop_physics
+            5665_nail_02 OnBreak 0 prop_physics
+            5665_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            5666_nail_01 OnBreak 0 prop_physics
+            5666_nail_02 OnBreak 0 prop_physics
+            5666_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            5667_nail_01 OnBreak 0 prop_physics
+            5667_nail_02 OnBreak 0 prop_physics
+            5667_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            5668_nail_01 OnBreak 0 prop_physics
+            5668_nail_02 OnBreak 0 prop_physics
+            5668_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            6391_prop_physics_oildrum OnTakeDamage 0 prop_physics
+            8999_2164_industrial_door_1_padlock OnBreak 1 prop_physics
+            9658_hcdoor_padlock_1 OnBreak,OnTakeDamage 1 prop_physics
+        ]],
+    a2_pistol = [[
+            2691_nail_01 OnBreak 0 prop_physics
+            2691_nail_02 OnBreak 0 prop_physics
+            2691_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2692_nail_01 OnBreak 0 prop_physics
+            2692_nail_02 OnBreak 0 prop_physics
+            2692_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2693_nail_01 OnBreak 0 prop_physics
+            2693_nail_02 OnBreak 0 prop_physics
+            2693_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2695_nail_01 OnBreak 0 prop_physics
+            2695_nail_02 OnBreak 0 prop_physics
+            2695_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            5822_nail_01 OnBreak 0 prop_physics
+            5822_nail_02 OnBreak 0 prop_physics
+            5822_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            5823_nail_01 OnBreak 0 prop_physics
+            5823_nail_02 OnBreak 0 prop_physics
+            5823_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            5824_nail_01 OnBreak 0 prop_physics
+            5824_nail_02 OnBreak 0 prop_physics
+            5824_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            5825_nail_01 OnBreak 0 prop_physics
+            5825_nail_02 OnBreak 0 prop_physics
+            5825_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            6372_padlock OnTakeDamage 1 prop_physics
+            9074_rebar OnTakeDamage 0 prop_physics
+            9075_rebar OnTakeDamage 0 prop_physics
+        ]],
+    a2_quarantine_entrance = [[
+            18981_padlock OnTakeDamage 1 prop_physics
+            18986_padlock OnTakeDamage 1 prop_physics
+            18992_hasp OnBreak 0 prop_physics
+            19551_glass_rat_trigger OnBreak 0 func_breakable
+            19551_rat_barnacle_room_door_detect OnBreak 0 func_breakable
+            @-676,1290,89 OnBreak 0 prop_physics
+            stairs_drum OnHealthChanged 0 prop_physics
+        ]],
+    a3_c17_processing_plant = [[
+            1517_7273_industrial_door_1_padlock OnBreak 1 prop_physics
+            1517_7724_nail_01 OnBreak 0 prop_physics
+            1517_7724_nail_02 OnBreak 0 prop_physics
+            1517_7724_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            1517_7725_nail_01 OnBreak 0 prop_physics
+            1517_7725_nail_02 OnBreak 0 prop_physics
+            1517_7725_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            1517_7726_nail_01 OnBreak 0 prop_physics
+            1517_7726_nail_02 OnBreak 0 prop_physics
+            1517_7726_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            1517_7727_nail_01 OnBreak 0 prop_physics
+            1517_7727_nail_02 OnBreak 0 prop_physics
+            1517_7727_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            1517_7728_nail_01 OnBreak 0 prop_physics
+            1517_7728_nail_02 OnBreak 0 prop_physics
+            1517_7728_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            254_15056_car_left_rear_window OnTakeDamage 0 prop_physics
+            254_15056_car_right_rear_window OnTakeDamage 0 prop_physics
+            254_15056_car_windscreen OnTakeDamage 0 prop_physics
+            254_16475_truck_door_left_front_window OnTakeDamage 0 prop_physics
+            254_16475_truck_door_rear_window OnTakeDamage 0 prop_physics
+            254_16475_truck_door_right_front_window OnTakeDamage 0 prop_physics
+            254_16475_truck_left_rear_window OnTakeDamage 0 prop_physics
+            254_16475_truck_right_rear_window OnTakeDamage 0 prop_physics
+            254_16475_truck_windscreen OnTakeDamage 0 prop_physics
+            254_16476_truck_door_left_front_window OnTakeDamage 0 prop_physics
+            254_16476_truck_door_rear_window OnTakeDamage 0 prop_physics
+            254_16476_truck_door_right_front_window OnTakeDamage 0 prop_physics
+            254_16476_truck_left_rear_window OnTakeDamage 0 prop_physics
+            254_16476_truck_right_rear_window OnTakeDamage 0 prop_physics
+            254_16476_truck_windscreen OnTakeDamage 0 prop_physics
+            254_16963_van_bumper OnTakeDamage 0 prop_physics
+            254_16963_van_door_left_front_window OnTakeDamage 0 prop_physics
+            254_16963_van_door_left_rear_window OnTakeDamage 0 prop_physics
+            254_16963_van_door_rear_window OnTakeDamage 0 prop_physics
+            254_16963_van_door_right_front_window OnTakeDamage 0 prop_physics
+            254_16963_van_door_right_rear_window OnTakeDamage 0 prop_physics
+            254_16963_van_front_grille OnTakeDamage 0 prop_dynamic
+            254_16963_van_headlight_left OnTakeDamage 0 prop_dynamic
+            254_16963_van_headlight_right OnTakeDamage 0 prop_dynamic
+            254_16963_van_hood OnTakeDamage 0 prop_dynamic
+            254_16963_van_left_front_tyre OnTakeDamage 0 prop_dynamic
+            254_16963_van_left_rear_tyre OnTakeDamage 0 prop_dynamic
+            254_16963_van_left_rear_window OnTakeDamage 0 prop_physics
+            254_16963_van_right_front_tyre OnTakeDamage 0 prop_dynamic
+            254_16963_van_right_rear_tyre OnTakeDamage 0 prop_dynamic
+            254_16963_van_right_rear_window OnTakeDamage 0 prop_physics
+            254_16963_van_windscreen OnTakeDamage 0 prop_physics
+            270_2108_padlock OnTakeDamage 1 prop_physics
+            270_trip_barrel_1 OnHealthChanged 0 prop_physics
+            @116,-3440,304 OnBreak 1 prop_physics
+            control_zombie_prop_fake OnBreak 0 prop_dynamic_override
+            shed_padlock_name OnBreak 1 prop_physics
+        ]],
+    a3_distillery = [[
+            11478_6250_padlocked_door_padlock OnBreak 1 prop_physics
+            5628_6120_padlock OnBreak 1 prop_physics
+            rollerdoor_cabinet_bottle OnBreak 0 prop_physics
+        ]],
+    a3_hotel_interior_rooftop = [[
+            129_491_toilet_cistern OnBreak 0 prop_physics
+            1308_2982_toilet_cistern OnBreak 0 prop_physics
+            1308_3090_nail_01 OnBreak 0 prop_physics
+            1308_3090_nail_02 OnBreak 0 prop_physics
+            1308_3090_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            1308_3091_nail_01 OnBreak 0 prop_physics
+            1308_3091_nail_02 OnBreak 0 prop_physics
+            1308_3091_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            1308_3124_toilet_cistern OnBreak 0 prop_physics
+            1308_3124_toilet_cistern_lid OnBreak 0 prop_physics
+            1308_3124_toilet_handle OnBreak 0 prop_physics
+            351_12726_toilet_cistern OnBreak 0 prop_physics
+            351_14150_padlock OnTakeDamage 1 prop_physics
+            351_3815_toilet_cistern OnBreak 0 prop_physics
+            351_3816_toilet_cistern OnBreak 0 prop_physics
+            351_3827_toilet_cistern OnBreak 0 prop_physics
+            351_3828_toilet_cistern OnBreak 0 prop_physics
+            7_5429_toilet_cistern OnBreak 0 prop_physics
+            7_7903_toilet_cistern OnBreak 0 prop_physics
+            7_7977_toilet_cistern OnBreak 0 prop_physics
+            @1248,-1910,408 OnBreak 0 prop_physics
+            @1360,-1464,408 OnBreak 0 prop_physics
+            @1873,-1398,272 OnBreak 0 prop_physics
+            @1991,-1583,272 OnBreak 0 prop_physics
+            @2204,-1912,680 OnBreak 0 prop_physics
+            @2209,-1912,536 OnBreak 0 prop_physics
+            @2256,-2224,832 OnBreak 0 prop_physics
+            @2256,-2228,688 OnBreak 0 prop_physics
+            @2256,-2236,544 OnBreak 0 prop_physics
+            @860,-1832,544 OnBreak 0 prop_physics
+            @896,-1584,544 OnBreak 0 prop_physics
+        ]],
+    a3_hotel_lobby_basement = [[
+            2_5429_toilet_cistern OnBreak 0 prop_physics
+            2_7903_toilet_cistern OnBreak 0 prop_physics
+            2_7977_toilet_cistern OnBreak 0 prop_physics
+            @1248,-1910,408 OnBreak 0 prop_physics
+            @1873,-1398,272 OnBreak 0 prop_physics
+            @1991,-1583,272 OnBreak 0 prop_physics
+            hidden_panel_painting_prop OnTakeDamage 0 prop_physics
+        ]],
+    a3_hotel_street = [[
+            167_18697_2226_toilet_cistern OnBreak 0 prop_physics
+            167_18697_2396_toilet_cistern OnBreak 0 prop_physics
+            167_18697_2599_toilet_cistern OnBreak 0 prop_physics
+            3296_64_132_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            3296_64_133_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            3296_64_134_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            3296_64_135_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            3296_64_car_bonnet OnTakeDamage 0 prop_dynamic
+            3296_64_car_door_left_front_window OnTakeDamage 0 prop_physics
+            3296_64_car_door_rear_window OnTakeDamage 0 prop_physics
+            3296_64_car_door_right_front_window OnTakeDamage 0 prop_physics
+            3296_64_car_front_grille OnTakeDamage 0 prop_dynamic
+            3296_64_car_headlight_left OnTakeDamage 0 prop_dynamic
+            3296_64_car_headlight_right OnTakeDamage 0 prop_dynamic
+            3296_64_car_left_rear_window OnTakeDamage 0 prop_physics
+            3296_64_car_right_rear_window OnTakeDamage 0 prop_physics
+            3296_64_car_windscreen OnTakeDamage 0 prop_physics
+            3296_65_van_bumper OnTakeDamage 0 prop_physics
+            3296_65_van_door_left_front_window OnTakeDamage 0 prop_physics
+            3296_65_van_door_left_rear_window OnTakeDamage 0 prop_physics
+            3296_65_van_door_right_rear_window OnTakeDamage 0 prop_physics
+            3296_65_van_front_grille OnTakeDamage 0 prop_dynamic
+            3296_65_van_headlight_left OnTakeDamage 0 prop_dynamic
+            3296_65_van_headlight_right OnTakeDamage 0 prop_dynamic
+            3296_65_van_hood OnTakeDamage 0 prop_dynamic
+            3296_65_van_left_front_tyre OnTakeDamage 0 prop_dynamic
+            3296_65_van_left_rear_tyre OnTakeDamage 0 prop_dynamic
+            3296_65_van_left_rear_window OnTakeDamage 0 prop_physics
+            3296_65_van_right_front_tyre OnTakeDamage 0 prop_dynamic
+            3296_65_van_right_rear_tyre OnTakeDamage 0 prop_dynamic
+            3296_65_van_right_rear_window OnTakeDamage 0 prop_physics
+            3296_65_van_windscreen OnTakeDamage 0 prop_physics
+            3296_66_137_car_sedan_a03_tire OnTakeDamage 0 prop_dynamic
+            3296_66_138_car_sedan_a03_tire OnTakeDamage 0 prop_dynamic
+            3296_66_139_car_sedan_a03_tire OnTakeDamage 0 prop_dynamic
+            3296_66_140_car_sedan_a03_tire OnTakeDamage 0 prop_dynamic
+            3296_66_car_bonnet OnTakeDamage 0 prop_dynamic
+            3296_66_car_door_left_front_window OnTakeDamage 0 prop_physics
+            3296_66_car_door_rear_window OnTakeDamage 0 prop_physics
+            3296_66_car_door_right_front_window OnTakeDamage 0 prop_physics
+            3296_66_car_front_grille OnTakeDamage 0 prop_dynamic
+            3296_66_car_headlight_left OnTakeDamage 0 prop_dynamic
+            3296_66_car_headlight_right OnTakeDamage 0 prop_dynamic
+            3296_66_car_left_rear_window OnTakeDamage 0 prop_physics
+            3296_66_car_right_rear_window OnTakeDamage 0 prop_physics
+            3296_66_car_windscreen OnTakeDamage 0 prop_physics
+            @1358,893,224 OnBreak 0 prop_physics
+            @1677,619,224 OnBreak 0 prop_physics
+            @1702,356,224 OnBreak 0 prop_physics
+            mannequin_prop OnTakeDamage 0 prop_physics
+        ]],
+    a3_hotel_underground_pit = [[
+            2_7999_dangly_prop_tile_1 OnHealthChanged 0 prop_physics
+            2_7999_dangly_prop_tile_2 OnHealthChanged 0 prop_physics
+            2_7999_dangly_prop_tile_3 OnHealthChanged 0 prop_physics
+            2_7999_dangly_prop_tile_4 OnHealthChanged 0 prop_physics
+            2_7999_dangly_ragdoll_jiggery_pokery OnHealthChanged 0 func_breakable
+            39_491_toilet_cistern OnBreak 0 prop_physics
+            @1360,-1464,408 OnBreak 0 prop_physics
+            @2069,-1378,-80 OnBreak 0 prop_physics
+            @2090,-1368,-77 OnBreak 0 prop_physics
+        ]],
+    a3_station_street = [[
+            2_7532_nail_01 OnBreak 0 prop_physics
+            2_7532_nail_02 OnBreak 0 prop_physics
+            2_7532_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2_7533_nail_01 OnBreak 0 prop_physics
+            2_7533_nail_02 OnBreak 0 prop_physics
+            2_7533_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2_7534_nail_01 OnBreak 0 prop_physics
+            2_7534_nail_02 OnBreak 0 prop_physics
+            2_7534_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2_7535_nail_01 OnBreak 0 prop_physics
+            2_7535_nail_02 OnBreak 0 prop_physics
+            2_7535_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2_7536_nail_01 OnBreak 0 prop_physics
+            2_7536_nail_02 OnBreak 0 prop_physics
+            2_7536_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            3226_64_132_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            3226_64_133_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            3226_64_134_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            3226_64_135_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            3226_64_car_bonnet OnTakeDamage 0 prop_dynamic
+            3226_64_car_door_left_front_window OnTakeDamage 0 prop_physics
+            3226_64_car_door_rear_window OnTakeDamage 0 prop_physics
+            3226_64_car_door_right_front_window OnTakeDamage 0 prop_physics
+            3226_64_car_front_grille OnTakeDamage 0 prop_dynamic
+            3226_64_car_headlight_left OnTakeDamage 0 prop_dynamic
+            3226_64_car_headlight_right OnTakeDamage 0 prop_dynamic
+            3226_64_car_left_rear_window OnTakeDamage 0 prop_physics
+            3226_64_car_right_rear_window OnTakeDamage 0 prop_physics
+            3226_64_car_windscreen OnTakeDamage 0 prop_physics
+            3226_65_van_bumper OnTakeDamage 0 prop_physics
+            3226_65_van_door_left_front_window OnTakeDamage 0 prop_physics
+            3226_65_van_door_left_rear_window OnTakeDamage 0 prop_physics
+            3226_65_van_door_right_rear_window OnTakeDamage 0 prop_physics
+            3226_65_van_front_grille OnTakeDamage 0 prop_dynamic
+            3226_65_van_headlight_left OnTakeDamage 0 prop_dynamic
+            3226_65_van_headlight_right OnTakeDamage 0 prop_dynamic
+            3226_65_van_hood OnTakeDamage 0 prop_dynamic
+            3226_65_van_left_front_tyre OnTakeDamage 0 prop_dynamic
+            3226_65_van_left_rear_tyre OnTakeDamage 0 prop_dynamic
+            3226_65_van_left_rear_window OnTakeDamage 0 prop_physics
+            3226_65_van_right_front_tyre OnTakeDamage 0 prop_dynamic
+            3226_65_van_right_rear_tyre OnTakeDamage 0 prop_dynamic
+            3226_65_van_right_rear_window OnTakeDamage 0 prop_physics
+            3226_65_van_windscreen OnTakeDamage 0 prop_physics
+            3226_66_137_car_sedan_a03_tire OnTakeDamage 0 prop_dynamic
+            3226_66_138_car_sedan_a03_tire OnTakeDamage 0 prop_dynamic
+            3226_66_139_car_sedan_a03_tire OnTakeDamage 0 prop_dynamic
+            3226_66_140_car_sedan_a03_tire OnTakeDamage 0 prop_dynamic
+            3226_66_car_bonnet OnTakeDamage 0 prop_dynamic
+            3226_66_car_door_left_front_window OnTakeDamage 0 prop_physics
+            3226_66_car_door_rear_window OnTakeDamage 0 prop_physics
+            3226_66_car_door_right_front_window OnTakeDamage 0 prop_physics
+            3226_66_car_front_grille OnTakeDamage 0 prop_dynamic
+            3226_66_car_headlight_left OnTakeDamage 0 prop_dynamic
+            3226_66_car_headlight_right OnTakeDamage 0 prop_dynamic
+            3226_66_car_left_rear_window OnTakeDamage 0 prop_physics
+            3226_66_car_right_rear_window OnTakeDamage 0 prop_physics
+            3226_66_car_windscreen OnTakeDamage 0 prop_physics
+            @1093,552,-488 OnBreak 0 prop_physics
+            @984,535,-488 OnBreak 0 prop_physics
+            padlock OnBreak,OnTakeDamage 1 prop_physics
+            vault_view_tile_1 OnTakeDamage 0 prop_physics
+        ]],
+    a4_c17_parking_garage = [[
+            14675_236_car_bonnet OnTakeDamage 0 prop_dynamic
+            14675_236_car_front_grille OnTakeDamage 0 prop_dynamic
+            14675_236_car_headlight_left OnTakeDamage 0 prop_dynamic
+            14675_236_car_headlight_right OnTakeDamage 0 prop_dynamic
+            14675_2642_138_car_sedan_a03_tire OnTakeDamage 0 prop_dynamic
+            14675_2642_139_car_sedan_a03_tire OnTakeDamage 0 prop_dynamic
+            14675_2642_car_bonnet OnTakeDamage 0 prop_dynamic
+            14675_2642_car_door_left_front_window OnTakeDamage 0 prop_physics
+            14675_2642_car_door_rear_window OnTakeDamage 0 prop_physics
+            14675_2642_car_door_right_front_window OnTakeDamage 0 prop_physics
+            14675_2642_car_front_grille OnTakeDamage 0 prop_dynamic
+            14675_2642_car_headlight_left OnTakeDamage 0 prop_dynamic
+            14675_2642_car_headlight_right OnTakeDamage 0 prop_dynamic
+            14675_2642_car_right_rear_window OnTakeDamage 0 prop_physics
+            14675_2642_car_windscreen OnTakeDamage 0 prop_physics
+            18915_1154_256_car_hatchback_b01_tire OnTakeDamage 0 prop_dynamic
+            18915_1154_257_car_hatchback_b01_tire OnTakeDamage 0 prop_dynamic
+            18915_1154_258_car_hatchback_b01_tire OnTakeDamage 0 prop_dynamic
+            18915_1154_259_car_hatchback_b01_tire OnTakeDamage 0 prop_dynamic
+            18915_1154_car_bonnet OnTakeDamage 0 prop_dynamic
+            18915_1154_car_door_left_front_window OnTakeDamage 0 prop_physics
+            18915_1154_car_door_rear_window OnTakeDamage 0 prop_physics
+            18915_1154_car_front_grille OnTakeDamage 0 prop_dynamic
+            18915_1154_car_front_grille_frame OnTakeDamage 0 prop_dynamic
+            18915_1154_car_headlight_left OnTakeDamage 0 prop_dynamic
+            18915_1154_car_headlight_right OnTakeDamage 0 prop_dynamic
+            18915_1154_car_left_rear_window OnTakeDamage 0 prop_physics
+            18915_1154_car_right_rear_window OnTakeDamage 0 prop_physics
+            18915_2842_140_car_sedan_a03_tire OnTakeDamage 0 prop_dynamic
+            18915_2842_car_bonnet OnTakeDamage 0 prop_dynamic
+            18915_2842_car_door_rear_window OnTakeDamage 0 prop_physics
+            18915_2842_car_front_grille OnTakeDamage 0 prop_dynamic
+            18915_2842_car_headlight_left OnTakeDamage 0 prop_dynamic
+            18915_2842_car_headlight_right OnTakeDamage 0 prop_dynamic
+            18915_2842_car_left_rear_window OnTakeDamage 0 prop_physics
+            18915_2842_car_right_rear_window OnTakeDamage 0 prop_physics
+            18915_2842_car_windscreen OnTakeDamage 0 prop_physics
+            18915_2892_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            18915_2893_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            18918_1131_van_bumper OnTakeDamage 0 prop_physics
+            18918_1131_van_door_left_front_window OnTakeDamage 0 prop_physics
+            18918_1131_van_door_left_rear_window OnTakeDamage 0 prop_physics
+            18918_1131_van_door_rear_window OnTakeDamage 0 prop_physics
+            18918_1131_van_front_grille OnTakeDamage 0 prop_dynamic
+            18918_1131_van_headlight_left OnTakeDamage 0 prop_dynamic
+            18918_1131_van_headlight_right OnTakeDamage 0 prop_dynamic
+            18918_1131_van_hood OnTakeDamage 0 prop_dynamic
+            18918_1131_van_left_front_tyre OnTakeDamage 0 prop_dynamic
+            18918_1131_van_left_rear_tyre OnTakeDamage 0 prop_dynamic
+            18918_1131_van_left_rear_window OnTakeDamage 0 prop_physics
+            18918_1131_van_right_front_tyre OnTakeDamage 0 prop_dynamic
+            18918_1131_van_right_rear_tyre OnTakeDamage 0 prop_dynamic
+            18918_1131_van_right_rear_window OnTakeDamage 0 prop_physics
+            18918_1131_van_windscreen OnTakeDamage 0 prop_physics
+            18918_1137_137_car_sedan_a03_tire OnTakeDamage 0 prop_dynamic
+            18918_1137_138_car_sedan_a03_tire OnTakeDamage 0 prop_dynamic
+            18918_1137_139_car_sedan_a03_tire OnTakeDamage 0 prop_dynamic
+            18918_1137_140_car_sedan_a03_tire OnTakeDamage 0 prop_dynamic
+            18918_1137_car_bonnet OnTakeDamage 0 prop_dynamic
+            18918_1137_car_door_rear_window OnTakeDamage 0 prop_physics
+            18918_1137_car_door_right_front_window OnTakeDamage 0 prop_physics
+            18918_1137_car_front_grille OnTakeDamage 0 prop_dynamic
+            18918_1137_car_headlight_left OnTakeDamage 0 prop_dynamic
+            18918_1137_car_headlight_right OnTakeDamage 0 prop_dynamic
+            18918_1137_car_left_rear_window OnTakeDamage 0 prop_physics
+            18918_1137_car_right_rear_window OnTakeDamage 0 prop_physics
+            18918_1137_car_windscreen OnTakeDamage 0 prop_physics
+            18918_1139_256_car_hatchback_b01_tire OnTakeDamage 0 prop_dynamic
+            18918_1139_257_car_hatchback_b01_tire OnTakeDamage 0 prop_dynamic
+            18918_1139_258_car_hatchback_b01_tire OnTakeDamage 0 prop_dynamic
+            18918_1139_259_car_hatchback_b01_tire OnTakeDamage 0 prop_dynamic
+            18918_1139_car_bonnet OnTakeDamage 0 prop_dynamic
+            18918_1139_car_door_left_front_window OnTakeDamage 0 prop_physics
+            18918_1139_car_front_grille OnTakeDamage 0 prop_dynamic
+            18918_1139_car_front_grille_frame OnTakeDamage 0 prop_dynamic
+            18918_1139_car_headlight_left OnTakeDamage 0 prop_dynamic
+            18918_1139_car_headlight_right OnTakeDamage 0 prop_dynamic
+            18918_1139_car_left_rear_window OnTakeDamage 0 prop_physics
+            18918_1139_car_right_rear_window OnTakeDamage 0 prop_physics
+            18918_1139_car_windscreen OnTakeDamage 0 prop_physics
+            18918_1140_132_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            18918_1140_133_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            18918_1140_134_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            18918_1140_135_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            18918_1140_car_bonnet OnTakeDamage 0 prop_dynamic
+            18918_1140_car_door_rear_window OnTakeDamage 0 prop_physics
+            18918_1140_car_door_right_front_window OnTakeDamage 0 prop_physics
+            18918_1140_car_front_grille OnTakeDamage 0 prop_dynamic
+            18918_1140_car_headlight_left OnTakeDamage 0 prop_dynamic
+            18918_1140_car_headlight_right OnTakeDamage 0 prop_dynamic
+            18918_1140_car_left_rear_window OnTakeDamage 0 prop_physics
+            18918_1140_car_right_rear_window OnTakeDamage 0 prop_physics
+            18918_1140_car_windscreen OnTakeDamage 0 prop_physics
+            18918_1142_132_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            18918_1142_133_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            18918_1142_134_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            18918_1142_135_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            18918_1142_car_bonnet OnTakeDamage 0 prop_dynamic
+            18918_1142_car_door_rear_window OnTakeDamage 0 prop_physics
+            18918_1142_car_door_right_front_window OnTakeDamage 0 prop_physics
+            18918_1142_car_front_grille OnTakeDamage 0 prop_dynamic
+            18918_1142_car_headlight_left OnTakeDamage 0 prop_dynamic
+            18918_1142_car_headlight_right OnTakeDamage 0 prop_dynamic
+            18918_1142_car_left_rear_window OnTakeDamage 0 prop_physics
+            18918_1142_car_right_rear_window OnTakeDamage 0 prop_physics
+            18918_1142_car_windscreen OnTakeDamage 0 prop_physics
+            18918_1150_256_car_hatchback_b01_tire OnTakeDamage 0 prop_dynamic
+            18918_1150_257_car_hatchback_b01_tire OnTakeDamage 0 prop_dynamic
+            18918_1150_258_car_hatchback_b01_tire OnTakeDamage 0 prop_dynamic
+            18918_1150_259_car_hatchback_b01_tire OnTakeDamage 0 prop_dynamic
+            18918_1150_car_bonnet OnTakeDamage 0 prop_dynamic
+            18918_1150_car_door_left_front_window OnTakeDamage 0 prop_physics
+            18918_1150_car_front_grille OnTakeDamage 0 prop_dynamic
+            18918_1150_car_front_grille_frame OnTakeDamage 0 prop_dynamic
+            18918_1150_car_headlight_left OnTakeDamage 0 prop_dynamic
+            18918_1150_car_headlight_right OnTakeDamage 0 prop_dynamic
+            18918_1150_car_left_rear_window OnTakeDamage 0 prop_physics
+            18918_1150_car_right_rear_window OnTakeDamage 0 prop_physics
+            18918_1150_car_windscreen OnTakeDamage 0 prop_physics
+            18918_1912_132_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            18918_1912_133_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            18918_1912_134_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            18918_1912_135_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            18918_1912_car_bonnet OnTakeDamage 0 prop_dynamic
+            18918_1912_car_door_rear_window OnTakeDamage 0 prop_physics
+            18918_1912_car_door_right_front_window OnTakeDamage 0 prop_physics
+            18918_1912_car_front_grille OnTakeDamage 0 prop_dynamic
+            18918_1912_car_headlight_left OnTakeDamage 0 prop_dynamic
+            18918_1912_car_headlight_right OnTakeDamage 0 prop_dynamic
+            18918_1912_car_right_rear_window OnTakeDamage 0 prop_physics
+            18918_1912_car_windscreen OnTakeDamage 0 prop_physics
+            18918_3178_10_nail_01 OnBreak 0 prop_physics
+            18918_3178_10_nail_02 OnBreak 0 prop_physics
+            18918_3178_10_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            18918_3178_11_nail_01 OnBreak 0 prop_physics
+            18918_3178_11_nail_02 OnBreak 0 prop_physics
+            18918_3178_11_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            18918_3178_5_nail_01 OnBreak 0 prop_physics
+            18918_3178_5_nail_02 OnBreak 0 prop_physics
+            18918_3178_5_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            18918_3178_6_nail_01 OnBreak 0 prop_physics
+            18918_3178_6_nail_02 OnBreak 0 prop_physics
+            18918_3178_6_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            18918_3178_8_nail_01 OnBreak 0 prop_physics
+            18918_3178_8_nail_02 OnBreak 0 prop_physics
+            18918_3178_8_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            18918_3178_9_nail_01 OnBreak 0 prop_physics
+            18918_3178_9_nail_02 OnBreak 0 prop_physics
+            18918_3178_9_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            18918_5093_138_car_sedan_a03_tire OnTakeDamage 0 prop_dynamic
+            18918_5093_139_car_sedan_a03_tire OnTakeDamage 0 prop_dynamic
+            18918_5093_car_headlight_left OnTakeDamage 0 prop_dynamic
+            18918_5093_car_headlight_right OnTakeDamage 0 prop_dynamic
+            2843_car_door_rear_window OnTakeDamage 0 prop_physics
+            2843_car_right_rear_window OnTakeDamage 0 prop_physics
+        ]],
+    a4_c17_tanker_yard = [[
+            1489_1611_256_car_hatchback_b01_tire OnTakeDamage 0 prop_dynamic
+            1489_1611_257_car_hatchback_b01_tire OnTakeDamage 0 prop_dynamic
+            1489_1611_258_car_hatchback_b01_tire OnTakeDamage 0 prop_dynamic
+            1489_1611_259_car_hatchback_b01_tire OnTakeDamage 0 prop_dynamic
+            1489_1611_car_bonnet OnTakeDamage 0 prop_dynamic
+            1489_1611_car_door_left_front_window OnTakeDamage 0 prop_physics
+            1489_1611_car_front_grille OnTakeDamage 0 prop_dynamic
+            1489_1611_car_front_grille_frame OnTakeDamage 0 prop_dynamic
+            1489_1611_car_headlight_left OnTakeDamage 0 prop_dynamic
+            1489_1611_car_headlight_right OnTakeDamage 0 prop_dynamic
+            1489_1611_car_left_rear_window OnTakeDamage 0 prop_physics
+            1489_1611_car_right_rear_window OnTakeDamage 0 prop_physics
+            1489_1611_car_windscreen OnTakeDamage 0 prop_physics
+            19_7533_nail_01 OnBreak 0 prop_physics
+            19_7533_nail_02 OnBreak 0 prop_physics
+            19_7533_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            19_7534_nail_01 OnBreak 0 prop_physics
+            19_7534_nail_02 OnBreak 0 prop_physics
+            19_7534_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            19_7535_nail_01 OnBreak 0 prop_physics
+            19_7535_nail_02 OnBreak 0 prop_physics
+            19_7535_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            19_7536_nail_01 OnBreak 0 prop_physics
+            19_7536_nail_02 OnBreak 0 prop_physics
+            19_7536_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            19_7557_nail_01 OnBreak 0 prop_physics
+            19_7557_nail_02 OnBreak 0 prop_physics
+            19_7557_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            3_5576_133_car_sedan_01_tire OnTakeDamage 0 prop_dynamic
+            3_5576_car_bonnet OnTakeDamage 0 prop_dynamic
+            3_5576_car_door_left_front_window OnTakeDamage 0 prop_physics
+            3_5576_car_door_rear_window OnTakeDamage 0 prop_physics
+            3_5576_car_front_grille OnTakeDamage 0 prop_dynamic
+            3_5576_car_headlight_left OnTakeDamage 0 prop_dynamic
+            3_5576_car_headlight_right OnTakeDamage 0 prop_dynamic
+            3_7101_256_car_hatchback_b01_tire OnTakeDamage 0 prop_dynamic
+            3_7101_257_car_hatchback_b01_tire OnTakeDamage 0 prop_dynamic
+            3_7101_258_car_hatchback_b01_tire OnTakeDamage 0 prop_dynamic
+            3_7101_259_car_hatchback_b01_tire OnTakeDamage 0 prop_dynamic
+            3_7101_car_bonnet OnTakeDamage 0 prop_dynamic
+            3_7101_car_door_left_front_window OnTakeDamage 0 prop_physics
+            3_7101_car_door_rear_window OnTakeDamage 0 prop_physics
+            3_7101_car_front_grille OnTakeDamage 0 prop_dynamic
+            3_7101_car_front_grille_frame OnTakeDamage 0 prop_dynamic
+            3_7101_car_headlight_left OnTakeDamage 0 prop_dynamic
+            3_7101_car_headlight_right OnTakeDamage 0 prop_dynamic
+            3_7101_car_left_rear_window OnTakeDamage 0 prop_physics
+            3_7101_car_right_rear_window OnTakeDamage 0 prop_physics
+            3_8731_514_nail_01 OnBreak 0 prop_physics
+            3_8731_514_nail_02 OnBreak 0 prop_physics
+            3_8731_514_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            3_8731_515_nail_01 OnBreak 0 prop_physics
+            3_8731_515_nail_02 OnBreak 0 prop_physics
+            3_8731_515_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            3_8731_516_nail_01 OnBreak 0 prop_physics
+            3_8731_516_nail_02 OnBreak 0 prop_physics
+            3_8731_516_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            3_8731_517_nail_01 OnBreak 0 prop_physics
+            3_8731_517_nail_02 OnBreak 0 prop_physics
+            3_8731_517_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            3_8731_616_nail_01 OnBreak 0 prop_physics
+            3_8731_616_nail_02 OnBreak 0 prop_physics
+            3_8731_616_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            3_8731_617_nail_01 OnBreak 0 prop_physics
+            3_8731_617_nail_02 OnBreak 0 prop_physics
+            3_8731_617_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            3_8731_6192_nail_01 OnBreak 0 prop_physics
+            3_8731_6192_nail_02 OnBreak 0 prop_physics
+            3_8731_6192_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            3_8731_6193_nail_01 OnBreak 0 prop_physics
+            3_8731_6193_nail_02 OnBreak 0 prop_physics
+            3_8731_6193_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            3_8731_6194_nail_01 OnBreak 0 prop_physics
+            3_8731_6194_nail_02 OnBreak 0 prop_physics
+            3_8731_6194_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            3_8731_6195_nail_01 OnBreak 0 prop_physics
+            3_8731_6195_nail_02 OnBreak 0 prop_physics
+            3_8731_6195_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            3_8731_6196_nail_01 OnBreak 0 prop_physics
+            3_8731_6196_nail_02 OnBreak 0 prop_physics
+            3_8731_6196_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            3_8731_6197_nail_01 OnBreak 0 prop_physics
+            3_8731_6197_nail_02 OnBreak 0 prop_physics
+            3_8731_6197_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            3_8731_6198_nail_01 OnBreak 0 prop_physics
+            3_8731_6198_nail_02 OnBreak 0 prop_physics
+            3_8731_6198_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            3_8731_6199_nail_01 OnBreak 0 prop_physics
+            3_8731_6199_nail_02 OnBreak 0 prop_physics
+            3_8731_6199_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            3_9146_van_bumper OnTakeDamage 0 prop_physics
+            3_9146_van_door_left_front_window OnTakeDamage 0 prop_physics
+            3_9146_van_door_left_rear_window OnTakeDamage 0 prop_physics
+            3_9146_van_door_rear_window OnTakeDamage 0 prop_physics
+            3_9146_van_door_right_front_window OnTakeDamage 0 prop_physics
+            3_9146_van_door_right_rear_window OnTakeDamage 0 prop_physics
+            3_9146_van_front_grille OnTakeDamage 0 prop_dynamic
+            3_9146_van_headlight_left OnTakeDamage 0 prop_dynamic
+            3_9146_van_headlight_right OnTakeDamage 0 prop_dynamic
+            3_9146_van_hood OnTakeDamage 0 prop_dynamic
+            3_9146_van_left_front_tyre OnTakeDamage 0 prop_dynamic
+            3_9146_van_left_rear_tyre OnTakeDamage 0 prop_dynamic
+            3_9146_van_left_rear_window OnTakeDamage 0 prop_physics
+            3_9146_van_right_front_tyre OnTakeDamage 0 prop_dynamic
+            3_9146_van_right_rear_tyre OnTakeDamage 0 prop_dynamic
+            3_9146_van_right_rear_window OnTakeDamage 0 prop_physics
+            3_9146_van_windscreen OnTakeDamage 0 prop_physics
+            hatch_breakable OnBreak,OnHealthChanged 0 func_breakable
+            prop_phys_zombie_cone OnTakeDamage 0 prop_physics
+            scanner_damage_hull OnBreak 0 func_breakable
+            tripwire_room_gascan OnBreak 0 prop_physics
+            tripwire_room_oildrums OnBreak 0 prop_physics
+        ]],
+    a4_c17_water_tower = [[
+            11570_1361_10_nail_01 OnBreak 0 prop_physics
+            11570_1361_10_nail_02 OnBreak 0 prop_physics
+            11570_1361_10_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            11570_1361_11_nail_01 OnBreak 0 prop_physics
+            11570_1361_11_nail_02 OnBreak 0 prop_physics
+            11570_1361_11_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            11570_1361_5_nail_01 OnBreak 0 prop_physics
+            11570_1361_5_nail_02 OnBreak 0 prop_physics
+            11570_1361_5_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            11570_1361_6_nail_01 OnBreak 0 prop_physics
+            11570_1361_6_nail_02 OnBreak 0 prop_physics
+            11570_1361_6_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            11570_1361_8_nail_01 OnBreak 0 prop_physics
+            11570_1361_8_nail_02 OnBreak 0 prop_physics
+            11570_1361_8_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            11570_1361_9_nail_01 OnBreak 0 prop_physics
+            11570_1361_9_nail_02 OnBreak 0 prop_physics
+            11570_1361_9_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            11570_1570_10_nail_01 OnBreak 0 prop_physics
+            11570_1570_10_nail_02 OnBreak 0 prop_physics
+            11570_1570_10_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            11570_1570_11_nail_01 OnBreak 0 prop_physics
+            11570_1570_11_nail_02 OnBreak 0 prop_physics
+            11570_1570_11_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            11570_1570_5_nail_01 OnBreak 0 prop_physics
+            11570_1570_5_nail_02 OnBreak 0 prop_physics
+            11570_1570_5_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            11570_1570_6_nail_01 OnBreak 0 prop_physics
+            11570_1570_6_nail_02 OnBreak 0 prop_physics
+            11570_1570_6_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            11570_1570_8_nail_01 OnBreak 0 prop_physics
+            11570_1570_8_nail_02 OnBreak 0 prop_physics
+            11570_1570_8_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            11570_1570_9_nail_01 OnBreak 0 prop_physics
+            11570_1570_9_nail_02 OnBreak 0 prop_physics
+            11570_1570_9_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            11571_1324_van_bumper OnTakeDamage 0 prop_physics
+            11571_1324_van_door_left_front_window OnTakeDamage 0 prop_physics
+            11571_1324_van_door_left_rear_window OnTakeDamage 0 prop_physics
+            11571_1324_van_door_rear_window OnTakeDamage 0 prop_physics
+            11571_1324_van_door_right_front_window OnTakeDamage 0 prop_physics
+            11571_1324_van_door_right_rear_window OnTakeDamage 0 prop_physics
+            11571_1324_van_front_grille OnTakeDamage 0 prop_dynamic
+            11571_1324_van_headlight_left OnTakeDamage 0 prop_dynamic
+            11571_1324_van_headlight_right OnTakeDamage 0 prop_dynamic
+            11571_1324_van_hood OnTakeDamage 0 prop_dynamic
+            11571_1324_van_left_front_tyre OnTakeDamage 0 prop_dynamic
+            11571_1324_van_left_rear_tyre OnTakeDamage 0 prop_dynamic
+            11571_1324_van_left_rear_window OnTakeDamage 0 prop_physics
+            11571_1324_van_right_front_tyre OnTakeDamage 0 prop_dynamic
+            11571_1324_van_right_rear_tyre OnTakeDamage 0 prop_dynamic
+            11571_1324_van_right_rear_window OnTakeDamage 0 prop_physics
+            11571_1324_van_windscreen OnTakeDamage 0 prop_physics
+            11571_1601_truck_door_left_front_window OnTakeDamage 0 prop_physics
+            11571_1601_truck_door_rear_window OnTakeDamage 0 prop_physics
+            11571_1601_truck_door_right_front_window OnTakeDamage 0 prop_physics
+            11571_1601_truck_left_rear_window OnTakeDamage 0 prop_physics
+            11571_1601_truck_right_rear_window OnTakeDamage 0 prop_physics
+            11571_1601_truck_windscreen OnTakeDamage 0 prop_physics
+            11571_2190_10_nail_01 OnBreak 0 prop_physics
+            11571_2190_10_nail_02 OnBreak 0 prop_physics
+            11571_2190_10_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            11571_2190_11_nail_01 OnBreak 0 prop_physics
+            11571_2190_11_nail_02 OnBreak 0 prop_physics
+            11571_2190_11_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            11571_2190_5_nail_01 OnBreak 0 prop_physics
+            11571_2190_5_nail_02 OnBreak 0 prop_physics
+            11571_2190_5_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            11571_2190_6_nail_01 OnBreak 0 prop_physics
+            11571_2190_6_nail_02 OnBreak 0 prop_physics
+            11571_2190_6_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            11571_2190_8_nail_01 OnBreak 0 prop_physics
+            11571_2190_8_nail_02 OnBreak 0 prop_physics
+            11571_2190_8_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            11571_2190_9_nail_01 OnBreak 0 prop_physics
+            11571_2190_9_nail_02 OnBreak 0 prop_physics
+            11571_2190_9_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            11571_2294_10_nail_01 OnBreak 0 prop_physics
+            11571_2294_10_nail_02 OnBreak 0 prop_physics
+            11571_2294_10_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            11571_2294_11_nail_01 OnBreak 0 prop_physics
+            11571_2294_11_nail_02 OnBreak 0 prop_physics
+            11571_2294_11_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            11571_2294_5_nail_01 OnBreak 0 prop_physics
+            11571_2294_5_nail_02 OnBreak 0 prop_physics
+            11571_2294_5_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            11571_2294_6_nail_01 OnBreak 0 prop_physics
+            11571_2294_6_nail_02 OnBreak 0 prop_physics
+            11571_2294_6_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            11571_2294_8_nail_01 OnBreak 0 prop_physics
+            11571_2294_8_nail_02 OnBreak 0 prop_physics
+            11571_2294_8_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            11571_2294_9_nail_01 OnBreak 0 prop_physics
+            11571_2294_9_nail_02 OnBreak 0 prop_physics
+            11571_2294_9_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            11571_2337_padlock OnTakeDamage 1 prop_physics
+            11571_320_van_bumper OnTakeDamage 0 prop_physics
+            11571_320_van_door_left_front_window OnTakeDamage 0 prop_physics
+            11571_320_van_door_left_rear_window OnTakeDamage 0 prop_physics
+            11571_320_van_door_rear_window OnTakeDamage 0 prop_physics
+            11571_320_van_door_right_front_window OnTakeDamage 0 prop_physics
+            11571_320_van_door_right_rear_window OnTakeDamage 0 prop_physics
+            11571_320_van_front_grille OnTakeDamage 0 prop_dynamic
+            11571_320_van_headlight_left OnTakeDamage 0 prop_dynamic
+            11571_320_van_headlight_right OnTakeDamage 0 prop_dynamic
+            11571_320_van_hood OnTakeDamage 0 prop_dynamic
+            11571_320_van_left_front_tyre OnTakeDamage 0 prop_dynamic
+            11571_320_van_left_rear_tyre OnTakeDamage 0 prop_dynamic
+            11571_320_van_left_rear_window OnTakeDamage 0 prop_physics
+            11571_320_van_right_front_tyre OnTakeDamage 0 prop_dynamic
+            11571_320_van_right_rear_tyre OnTakeDamage 0 prop_dynamic
+            11571_320_van_right_rear_window OnTakeDamage 0 prop_physics
+            11571_320_van_windscreen OnTakeDamage 0 prop_physics
+            11571_9310_truck_door_left_front_window OnTakeDamage 0 prop_physics
+            11571_9310_truck_door_rear_window OnTakeDamage 0 prop_physics
+            11571_9310_truck_door_right_front_window OnTakeDamage 0 prop_physics
+            11571_9310_truck_left_rear_window OnTakeDamage 0 prop_physics
+            11571_9310_truck_right_rear_window OnTakeDamage 0 prop_physics
+            11571_9310_truck_windscreen OnTakeDamage 0 prop_physics
+            2679_3129_10_nail_01 OnBreak 0 prop_physics
+            2679_3129_10_nail_02 OnBreak 0 prop_physics
+            2679_3129_10_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_3129_11_nail_01 OnBreak 0 prop_physics
+            2679_3129_11_nail_02 OnBreak 0 prop_physics
+            2679_3129_11_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_3129_5_nail_01 OnBreak 0 prop_physics
+            2679_3129_5_nail_02 OnBreak 0 prop_physics
+            2679_3129_5_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_3129_6_nail_01 OnBreak 0 prop_physics
+            2679_3129_6_nail_02 OnBreak 0 prop_physics
+            2679_3129_6_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_3129_8_nail_01 OnBreak 0 prop_physics
+            2679_3129_8_nail_02 OnBreak 0 prop_physics
+            2679_3129_8_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_3129_9_nail_01 OnBreak 0 prop_physics
+            2679_3129_9_nail_02 OnBreak 0 prop_physics
+            2679_3129_9_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_3280_10_nail_01 OnBreak 0 prop_physics
+            2679_3280_10_nail_02 OnBreak 0 prop_physics
+            2679_3280_10_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_3280_11_nail_01 OnBreak 0 prop_physics
+            2679_3280_11_nail_02 OnBreak 0 prop_physics
+            2679_3280_11_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_3280_5_nail_01 OnBreak 0 prop_physics
+            2679_3280_5_nail_02 OnBreak 0 prop_physics
+            2679_3280_5_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_3280_6_nail_01 OnBreak 0 prop_physics
+            2679_3280_6_nail_02 OnBreak 0 prop_physics
+            2679_3280_6_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_3280_8_nail_01 OnBreak 0 prop_physics
+            2679_3280_8_nail_02 OnBreak 0 prop_physics
+            2679_3280_8_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_3280_9_nail_01 OnBreak 0 prop_physics
+            2679_3280_9_nail_02 OnBreak 0 prop_physics
+            2679_3280_9_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_3283_10_nail_01 OnBreak 0 prop_physics
+            2679_3283_10_nail_02 OnBreak 0 prop_physics
+            2679_3283_10_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_3283_11_nail_01 OnBreak 0 prop_physics
+            2679_3283_11_nail_02 OnBreak 0 prop_physics
+            2679_3283_11_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_3283_5_nail_01 OnBreak 0 prop_physics
+            2679_3283_5_nail_02 OnBreak 0 prop_physics
+            2679_3283_5_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_3283_6_nail_01 OnBreak 0 prop_physics
+            2679_3283_6_nail_02 OnBreak 0 prop_physics
+            2679_3283_6_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_3283_8_nail_01 OnBreak 0 prop_physics
+            2679_3283_8_nail_02 OnBreak 0 prop_physics
+            2679_3283_8_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_3283_9_nail_01 OnBreak 0 prop_physics
+            2679_3283_9_nail_02 OnBreak 0 prop_physics
+            2679_3283_9_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_3558_padlocked_door_padlock OnBreak 1 prop_physics
+            2679_3690_10_nail_01 OnBreak 0 prop_physics
+            2679_3690_10_nail_02 OnBreak 0 prop_physics
+            2679_3690_10_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_3690_11_nail_01 OnBreak 0 prop_physics
+            2679_3690_11_nail_02 OnBreak 0 prop_physics
+            2679_3690_11_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_3690_5_nail_01 OnBreak 0 prop_physics
+            2679_3690_5_nail_02 OnBreak 0 prop_physics
+            2679_3690_5_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_3690_6_nail_01 OnBreak 0 prop_physics
+            2679_3690_6_nail_02 OnBreak 0 prop_physics
+            2679_3690_6_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_3690_8_nail_01 OnBreak 0 prop_physics
+            2679_3690_8_nail_02 OnBreak 0 prop_physics
+            2679_3690_8_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_3690_9_nail_01 OnBreak 0 prop_physics
+            2679_3690_9_nail_02 OnBreak 0 prop_physics
+            2679_3690_9_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_6516_10_nail_01 OnBreak 0 prop_physics
+            2679_6516_10_nail_02 OnBreak 0 prop_physics
+            2679_6516_10_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_6516_11_nail_01 OnBreak 0 prop_physics
+            2679_6516_11_nail_02 OnBreak 0 prop_physics
+            2679_6516_11_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_6516_5_nail_01 OnBreak 0 prop_physics
+            2679_6516_5_nail_02 OnBreak 0 prop_physics
+            2679_6516_5_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_6516_6_nail_01 OnBreak 0 prop_physics
+            2679_6516_6_nail_02 OnBreak 0 prop_physics
+            2679_6516_6_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_6516_8_nail_01 OnBreak 0 prop_physics
+            2679_6516_8_nail_02 OnBreak 0 prop_physics
+            2679_6516_8_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_6516_9_nail_01 OnBreak 0 prop_physics
+            2679_6516_9_nail_02 OnBreak 0 prop_physics
+            2679_6516_9_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_6790_nail_01 OnBreak 0 prop_physics
+            2679_6790_nail_02 OnBreak 0 prop_physics
+            2679_6790_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_6791_nail_01 OnBreak 0 prop_physics
+            2679_6791_nail_02 OnBreak 0 prop_physics
+            2679_6791_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_6792_nail_01 OnBreak 0 prop_physics
+            2679_6792_nail_02 OnBreak 0 prop_physics
+            2679_6792_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_6793_nail_01 OnBreak 0 prop_physics
+            2679_6793_nail_02 OnBreak 0 prop_physics
+            2679_6793_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_6794_nail_01 OnBreak 0 prop_physics
+            2679_6794_nail_02 OnBreak 0 prop_physics
+            2679_6794_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+            2679_6795_nail_01 OnBreak 0 prop_physics
+            2679_6795_nail_02 OnBreak 0 prop_physics
+            2679_6795_wooden_board OnBreak,OnTakeDamage 0 prop_physics
+        ]],
+    a4_c17_zoo = [[
+            567_2825_van_bumper OnTakeDamage 0 prop_physics
+            567_2825_van_door_left_rear_window OnTakeDamage 0 prop_physics
+            567_2825_van_door_right_rear_window OnTakeDamage 0 prop_physics
+            567_2825_van_front_grille OnTakeDamage 0 prop_dynamic
+            567_2825_van_headlight_left OnTakeDamage 0 prop_dynamic
+            567_2825_van_headlight_right OnTakeDamage 0 prop_dynamic
+            567_2825_van_hood OnTakeDamage 0 prop_dynamic
+            567_2825_van_left_front_tyre OnTakeDamage 0 prop_dynamic
+            567_2825_van_left_rear_tyre OnTakeDamage 0 prop_dynamic
+            567_2825_van_left_rear_window OnTakeDamage 0 prop_physics
+            567_2825_van_right_front_tyre OnTakeDamage 0 prop_dynamic
+            567_2825_van_right_rear_tyre OnTakeDamage 0 prop_dynamic
+            567_2825_van_right_rear_window OnTakeDamage 0 prop_physics
+            567_5553_11_padlock_door_padlock OnBreak 1 prop_physics
+            surprise_tiger_stand_1 OnTakeDamage 0 prop_physics_override
+        ]],
+    a5_ending = [[
+            brush_target OnDamaged 1 func_physbox
+        ]],
+    a5_vault = [[
+            20691_toilet_cistern OnBreak 0 prop_physics
+            3739_81_toilet_cistern OnBreak 0 prop_physics
+            5_3178_mug OnBreak 1 prop_physics
+            5_3193_mug OnBreak 1 prop_physics
+            5_4194_mug OnBreak 1 prop_physics
+            5_7087_mug OnBreak 1 prop_physics
+            @248,3004,-460 OnBreak 0 prop_physics
+            @386,2601,-531 OnBreak 0 prop_physics
+        ]],
+},
+ties = {
+    a2_drainage = [[
+            2678_5756_board_constraint_01 phys_genericconstraint 2678_5756_wooden_board - LLLFLL
+            2678_5756_board_constraint_02 phys_genericconstraint 2678_5756_wooden_board - LLLFLL
+            2678_5756_constraint_01 phys_genericconstraint 2678_5756_wooden_board - LLLFLL
+            2678_5756_constraint_nail_01 phys_genericconstraint 2678_5756_nail_01 2678_5756_wooden_board LLLLLL
+            2678_5756_constraint_nail_02 phys_genericconstraint 2678_5756_nail_02 2678_5756_wooden_board LLLLLL
+            2678_5757_board_constraint_01 phys_genericconstraint 2678_5757_wooden_board - LLLFLL
+            2678_5757_board_constraint_02 phys_genericconstraint 2678_5757_wooden_board - LLLFLL
+            2678_5757_constraint_01 phys_genericconstraint 2678_5757_wooden_board - LLLFLL
+            2678_5757_constraint_nail_01 phys_genericconstraint 2678_5757_nail_01 2678_5757_wooden_board LLLLLL
+            2678_5757_constraint_nail_02 phys_genericconstraint 2678_5757_nail_02 2678_5757_wooden_board LLLLLL
+            2678_5758_board_constraint_01 phys_genericconstraint 2678_5758_wooden_board - LLLFLL
+            2678_5758_board_constraint_02 phys_genericconstraint 2678_5758_wooden_board - LLLFLL
+            2678_5758_constraint_01 phys_genericconstraint 2678_5758_wooden_board - LLLFLL
+            2678_5758_constraint_nail_01 phys_genericconstraint 2678_5758_nail_01 2678_5758_wooden_board LLLLLL
+            2678_5758_constraint_nail_02 phys_genericconstraint 2678_5758_nail_02 2678_5758_wooden_board LLLLLL
+            2678_5759_board_constraint_01 phys_genericconstraint 2678_5759_wooden_board - LLLFLL
+            2678_5759_board_constraint_02 phys_genericconstraint 2678_5759_wooden_board - LLLFLL
+            2678_5759_constraint_01 phys_genericconstraint 2678_5759_wooden_board - LLLFLL
+            2678_5759_constraint_nail_01 phys_genericconstraint 2678_5759_nail_01 2678_5759_wooden_board LLLLLL
+            2678_5759_constraint_nail_02 phys_genericconstraint 2678_5759_nail_02 2678_5759_wooden_board LLLLLL
+        ]],
+    a2_headcrabs_tunnel = [[
+            13988_board_constraint_01 phys_genericconstraint 13988_wooden_board - LLLFLL
+            13988_board_constraint_02 phys_genericconstraint 13988_wooden_board - LLLFLL
+            13988_constraint_01 phys_genericconstraint 13988_wooden_board - LLLFLL
+            13988_constraint_nail_01 phys_genericconstraint 13988_nail_01 13988_wooden_board LLLLLL
+            13988_constraint_nail_02 phys_genericconstraint 13988_nail_02 13988_wooden_board LLLLLL
+            13989_board_constraint_01 phys_genericconstraint 13989_wooden_board - LLLFLL
+            13989_board_constraint_02 phys_genericconstraint 13989_wooden_board - LLLFLL
+            13989_constraint_01 phys_genericconstraint 13989_wooden_board - LLLFLL
+            13989_constraint_nail_01 phys_genericconstraint 13989_nail_01 13989_wooden_board LLLLLL
+            13989_constraint_nail_02 phys_genericconstraint 13989_nail_02 13989_wooden_board LLLLLL
+            13990_board_constraint_01 phys_genericconstraint 13990_wooden_board - LLLFLL
+            13990_board_constraint_02 phys_genericconstraint 13990_wooden_board - LLLFLL
+            13990_constraint_01 phys_genericconstraint 13990_wooden_board - LLLFLL
+            13990_constraint_nail_01 phys_genericconstraint 13990_nail_01 13990_wooden_board LLLLLL
+            13990_constraint_nail_02 phys_genericconstraint 13990_nail_02 13990_wooden_board LLLLLL
+            5665_board_constraint_01 phys_genericconstraint 5665_wooden_board - LLLFLL
+            5665_board_constraint_02 phys_genericconstraint 5665_wooden_board - LLLFLL
+            5665_constraint_01 phys_genericconstraint 5665_wooden_board - LLLFLL
+            5665_constraint_nail_01 phys_genericconstraint 5665_nail_01 5665_wooden_board LLLLLL
+            5665_constraint_nail_02 phys_genericconstraint 5665_nail_02 5665_wooden_board LLLLLL
+            5666_board_constraint_01 phys_genericconstraint 5666_wooden_board - LLLFLL
+            5666_board_constraint_02 phys_genericconstraint 5666_wooden_board - LLLFLL
+            5666_constraint_01 phys_genericconstraint 5666_wooden_board - LLLFLL
+            5666_constraint_nail_01 phys_genericconstraint 5666_nail_01 5666_wooden_board LLLLLL
+            5666_constraint_nail_02 phys_genericconstraint 5666_nail_02 5666_wooden_board LLLLLL
+            5667_board_constraint_01 phys_genericconstraint 5667_wooden_board - LLLFLL
+            5667_board_constraint_02 phys_genericconstraint 5667_wooden_board - LLLFLL
+            5667_constraint_01 phys_genericconstraint 5667_wooden_board - LLLFLL
+            5667_constraint_nail_01 phys_genericconstraint 5667_nail_01 5667_wooden_board LLLLLL
+            5667_constraint_nail_02 phys_genericconstraint 5667_nail_02 5667_wooden_board LLLLLL
+            5668_board_constraint_01 phys_genericconstraint 5668_wooden_board - LLLFLL
+            5668_board_constraint_02 phys_genericconstraint 5668_wooden_board - LLLFLL
+            5668_constraint_01 phys_genericconstraint 5668_wooden_board - LLLFLL
+            5668_constraint_nail_01 phys_genericconstraint 5668_nail_01 5668_wooden_board LLLLLL
+            5668_constraint_nail_02 phys_genericconstraint 5668_nail_02 5668_wooden_board LLLLLL
+        ]],
+    a2_pistol = [[
+            2691_board_constraint_01 phys_genericconstraint 2691_wooden_board - LLLFLL
+            2691_board_constraint_02 phys_genericconstraint 2691_wooden_board - LLLFLL
+            2691_constraint_01 phys_genericconstraint 2691_wooden_board - LLLFLL
+            2691_constraint_nail_01 phys_genericconstraint 2691_nail_01 2691_wooden_board LLLLLL
+            2691_constraint_nail_02 phys_genericconstraint 2691_nail_02 2691_wooden_board LLLLLL
+            2692_board_constraint_01 phys_genericconstraint 2692_wooden_board - LLLFLL
+            2692_board_constraint_02 phys_genericconstraint 2692_wooden_board - LLLFLL
+            2692_constraint_01 phys_genericconstraint 2692_wooden_board - LLLFLL
+            2692_constraint_nail_01 phys_genericconstraint 2692_nail_01 2692_wooden_board LLLLLL
+            2692_constraint_nail_02 phys_genericconstraint 2692_nail_02 2692_wooden_board LLLLLL
+            2693_board_constraint_01 phys_genericconstraint 2693_wooden_board - LLLFLL
+            2693_board_constraint_02 phys_genericconstraint 2693_wooden_board - LLLFLL
+            2693_constraint_01 phys_genericconstraint 2693_wooden_board - LLLFLL
+            2693_constraint_nail_01 phys_genericconstraint 2693_nail_01 2693_wooden_board LLLLLL
+            2693_constraint_nail_02 phys_genericconstraint 2693_nail_02 2693_wooden_board LLLLLL
+            2695_board_constraint_01 phys_genericconstraint 2695_wooden_board - LLLFLL
+            2695_board_constraint_02 phys_genericconstraint 2695_wooden_board - LLLFLL
+            2695_constraint_01 phys_genericconstraint 2695_wooden_board - LLLFLL
+            2695_constraint_nail_01 phys_genericconstraint 2695_nail_01 2695_wooden_board LLLLLL
+            2695_constraint_nail_02 phys_genericconstraint 2695_nail_02 2695_wooden_board LLLLLL
+            5822_board_constraint_01 phys_genericconstraint 5822_wooden_board - LLLFLL
+            5822_board_constraint_02 phys_genericconstraint 5822_wooden_board - LLLFLL
+            5822_constraint_01 phys_genericconstraint 5822_wooden_board - LLLFLL
+            5822_constraint_nail_01 phys_genericconstraint 5822_nail_01 5822_wooden_board LLLLLL
+            5822_constraint_nail_02 phys_genericconstraint 5822_nail_02 5822_wooden_board LLLLLL
+            5823_board_constraint_01 phys_genericconstraint 5823_wooden_board - LLLFLL
+            5823_board_constraint_02 phys_genericconstraint 5823_wooden_board - LLLFLL
+            5823_constraint_01 phys_genericconstraint 5823_wooden_board - LLLFLL
+            5823_constraint_nail_01 phys_genericconstraint 5823_nail_01 5823_wooden_board LLLLLL
+            5823_constraint_nail_02 phys_genericconstraint 5823_nail_02 5823_wooden_board LLLLLL
+            5824_board_constraint_01 phys_genericconstraint 5824_wooden_board - LLLFLL
+            5824_board_constraint_02 phys_genericconstraint 5824_wooden_board - LLLFLL
+            5824_constraint_01 phys_genericconstraint 5824_wooden_board - LLLFLL
+            5824_constraint_nail_01 phys_genericconstraint 5824_nail_01 5824_wooden_board LLLLLL
+            5824_constraint_nail_02 phys_genericconstraint 5824_nail_02 5824_wooden_board LLLLLL
+            5825_board_constraint_01 phys_genericconstraint 5825_wooden_board - LLLFLL
+            5825_board_constraint_02 phys_genericconstraint 5825_wooden_board - LLLFLL
+            5825_constraint_01 phys_genericconstraint 5825_wooden_board - LLLFLL
+            5825_constraint_nail_01 phys_genericconstraint 5825_nail_01 5825_wooden_board LLLLLL
+            5825_constraint_nail_02 phys_genericconstraint 5825_nail_02 5825_wooden_board LLLLLL
+            9074_constraint_rebar phys_constraint 9074_rebar - -
+            9075_constraint_rebar phys_constraint 9075_rebar - -
+        ]],
+    a2_quarantine_entrance = [[
+            constraint_window_ragdoll phys_constraint window_ragdoll - -
+        ]],
+    a3_c17_processing_plant = [[
+            1517_7724_board_constraint_01 phys_genericconstraint 1517_7724_wooden_board - LLLFLL
+            1517_7724_board_constraint_02 phys_genericconstraint 1517_7724_wooden_board - LLLFLL
+            1517_7724_constraint_01 phys_genericconstraint 1517_7724_wooden_board - LLLFLL
+            1517_7724_constraint_nail_01 phys_genericconstraint 1517_7724_nail_01 1517_7724_wooden_board LLLLLL
+            1517_7724_constraint_nail_02 phys_genericconstraint 1517_7724_nail_02 1517_7724_wooden_board LLLLLL
+            1517_7725_board_constraint_01 phys_genericconstraint 1517_7725_wooden_board - LLLFLL
+            1517_7725_board_constraint_02 phys_genericconstraint 1517_7725_wooden_board - LLLFLL
+            1517_7725_constraint_01 phys_genericconstraint 1517_7725_wooden_board - LLLFLL
+            1517_7725_constraint_nail_01 phys_genericconstraint 1517_7725_nail_01 1517_7725_wooden_board LLLLLL
+            1517_7725_constraint_nail_02 phys_genericconstraint 1517_7725_nail_02 1517_7725_wooden_board LLLLLL
+            1517_7726_board_constraint_01 phys_genericconstraint 1517_7726_wooden_board - LLLFLL
+            1517_7726_board_constraint_02 phys_genericconstraint 1517_7726_wooden_board - LLLFLL
+            1517_7726_constraint_01 phys_genericconstraint 1517_7726_wooden_board - LLLFLL
+            1517_7726_constraint_nail_01 phys_genericconstraint 1517_7726_nail_01 1517_7726_wooden_board LLLLLL
+            1517_7726_constraint_nail_02 phys_genericconstraint 1517_7726_nail_02 1517_7726_wooden_board LLLLLL
+            1517_7727_board_constraint_01 phys_genericconstraint 1517_7727_wooden_board - LLLFLL
+            1517_7727_board_constraint_02 phys_genericconstraint 1517_7727_wooden_board - LLLFLL
+            1517_7727_constraint_01 phys_genericconstraint 1517_7727_wooden_board - LLLFLL
+            1517_7727_constraint_nail_01 phys_genericconstraint 1517_7727_nail_01 1517_7727_wooden_board LLLLLL
+            1517_7727_constraint_nail_02 phys_genericconstraint 1517_7727_nail_02 1517_7727_wooden_board LLLLLL
+            1517_7728_board_constraint_01 phys_genericconstraint 1517_7728_wooden_board - LLLFLL
+            1517_7728_board_constraint_02 phys_genericconstraint 1517_7728_wooden_board - LLLFLL
+            1517_7728_constraint_01 phys_genericconstraint 1517_7728_wooden_board - LLLFLL
+            1517_7728_constraint_nail_01 phys_genericconstraint 1517_7728_nail_01 1517_7728_wooden_board LLLLLL
+            1517_7728_constraint_nail_02 phys_genericconstraint 1517_7728_nail_02 1517_7728_wooden_board LLLLLL
+        ]],
+    a3_distillery = [[
+            door_chair_constraint_a phys_constraint hall_door_lock - -
+            door_chair_constraint_b phys_constraint hall_door_lock - -
+        ]],
+    a3_hotel_interior_rooftop = [[
+            1308_3090_board_constraint_01 phys_genericconstraint 1308_3090_wooden_board - LLLFLL
+            1308_3090_board_constraint_02 phys_genericconstraint 1308_3090_wooden_board - LLLFLL
+            1308_3090_constraint_01 phys_genericconstraint 1308_3090_wooden_board - LLLFLL
+            1308_3090_constraint_nail_01 phys_genericconstraint 1308_3090_nail_01 1308_3090_wooden_board LLLLLL
+            1308_3090_constraint_nail_02 phys_genericconstraint 1308_3090_nail_02 1308_3090_wooden_board LLLLLL
+            1308_3091_board_constraint_01 phys_genericconstraint 1308_3091_wooden_board - LLLFLL
+            1308_3091_board_constraint_02 phys_genericconstraint 1308_3091_wooden_board - LLLFLL
+            1308_3091_constraint_01 phys_genericconstraint 1308_3091_wooden_board - LLLFLL
+            1308_3091_constraint_nail_01 phys_genericconstraint 1308_3091_nail_01 1308_3091_wooden_board LLLLLL
+            1308_3091_constraint_nail_02 phys_genericconstraint 1308_3091_nail_02 1308_3091_wooden_board LLLLLL
+            1308_3124_cisternlid_constraint phys_constraint 1308_3124_toilet_cistern_lid 1308_3124_toilet_cistern -
+        ]],
+    a3_station_street = [[
+            2_7532_board_constraint_01 phys_genericconstraint 2_7532_wooden_board - LLLFLL
+            2_7532_board_constraint_02 phys_genericconstraint 2_7532_wooden_board - LLLFLL
+            2_7532_constraint_01 phys_genericconstraint 2_7532_wooden_board - LLLFLL
+            2_7532_constraint_nail_01 phys_genericconstraint 2_7532_nail_01 2_7532_wooden_board LLLLLL
+            2_7532_constraint_nail_02 phys_genericconstraint 2_7532_nail_02 2_7532_wooden_board LLLLLL
+            2_7533_board_constraint_01 phys_genericconstraint 2_7533_wooden_board - LLLFLL
+            2_7533_board_constraint_02 phys_genericconstraint 2_7533_wooden_board - LLLFLL
+            2_7533_constraint_01 phys_genericconstraint 2_7533_wooden_board - LLLFLL
+            2_7533_constraint_nail_01 phys_genericconstraint 2_7533_nail_01 2_7533_wooden_board LLLLLL
+            2_7533_constraint_nail_02 phys_genericconstraint 2_7533_nail_02 2_7533_wooden_board LLLLLL
+            2_7534_board_constraint_01 phys_genericconstraint 2_7534_wooden_board - LLLFLL
+            2_7534_board_constraint_02 phys_genericconstraint 2_7534_wooden_board - LLLFLL
+            2_7534_constraint_01 phys_genericconstraint 2_7534_wooden_board - LLLFLL
+            2_7534_constraint_nail_01 phys_genericconstraint 2_7534_nail_01 2_7534_wooden_board LLLLLL
+            2_7534_constraint_nail_02 phys_genericconstraint 2_7534_nail_02 2_7534_wooden_board LLLLLL
+            2_7535_board_constraint_01 phys_genericconstraint 2_7535_wooden_board - LLLFLL
+            2_7535_board_constraint_02 phys_genericconstraint 2_7535_wooden_board - LLLFLL
+            2_7535_constraint_01 phys_genericconstraint 2_7535_wooden_board - LLLFLL
+            2_7535_constraint_nail_01 phys_genericconstraint 2_7535_nail_01 2_7535_wooden_board LLLLLL
+            2_7535_constraint_nail_02 phys_genericconstraint 2_7535_nail_02 2_7535_wooden_board LLLLLL
+            2_7536_board_constraint_01 phys_genericconstraint 2_7536_wooden_board - LLLFLL
+            2_7536_board_constraint_02 phys_genericconstraint 2_7536_wooden_board - LLLFLL
+            2_7536_constraint_01 phys_genericconstraint 2_7536_wooden_board - LLLFLL
+            2_7536_constraint_nail_01 phys_genericconstraint 2_7536_nail_01 2_7536_wooden_board LLLLLL
+            2_7536_constraint_nail_02 phys_genericconstraint 2_7536_nail_02 2_7536_wooden_board LLLLLL
+        ]],
+    a4_c17_parking_garage = [[
+            18918_3178_10_board_constraint_01 phys_genericconstraint 18918_3178_10_wooden_board - LLLFLL
+            18918_3178_10_board_constraint_02 phys_genericconstraint 18918_3178_10_wooden_board - LLLFLL
+            18918_3178_10_constraint_01 phys_genericconstraint 18918_3178_10_wooden_board - LLLFLL
+            18918_3178_10_constraint_nail_01 phys_genericconstraint 18918_3178_10_nail_01 18918_3178_10_wooden_board LLLLLL
+            18918_3178_10_constraint_nail_02 phys_genericconstraint 18918_3178_10_nail_02 18918_3178_10_wooden_board LLLLLL
+            18918_3178_11_board_constraint_01 phys_genericconstraint 18918_3178_11_wooden_board - LLLFLL
+            18918_3178_11_board_constraint_02 phys_genericconstraint 18918_3178_11_wooden_board - LLLFLL
+            18918_3178_11_constraint_01 phys_genericconstraint 18918_3178_11_wooden_board - LLLFLL
+            18918_3178_11_constraint_nail_01 phys_genericconstraint 18918_3178_11_nail_01 18918_3178_11_wooden_board LLLLLL
+            18918_3178_11_constraint_nail_02 phys_genericconstraint 18918_3178_11_nail_02 18918_3178_11_wooden_board LLLLLL
+            18918_3178_5_board_constraint_01 phys_genericconstraint 18918_3178_5_wooden_board - LLLFLL
+            18918_3178_5_board_constraint_02 phys_genericconstraint 18918_3178_5_wooden_board - LLLFLL
+            18918_3178_5_constraint_01 phys_genericconstraint 18918_3178_5_wooden_board - LLLFLL
+            18918_3178_5_constraint_nail_01 phys_genericconstraint 18918_3178_5_nail_01 18918_3178_5_wooden_board LLLLLL
+            18918_3178_5_constraint_nail_02 phys_genericconstraint 18918_3178_5_nail_02 18918_3178_5_wooden_board LLLLLL
+            18918_3178_6_board_constraint_01 phys_genericconstraint 18918_3178_6_wooden_board - LLLFLL
+            18918_3178_6_board_constraint_02 phys_genericconstraint 18918_3178_6_wooden_board - LLLFLL
+            18918_3178_6_constraint_01 phys_genericconstraint 18918_3178_6_wooden_board - LLLFLL
+            18918_3178_6_constraint_nail_01 phys_genericconstraint 18918_3178_6_nail_01 18918_3178_6_wooden_board LLLLLL
+            18918_3178_6_constraint_nail_02 phys_genericconstraint 18918_3178_6_nail_02 18918_3178_6_wooden_board LLLLLL
+            18918_3178_8_board_constraint_01 phys_genericconstraint 18918_3178_8_wooden_board - LLLFLL
+            18918_3178_8_board_constraint_02 phys_genericconstraint 18918_3178_8_wooden_board - LLLFLL
+            18918_3178_8_constraint_01 phys_genericconstraint 18918_3178_8_wooden_board - LLLFLL
+            18918_3178_8_constraint_nail_01 phys_genericconstraint 18918_3178_8_nail_01 18918_3178_8_wooden_board LLLLLL
+            18918_3178_8_constraint_nail_02 phys_genericconstraint 18918_3178_8_nail_02 18918_3178_8_wooden_board LLLLLL
+            18918_3178_9_board_constraint_01 phys_genericconstraint 18918_3178_9_wooden_board - LLLFLL
+            18918_3178_9_board_constraint_02 phys_genericconstraint 18918_3178_9_wooden_board - LLLFLL
+            18918_3178_9_constraint_01 phys_genericconstraint 18918_3178_9_wooden_board - LLLFLL
+            18918_3178_9_constraint_nail_01 phys_genericconstraint 18918_3178_9_nail_01 18918_3178_9_wooden_board LLLLLL
+            18918_3178_9_constraint_nail_02 phys_genericconstraint 18918_3178_9_nail_02 18918_3178_9_wooden_board LLLLLL
+        ]],
+    a4_c17_tanker_yard = [[
+            19_7533_board_constraint_01 phys_genericconstraint 19_7533_wooden_board - LLLFLL
+            19_7533_board_constraint_02 phys_genericconstraint 19_7533_wooden_board - LLLFLL
+            19_7533_constraint_01 phys_genericconstraint 19_7533_wooden_board - LLLFLL
+            19_7533_constraint_nail_01 phys_genericconstraint 19_7533_nail_01 19_7533_wooden_board LLLLLL
+            19_7533_constraint_nail_02 phys_genericconstraint 19_7533_nail_02 19_7533_wooden_board LLLLLL
+            19_7534_board_constraint_01 phys_genericconstraint 19_7534_wooden_board - LLLFLL
+            19_7534_board_constraint_02 phys_genericconstraint 19_7534_wooden_board - LLLFLL
+            19_7534_constraint_01 phys_genericconstraint 19_7534_wooden_board - LLLFLL
+            19_7534_constraint_nail_01 phys_genericconstraint 19_7534_nail_01 19_7534_wooden_board LLLLLL
+            19_7534_constraint_nail_02 phys_genericconstraint 19_7534_nail_02 19_7534_wooden_board LLLLLL
+            19_7535_board_constraint_01 phys_genericconstraint 19_7535_wooden_board - LLLFLL
+            19_7535_board_constraint_02 phys_genericconstraint 19_7535_wooden_board - LLLFLL
+            19_7535_constraint_01 phys_genericconstraint 19_7535_wooden_board - LLLFLL
+            19_7535_constraint_nail_01 phys_genericconstraint 19_7535_nail_01 19_7535_wooden_board LLLLLL
+            19_7535_constraint_nail_02 phys_genericconstraint 19_7535_nail_02 19_7535_wooden_board LLLLLL
+            19_7536_board_constraint_01 phys_genericconstraint 19_7536_wooden_board - LLLFLL
+            19_7536_board_constraint_02 phys_genericconstraint 19_7536_wooden_board - LLLFLL
+            19_7536_constraint_01 phys_genericconstraint 19_7536_wooden_board - LLLFLL
+            19_7536_constraint_nail_01 phys_genericconstraint 19_7536_nail_01 19_7536_wooden_board LLLLLL
+            19_7536_constraint_nail_02 phys_genericconstraint 19_7536_nail_02 19_7536_wooden_board LLLLLL
+            19_7557_board_constraint_01 phys_genericconstraint 19_7557_wooden_board - LLLFLL
+            19_7557_board_constraint_02 phys_genericconstraint 19_7557_wooden_board - LLLFLL
+            19_7557_constraint_01 phys_genericconstraint 19_7557_wooden_board - LLLFLL
+            19_7557_constraint_nail_01 phys_genericconstraint 19_7557_nail_01 19_7557_wooden_board LLLLLL
+            19_7557_constraint_nail_02 phys_genericconstraint 19_7557_nail_02 19_7557_wooden_board LLLLLL
+            3_8731_514_board_constraint_01 phys_genericconstraint 3_8731_514_wooden_board - LLLFLL
+            3_8731_514_board_constraint_02 phys_genericconstraint 3_8731_514_wooden_board - LLLFLL
+            3_8731_514_constraint_01 phys_genericconstraint 3_8731_514_wooden_board - LLLFLL
+            3_8731_514_constraint_nail_01 phys_genericconstraint 3_8731_514_nail_01 3_8731_514_wooden_board LLLLLL
+            3_8731_514_constraint_nail_02 phys_genericconstraint 3_8731_514_nail_02 3_8731_514_wooden_board LLLLLL
+            3_8731_515_board_constraint_01 phys_genericconstraint 3_8731_515_wooden_board - LLLFLL
+            3_8731_515_board_constraint_02 phys_genericconstraint 3_8731_515_wooden_board - LLLFLL
+            3_8731_515_constraint_01 phys_genericconstraint 3_8731_515_wooden_board - LLLFLL
+            3_8731_515_constraint_nail_01 phys_genericconstraint 3_8731_515_nail_01 3_8731_515_wooden_board LLLLLL
+            3_8731_515_constraint_nail_02 phys_genericconstraint 3_8731_515_nail_02 3_8731_515_wooden_board LLLLLL
+            3_8731_516_board_constraint_01 phys_genericconstraint 3_8731_516_wooden_board - LLLFLL
+            3_8731_516_board_constraint_02 phys_genericconstraint 3_8731_516_wooden_board - LLLFLL
+            3_8731_516_constraint_01 phys_genericconstraint 3_8731_516_wooden_board - LLLFLL
+            3_8731_516_constraint_nail_01 phys_genericconstraint 3_8731_516_nail_01 3_8731_516_wooden_board LLLLLL
+            3_8731_516_constraint_nail_02 phys_genericconstraint 3_8731_516_nail_02 3_8731_516_wooden_board LLLLLL
+            3_8731_517_board_constraint_01 phys_genericconstraint 3_8731_517_wooden_board - LLLFLL
+            3_8731_517_board_constraint_02 phys_genericconstraint 3_8731_517_wooden_board - LLLFLL
+            3_8731_517_constraint_01 phys_genericconstraint 3_8731_517_wooden_board - LLLFLL
+            3_8731_517_constraint_nail_01 phys_genericconstraint 3_8731_517_nail_01 3_8731_517_wooden_board LLLLLL
+            3_8731_517_constraint_nail_02 phys_genericconstraint 3_8731_517_nail_02 3_8731_517_wooden_board LLLLLL
+            3_8731_616_board_constraint_01 phys_genericconstraint 3_8731_616_wooden_board - LLLFLL
+            3_8731_616_board_constraint_02 phys_genericconstraint 3_8731_616_wooden_board - LLLFLL
+            3_8731_616_constraint_01 phys_genericconstraint 3_8731_616_wooden_board - LLLFLL
+            3_8731_616_constraint_nail_01 phys_genericconstraint 3_8731_616_nail_01 3_8731_616_wooden_board LLLLLL
+            3_8731_616_constraint_nail_02 phys_genericconstraint 3_8731_616_nail_02 3_8731_616_wooden_board LLLLLL
+            3_8731_617_board_constraint_01 phys_genericconstraint 3_8731_617_wooden_board - LLLFLL
+            3_8731_617_board_constraint_02 phys_genericconstraint 3_8731_617_wooden_board - LLLFLL
+            3_8731_617_constraint_01 phys_genericconstraint 3_8731_617_wooden_board - LLLFLL
+            3_8731_617_constraint_nail_01 phys_genericconstraint 3_8731_617_nail_01 3_8731_617_wooden_board LLLLLL
+            3_8731_617_constraint_nail_02 phys_genericconstraint 3_8731_617_nail_02 3_8731_617_wooden_board LLLLLL
+            3_8731_6192_board_constraint_01 phys_genericconstraint 3_8731_6192_wooden_board - LLLFLL
+            3_8731_6192_board_constraint_02 phys_genericconstraint 3_8731_6192_wooden_board - LLLFLL
+            3_8731_6192_constraint_01 phys_genericconstraint 3_8731_6192_wooden_board - LLLFLL
+            3_8731_6192_constraint_nail_01 phys_genericconstraint 3_8731_6192_nail_01 3_8731_6192_wooden_board LLLLLL
+            3_8731_6192_constraint_nail_02 phys_genericconstraint 3_8731_6192_nail_02 3_8731_6192_wooden_board LLLLLL
+            3_8731_6193_board_constraint_01 phys_genericconstraint 3_8731_6193_wooden_board - LLLFLL
+            3_8731_6193_board_constraint_02 phys_genericconstraint 3_8731_6193_wooden_board - LLLFLL
+            3_8731_6193_constraint_01 phys_genericconstraint 3_8731_6193_wooden_board - LLLFLL
+            3_8731_6193_constraint_nail_01 phys_genericconstraint 3_8731_6193_nail_01 3_8731_6193_wooden_board LLLLLL
+            3_8731_6193_constraint_nail_02 phys_genericconstraint 3_8731_6193_nail_02 3_8731_6193_wooden_board LLLLLL
+            3_8731_6194_board_constraint_01 phys_genericconstraint 3_8731_6194_wooden_board - LLLFLL
+            3_8731_6194_board_constraint_02 phys_genericconstraint 3_8731_6194_wooden_board - LLLFLL
+            3_8731_6194_constraint_01 phys_genericconstraint 3_8731_6194_wooden_board - LLLFLL
+            3_8731_6194_constraint_nail_01 phys_genericconstraint 3_8731_6194_nail_01 3_8731_6194_wooden_board LLLLLL
+            3_8731_6194_constraint_nail_02 phys_genericconstraint 3_8731_6194_nail_02 3_8731_6194_wooden_board LLLLLL
+            3_8731_6195_board_constraint_01 phys_genericconstraint 3_8731_6195_wooden_board - LLLFLL
+            3_8731_6195_board_constraint_02 phys_genericconstraint 3_8731_6195_wooden_board - LLLFLL
+            3_8731_6195_constraint_01 phys_genericconstraint 3_8731_6195_wooden_board - LLLFLL
+            3_8731_6195_constraint_nail_01 phys_genericconstraint 3_8731_6195_nail_01 3_8731_6195_wooden_board LLLLLL
+            3_8731_6195_constraint_nail_02 phys_genericconstraint 3_8731_6195_nail_02 3_8731_6195_wooden_board LLLLLL
+            3_8731_6196_board_constraint_01 phys_genericconstraint 3_8731_6196_wooden_board - LLLFLL
+            3_8731_6196_board_constraint_02 phys_genericconstraint 3_8731_6196_wooden_board - LLLFLL
+            3_8731_6196_constraint_01 phys_genericconstraint 3_8731_6196_wooden_board - LLLFLL
+            3_8731_6196_constraint_nail_01 phys_genericconstraint 3_8731_6196_nail_01 3_8731_6196_wooden_board LLLLLL
+            3_8731_6196_constraint_nail_02 phys_genericconstraint 3_8731_6196_nail_02 3_8731_6196_wooden_board LLLLLL
+            3_8731_6197_board_constraint_01 phys_genericconstraint 3_8731_6197_wooden_board - LLLFLL
+            3_8731_6197_board_constraint_02 phys_genericconstraint 3_8731_6197_wooden_board - LLLFLL
+            3_8731_6197_constraint_01 phys_genericconstraint 3_8731_6197_wooden_board - LLLFLL
+            3_8731_6197_constraint_nail_01 phys_genericconstraint 3_8731_6197_nail_01 3_8731_6197_wooden_board LLLLLL
+            3_8731_6197_constraint_nail_02 phys_genericconstraint 3_8731_6197_nail_02 3_8731_6197_wooden_board LLLLLL
+            3_8731_6198_board_constraint_01 phys_genericconstraint 3_8731_6198_wooden_board - LLLFLL
+            3_8731_6198_board_constraint_02 phys_genericconstraint 3_8731_6198_wooden_board - LLLFLL
+            3_8731_6198_constraint_01 phys_genericconstraint 3_8731_6198_wooden_board - LLLFLL
+            3_8731_6198_constraint_nail_01 phys_genericconstraint 3_8731_6198_nail_01 3_8731_6198_wooden_board LLLLLL
+            3_8731_6198_constraint_nail_02 phys_genericconstraint 3_8731_6198_nail_02 3_8731_6198_wooden_board LLLLLL
+            3_8731_6199_board_constraint_01 phys_genericconstraint 3_8731_6199_wooden_board - LLLFLL
+            3_8731_6199_board_constraint_02 phys_genericconstraint 3_8731_6199_wooden_board - LLLFLL
+            3_8731_6199_constraint_01 phys_genericconstraint 3_8731_6199_wooden_board - LLLFLL
+            3_8731_6199_constraint_nail_01 phys_genericconstraint 3_8731_6199_nail_01 3_8731_6199_wooden_board LLLLLL
+            3_8731_6199_constraint_nail_02 phys_genericconstraint 3_8731_6199_nail_02 3_8731_6199_wooden_board LLLLLL
+            portaloo_hc_constraint phys_constraint portaloo_hc @portaloo_body -
+        ]],
+    a4_c17_water_tower = [[
+            11570_1361_10_board_constraint_01 phys_genericconstraint 11570_1361_10_wooden_board - LLLFLL
+            11570_1361_10_board_constraint_02 phys_genericconstraint 11570_1361_10_wooden_board - LLLFLL
+            11570_1361_10_constraint_01 phys_genericconstraint 11570_1361_10_wooden_board - LLLFLL
+            11570_1361_10_constraint_nail_01 phys_genericconstraint 11570_1361_10_nail_01 11570_1361_10_wooden_board LLLLLL
+            11570_1361_10_constraint_nail_02 phys_genericconstraint 11570_1361_10_nail_02 11570_1361_10_wooden_board LLLLLL
+            11570_1361_11_board_constraint_01 phys_genericconstraint 11570_1361_11_wooden_board - LLLFLL
+            11570_1361_11_board_constraint_02 phys_genericconstraint 11570_1361_11_wooden_board - LLLFLL
+            11570_1361_11_constraint_01 phys_genericconstraint 11570_1361_11_wooden_board - LLLFLL
+            11570_1361_11_constraint_nail_01 phys_genericconstraint 11570_1361_11_nail_01 11570_1361_11_wooden_board LLLLLL
+            11570_1361_11_constraint_nail_02 phys_genericconstraint 11570_1361_11_nail_02 11570_1361_11_wooden_board LLLLLL
+            11570_1361_5_board_constraint_01 phys_genericconstraint 11570_1361_5_wooden_board - LLLFLL
+            11570_1361_5_board_constraint_02 phys_genericconstraint 11570_1361_5_wooden_board - LLLFLL
+            11570_1361_5_constraint_01 phys_genericconstraint 11570_1361_5_wooden_board - LLLFLL
+            11570_1361_5_constraint_nail_01 phys_genericconstraint 11570_1361_5_nail_01 11570_1361_5_wooden_board LLLLLL
+            11570_1361_5_constraint_nail_02 phys_genericconstraint 11570_1361_5_nail_02 11570_1361_5_wooden_board LLLLLL
+            11570_1361_6_board_constraint_01 phys_genericconstraint 11570_1361_6_wooden_board - LLLFLL
+            11570_1361_6_board_constraint_02 phys_genericconstraint 11570_1361_6_wooden_board - LLLFLL
+            11570_1361_6_constraint_01 phys_genericconstraint 11570_1361_6_wooden_board - LLLFLL
+            11570_1361_6_constraint_nail_01 phys_genericconstraint 11570_1361_6_nail_01 11570_1361_6_wooden_board LLLLLL
+            11570_1361_6_constraint_nail_02 phys_genericconstraint 11570_1361_6_nail_02 11570_1361_6_wooden_board LLLLLL
+            11570_1361_8_board_constraint_01 phys_genericconstraint 11570_1361_8_wooden_board - LLLFLL
+            11570_1361_8_board_constraint_02 phys_genericconstraint 11570_1361_8_wooden_board - LLLFLL
+            11570_1361_8_constraint_01 phys_genericconstraint 11570_1361_8_wooden_board - LLLFLL
+            11570_1361_8_constraint_nail_01 phys_genericconstraint 11570_1361_8_nail_01 11570_1361_8_wooden_board LLLLLL
+            11570_1361_8_constraint_nail_02 phys_genericconstraint 11570_1361_8_nail_02 11570_1361_8_wooden_board LLLLLL
+            11570_1361_9_board_constraint_01 phys_genericconstraint 11570_1361_9_wooden_board - LLLFLL
+            11570_1361_9_board_constraint_02 phys_genericconstraint 11570_1361_9_wooden_board - LLLFLL
+            11570_1361_9_constraint_01 phys_genericconstraint 11570_1361_9_wooden_board - LLLFLL
+            11570_1361_9_constraint_nail_01 phys_genericconstraint 11570_1361_9_nail_01 11570_1361_9_wooden_board LLLLLL
+            11570_1361_9_constraint_nail_02 phys_genericconstraint 11570_1361_9_nail_02 11570_1361_9_wooden_board LLLLLL
+            11570_1570_10_board_constraint_01 phys_genericconstraint 11570_1570_10_wooden_board - LLLFLL
+            11570_1570_10_board_constraint_02 phys_genericconstraint 11570_1570_10_wooden_board - LLLFLL
+            11570_1570_10_constraint_01 phys_genericconstraint 11570_1570_10_wooden_board - LLLFLL
+            11570_1570_10_constraint_nail_01 phys_genericconstraint 11570_1570_10_nail_01 11570_1570_10_wooden_board LLLLLL
+            11570_1570_10_constraint_nail_02 phys_genericconstraint 11570_1570_10_nail_02 11570_1570_10_wooden_board LLLLLL
+            11570_1570_11_board_constraint_01 phys_genericconstraint 11570_1570_11_wooden_board - LLLFLL
+            11570_1570_11_board_constraint_02 phys_genericconstraint 11570_1570_11_wooden_board - LLLFLL
+            11570_1570_11_constraint_01 phys_genericconstraint 11570_1570_11_wooden_board - LLLFLL
+            11570_1570_11_constraint_nail_01 phys_genericconstraint 11570_1570_11_nail_01 11570_1570_11_wooden_board LLLLLL
+            11570_1570_11_constraint_nail_02 phys_genericconstraint 11570_1570_11_nail_02 11570_1570_11_wooden_board LLLLLL
+            11570_1570_5_board_constraint_01 phys_genericconstraint 11570_1570_5_wooden_board - LLLFLL
+            11570_1570_5_board_constraint_02 phys_genericconstraint 11570_1570_5_wooden_board - LLLFLL
+            11570_1570_5_constraint_01 phys_genericconstraint 11570_1570_5_wooden_board - LLLFLL
+            11570_1570_5_constraint_nail_01 phys_genericconstraint 11570_1570_5_nail_01 11570_1570_5_wooden_board LLLLLL
+            11570_1570_5_constraint_nail_02 phys_genericconstraint 11570_1570_5_nail_02 11570_1570_5_wooden_board LLLLLL
+            11570_1570_6_board_constraint_01 phys_genericconstraint 11570_1570_6_wooden_board - LLLFLL
+            11570_1570_6_board_constraint_02 phys_genericconstraint 11570_1570_6_wooden_board - LLLFLL
+            11570_1570_6_constraint_01 phys_genericconstraint 11570_1570_6_wooden_board - LLLFLL
+            11570_1570_6_constraint_nail_01 phys_genericconstraint 11570_1570_6_nail_01 11570_1570_6_wooden_board LLLLLL
+            11570_1570_6_constraint_nail_02 phys_genericconstraint 11570_1570_6_nail_02 11570_1570_6_wooden_board LLLLLL
+            11570_1570_8_board_constraint_01 phys_genericconstraint 11570_1570_8_wooden_board - LLLFLL
+            11570_1570_8_board_constraint_02 phys_genericconstraint 11570_1570_8_wooden_board - LLLFLL
+            11570_1570_8_constraint_01 phys_genericconstraint 11570_1570_8_wooden_board - LLLFLL
+            11570_1570_8_constraint_nail_01 phys_genericconstraint 11570_1570_8_nail_01 11570_1570_8_wooden_board LLLLLL
+            11570_1570_8_constraint_nail_02 phys_genericconstraint 11570_1570_8_nail_02 11570_1570_8_wooden_board LLLLLL
+            11570_1570_9_board_constraint_01 phys_genericconstraint 11570_1570_9_wooden_board - LLLFLL
+            11570_1570_9_board_constraint_02 phys_genericconstraint 11570_1570_9_wooden_board - LLLFLL
+            11570_1570_9_constraint_01 phys_genericconstraint 11570_1570_9_wooden_board - LLLFLL
+            11570_1570_9_constraint_nail_01 phys_genericconstraint 11570_1570_9_nail_01 11570_1570_9_wooden_board LLLLLL
+            11570_1570_9_constraint_nail_02 phys_genericconstraint 11570_1570_9_nail_02 11570_1570_9_wooden_board LLLLLL
+            11571_2190_10_board_constraint_01 phys_genericconstraint 11571_2190_10_wooden_board - LLLFLL
+            11571_2190_10_board_constraint_02 phys_genericconstraint 11571_2190_10_wooden_board - LLLFLL
+            11571_2190_10_constraint_01 phys_genericconstraint 11571_2190_10_wooden_board - LLLFLL
+            11571_2190_10_constraint_nail_01 phys_genericconstraint 11571_2190_10_nail_01 11571_2190_10_wooden_board LLLLLL
+            11571_2190_10_constraint_nail_02 phys_genericconstraint 11571_2190_10_nail_02 11571_2190_10_wooden_board LLLLLL
+            11571_2190_11_board_constraint_01 phys_genericconstraint 11571_2190_11_wooden_board - LLLFLL
+            11571_2190_11_board_constraint_02 phys_genericconstraint 11571_2190_11_wooden_board - LLLFLL
+            11571_2190_11_constraint_01 phys_genericconstraint 11571_2190_11_wooden_board - LLLFLL
+            11571_2190_11_constraint_nail_01 phys_genericconstraint 11571_2190_11_nail_01 11571_2190_11_wooden_board LLLLLL
+            11571_2190_11_constraint_nail_02 phys_genericconstraint 11571_2190_11_nail_02 11571_2190_11_wooden_board LLLLLL
+            11571_2190_5_board_constraint_01 phys_genericconstraint 11571_2190_5_wooden_board - LLLFLL
+            11571_2190_5_board_constraint_02 phys_genericconstraint 11571_2190_5_wooden_board - LLLFLL
+            11571_2190_5_constraint_01 phys_genericconstraint 11571_2190_5_wooden_board - LLLFLL
+            11571_2190_5_constraint_nail_01 phys_genericconstraint 11571_2190_5_nail_01 11571_2190_5_wooden_board LLLLLL
+            11571_2190_5_constraint_nail_02 phys_genericconstraint 11571_2190_5_nail_02 11571_2190_5_wooden_board LLLLLL
+            11571_2190_6_board_constraint_01 phys_genericconstraint 11571_2190_6_wooden_board - LLLFLL
+            11571_2190_6_board_constraint_02 phys_genericconstraint 11571_2190_6_wooden_board - LLLFLL
+            11571_2190_6_constraint_01 phys_genericconstraint 11571_2190_6_wooden_board - LLLFLL
+            11571_2190_6_constraint_nail_01 phys_genericconstraint 11571_2190_6_nail_01 11571_2190_6_wooden_board LLLLLL
+            11571_2190_6_constraint_nail_02 phys_genericconstraint 11571_2190_6_nail_02 11571_2190_6_wooden_board LLLLLL
+            11571_2190_8_board_constraint_01 phys_genericconstraint 11571_2190_8_wooden_board - LLLFLL
+            11571_2190_8_board_constraint_02 phys_genericconstraint 11571_2190_8_wooden_board - LLLFLL
+            11571_2190_8_constraint_01 phys_genericconstraint 11571_2190_8_wooden_board - LLLFLL
+            11571_2190_8_constraint_nail_01 phys_genericconstraint 11571_2190_8_nail_01 11571_2190_8_wooden_board LLLLLL
+            11571_2190_8_constraint_nail_02 phys_genericconstraint 11571_2190_8_nail_02 11571_2190_8_wooden_board LLLLLL
+            11571_2190_9_board_constraint_01 phys_genericconstraint 11571_2190_9_wooden_board - LLLFLL
+            11571_2190_9_board_constraint_02 phys_genericconstraint 11571_2190_9_wooden_board - LLLFLL
+            11571_2190_9_constraint_01 phys_genericconstraint 11571_2190_9_wooden_board - LLLFLL
+            11571_2190_9_constraint_nail_01 phys_genericconstraint 11571_2190_9_nail_01 11571_2190_9_wooden_board LLLLLL
+            11571_2190_9_constraint_nail_02 phys_genericconstraint 11571_2190_9_nail_02 11571_2190_9_wooden_board LLLLLL
+            11571_2294_10_board_constraint_01 phys_genericconstraint 11571_2294_10_wooden_board - LLLFLL
+            11571_2294_10_board_constraint_02 phys_genericconstraint 11571_2294_10_wooden_board - LLLFLL
+            11571_2294_10_constraint_01 phys_genericconstraint 11571_2294_10_wooden_board - LLLFLL
+            11571_2294_10_constraint_nail_01 phys_genericconstraint 11571_2294_10_nail_01 11571_2294_10_wooden_board LLLLLL
+            11571_2294_10_constraint_nail_02 phys_genericconstraint 11571_2294_10_nail_02 11571_2294_10_wooden_board LLLLLL
+            11571_2294_11_board_constraint_01 phys_genericconstraint 11571_2294_11_wooden_board - LLLFLL
+            11571_2294_11_board_constraint_02 phys_genericconstraint 11571_2294_11_wooden_board - LLLFLL
+            11571_2294_11_constraint_01 phys_genericconstraint 11571_2294_11_wooden_board - LLLFLL
+            11571_2294_11_constraint_nail_01 phys_genericconstraint 11571_2294_11_nail_01 11571_2294_11_wooden_board LLLLLL
+            11571_2294_11_constraint_nail_02 phys_genericconstraint 11571_2294_11_nail_02 11571_2294_11_wooden_board LLLLLL
+            11571_2294_5_board_constraint_01 phys_genericconstraint 11571_2294_5_wooden_board - LLLFLL
+            11571_2294_5_board_constraint_02 phys_genericconstraint 11571_2294_5_wooden_board - LLLFLL
+            11571_2294_5_constraint_01 phys_genericconstraint 11571_2294_5_wooden_board - LLLFLL
+            11571_2294_5_constraint_nail_01 phys_genericconstraint 11571_2294_5_nail_01 11571_2294_5_wooden_board LLLLLL
+            11571_2294_5_constraint_nail_02 phys_genericconstraint 11571_2294_5_nail_02 11571_2294_5_wooden_board LLLLLL
+            11571_2294_6_board_constraint_01 phys_genericconstraint 11571_2294_6_wooden_board - LLLFLL
+            11571_2294_6_board_constraint_02 phys_genericconstraint 11571_2294_6_wooden_board - LLLFLL
+            11571_2294_6_constraint_01 phys_genericconstraint 11571_2294_6_wooden_board - LLLFLL
+            11571_2294_6_constraint_nail_01 phys_genericconstraint 11571_2294_6_nail_01 11571_2294_6_wooden_board LLLLLL
+            11571_2294_6_constraint_nail_02 phys_genericconstraint 11571_2294_6_nail_02 11571_2294_6_wooden_board LLLLLL
+            11571_2294_8_board_constraint_01 phys_genericconstraint 11571_2294_8_wooden_board - LLLFLL
+            11571_2294_8_board_constraint_02 phys_genericconstraint 11571_2294_8_wooden_board - LLLFLL
+            11571_2294_8_constraint_01 phys_genericconstraint 11571_2294_8_wooden_board - LLLFLL
+            11571_2294_8_constraint_nail_01 phys_genericconstraint 11571_2294_8_nail_01 11571_2294_8_wooden_board LLLLLL
+            11571_2294_8_constraint_nail_02 phys_genericconstraint 11571_2294_8_nail_02 11571_2294_8_wooden_board LLLLLL
+            11571_2294_9_board_constraint_01 phys_genericconstraint 11571_2294_9_wooden_board - LLLFLL
+            11571_2294_9_board_constraint_02 phys_genericconstraint 11571_2294_9_wooden_board - LLLFLL
+            11571_2294_9_constraint_01 phys_genericconstraint 11571_2294_9_wooden_board - LLLFLL
+            11571_2294_9_constraint_nail_01 phys_genericconstraint 11571_2294_9_nail_01 11571_2294_9_wooden_board LLLLLL
+            11571_2294_9_constraint_nail_02 phys_genericconstraint 11571_2294_9_nail_02 11571_2294_9_wooden_board LLLLLL
+            2679_3129_10_board_constraint_01 phys_genericconstraint 2679_3129_10_wooden_board - LLLFLL
+            2679_3129_10_board_constraint_02 phys_genericconstraint 2679_3129_10_wooden_board - LLLFLL
+            2679_3129_10_constraint_01 phys_genericconstraint 2679_3129_10_wooden_board - LLLFLL
+            2679_3129_10_constraint_nail_01 phys_genericconstraint 2679_3129_10_nail_01 2679_3129_10_wooden_board LLLLLL
+            2679_3129_10_constraint_nail_02 phys_genericconstraint 2679_3129_10_nail_02 2679_3129_10_wooden_board LLLLLL
+            2679_3129_11_board_constraint_01 phys_genericconstraint 2679_3129_11_wooden_board - LLLFLL
+            2679_3129_11_board_constraint_02 phys_genericconstraint 2679_3129_11_wooden_board - LLLFLL
+            2679_3129_11_constraint_01 phys_genericconstraint 2679_3129_11_wooden_board - LLLFLL
+            2679_3129_11_constraint_nail_01 phys_genericconstraint 2679_3129_11_nail_01 2679_3129_11_wooden_board LLLLLL
+            2679_3129_11_constraint_nail_02 phys_genericconstraint 2679_3129_11_nail_02 2679_3129_11_wooden_board LLLLLL
+            2679_3129_5_board_constraint_01 phys_genericconstraint 2679_3129_5_wooden_board - LLLFLL
+            2679_3129_5_board_constraint_02 phys_genericconstraint 2679_3129_5_wooden_board - LLLFLL
+            2679_3129_5_constraint_01 phys_genericconstraint 2679_3129_5_wooden_board - LLLFLL
+            2679_3129_5_constraint_nail_01 phys_genericconstraint 2679_3129_5_nail_01 2679_3129_5_wooden_board LLLLLL
+            2679_3129_5_constraint_nail_02 phys_genericconstraint 2679_3129_5_nail_02 2679_3129_5_wooden_board LLLLLL
+            2679_3129_6_board_constraint_01 phys_genericconstraint 2679_3129_6_wooden_board - LLLFLL
+            2679_3129_6_board_constraint_02 phys_genericconstraint 2679_3129_6_wooden_board - LLLFLL
+            2679_3129_6_constraint_01 phys_genericconstraint 2679_3129_6_wooden_board - LLLFLL
+            2679_3129_6_constraint_nail_01 phys_genericconstraint 2679_3129_6_nail_01 2679_3129_6_wooden_board LLLLLL
+            2679_3129_6_constraint_nail_02 phys_genericconstraint 2679_3129_6_nail_02 2679_3129_6_wooden_board LLLLLL
+            2679_3129_8_board_constraint_01 phys_genericconstraint 2679_3129_8_wooden_board - LLLFLL
+            2679_3129_8_board_constraint_02 phys_genericconstraint 2679_3129_8_wooden_board - LLLFLL
+            2679_3129_8_constraint_01 phys_genericconstraint 2679_3129_8_wooden_board - LLLFLL
+            2679_3129_8_constraint_nail_01 phys_genericconstraint 2679_3129_8_nail_01 2679_3129_8_wooden_board LLLLLL
+            2679_3129_8_constraint_nail_02 phys_genericconstraint 2679_3129_8_nail_02 2679_3129_8_wooden_board LLLLLL
+            2679_3129_9_board_constraint_01 phys_genericconstraint 2679_3129_9_wooden_board - LLLFLL
+            2679_3129_9_board_constraint_02 phys_genericconstraint 2679_3129_9_wooden_board - LLLFLL
+            2679_3129_9_constraint_01 phys_genericconstraint 2679_3129_9_wooden_board - LLLFLL
+            2679_3129_9_constraint_nail_01 phys_genericconstraint 2679_3129_9_nail_01 2679_3129_9_wooden_board LLLLLL
+            2679_3129_9_constraint_nail_02 phys_genericconstraint 2679_3129_9_nail_02 2679_3129_9_wooden_board LLLLLL
+            2679_3280_10_board_constraint_01 phys_genericconstraint 2679_3280_10_wooden_board - LLLFLL
+            2679_3280_10_board_constraint_02 phys_genericconstraint 2679_3280_10_wooden_board - LLLFLL
+            2679_3280_10_constraint_01 phys_genericconstraint 2679_3280_10_wooden_board - LLLFLL
+            2679_3280_10_constraint_nail_01 phys_genericconstraint 2679_3280_10_nail_01 2679_3280_10_wooden_board LLLLLL
+            2679_3280_10_constraint_nail_02 phys_genericconstraint 2679_3280_10_nail_02 2679_3280_10_wooden_board LLLLLL
+            2679_3280_11_board_constraint_01 phys_genericconstraint 2679_3280_11_wooden_board - LLLFLL
+            2679_3280_11_board_constraint_02 phys_genericconstraint 2679_3280_11_wooden_board - LLLFLL
+            2679_3280_11_constraint_01 phys_genericconstraint 2679_3280_11_wooden_board - LLLFLL
+            2679_3280_11_constraint_nail_01 phys_genericconstraint 2679_3280_11_nail_01 2679_3280_11_wooden_board LLLLLL
+            2679_3280_11_constraint_nail_02 phys_genericconstraint 2679_3280_11_nail_02 2679_3280_11_wooden_board LLLLLL
+            2679_3280_5_board_constraint_01 phys_genericconstraint 2679_3280_5_wooden_board - LLLFLL
+            2679_3280_5_board_constraint_02 phys_genericconstraint 2679_3280_5_wooden_board - LLLFLL
+            2679_3280_5_constraint_01 phys_genericconstraint 2679_3280_5_wooden_board - LLLFLL
+            2679_3280_5_constraint_nail_01 phys_genericconstraint 2679_3280_5_nail_01 2679_3280_5_wooden_board LLLLLL
+            2679_3280_5_constraint_nail_02 phys_genericconstraint 2679_3280_5_nail_02 2679_3280_5_wooden_board LLLLLL
+            2679_3280_6_board_constraint_01 phys_genericconstraint 2679_3280_6_wooden_board - LLLFLL
+            2679_3280_6_board_constraint_02 phys_genericconstraint 2679_3280_6_wooden_board - LLLFLL
+            2679_3280_6_constraint_01 phys_genericconstraint 2679_3280_6_wooden_board - LLLFLL
+            2679_3280_6_constraint_nail_01 phys_genericconstraint 2679_3280_6_nail_01 2679_3280_6_wooden_board LLLLLL
+            2679_3280_6_constraint_nail_02 phys_genericconstraint 2679_3280_6_nail_02 2679_3280_6_wooden_board LLLLLL
+            2679_3280_8_board_constraint_01 phys_genericconstraint 2679_3280_8_wooden_board - LLLFLL
+            2679_3280_8_board_constraint_02 phys_genericconstraint 2679_3280_8_wooden_board - LLLFLL
+            2679_3280_8_constraint_01 phys_genericconstraint 2679_3280_8_wooden_board - LLLFLL
+            2679_3280_8_constraint_nail_01 phys_genericconstraint 2679_3280_8_nail_01 2679_3280_8_wooden_board LLLLLL
+            2679_3280_8_constraint_nail_02 phys_genericconstraint 2679_3280_8_nail_02 2679_3280_8_wooden_board LLLLLL
+            2679_3280_9_board_constraint_01 phys_genericconstraint 2679_3280_9_wooden_board - LLLFLL
+            2679_3280_9_board_constraint_02 phys_genericconstraint 2679_3280_9_wooden_board - LLLFLL
+            2679_3280_9_constraint_01 phys_genericconstraint 2679_3280_9_wooden_board - LLLFLL
+            2679_3280_9_constraint_nail_01 phys_genericconstraint 2679_3280_9_nail_01 2679_3280_9_wooden_board LLLLLL
+            2679_3280_9_constraint_nail_02 phys_genericconstraint 2679_3280_9_nail_02 2679_3280_9_wooden_board LLLLLL
+            2679_3283_10_board_constraint_01 phys_genericconstraint 2679_3283_10_wooden_board - LLLFLL
+            2679_3283_10_board_constraint_02 phys_genericconstraint 2679_3283_10_wooden_board - LLLFLL
+            2679_3283_10_constraint_01 phys_genericconstraint 2679_3283_10_wooden_board - LLLFLL
+            2679_3283_10_constraint_nail_01 phys_genericconstraint 2679_3283_10_nail_01 2679_3283_10_wooden_board LLLLLL
+            2679_3283_10_constraint_nail_02 phys_genericconstraint 2679_3283_10_nail_02 2679_3283_10_wooden_board LLLLLL
+            2679_3283_11_board_constraint_01 phys_genericconstraint 2679_3283_11_wooden_board - LLLFLL
+            2679_3283_11_board_constraint_02 phys_genericconstraint 2679_3283_11_wooden_board - LLLFLL
+            2679_3283_11_constraint_01 phys_genericconstraint 2679_3283_11_wooden_board - LLLFLL
+            2679_3283_11_constraint_nail_01 phys_genericconstraint 2679_3283_11_nail_01 2679_3283_11_wooden_board LLLLLL
+            2679_3283_11_constraint_nail_02 phys_genericconstraint 2679_3283_11_nail_02 2679_3283_11_wooden_board LLLLLL
+            2679_3283_5_board_constraint_01 phys_genericconstraint 2679_3283_5_wooden_board - LLLFLL
+            2679_3283_5_board_constraint_02 phys_genericconstraint 2679_3283_5_wooden_board - LLLFLL
+            2679_3283_5_constraint_01 phys_genericconstraint 2679_3283_5_wooden_board - LLLFLL
+            2679_3283_5_constraint_nail_01 phys_genericconstraint 2679_3283_5_nail_01 2679_3283_5_wooden_board LLLLLL
+            2679_3283_5_constraint_nail_02 phys_genericconstraint 2679_3283_5_nail_02 2679_3283_5_wooden_board LLLLLL
+            2679_3283_6_board_constraint_01 phys_genericconstraint 2679_3283_6_wooden_board - LLLFLL
+            2679_3283_6_board_constraint_02 phys_genericconstraint 2679_3283_6_wooden_board - LLLFLL
+            2679_3283_6_constraint_01 phys_genericconstraint 2679_3283_6_wooden_board - LLLFLL
+            2679_3283_6_constraint_nail_01 phys_genericconstraint 2679_3283_6_nail_01 2679_3283_6_wooden_board LLLLLL
+            2679_3283_6_constraint_nail_02 phys_genericconstraint 2679_3283_6_nail_02 2679_3283_6_wooden_board LLLLLL
+            2679_3283_8_board_constraint_01 phys_genericconstraint 2679_3283_8_wooden_board - LLLFLL
+            2679_3283_8_board_constraint_02 phys_genericconstraint 2679_3283_8_wooden_board - LLLFLL
+            2679_3283_8_constraint_01 phys_genericconstraint 2679_3283_8_wooden_board - LLLFLL
+            2679_3283_8_constraint_nail_01 phys_genericconstraint 2679_3283_8_nail_01 2679_3283_8_wooden_board LLLLLL
+            2679_3283_8_constraint_nail_02 phys_genericconstraint 2679_3283_8_nail_02 2679_3283_8_wooden_board LLLLLL
+            2679_3283_9_board_constraint_01 phys_genericconstraint 2679_3283_9_wooden_board - LLLFLL
+            2679_3283_9_board_constraint_02 phys_genericconstraint 2679_3283_9_wooden_board - LLLFLL
+            2679_3283_9_constraint_01 phys_genericconstraint 2679_3283_9_wooden_board - LLLFLL
+            2679_3283_9_constraint_nail_01 phys_genericconstraint 2679_3283_9_nail_01 2679_3283_9_wooden_board LLLLLL
+            2679_3283_9_constraint_nail_02 phys_genericconstraint 2679_3283_9_nail_02 2679_3283_9_wooden_board LLLLLL
+            2679_3690_10_board_constraint_01 phys_genericconstraint 2679_3690_10_wooden_board - LLLFLL
+            2679_3690_10_board_constraint_02 phys_genericconstraint 2679_3690_10_wooden_board - LLLFLL
+            2679_3690_10_constraint_01 phys_genericconstraint 2679_3690_10_wooden_board - LLLFLL
+            2679_3690_10_constraint_nail_01 phys_genericconstraint 2679_3690_10_nail_01 2679_3690_10_wooden_board LLLLLL
+            2679_3690_10_constraint_nail_02 phys_genericconstraint 2679_3690_10_nail_02 2679_3690_10_wooden_board LLLLLL
+            2679_3690_11_board_constraint_01 phys_genericconstraint 2679_3690_11_wooden_board - LLLFLL
+            2679_3690_11_board_constraint_02 phys_genericconstraint 2679_3690_11_wooden_board - LLLFLL
+            2679_3690_11_constraint_01 phys_genericconstraint 2679_3690_11_wooden_board - LLLFLL
+            2679_3690_11_constraint_nail_01 phys_genericconstraint 2679_3690_11_nail_01 2679_3690_11_wooden_board LLLLLL
+            2679_3690_11_constraint_nail_02 phys_genericconstraint 2679_3690_11_nail_02 2679_3690_11_wooden_board LLLLLL
+            2679_3690_5_board_constraint_01 phys_genericconstraint 2679_3690_5_wooden_board - LLLFLL
+            2679_3690_5_board_constraint_02 phys_genericconstraint 2679_3690_5_wooden_board - LLLFLL
+            2679_3690_5_constraint_01 phys_genericconstraint 2679_3690_5_wooden_board - LLLFLL
+            2679_3690_5_constraint_nail_01 phys_genericconstraint 2679_3690_5_nail_01 2679_3690_5_wooden_board LLLLLL
+            2679_3690_5_constraint_nail_02 phys_genericconstraint 2679_3690_5_nail_02 2679_3690_5_wooden_board LLLLLL
+            2679_3690_6_board_constraint_01 phys_genericconstraint 2679_3690_6_wooden_board - LLLFLL
+            2679_3690_6_board_constraint_02 phys_genericconstraint 2679_3690_6_wooden_board - LLLFLL
+            2679_3690_6_constraint_01 phys_genericconstraint 2679_3690_6_wooden_board - LLLFLL
+            2679_3690_6_constraint_nail_01 phys_genericconstraint 2679_3690_6_nail_01 2679_3690_6_wooden_board LLLLLL
+            2679_3690_6_constraint_nail_02 phys_genericconstraint 2679_3690_6_nail_02 2679_3690_6_wooden_board LLLLLL
+            2679_3690_8_board_constraint_01 phys_genericconstraint 2679_3690_8_wooden_board - LLLFLL
+            2679_3690_8_board_constraint_02 phys_genericconstraint 2679_3690_8_wooden_board - LLLFLL
+            2679_3690_8_constraint_01 phys_genericconstraint 2679_3690_8_wooden_board - LLLFLL
+            2679_3690_8_constraint_nail_01 phys_genericconstraint 2679_3690_8_nail_01 2679_3690_8_wooden_board LLLLLL
+            2679_3690_8_constraint_nail_02 phys_genericconstraint 2679_3690_8_nail_02 2679_3690_8_wooden_board LLLLLL
+            2679_3690_9_board_constraint_01 phys_genericconstraint 2679_3690_9_wooden_board - LLLFLL
+            2679_3690_9_board_constraint_02 phys_genericconstraint 2679_3690_9_wooden_board - LLLFLL
+            2679_3690_9_constraint_01 phys_genericconstraint 2679_3690_9_wooden_board - LLLFLL
+            2679_3690_9_constraint_nail_01 phys_genericconstraint 2679_3690_9_nail_01 2679_3690_9_wooden_board LLLLLL
+            2679_3690_9_constraint_nail_02 phys_genericconstraint 2679_3690_9_nail_02 2679_3690_9_wooden_board LLLLLL
+            2679_6516_10_board_constraint_01 phys_genericconstraint 2679_6516_10_wooden_board - LLLFLL
+            2679_6516_10_board_constraint_02 phys_genericconstraint 2679_6516_10_wooden_board - LLLFLL
+            2679_6516_10_constraint_01 phys_genericconstraint 2679_6516_10_wooden_board - LLLFLL
+            2679_6516_10_constraint_nail_01 phys_genericconstraint 2679_6516_10_nail_01 2679_6516_10_wooden_board LLLLLL
+            2679_6516_10_constraint_nail_02 phys_genericconstraint 2679_6516_10_nail_02 2679_6516_10_wooden_board LLLLLL
+            2679_6516_11_board_constraint_01 phys_genericconstraint 2679_6516_11_wooden_board - LLLFLL
+            2679_6516_11_board_constraint_02 phys_genericconstraint 2679_6516_11_wooden_board - LLLFLL
+            2679_6516_11_constraint_01 phys_genericconstraint 2679_6516_11_wooden_board - LLLFLL
+            2679_6516_11_constraint_nail_01 phys_genericconstraint 2679_6516_11_nail_01 2679_6516_11_wooden_board LLLLLL
+            2679_6516_11_constraint_nail_02 phys_genericconstraint 2679_6516_11_nail_02 2679_6516_11_wooden_board LLLLLL
+            2679_6516_5_board_constraint_01 phys_genericconstraint 2679_6516_5_wooden_board - LLLFLL
+            2679_6516_5_board_constraint_02 phys_genericconstraint 2679_6516_5_wooden_board - LLLFLL
+            2679_6516_5_constraint_01 phys_genericconstraint 2679_6516_5_wooden_board - LLLFLL
+            2679_6516_5_constraint_nail_01 phys_genericconstraint 2679_6516_5_nail_01 2679_6516_5_wooden_board LLLLLL
+            2679_6516_5_constraint_nail_02 phys_genericconstraint 2679_6516_5_nail_02 2679_6516_5_wooden_board LLLLLL
+            2679_6516_6_board_constraint_01 phys_genericconstraint 2679_6516_6_wooden_board - LLLFLL
+            2679_6516_6_board_constraint_02 phys_genericconstraint 2679_6516_6_wooden_board - LLLFLL
+            2679_6516_6_constraint_01 phys_genericconstraint 2679_6516_6_wooden_board - LLLFLL
+            2679_6516_6_constraint_nail_01 phys_genericconstraint 2679_6516_6_nail_01 2679_6516_6_wooden_board LLLLLL
+            2679_6516_6_constraint_nail_02 phys_genericconstraint 2679_6516_6_nail_02 2679_6516_6_wooden_board LLLLLL
+            2679_6516_8_board_constraint_01 phys_genericconstraint 2679_6516_8_wooden_board - LLLFLL
+            2679_6516_8_board_constraint_02 phys_genericconstraint 2679_6516_8_wooden_board - LLLFLL
+            2679_6516_8_constraint_01 phys_genericconstraint 2679_6516_8_wooden_board - LLLFLL
+            2679_6516_8_constraint_nail_01 phys_genericconstraint 2679_6516_8_nail_01 2679_6516_8_wooden_board LLLLLL
+            2679_6516_8_constraint_nail_02 phys_genericconstraint 2679_6516_8_nail_02 2679_6516_8_wooden_board LLLLLL
+            2679_6516_9_board_constraint_01 phys_genericconstraint 2679_6516_9_wooden_board - LLLFLL
+            2679_6516_9_board_constraint_02 phys_genericconstraint 2679_6516_9_wooden_board - LLLFLL
+            2679_6516_9_constraint_01 phys_genericconstraint 2679_6516_9_wooden_board - LLLFLL
+            2679_6516_9_constraint_nail_01 phys_genericconstraint 2679_6516_9_nail_01 2679_6516_9_wooden_board LLLLLL
+            2679_6516_9_constraint_nail_02 phys_genericconstraint 2679_6516_9_nail_02 2679_6516_9_wooden_board LLLLLL
+            2679_6790_board_constraint_01 phys_genericconstraint 2679_6790_wooden_board - LLLFLL
+            2679_6790_board_constraint_02 phys_genericconstraint 2679_6790_wooden_board - LLLFLL
+            2679_6790_constraint_01 phys_genericconstraint 2679_6790_wooden_board - LLLFLL
+            2679_6790_constraint_nail_01 phys_genericconstraint 2679_6790_nail_01 2679_6790_wooden_board LLLLLL
+            2679_6790_constraint_nail_02 phys_genericconstraint 2679_6790_nail_02 2679_6790_wooden_board LLLLLL
+            2679_6791_board_constraint_01 phys_genericconstraint 2679_6791_wooden_board - LLLFLL
+            2679_6791_board_constraint_02 phys_genericconstraint 2679_6791_wooden_board - LLLFLL
+            2679_6791_constraint_01 phys_genericconstraint 2679_6791_wooden_board - LLLFLL
+            2679_6791_constraint_nail_01 phys_genericconstraint 2679_6791_nail_01 2679_6791_wooden_board LLLLLL
+            2679_6791_constraint_nail_02 phys_genericconstraint 2679_6791_nail_02 2679_6791_wooden_board LLLLLL
+            2679_6792_board_constraint_01 phys_genericconstraint 2679_6792_wooden_board - LLLFLL
+            2679_6792_board_constraint_02 phys_genericconstraint 2679_6792_wooden_board - LLLFLL
+            2679_6792_constraint_01 phys_genericconstraint 2679_6792_wooden_board - LLLFLL
+            2679_6792_constraint_nail_01 phys_genericconstraint 2679_6792_nail_01 2679_6792_wooden_board LLLLLL
+            2679_6792_constraint_nail_02 phys_genericconstraint 2679_6792_nail_02 2679_6792_wooden_board LLLLLL
+            2679_6793_board_constraint_01 phys_genericconstraint 2679_6793_wooden_board - LLLFLL
+            2679_6793_board_constraint_02 phys_genericconstraint 2679_6793_wooden_board - LLLFLL
+            2679_6793_constraint_01 phys_genericconstraint 2679_6793_wooden_board - LLLFLL
+            2679_6793_constraint_nail_01 phys_genericconstraint 2679_6793_nail_01 2679_6793_wooden_board LLLLLL
+            2679_6793_constraint_nail_02 phys_genericconstraint 2679_6793_nail_02 2679_6793_wooden_board LLLLLL
+            2679_6794_board_constraint_01 phys_genericconstraint 2679_6794_wooden_board - LLLFLL
+            2679_6794_board_constraint_02 phys_genericconstraint 2679_6794_wooden_board - LLLFLL
+            2679_6794_constraint_01 phys_genericconstraint 2679_6794_wooden_board - LLLFLL
+            2679_6794_constraint_nail_01 phys_genericconstraint 2679_6794_nail_01 2679_6794_wooden_board LLLLLL
+            2679_6794_constraint_nail_02 phys_genericconstraint 2679_6794_nail_02 2679_6794_wooden_board LLLLLL
+            2679_6795_board_constraint_01 phys_genericconstraint 2679_6795_wooden_board - LLLFLL
+            2679_6795_board_constraint_02 phys_genericconstraint 2679_6795_wooden_board - LLLFLL
+            2679_6795_constraint_01 phys_genericconstraint 2679_6795_wooden_board - LLLFLL
+            2679_6795_constraint_nail_01 phys_genericconstraint 2679_6795_nail_01 2679_6795_wooden_board LLLLLL
+            2679_6795_constraint_nail_02 phys_genericconstraint 2679_6795_nail_02 2679_6795_wooden_board LLLLLL
+            constraint_zombie_syringe_01 phys_ballsocket hanging_zombie_syringe_anchor zombie_syringe_01 -
+        ]],
+},
 }
 
 -- The lines of an S.MAP_KEYS entry, by their first word.
@@ -1506,6 +3124,7 @@ local function freshWorld(role)
         renames = {},   -- id -> {due, name}: a chased enemy's own name, given back (host)
         nextNpc = 0, nextChase = 0,
         slept = 0,      -- map-placed enemies replaced by sleeping copies (client)
+        guarded = 0,    -- HM-48, HM-72: what takes damage only from our player (client)
         npcRagdolls = 0,
         hurts = 0,      -- hits by the host's enemies on our player (client)
         -- HM-52
@@ -1570,6 +3189,203 @@ S.guard = function(e)
             { targetname = name, filterclass = "player" })
     end
     fire(e, "SetDamageFilter", name)
+end
+
+-- HM-72, client: the rule for everything whose damage or break drives map
+-- logic (docs/research/chapter.md, "Damage and constraint breaks"). The
+-- rebar on a2_pistol's train door (its OnTakeDamage breaks its constraint,
+-- whose OnBreak removes a trigger and unlocks two doors) was the fourth
+-- case after the nailed boards, the crates and the cardboard cage, so the
+-- maps' own lists (S.MAP_KEYS.damage and .ties, tools/mapkeys.py) say
+-- what is treated:
+-- - a prop or breakable on S.MAP_KEYS.damage takes damage only from our
+--   player (S.guard, unless the map gives it a filter of its own), and its
+--   damage outputs our player causes are sent to the host, whose game
+--   fires them (S.damageFeed, as HM-63's feeds). Its break by our player
+--   is sent as before (WGONE by=player).
+-- - a constraint on S.MAP_KEYS.ties is turned off and an unbreakable
+--   stand-in of the same name holds what it held (S.holdTies). A shove or
+--   a puppet can't break it then; a Break input (the map's own wiring that
+--   our player's hit or pickup runs here, or S.untie when the host's prop
+--   came loose) breaks both, and the turned-off one still fires its OnBreak
+--   wiring. While our player holds what it holds, the map's own is on
+--   instead (S.tieHand), so a pull can tear it loose as in a plain game.
+
+-- The S.MAP_KEYS.damage rows of this map: by name, and the unnamed ones
+-- by place.
+S.damageRows = function()
+    local map = mapName()
+    if S.dmgRows ~= nil and S.dmgRows.map == map then
+        return S.dmgRows
+    end
+    local rows = { map = map, named = {}, placed = {} }
+    for line in string.gmatch(S.MAP_KEYS.damage[map] or "", "[^\n]+") do
+        local key, outs, own, class = string.match(line, "^%s*(%S+)%s+(%S+)%s+(%d)%s+(%S+)")
+        if key ~= nil then
+            local row = { outs = {}, own = own == "1", class = class }
+            for o in string.gmatch(outs, "[^,]+") do
+                table.insert(row.outs, o)
+            end
+            local x, y, z = string.match(key, "^@(%-?%d+),(%-?%d+),(%-?%d+)$")
+            if x ~= nil then
+                row.at = Vector(tonumber(x), tonumber(y), tonumber(z))
+                table.insert(rows.placed, row)
+            else
+                rows.named[key] = row
+            end
+        end
+    end
+    S.dmgRows = rows
+    return rows
+end
+
+S.DAMAGE_PLACE = 16 -- units an unnamed listed prop may have settled from its map place
+
+-- e's S.MAP_KEYS.damage row, or nil.
+S.damageRow = function(e)
+    if not valid(e) then
+        return nil
+    end
+    local rows = S.damageRows()
+    local name = e:GetName()
+    if name ~= nil and name ~= "" then
+        return rows.named[name]
+    end
+    local class = e:GetClassname()
+    local at = e:GetAbsOrigin()
+    local best, bestD = nil, S.DAMAGE_PLACE
+    for _, row in ipairs(rows.placed) do
+        if row.class == class then
+            local d = (row.at - at):Length()
+            if d <= bestD then
+                best, bestD = row, d
+            end
+        end
+    end
+    return best
+end
+
+-- The damage outputs of e a client reports when its player causes them
+-- (not OnBreak: a break by our player is sent as WGONE).
+S.damageFeed = function(e)
+    local row = S.damageRow(e)
+    local outs = {}
+    for _, o in ipairs(row and row.outs or {}) do
+        if o ~= "OnBreak" then
+            table.insert(outs, o)
+        end
+    end
+    return outs
+end
+
+-- Whether a client guards e (a player-only damage filter).
+S.guarded = function(e)
+    if S.GUARDED[e:GetClassname()] then
+        return true
+    end
+    local row = S.damageRow(e)
+    return row ~= nil and not row.own
+end
+
+S.TIE_AXES = { "linear_motion_x", "linear_motion_y", "linear_motion_z",
+    "angular_motion_x", "angular_motion_y", "angular_motion_z" }
+
+-- All entities named name of class class.
+S.named = function(name, class)
+    local out = {}
+    local e = Entities:FindByName(nil, name)
+    while e ~= nil do
+        if e:GetClassname() == class then
+            table.insert(out, e)
+        end
+        e = Entities:FindByName(e, name)
+    end
+    return out
+end
+
+-- Client, at map load: holds each S.MAP_KEYS.ties constraint with an
+-- unbreakable stand-in and turns the map's own off. Once per map load (a
+-- stand-in is marked in its script scope). Emits WTIES held=<n> missing=<n>.
+S.holdTies = function()
+    S.standins = S.standins or {}
+    local held, missing = 0, 0
+    for line in string.gmatch(S.MAP_KEYS.ties[mapName()] or "", "[^\n]+") do
+        local name, class, a1, a2, axes = string.match(line,
+            "^%s*(%S+)%s+(%S+)%s+(%S+)%s+(%S+)%s+(%S+)")
+        if name ~= nil then
+            local olds, done = {}, false
+            for _, c in ipairs(S.named(name, class)) do
+                local okS, scope = pcall(function() return c:GetPrivateScriptScope() end)
+                if okS and scope ~= nil and scope.HLAMP_STANDIN then
+                    done = true
+                else
+                    table.insert(olds, c)
+                end
+            end
+            if #olds == 0 then
+                missing = missing + 1
+            elseif not done then
+                local o = olds[1]:GetAbsOrigin()
+                local a = olds[1]:GetAnglesAsVector()
+                local kv = {
+                    targetname = name, attach1 = a1, forcelimit = "0", torquelimit = "0",
+                    origin = string.format("%f %f %f", o.x, o.y, o.z),
+                    angles = string.format("%f %f %f", a.x, a.y, a.z),
+                }
+                if a2 ~= "-" then
+                    kv.attach2 = a2
+                end
+                if axes ~= "-" then
+                    for i, key in ipairs(S.TIE_AXES) do
+                        kv[key] = string.sub(axes, i, i) == "F" and "JOINT_MOTION_FREE"
+                            or "JOINT_MOTION_LOCKED"
+                    end
+                end
+                local ok, stand = pcall(SpawnEntityFromTableSynchronous, class, kv)
+                if ok and valid(stand) then
+                    stand:GetOrCreatePrivateScriptScope().HLAMP_STANDIN = true
+                    for _, c in ipairs(olds) do
+                        fire(c, "TurnOff")
+                    end
+                    S.standins[stand] = olds
+                    held = held + 1
+                else
+                    missing = missing + 1
+                end
+            end
+        end
+    end
+    emit("WTIES", { { "held", held }, { "missing", missing } })
+end
+
+-- Client: while our player holds a prop, the map's own constraints of it
+-- hold it (a pull breaks them, as in a plain game); let go, the stand-ins
+-- again, or none when the pull broke the map's own.
+S.tieHand = function(p, holding)
+    if S.standins == nil or p == nil or p.ties == nil or (p.tieHeld == true) == holding then
+        return
+    end
+    p.tieHeld = holding
+    for _, c in ipairs(p.ties) do
+        local olds = valid(c) and S.standins[c]
+        if olds then
+            local left = false
+            for _, o in ipairs(olds) do
+                if valid(o) then
+                    left = true
+                    fire(o, holding and "TurnOn" or "TurnOff")
+                end
+            end
+            if holding then
+                fire(c, "TurnOff")
+            elseif left then
+                fire(c, "TurnOn")
+            else
+                S.standins[c] = nil
+                UTIL_Remove(c)
+            end
+        end
+    end
 end
 
 -- Whether e has a move parent (it moves with that, not by physics).
@@ -1712,11 +3528,17 @@ function S.listWorld(role)
             w.stripped[ent] = true
             UTIL_Remove(ent)
             stripped = stripped + 1
-        elseif S.GUARDED[class] then
-            S.guard(ent)
+        elseif S.guarded(ent) then
+            S.guard(ent) -- HM-48, HM-72
+            w.guarded = w.guarded + 1
         end
     end
-    emit("WSTRIP", { { "count", stripped }, { "slept", w.slept }, { "random", randoms } })
+    emit("WSTRIP", { { "count", stripped }, { "slept", w.slept }, { "random", randoms },
+        { "guarded", w.guarded } })
+    local okT, errT = pcall(S.holdTies) -- HM-72
+    if not okT then
+        emit("ERROR", { { "where", "holdTies" }, { "what", errT } })
+    end
 end
 
 -- hlamp_wlist host|client: lists the shared entities (listWorld). HM-57: a
@@ -1959,7 +3781,17 @@ end
 -- ready, and HM-47: for one given its id later). Adds to counts n.
 S.setupKind = function(w, id, e, feed, n)
     local class = w.classOf[id] or ""
+    local outs = {}
     for _, o in ipairs(feed[e:GetName()] or {}) do
+        outs[o] = true
+    end
+    if w.role == "client" then
+        -- HM-72: a listed prop's damage outputs, as HM-63's feeds.
+        for _, o in ipairs(S.damageFeed(e)) do
+            outs[o] = true
+        end
+    end
+    for o in pairs(outs) do
         hookOut(w, e, o, function(params)
             if not S.world.replaying and by(params, id) == "player" then
                 emit("WEVENT", { { "id", id }, { "out", o }, { "by", "player" } })
@@ -2787,7 +4619,7 @@ local function spawnAs(w, id, class, model, t, name)
     local ok, e = pcall(SpawnEntityFromTableSynchronous, class, kv)
     w.replaying = false
     if ok and valid(e) then
-        if w.role == "client" and S.GUARDED[class] then
+        if w.role == "client" and S.guarded(e) then
             S.guard(e)
         end
         assign(w, e, id)
@@ -3540,6 +5372,7 @@ local function letGo(w, id)
     if p == nil then
         return
     end
+    S.tieHand(p, false) -- HM-72
     p.held = false
     -- A throw is the player's from the moment it is let go (HM-56: what
     -- it strikes next is followed from then).
@@ -3584,6 +5417,7 @@ local function onPropPickup(data)
             p.holdSent = true
             emit("WHOLD", { { "id", id }, { "hand", hand }, { "at", fmt(transformOf(e)) } })
         end
+        S.tieHand(p, true) -- HM-72
     end
 end
 
@@ -3851,13 +5685,17 @@ end
 -- so it doesn't hang on (or get torn apart by) constraints the host's game
 -- no longer has. Break fires their OnBreak wiring here as in the host's
 -- game (the nail pops, relay_removed_board).
-S.untie = function(p)
+-- HM-72: emits WUNTIE id=<id> ties=<n broken>.
+S.untie = function(p, id)
+    local n = 0
     for _, c in ipairs(p.ties or {}) do
         if valid(c) then
             fire(c, "Break")
+            n = n + 1
         end
     end
     p.ties = nil
+    emit("WUNTIE", { { "id", id or "-" }, { "ties", n } })
 end
 
 -- Whether a host's rest t is where tied copy e already hangs (so it isn't set).
@@ -4063,7 +5901,7 @@ Convars:RegisterCommand("hlamp_wown", function(_, idText, mode, ...)
             local here = transformOf(e)
             if w.role == "client" and mode ~= "mine" and not p.frozen and S.stillTied(p)
                 and not S.tiedNear(e, rest) then
-                S.untie(p) -- HM-63: the host's came loose
+                S.untie(p, id) -- HM-63: the host's came loose
             end
             if not p.frozen and S.stillTied(p) and S.tiedNear(e, rest) then
                 -- HM-44: hanging on its constraints where the host's does:
@@ -4141,7 +5979,7 @@ Convars:RegisterCommand("hlamp_wpark", function(_, idText, ...)
         return
     end
     if w.role == "client" and S.stillTied(p) then
-        S.untie(p) -- HM-63: the host's came loose
+        S.untie(p, id) -- HM-63: the host's came loose
     end
     w.replaying = true
     pcall(function()
@@ -4197,22 +6035,33 @@ Convars:RegisterCommand("hlamp_wride", function(_, idText, slotText, handText, .
 end, "HLA-MP: a held prop rides its holder's avatar hand", 0)
 
 -- Checks without VR stand in for the hands (hlamp-bot pair --props):
--- hlamp_wgrab <id>: our player picks the prop up (holds it).
--- hlamp_wthrow <id> <vx vy vz>: our player lets go of it at that speed.
--- hlamp_wpush <id> <vx vy vz>: the prop is knocked here, by nobody.
+-- hlamp_wgrab <id|name>: our player picks the prop up (holds it).
+-- hlamp_wthrow <id|name> <vx vy vz>: our player lets go of it at that speed.
+-- hlamp_wpush <id|name> <vx vy vz>: the prop is knocked here, by nobody.
 -- hlamp_wbreak <id> player|world: the prop breaks here.
+-- (HM-72: each takes a name too, as hlamp_wdamage, for routes.)
+S.idOrName = function(w, idText)
+    local id = tonumber(idText)
+    if id == nil and idText ~= nil then
+        local named = Entities:FindByName(nil, idText)
+        id = named and w.idOf[named]
+    end
+    return id
+end
+
 Convars:RegisterCommand("hlamp_wgrab", function(_, idText)
     local w = W()
-    local p = takeProp(w, tonumber(idText))
+    local p = takeProp(w, S.idOrName(w, idText))
     if p ~= nil then
         p.held = true
         p.releasedAt = nil
+        S.tieHand(p, true) -- HM-72
     end
 end, "HLA-MP: our player picks a prop up (checks)", 0)
 
 Convars:RegisterCommand("hlamp_wthrow", function(_, idText, vx, vy, vz)
     local w = W()
-    local id = tonumber(idText)
+    local id = S.idOrName(w, idText)
     local p = w.prop and w.prop[id]
     local e = w.byId[id]
     if p == nil or not valid(e) or p.mode ~= "mine" then
@@ -4280,8 +6129,9 @@ end, "HLA-MP: throw a held prop at an enemy's puppet (checks)", 0)
 
 Convars:RegisterCommand("hlamp_wpush", function(_, idText, vx, vy, vz)
     local w = W()
-    local e = w.byId[tonumber(idText)]
-    local p = w.prop and w.prop[tonumber(idText)]
+    local id = S.idOrName(w, idText)
+    local e = id and w.byId[id]
+    local p = id and w.prop and w.prop[id]
     if valid(e) and not (p and p.frozen) then
         setMotion(e, true)
         pcall(function()
