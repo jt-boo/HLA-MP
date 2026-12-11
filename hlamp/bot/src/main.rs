@@ -119,7 +119,14 @@ problem. Both games are closed and the addon taken out afterwards.
                    draws the other; an autosave in the host's game moves
                    the client's player to the host's; the client's player
                    killed by console comes back with full health at that
-                   checkpoint, and neither game loads anything
+                   checkpoint, and neither game loads anything. After the
+                   level change the host's game must be held still (game
+                   time and a test enemy standing) until the client's game
+                   has loaded, and both let go within a second (HM-46)
+  --slow-client SECS
+                   with --levels: the client's game starts following the
+                   level change SECS later, so it loads well after the
+                   host's (HM-46)
   --late           join late (HM-35; use --map a2_pistol): before the second
                    game starts, the host's game fires a trigger_once, opens a
                    door, solves the crank wheel, knocks a prop to a new rest,
@@ -518,7 +525,7 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
             match arg.as_str() {
                 "--moves" | "--map" | "--world" | "--doors" | "--props" | "--enemies"
                 | "--thrown" | "--glass" | "--shove" | "--shots" | "--levels" | "--late"
-                | "--puzzles" | "--desync" | "--resin"
+                | "--puzzles" | "--desync" | "--resin" | "--slow-client"
                     if chapter =>
                 {
                     return Err(format!("{arg} is for hlamp-bot pair, not chapter"))
@@ -551,6 +558,14 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
                 }
                 "--shots" => shots = Some(PathBuf::from(value("--shots")?)),
                 "--levels" => opts.levels = true,
+                "--slow-client" => {
+                    let secs: f32 = value("--slow-client")?
+                        .parse()
+                        .ok()
+                        .filter(|s: &f32| (0.0..=80.0).contains(s))
+                        .ok_or("--slow-client takes seconds, 0 to 80")?;
+                    opts.slow_client = Some(Duration::from_secs_f32(secs));
+                }
                 "--late" => opts.late = true,
                 "--resin" => opts.resin = true,
                 "--early" => opts.early = true,
@@ -729,6 +744,8 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
             .map_err(|e| format!("the client can't reach the host: {e}"))?;
         let mut cfg = Config::new(SocketAddr::from(([127, 0, 0, 1], client_port)), "client");
         cfg.game_dir = Some(game_dir.clone());
+        // HM-46: a client whose game loads late.
+        cfg.follow_delay = opts.slow_client.unwrap_or(Duration::ZERO);
         Ok(App::join(t, cfg, log("client app")))
     };
     let mut client: Option<App<LocalClient>> = None;

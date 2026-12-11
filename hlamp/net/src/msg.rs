@@ -17,7 +17,7 @@ use crate::world::{
 
 /// Session protocol version. A host refuses a hello carrying any other one.
 /// Bump it whenever the encoding of any message changes.
-pub const PROTOCOL: u16 = 13;
+pub const PROTOCOL: u16 = 14;
 
 /// Slots 0..MAX_PLAYERS. Slot 0 is always the host's own player.
 pub const MAX_PLAYERS: usize = 16;
@@ -49,6 +49,8 @@ const T_LEVEL: u8 = 21;
 const T_WDIGEST: u8 = 22;
 const T_WDIGESTREPLY: u8 = 23;
 const T_RESIN: u8 = 24;
+const T_LOADED: u8 = 25;
+const T_LEVELWAIT: u8 = 26;
 
 /// Most entities in one motion message, so it stays one unreliable packet
 /// under Steam's 1,200-byte limit (32 bytes each: id, epoch, transform,
@@ -232,6 +234,16 @@ pub enum Message {
     /// this campaign, versioned. Not tied to a map generation: it carries
     /// across level changes and goes to a late joiner with the snapshot.
     Resin(Resin),
+    /// Client to host (reliable, HM-46): our game has the host's map
+    /// generation `gen` loaded, its list matched and the host's states
+    /// written. After a level change the host holds its game until every
+    /// player's game has said this.
+    Loaded { gen: u32 },
+    /// Host to everyone (reliable, HM-46): after its level change to map
+    /// generation `gen`, the host's game is held until the players in
+    /// `waiting` (slots) have loaded; an empty list lets everyone go. Games
+    /// that loaded first are held until then too.
+    LevelWait { gen: u32, waiting: Vec<u8> },
 }
 
 /// Why bytes couldn't be read as a message.
@@ -774,6 +786,19 @@ impl Message {
                     w.u32(*id);
                 }
             }
+            Message::Loaded { gen } => {
+                w.u8(T_LOADED);
+                w.u32(*gen);
+            }
+            Message::LevelWait { gen, waiting } => {
+                w.u8(T_LEVELWAIT);
+                w.u32(*gen);
+                let waiting = &waiting[..waiting.len().min(255)];
+                w.u8(waiting.len() as u8);
+                for s in waiting {
+                    w.u8(*s);
+                }
+            }
             Message::Resin(r) => {
                 w.u8(T_RESIN);
                 w.0.extend_from_slice(&r.campaign.to_le_bytes());
@@ -979,6 +1004,16 @@ impl Message {
                 id: r.u32()?,
                 amount: r.i32()?,
             },
+            T_LOADED => Message::Loaded { gen: r.u32()? },
+            T_LEVELWAIT => {
+                let gen = r.u32()?;
+                let n = r.u8()? as usize;
+                let mut waiting = Vec::with_capacity(n);
+                for _ in 0..n {
+                    waiting.push(r.u8()?);
+                }
+                Message::LevelWait { gen, waiting }
+            }
             T_LEVEL => Message::LevelChange {
                 gen: r.u32()?,
                 map: r.str()?,
@@ -1286,6 +1321,15 @@ mod tests {
                 gen: 2,
                 buckets: vec![0, 5, 31],
                 ids: vec![5, 37, 1_000_031],
+            },
+            Message::Loaded { gen: 4 },
+            Message::LevelWait {
+                gen: 4,
+                waiting: vec![1, 3],
+            },
+            Message::LevelWait {
+                gen: 4,
+                waiting: vec![],
             },
         ]
     }

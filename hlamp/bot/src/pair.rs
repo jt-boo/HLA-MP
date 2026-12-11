@@ -185,6 +185,12 @@ pub struct Options {
     /// Also check level changes, checkpoints and respawn (`--levels`,
     /// HM-34; with `--world`, on `a2_quarantine_entrance`).
     pub levels: bool,
+    /// HM-46, with `--levels`: the client's game starts following the
+    /// host's level change this much later (`--slow-client SECS`), so it
+    /// loads well after the host's: the host's game must stay held still
+    /// (game time and a test enemy standing) until the client's has loaded,
+    /// and both must be let go within a second of each other.
+    pub slow_client: Option<Duration>,
     /// Join late (`--late`, HM-35; on `a2_pistol`): before the second game
     /// starts, the host's game fires a trigger, opens a door, solves the
     /// crank wheel, knocks a prop to a new rest, breaks a breakable, kills
@@ -274,6 +280,7 @@ impl Default for Options {
             shots: None,
             puzzles: None,
             levels: false,
+            slow_client: None,
             late: false,
             resin: false,
             early: false,
@@ -346,6 +353,14 @@ pub trait Side {
     fn shutdown(&mut self);
     fn world_stats(&self) -> WorldStats;
     fn world(&self) -> &World;
+    /// HM-46: whether the game is held still after a level change, and
+    /// when it was last held and let go.
+    fn is_held(&self) -> bool {
+        false
+    }
+    fn last_hold(&self) -> (Option<Instant>, Option<Instant>) {
+        (None, None)
+    }
 }
 
 impl<T: Transport> Side for App<T> {
@@ -375,6 +390,12 @@ impl<T: Transport> Side for App<T> {
     }
     fn world_stats(&self) -> WorldStats {
         App::world_stats(self).clone()
+    }
+    fn is_held(&self) -> bool {
+        App::is_held(self)
+    }
+    fn last_hold(&self) -> (Option<Instant>, Option<Instant>) {
+        App::last_hold(self)
     }
     fn world(&self) -> &World {
         App::world(self)
@@ -6615,6 +6636,185 @@ impl Rig<'_> {
         ))
     }
 
+    /// HM-46: after the host's level change its game, once it has loaded
+    /// and listed the new map, is held still until the client's game has
+    /// loaded it too: the host's game time and a test enemy made there
+    /// stand still meanwhile, and both games are let go within a second of
+    /// each other. Returns what it saw.
+    fn check_hold(&mut self, step: &'static str, opts: &Options) -> Result<String, Failure> {
+        // A test enemy this far beside the host's player, on the floor.
+        const NPC_OFF: [f32; 3] = [160.0, 0.0, 2.0];
+        // `host_timescale 0` is taken as 0.001 (HM-46 runs): a held game
+        // runs one frame (1/90 s) about every 11 s. Allowed: one frame, and
+        // game time at most 1/500 of the time held.
+        const FRAME: f32 = 0.012;
+        const RATE: f32 = 1.0 / 500.0;
+        // What the enemy may move in a few such frames.
+        const NPC_SLACK: f32 = 4.0;
+        self.until(
+            step,
+            opts.load,
+            &|r| {
+                format!(
+                    "the host's game was never held after the level change: host {:?}, client {:?}",
+                    r.players[0].app.state(),
+                    r.players[1].app.state()
+                )
+            },
+            &|r| r.players[0].app.is_held(),
+        )?;
+        let (Some(held_at), _) = self.players[0].app.last_hold() else {
+            return Err(fail(
+                step,
+                "the host's game is held but says not since when",
+            ));
+        };
+        let num = |t: &protocol::Tagged, k: &str| t.get(k).and_then(|v| v.parse::<f32>().ok());
+        let npc_at = |t: &protocol::Tagged| -> Option<[f32; 3]> {
+            let v: Vec<f32> = t
+                .get("npc")?
+                .split(',')
+                .map(|x| x.parse().ok())
+                .collect::<Option<Vec<f32>>>()?;
+            (v.len() == 3).then(|| [v[0], v[1], v[2]])
+        };
+        let dist = |a: [f32; 3], b: [f32; 3]| {
+            ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+        };
+        let spot = self.ask(0, "hlamp_spot hold", "SPOT", None, step, opts.reply)?;
+        let at = spot
+            .get("at")
+            .and_then(|v| protocol::parse_transform(v).ok().flatten())
+            .ok_or_else(|| fail(step, "the host's game did not say where its player is"))?;
+        let p = [
+            at.pos[0] + NPC_OFF[0],
+            at.pos[1] + NPC_OFF[1],
+            at.pos[2] + NPC_OFF[2],
+        ];
+        let made = self.ask(
+            0,
+            &format!(
+                "hlamp_testnpc npc_headcrab {:.1} {:.1} {:.1}",
+                p[0], p[1], p[2]
+            ),
+            "TESTNPC",
+            None,
+            step,
+            opts.reply,
+        )?;
+        if made.get("ok") != Some("1") {
+            return Err(fail(step, "the host's game could not make the test enemy"));
+        }
+        // The first look is a moment later: a new enemy drops to the floor
+        // as it is made, and the hold may let one frame by as it begins.
+        self.run(step, Duration::from_millis(500))?;
+        let first = self.ask(0, "hlamp_time", "TIME", None, step, opts.reply)?;
+        let (Some(t0), Some(n0)) = (num(&first, "t"), npc_at(&first)) else {
+            return Err(fail(step, format!("unreadable TIME line: {first:?}")));
+        };
+        if !self.players[0].app.is_held() {
+            return Err(fail(
+                step,
+                "the host's game was let go before the client's game had loaded",
+            ));
+        }
+        let thinks0 = num(&first, "thinks").unwrap_or(0.0);
+        let first_at = Instant::now();
+        let mut looks = 0;
+        let (mut worst_t, mut worst_n, mut worst_thinks) = (0.0f32, 0.0f32, 0.0f32);
+        while self.players[0].app.is_held() {
+            if held_at.elapsed() > opts.load {
+                return Err(fail(
+                    step,
+                    format!(
+                        "the host's game was still held {}s after the level change",
+                        opts.load.as_secs()
+                    ),
+                ));
+            }
+            self.run(step, Duration::from_millis(1000))?;
+            if !self.players[0].app.is_held() {
+                break;
+            }
+            // Sent while held: the game answers before any let-go after it.
+            let t = self.ask(0, "hlamp_time", "TIME", None, step, opts.reply)?;
+            let (Some(tt), Some(nn)) = (num(&t, "t"), npc_at(&t)) else {
+                return Err(fail(step, format!("unreadable TIME line: {t:?}")));
+            };
+            let allowed = FRAME + first_at.elapsed().as_secs_f32() * RATE;
+            worst_t = worst_t.max((tt - t0).abs());
+            worst_n = worst_n.max(dist(nn, n0));
+            worst_thinks = worst_thinks.max(num(&t, "thinks").unwrap_or(0.0) - thinks0);
+            looks += 1;
+            if (tt - t0).abs() > allowed || worst_n > NPC_SLACK {
+                return Err(fail(
+                    step,
+                    format!(
+                        "the host's game went on while held: game time {t0:.3} -> {tt:.3} (at most {allowed:.3} allowed), the test enemy moved {:.1} units",
+                        dist(nn, n0)
+                    ),
+                ));
+            }
+        }
+        // The client's game, held while it waited for the go, is let go too.
+        self.until(
+            step,
+            opts.reply,
+            &|r| {
+                format!(
+                    "the client's game was not let go after the host's: {:?}",
+                    r.players[1].app.last_hold()
+                )
+            },
+            &|r| {
+                matches!(r.players[1].app.last_hold(), (_, Some(rel)) if rel >= held_at)
+                    && !r.players[1].app.is_held()
+            },
+        )?;
+        let (_, Some(host_go)) = self.players[0].app.last_hold() else {
+            return Err(fail(step, "the host's game was let go but says not when"));
+        };
+        let (client_held, Some(client_go)) = self.players[1].app.last_hold() else {
+            return Err(fail(step, "the client's game says not when it was let go"));
+        };
+        let apart = if host_go > client_go {
+            host_go - client_go
+        } else {
+            client_go - host_go
+        };
+        if apart > Duration::from_secs(1) {
+            return Err(fail(
+                step,
+                format!("the games were let go {:.2}s apart", apart.as_secs_f32()),
+            ));
+        }
+        let held_for = host_go.duration_since(held_at).as_secs_f32();
+        let client_held = client_held
+            .filter(|t| *t >= held_at)
+            .map(|t| format!("{:.1}s", client_go.duration_since(t).as_secs_f32()))
+            .unwrap_or_else(|| "not at all".into());
+        // Afterwards game time goes on, and the enemy with it.
+        self.run(step, Duration::from_millis(1500))?;
+        let after = self.ask(0, "hlamp_time", "TIME", None, step, opts.reply)?;
+        let t1 = num(&after, "t").unwrap_or(t0);
+        let moved = npc_at(&after).map(|n| dist(n, n0));
+        self.players[0].app.command("ent_fire hlamp_testnpc Kill");
+        if t1 < t0 + 0.5 {
+            return Err(fail(
+                step,
+                format!("the host's game time did not go on after the hold: {t0:.3} -> {t1:.3}"),
+            ));
+        }
+        let line = format!(
+            "hold: the host's game was held still {held_for:.1}s after loading until the client's had loaded (the client's game held {client_held}); in {looks} looks over {:.1}s its game time stayed at {t0:.2} (moved at most {worst_t:.3}s, the script's think ran {worst_thinks:.0} times) and the test enemy stood still (at most {worst_n:.2} units); both were let go {} ms apart; then game time went on ({t1:.2}) and the enemy moved {}",
+            first_at.elapsed().as_secs_f32(),
+            apart.as_millis(),
+            moved.map_or("(gone)".to_string(), |m| format!("{m:.0} units"))
+        );
+        self.say(&line);
+        Ok(line)
+    }
+
     /// HM-34: level changes, checkpoints and respawn (see the module doc).
     fn check_levels(&mut self, opts: &Options) -> Result<String, Failure> {
         // The forward level change of a2_quarantine_entrance and where it
@@ -6653,6 +6853,8 @@ impl Rig<'_> {
             "{} {:.2} {:.2} {:.2}",
             opts.setpos, TO_TUNNELS[0], TO_TUNNELS[1], TO_TUNNELS[2]
         ));
+        // HM-46: the host's game waits, held still, for the client's.
+        let hold = self.check_hold(step, opts)?;
         self.until(
             step,
             opts.load,
@@ -6712,7 +6914,7 @@ impl Rig<'_> {
             ));
         }
         let first = format!(
-            "level change: both games went to {NEXT} in {took:.0}s (map generation {gen0} -> {gen1}), each player kept its health ({hp_host:?} and {hp_client:?}), the client arrived {flat:.1} units from the host ({up:.1} up), each drew the other within {worst:.2} units"
+            "level change: both games went to {NEXT} in {took:.0}s (map generation {gen0} -> {gen1}), each player kept its health ({hp_host:?} and {hp_client:?}), the client arrived {flat:.1} units from the host ({up:.1} up), each drew the other within {worst:.2} units; {hold}"
         );
         self.say(&first);
 

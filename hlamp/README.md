@@ -420,7 +420,9 @@ Other options: `--name`, `--novr` (start the game without VR, quietly as the
 checks do: no window, sound or focus; `--show` to watch it), `--game-dir`,
 `--addon`, `--vconport N`, `--no-window`, `--status-log FILE` (every status
 line also goes to FILE), `--secs N` (stop after N seconds),
-`--resin everyone|first` (a host: how resin is shared, HM-43) and
+`--resin everyone|first` (a host: how resin is shared, HM-43),
+`--hold-limit SECS` (a host: how long a level change waits for players
+still loading, default 90, HM-46) and
 `--remove-addon` (take the addon out at the end). A `--novr` game is closed
 when the launch ends; a VR game is left running.
 
@@ -525,15 +527,25 @@ What it does, over and over:
   `app/src/levels.rs`; the rules are in `docs/projects/P-1.md`, "Level
   changes, checkpoints and respawn"): when the host's game changes level
   (its `Changelevel` line) the host tells everyone at once and starts the
-  addon again in the new map; once the host's game has loaded, a client in
-  the old map moves its player to where the host's stood and changes level
-  the same way (`hlamp_follow`), so it keeps its health, ammo and inventory
-  (a second after the host's game has loaded: two games on one PC share
-  files a level change goes through). Clients' games never make the
+  addon again in the new map; a client in the old map moves its player to
+  where the host's stood and changes level the same way (`hlamp_follow`),
+  so it keeps its health, ammo and inventory. HM-46: it starts at once,
+  unless another game on the same PC is changing level: games on one PC
+  share files a level change goes through, so they take turns through a
+  lock file next to the game's saves (`save/hlamp_levelchange.lock`), each
+  holding it until a second after its game has arrived. Once the host's
+  game has loaded and listed the new map it is held still (`host_timescale
+  0`) until every other player's game has loaded it (`Loaded`), or
+  `--hold-limit` seconds (90) pass; a client's game that loads first is
+  held the same way; then the host says go (`LevelWait`) and every game
+  goes on at once. A player who leaves while loading no longer counts, one
+  who is too late joins as a late joiner does, and bots (no game) are
+  never waited for. The window's Game line says who is still loading.
+  Clients' games never make the
   game's own save after a level change (`sv_autosave 0`), and the host's
-  turns it off while changing level and back on 4 s after arriving (that
-  save crashed a client's game following into the same map); the host's
-  app marks the arrival as a checkpoint itself. Each game saves in
+  turns it off while changing level and back on 4 s after everyone has
+  loaded (that save crashed a client's game following into the same map);
+  the host's app marks the arrival as a checkpoint itself. Each game saves in
   `save/hlamp_<slot>` while in a session, never over the player's own
   saves. The host's autosaves are
   checkpoints (`hlamp_spot`, then `Checkpoint` to everyone): every other
@@ -894,6 +906,15 @@ after every other step (it takes both games to another map):
    shared in a new map generation, each player with the health it had, the
    client player within 64 units of the host player (it followed from the
    same place), and each game drawing the other player where it stands.
+   HM-46: once the host's game has loaded and listed `a2_pistol` it must be
+   held still until the client's game has loaded: a test enemy is made
+   beside the host player (`hlamp_testnpc`), and every second while held
+   the host's game time and the enemy must stand still (`hlamp_time`: at
+   most one frame, and 1/500 of the time held, since the game takes
+   `host_timescale 0` as 0.001; the enemy within 4 units); both games must
+   be let go within a second of each other, and game time must go on
+   afterwards. `--slow-client SECS` makes the client's game start following
+   SECS later, a slow loader.
 3. The host player stands at 450,650,336 and the client player at
    600,650,336; the host's game autosaves (`ent_fire @autosave Save`): the
    host's checkpoint must change and the client player must be moved to

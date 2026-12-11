@@ -16,6 +16,13 @@
 //! - **The host's autosaves are the checkpoints.** On `ExecuteSave( autosave
 //!   )` the host asks its addon where its player stands (`hlamp_spot`) and
 //!   that place goes to everyone; every other player is moved there.
+//! - **Everyone arrives together (HM-46).** A client's game starts its level
+//!   change as soon as it hears of the host's, unless another game on the
+//!   same PC is changing level (they share files then, see [`ChangeLock`]).
+//!   Once the host's game has loaded and listed the new map it is held
+//!   frozen ([`FREEZE`]) until every player's game has loaded it too
+//!   ([`LevelHold`]), or [`HOLD_LIMIT`] passes; a client's game that loads
+//!   first is held the same way. Then everyone is let go at once.
 //! - **Nobody dies.** Every game runs with `buddha 1`, so health stops at 1;
 //!   the addon says `DOWN`, and the app brings that player back with full
 //!   health at the checkpoint or next to another player. No game loads a
@@ -31,13 +38,207 @@ pub const EYE_HEIGHT: f32 = 64.0;
 /// into it.
 pub const LIFT: f32 = 4.0;
 
-/// How long after the host's game has loaded the new map (the session's
-/// `Map`) a client's game starts following its level change. Two games on
-/// one PC share the files a level change goes through (`save/*.hl?`):
-/// changing level at the same moment, the host's player arrived with the
-/// client's health; so the client goes once the host's player is in (HM-34
-/// runs).
+/// How long after its game has arrived in the new map an app keeps the
+/// [`ChangeLock`], so another game on the same PC starts its level change
+/// only once this one's player is in. Two games on one PC share the files
+/// a level change goes through (`save/*.hl?`): changing level at the same
+/// moment, the host's player arrived with the client's health (HM-34 runs).
 pub const FOLLOW_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// How a game is held still while others load (HM-46): game time stops,
+/// so enemies, physics, scripts and the map's logic all wait, while the
+/// game keeps drawing frames and answering its console. `host_timescale`
+/// is a cheat (every game in a session runs `sv_cheats 1`). Measured in
+/// quiet games: the game takes `host_timescale 0` as 0.001, so a held game
+/// runs one frame (1/90 s) about every 11 s: 0.02 s of game time in an
+/// 18 s hold, the addon's think twice; console commands and the addon's
+/// own commands still answer at once. KCOM froze its games with it while
+/// waiting for players, in VR. The game's own pause (`setpause`) stops
+/// game time too, but it is the pause the player sees and it names the
+/// player who paused in the console; see `docs/projects/P-1.md`, "Level
+/// changes: everyone arrives together".
+pub const FREEZE: &str = "sv_cheats 1;host_timescale 0";
+
+/// Lets a held game go, back at its usual speed (1 in play; a check may
+/// run games faster).
+pub fn unfreeze_command(scale: f32) -> String {
+    format!("host_timescale {scale}")
+}
+
+/// How long a level change waits for players still loading, by default
+/// (`--hold-limit`). Whoever hasn't loaded by then joins as a late joiner
+/// does, and the others go on.
+pub const HOLD_LIMIT: std::time::Duration = std::time::Duration::from_secs(90);
+
+/// A client's game held after a level change goes on by itself this long
+/// past the hold limit if the host's word never comes.
+pub const HOLD_SPARE: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The host's wait after a level change (HM-46): its game is held until
+/// every player expected has loaded the new map generation, or the time
+/// limit passes. A player who leaves no longer counts. Pure state, so the
+/// rules are tested without games.
+#[derive(Clone, Debug)]
+pub struct LevelHold {
+    started: std::time::Instant,
+    limit: std::time::Duration,
+    waiting: std::collections::BTreeSet<u8>,
+}
+
+impl LevelHold {
+    /// Starts holding at `now` for the players `expected` (the clients
+    /// whose games take part), of whom `loaded` already have the new map
+    /// (a client whose game loaded before the host's was listed). None when
+    /// nobody is left to wait for.
+    pub fn start(
+        now: std::time::Instant,
+        limit: std::time::Duration,
+        expected: impl IntoIterator<Item = u8>,
+        loaded: &std::collections::BTreeSet<u8>,
+    ) -> Option<LevelHold> {
+        let waiting: std::collections::BTreeSet<u8> = expected
+            .into_iter()
+            .filter(|s| !loaded.contains(s))
+            .collect();
+        (!waiting.is_empty()).then_some(LevelHold {
+            started: now,
+            limit,
+            waiting,
+        })
+    }
+
+    /// `slot`'s game has loaded. True when that changed who is waited for.
+    pub fn loaded(&mut self, slot: u8) -> bool {
+        self.waiting.remove(&slot)
+    }
+
+    /// `slot` left the session while loading: it no longer counts.
+    pub fn left(&mut self, slot: u8) -> bool {
+        self.waiting.remove(&slot)
+    }
+
+    /// Who is still loading, by slot.
+    pub fn waiting(&self) -> Vec<u8> {
+        self.waiting.iter().copied().collect()
+    }
+
+    /// How long the hold has lasted.
+    pub fn held_for(&self, now: std::time::Instant) -> std::time::Duration {
+        now.saturating_duration_since(self.started)
+    }
+
+    /// Whether everyone may go now: all loaded, or the time limit passed.
+    /// Then it gives who was still loading (to join as late joiners).
+    pub fn done(&self, now: std::time::Instant) -> Option<Vec<u8>> {
+        if self.waiting.is_empty() {
+            Some(Vec::new())
+        } else if self.held_for(now) >= self.limit {
+            Some(self.waiting())
+        } else {
+            None
+        }
+    }
+}
+
+/// Where the games on one PC take turns changing level (HM-46): next to
+/// the game's saves, since what they share is the game's `save` folder.
+pub fn change_lock_path(game_dir: &std::path::Path) -> std::path::PathBuf {
+    game_dir
+        .join("game")
+        .join("hlvr")
+        .join("save")
+        .join("hlamp_levelchange.lock")
+}
+
+/// Games on one PC take turns changing level (HM-46). A level change goes
+/// through files every game on a PC shares (`save/*.hl?`, whatever save
+/// folder is set): two games changing level at once mixed up their
+/// players' health in HM-34's runs. So each app holds this lock from its
+/// game's level change until a second after it has arrived; another app on
+/// the same PC waits for it, while games on other PCs never see it and
+/// change level at once. A lock file left by an app that died is taken
+/// over once it is [`ChangeLock::STALE`] old.
+#[derive(Debug)]
+pub struct ChangeLock {
+    path: std::path::PathBuf,
+    held: bool,
+}
+
+impl ChangeLock {
+    /// A lock file older than this was left behind (a level change takes
+    /// well under it).
+    pub const STALE: std::time::Duration = std::time::Duration::from_secs(120);
+
+    pub fn new(path: std::path::PathBuf) -> ChangeLock {
+        ChangeLock { path, held: false }
+    }
+
+    pub fn is_held(&self) -> bool {
+        self.held
+    }
+
+    /// Takes the lock if it is free (or already ours). False while another
+    /// app holds it. A folder that can't be written takes no lock at all,
+    /// so the level change goes on.
+    pub fn try_take(&mut self) -> bool {
+        if self.held {
+            return true;
+        }
+        match self.create() {
+            Ok(()) => {
+                self.held = true;
+                true
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let stale = std::fs::metadata(&self.path)
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.elapsed().ok())
+                    .is_some_and(|age| age >= Self::STALE);
+                if stale {
+                    let _ = std::fs::remove_file(&self.path);
+                    if self.create().is_ok() {
+                        self.held = true;
+                        return true;
+                    }
+                }
+                false
+            }
+            Err(_) => true,
+        }
+    }
+
+    fn create(&self) -> std::io::Result<()> {
+        if let Some(dir) = self.path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&self.path)?;
+        use std::io::Write;
+        let _ = writeln!(
+            f,
+            "HLA-MP level change in progress (process {})",
+            std::process::id()
+        );
+        Ok(())
+    }
+
+    /// Lets the next game on this PC change level.
+    pub fn release(&mut self) {
+        if self.held {
+            self.held = false;
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+impl Drop for ChangeLock {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
 
 /// What every game runs once the addon is up: cheats (for `buddha`), and
 /// health that stops at 1 instead of a death that would load a save.
@@ -197,6 +398,93 @@ mod tests {
         assert!(!is_autosave("Saving game to save\\autosave.sav..."));
     }
 
+    fn set(slots: &[u8]) -> std::collections::BTreeSet<u8> {
+        slots.iter().copied().collect()
+    }
+
+    #[test]
+    fn a_level_change_holds_until_everyone_has_loaded() {
+        let t0 = std::time::Instant::now();
+        let mut h = LevelHold::start(t0, HOLD_LIMIT, [1, 2], &set(&[])).unwrap();
+        assert_eq!(h.waiting(), vec![1, 2]);
+        assert_eq!(h.done(t0 + std::time::Duration::from_secs(30)), None);
+        assert!(h.loaded(2));
+        assert!(!h.loaded(2), "a repeat changes nothing");
+        assert_eq!(h.waiting(), vec![1]);
+        assert_eq!(h.done(t0 + std::time::Duration::from_secs(31)), None);
+        assert!(h.loaded(1));
+        assert_eq!(
+            h.done(t0 + std::time::Duration::from_secs(32)),
+            Some(vec![])
+        );
+    }
+
+    #[test]
+    fn the_time_limit_lets_the_others_go() {
+        let t0 = std::time::Instant::now();
+        let limit = std::time::Duration::from_secs(90);
+        let mut h = LevelHold::start(t0, limit, [1, 2, 3], &set(&[])).unwrap();
+        h.loaded(1);
+        assert_eq!(h.done(t0 + std::time::Duration::from_secs(89)), None);
+        // 2 and 3 never loaded: they join as late joiners do.
+        assert_eq!(h.done(t0 + limit), Some(vec![2, 3]));
+    }
+
+    #[test]
+    fn a_player_who_leaves_while_loading_no_longer_counts() {
+        let t0 = std::time::Instant::now();
+        let mut h = LevelHold::start(t0, HOLD_LIMIT, [1, 2], &set(&[])).unwrap();
+        h.loaded(1);
+        assert!(h.left(2));
+        assert_eq!(h.done(t0), Some(vec![]));
+        // Leaving after loading changes nothing.
+        let mut h = LevelHold::start(t0, HOLD_LIMIT, [1, 2], &set(&[])).unwrap();
+        h.loaded(1);
+        assert!(!h.left(1));
+        assert_eq!(h.waiting(), vec![2]);
+    }
+
+    #[test]
+    fn a_client_ready_before_the_host_is_not_waited_for() {
+        let t0 = std::time::Instant::now();
+        // Slot 1's game loaded before the host's was listed.
+        let h = LevelHold::start(t0, HOLD_LIMIT, [1, 2], &set(&[1])).unwrap();
+        assert_eq!(h.waiting(), vec![2]);
+        // Everyone was in first: no hold at all.
+        assert!(LevelHold::start(t0, HOLD_LIMIT, [1, 2], &set(&[1, 2])).is_none());
+        assert!(LevelHold::start(t0, HOLD_LIMIT, [], &set(&[])).is_none());
+    }
+
+    #[test]
+    fn games_on_one_pc_take_turns_changing_level() {
+        let dir = std::env::temp_dir().join(format!(
+            "hlamp-lock-test-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("save").join("hlamp_levelchange.lock");
+        let mut host = ChangeLock::new(path.clone());
+        let mut client = ChangeLock::new(path.clone());
+        assert!(host.try_take());
+        assert!(host.try_take(), "taking it again is fine");
+        assert!(!client.try_take(), "the other game waits");
+        host.release();
+        assert!(client.try_take());
+        assert!(!host.try_take());
+        drop(client);
+        assert!(host.try_take(), "dropping the lock lets it go");
+        host.release();
+        assert!(!path.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_lock_sits_next_to_the_games_saves() {
+        let p = change_lock_path(std::path::Path::new("Half-Life Alyx"));
+        assert!(p.ends_with("game/hlvr/save/hlamp_levelchange.lock"));
+    }
+
     #[test]
     fn commands() {
         let at = Transform {
@@ -206,6 +494,8 @@ mod tests {
         assert_eq!(tp_command(&at, "cp"), "hlamp_tp 1.00 -2.50 300.00 45.00 cp");
         assert_eq!(respawn_command(None), "hlamp_respawn");
         assert_eq!(save_folder_command(2), "save_set_subdirectory hlamp_2");
+        assert_eq!(unfreeze_command(1.0), "host_timescale 1");
+        assert_eq!(unfreeze_command(4.0), "host_timescale 4");
         assert_eq!(
             respawn_command(Some(&at)),
             "hlamp_respawn 1.00 -2.50 300.00 45.00"

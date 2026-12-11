@@ -287,6 +287,16 @@ with `hlamp-bot pair --world --levels`:
   stops `logic_autosave` (`ent_fire @autosave Save` saved nothing), but
   not the console's `autosave`. Two plain games (no HLA-MP) changing level
   one after the other into the same map worked.
+- **Holding a game still (HM-46)**, in quiet games: `host_timescale 0` (a
+  cheat) is taken as 0.001: `Time()` moved one frame (0.011 s) about every
+  11 s, the addon's think ran with it (its `POSE` lines stopped), and the
+  console and the addon's commands (`hlamp_ping`, `hlamp_wlist`) answered
+  at once. In an 18 s hold in `a2_pistol` game time moved 0.011 s and a
+  headcrab made at the start stayed where it was (within 2 units, the drop
+  onto the floor); after `host_timescale 1` it went on. `setpause` stops
+  game time the same way (one frame after it, then none) and the commands
+  still answer, but it is the game's own pause and prints
+  `<steam-name> paused the game`. Neither could be looked at in VR.
 
 ## Doors, buttons and triggers (HM-30)
 

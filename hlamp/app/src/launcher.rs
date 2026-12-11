@@ -108,6 +108,9 @@ pub struct Plan {
     pub stop_after: Option<Duration>,
     /// Host only: how resin is shared (HM-43; default everyone).
     pub resin: hlamp_net::resin::Mode,
+    /// Host only: how long a level change waits for players still loading
+    /// (HM-46; default 90 s).
+    pub hold_limit: Duration,
 }
 
 impl Plan {
@@ -125,6 +128,7 @@ impl Plan {
             remove_addon: false,
             stop_after: None,
             resin: hlamp_net::resin::Mode::Everyone,
+            hold_limit: crate::levels::HOLD_LIMIT,
         }
     }
 
@@ -562,6 +566,7 @@ fn play<T: Transport>(
     if plan.is_host() {
         cfg.map = Some(host_map(plan));
         cfg.resin = plan.resin;
+        cfg.hold_limit = plan.hold_limit;
     }
     let app_log = report.clone();
     let log = Box::new(move |l: &str| app_log.line(&format!("app: {l}")));
@@ -588,7 +593,11 @@ fn play<T: Transport>(
         }
         if Instant::now() >= next_status {
             next_status = Instant::now() + Duration::from_millis(250);
-            report.game(describe_game(app.state()));
+            // HM-46: while a level change holds the games, who is loading.
+            report.game(match app.hold_note() {
+                Some(note) => format!("{}; {note}", describe_game(app.state())),
+                None => describe_game(app.state()),
+            });
             let players = app.players();
             if plan.is_host() {
                 let n = players.len();

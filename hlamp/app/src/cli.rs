@@ -39,6 +39,9 @@ usage:
                                 host: everyone gets all the resin anyone
                                 finds (default), or whoever stores it
                                 keeps it
+             --hold-limit SECS  host: how long a level change waits for
+                                players still loading before the others
+                                go on (default 90)
              --novr             start the game without VR (checks); it runs
                                 quietly (no window, sound or focus) unless
                                 --show, or as hlamp-check mode says
@@ -114,6 +117,7 @@ pub fn parse_launch(argv: &[String]) -> Result<LaunchArgs, String> {
     let mut status_log = None;
     let mut plan = Plan::new(Net::Steam, LaunchRole::JoinInvite);
     let mut resin_set = false;
+    let mut hold_set = false;
     let mut it = argv.iter().cloned();
     let set = |role: &mut Option<LaunchRole>, r: LaunchRole| {
         if role.is_some() {
@@ -157,6 +161,13 @@ pub fn parse_launch(argv: &[String]) -> Result<LaunchArgs, String> {
                     .ok_or_else(|| format!("--resin takes everyone or first, not {v}"))?;
                 resin_set = true;
             }
+            "--hold-limit" => {
+                let secs: f32 = value("--hold-limit")?
+                    .parse()
+                    .map_err(|_| "--hold-limit needs seconds".to_string())?;
+                plan.hold_limit = Duration::from_secs_f32(secs.max(0.0));
+                hold_set = true;
+            }
             "--novr" => plan.vr = false,
             "--game-dir" => plan.game_dir = Some(value("--game-dir")?.into()),
             "--addon" => plan.addon_src = Some(value("--addon")?.into()),
@@ -192,6 +203,9 @@ pub fn parse_launch(argv: &[String]) -> Result<LaunchArgs, String> {
     }
     if plan.map.is_some() && !matches!(role, LaunchRole::Host { .. }) {
         return Err("--map is for --host; a player who joins loads the host's map".into());
+    }
+    if hold_set && !matches!(role, LaunchRole::Host { .. }) {
+        return Err("--hold-limit is for --host; the host's level changes wait".into());
     }
     if resin_set && !matches!(role, LaunchRole::Host { .. }) {
         return Err("--resin is for --host; the host decides how resin is shared".into());
@@ -434,5 +448,19 @@ mod tests {
             l("--host --resin everyone").unwrap().plan.resin,
             Resin::Everyone
         );
+    }
+
+    #[test]
+    fn launch_hold_limit_setting() {
+        assert_eq!(
+            l("--host").unwrap().plan.hold_limit,
+            Duration::from_secs(90)
+        );
+        assert_eq!(
+            l("--host --hold-limit 30").unwrap().plan.hold_limit,
+            Duration::from_secs(30)
+        );
+        assert!(l("--host --hold-limit soon").is_err());
+        assert!(l("--join X --hold-limit 30").is_err(), "the host decides");
     }
 }

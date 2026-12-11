@@ -400,6 +400,7 @@ local function think()
         dt = now - S.lastThink
     end
     S.lastThink = now
+    S.thinks = (S.thinks or 0) + 1
     if S.listPending ~= nil and now >= S.listAfter and S.listWorld ~= nil then
         local role = S.listPending
         S.listPending = nil
@@ -459,6 +460,39 @@ thisEntity:SetContextThink("hlamp_think", think, 0)
 Convars:RegisterCommand("hlamp_ping", function(_, id)
     emit("PONG", { { "id", id or "" }, { "map", mapName() } })
 end, "HLA-MP: answer with a tagged PONG line", 0)
+
+-- hlamp_time: answers "TIME t=<game time> thinks=<n> npc=<where|none>", for
+-- checks (HM-46): whether game time and the script's think stand still
+-- while a level change holds this game, and where the test enemy made by
+-- hlamp_testnpc is.
+S.thinks = S.thinks or 0
+Convars:RegisterCommand("hlamp_time", function()
+    local npc = "none"
+    if S.testNpc ~= nil and IsValidEntity(S.testNpc) then
+        local p = S.testNpc:GetAbsOrigin()
+        npc = string.format("%.2f,%.2f,%.2f", p.x, p.y, p.z)
+    end
+    emit("TIME", {
+        { "t", string.format("%.3f", Time()) },
+        { "thinks", S.thinks },
+        { "npc", npc },
+    })
+end, "HLA-MP: say the game time (checks)", 0)
+
+-- hlamp_testnpc <class> <x> <y> <z>: makes an enemy there for a check
+-- (HM-46), named hlamp_testnpc, kept as the one hlamp_time reports.
+-- Answers TESTNPC ok=<0|1>.
+Convars:RegisterCommand("hlamp_testnpc", function(_, class, x, y, z)
+    local at = Vector(tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0)
+    local ok, e = pcall(SpawnEntityFromTableSynchronous, class or "npc_headcrab", {
+        origin = at,
+        targetname = "hlamp_testnpc",
+    })
+    if ok and e ~= nil then
+        S.testNpc = e
+    end
+    emit("TESTNPC", { { "ok", (ok and e ~= nil) and 1 or 0 } })
+end, "HLA-MP: make a test enemy (checks)", 0)
 
 -- hlamp_rate <n>: POSE lines a second (0 stops them). Answers RATE.
 Convars:RegisterCommand("hlamp_rate", function(_, n)

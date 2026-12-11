@@ -8,6 +8,10 @@
 //! `Changelevel` line, then "has joined the game"), and it records every
 //! command. Lines the game prints by itself (an autosave, the host's own
 //! level change, `DOWN`) are printed by the test.
+//!
+//! HM-46: after a level change the host's game is held still until every
+//! player's game has loaded the new map (or a time limit), and games on one
+//! PC take turns changing level (a lock file both apps are given).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -182,16 +186,29 @@ impl Drop for Running {
     }
 }
 
-#[test]
-fn the_host_leads_level_changes_checkpoints_and_respawns() {
+/// A lock file of its own for a test whose two games are "on one PC".
+fn lock_path(test: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("hlamp-levels-{test}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir.join("hlamp_levelchange.lock")
+}
+
+/// A host app and a client app, both games in `START` with the world
+/// shared. `host_cfg` and `client_cfg` change their configs.
+fn pair(
+    host_cfg: impl FnOnce(&mut Config),
+    client_cfg: impl FnOnce(&mut Config),
+) -> (FakeGame, FakeGame, Running, Running) {
     let a = FakeGame::start();
     let b = FakeGame::start();
     let transport = LocalHost::bind("127.0.0.1:0").unwrap();
     let addr = transport.local_addr();
     let mut cfg = config(&a, "alice");
     cfg.map = Some(START.into());
+    host_cfg(&mut cfg);
     let host = Running::spawn(move |log| App::host(transport, cfg, log));
-    let cfg = config(&b, "bob");
+    let mut cfg = config(&b, "bob");
+    client_cfg(&mut cfg);
     let client =
         Running::spawn(move |log| App::join(LocalClient::connect(addr).unwrap(), cfg, log));
 
@@ -200,6 +217,38 @@ fn the_host_leads_level_changes_checkpoints_and_respawns() {
             && b.map().as_deref() == Some(START)
             && client.logged("the world is shared")
     });
+    (a, b, host, client)
+}
+
+/// The host's game finishes loading the next map (its level change was
+/// started by the test).
+fn host_arrives(a: &FakeGame) {
+    {
+        let mut s = a.state.lock().unwrap();
+        s.map = Some(NEXT.into());
+        s.running = false;
+    }
+    a.print("Changelevel (a2_pistol)");
+    a.print("Player has joined the game");
+}
+
+fn host_changes_level(a: &FakeGame) {
+    a.print("Transitioning -- setpos -3413.000000 3196.000000 25.500000;setang 0.000000 0.000000 0.000000");
+    a.print("Changelevel a2_pistol @tunnels_intro_landmark");
+}
+
+const FREEZE: &str = "host_timescale 0";
+const UNFREEZE: &str = "host_timescale 1";
+
+#[test]
+fn the_host_leads_level_changes_checkpoints_and_respawns() {
+    // Both games on one PC: they share the lock.
+    let lock = lock_path("lead");
+    let l2 = lock.clone();
+    let (a, b, host, client) = pair(
+        move |c| c.change_lock = Some(lock),
+        move |c| c.change_lock = Some(l2),
+    );
     // Nobody dies: every game runs buddha.
     for g in [&a, &b] {
         wait_until("buddha", || g.count(|c| c == "buddha 1") >= 1);
@@ -224,19 +273,18 @@ fn the_host_leads_level_changes_checkpoints_and_respawns() {
     wait_until("the client heard of the level change", || {
         client.logged("the host's game changes level to a2_pistol")
     });
-    // The client's game waits for the host's to load (they may share a
-    // save folder): no follow and no load yet.
+    // The client's game waits for the host's to load (they are on one PC
+    // and share the files a level change goes through): no follow and no
+    // load yet.
     thread::sleep(Duration::from_millis(300));
     assert_eq!(b.count(|c| c.starts_with("hlamp_follow")), 0);
     assert_eq!(b.count(|c| c == format!("addon_play {NEXT}")), 0);
-    {
-        let mut s = a.state.lock().unwrap();
-        s.map = Some(NEXT.into());
-        s.running = false;
-    }
-    a.print("Changelevel (a2_pistol)");
-    a.print("Player has joined the game");
+    host_arrives(&a);
     a.print("ExecuteSave( autosave ) took 30.8 msec");
+    // HM-46: the host's game, loaded and listed, is held still until the
+    // client's has loaded too.
+    wait_until("the host's game held", || a.count(|c| c == FREEZE) == 1);
+    assert!(host.logged("waiting for bob (slot 1)"));
     wait_until("the client follows from the host's place", || {
         b.count(|c| {
             c == "hlamp_follow -3413.00 3196.00 25.50 0.00 a2_pistol @tunnels_intro_landmark"
@@ -256,6 +304,20 @@ fn the_host_leads_level_changes_checkpoints_and_respawns() {
         b.count(|c| c == "hlamp_tp 835.00 413.75 336.00 0.00 cp") >= 1
     });
     assert!(host.logged("checkpoint: a2_pistol autosave 2"));
+    // Everyone loaded: the host's game goes on; the client's was never
+    // held, since it was the last in.
+    wait_until("the host's game let go", || a.count(|c| c == UNFREEZE) == 1);
+    assert!(host.logged("everyone has loaded the map"));
+    // The game's own save comes back only after the hold.
+    let cmds = a.commands();
+    let freeze = cmds.iter().position(|c| c == FREEZE).unwrap();
+    let unfreeze = cmds.iter().position(|c| c == UNFREEZE).unwrap();
+    let off = cmds.iter().rposition(|c| c == "sv_autosave 0").unwrap();
+    assert!(off < freeze, "the save is off before the hold");
+    assert!(
+        !cmds[freeze..unfreeze].iter().any(|c| c == "sv_autosave 1"),
+        "the save came back during the hold"
+    );
 
     // 3. The client's player is down: back with full health at the
     // checkpoint; nothing is loaded anywhere.
@@ -283,4 +345,62 @@ fn the_host_leads_level_changes_checkpoints_and_respawns() {
         a.count(|c| c == "hlamp_respawn 835.00 413.75 336.00 0.00") == 1
     });
     assert_eq!(b.count(|c| c.starts_with("hlamp_respawn")), 1);
+}
+
+#[test]
+fn games_on_two_pcs_change_level_together_and_go_at_once() {
+    // No lock: the games are on different PCs.
+    let (a, b, host, client) = pair(|_| {}, |_| {});
+    host_changes_level(&a);
+    // The client's game follows at once, while the host's still loads.
+    wait_until("the client follows at once", || {
+        b.count(|c| c.starts_with("hlamp_follow")) == 1
+    });
+    // The client's game loaded first: it is held until the host lets go.
+    wait_until("the client's game held", || b.count(|c| c == FREEZE) == 1);
+    assert!(client.logged("held still until everyone has loaded"));
+    host_arrives(&a);
+    wait_until("both games let go", || {
+        a.count(|c| c == UNFREEZE) >= 1 && b.count(|c| c == UNFREEZE) == 1
+    });
+    assert!(client.logged("everyone has loaded the map: our game goes on"));
+    assert_eq!(a.map().as_deref(), Some(NEXT));
+    assert_eq!(b.map().as_deref(), Some(NEXT));
+    // The host's game never held longer than it took the client to report.
+    assert!(a.count(|c| c == FREEZE) <= 1);
+    drop((host, client));
+}
+
+#[test]
+fn a_player_who_never_loads_is_left_after_the_time_limit() {
+    let (a, b, host, client) = pair(
+        |c| c.hold_limit = Duration::from_millis(800),
+        // A very slow loader: its game starts following much later.
+        |c| c.follow_delay = Duration::from_secs(60),
+    );
+    host_changes_level(&a);
+    host_arrives(&a);
+    wait_until("the host's game held", || a.count(|c| c == FREEZE) == 1);
+    wait_until("the host gave up waiting", || {
+        a.count(|c| c == UNFREEZE) == 1
+    });
+    assert!(host.logged("gave up waiting for bob (slot 1)"));
+    assert!(host.logged("they join as late joiners do"));
+    assert_eq!(b.count(|c| c.starts_with("hlamp_follow")), 0);
+    drop(client);
+}
+
+#[test]
+fn a_player_leaving_while_loading_no_longer_counts() {
+    let (a, _b, host, client) = pair(|_| {}, |c| c.follow_delay = Duration::from_secs(60));
+    host_changes_level(&a);
+    host_arrives(&a);
+    wait_until("the host's game held", || a.count(|c| c == FREEZE) == 1);
+    thread::sleep(Duration::from_millis(200));
+    assert_eq!(a.count(|c| c == UNFREEZE), 0, "still waiting for bob");
+    drop(client);
+    wait_until("the host goes on without bob", || {
+        a.count(|c| c == UNFREEZE) == 1
+    });
+    assert!(host.logged("left while loading"));
 }

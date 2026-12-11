@@ -148,9 +148,17 @@ The host's game decides; everyone else's game follows it.
   the host can carry on to the next checkpoint and they come along.
 - **The host leads level changes.** If you reach the end of a map before the
   host, you wait there: nothing happens until the host gets there too. When
-  the host's game changes map, every other game follows about a second after
-  the host's has loaded, and you arrive where the host did, with your own
-  health and items. A level change takes about half a minute for everyone.
+  the host's game changes map, every other game follows (at once on another
+  PC; after the host's has loaded when two games share one PC), and you
+  arrive where the host did, with your own health and items.
+- **Everyone arrives together.** Whoever finishes loading the new map first
+  waits there with the game held still: enemies, objects and the map's
+  scripts stand still, but you can still look around (the game keeps
+  drawing and follows your head). The HLA-MP window says who is still
+  loading. When the last player's game has loaded, everyone's game goes on
+  at the same moment. A player whose game hasn't loaded after 90 seconds
+  (the host can change this with `--hold-limit`) is not waited for: they
+  come in when their game is ready, as a late joiner does.
 
 ### When someone dies
 

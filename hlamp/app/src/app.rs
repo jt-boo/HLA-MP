@@ -102,6 +102,17 @@ pub struct Config {
     /// Host only: how resin is shared (HM-43): every player gets all the
     /// resin anyone finds (the default), or whoever stores it keeps it.
     pub resin: ResinMode,
+    /// HM-46: how long a level change waits for players still loading
+    /// before the others go on (`--hold-limit`).
+    pub hold_limit: Duration,
+    /// Client, for checks: how much later than the host's level change our
+    /// game starts following it (a slow loader). Zero in play.
+    pub follow_delay: Duration,
+    /// HM-46: the file through which games on one PC take turns changing
+    /// level ([`levels::ChangeLock`]). Without it, the one next to the
+    /// game's saves when [`Config::game_dir`] is known; with neither, our
+    /// game changes level as soon as it hears of the host's.
+    pub change_lock: Option<PathBuf>,
 }
 
 impl Config {
@@ -119,6 +130,9 @@ impl Config {
             retry: Duration::from_secs(10),
             game_dir: None,
             resin: ResinMode::Everyone,
+            hold_limit: levels::HOLD_LIMIT,
+            follow_delay: Duration::ZERO,
+            change_lock: None,
         }
     }
 }
@@ -233,6 +247,32 @@ pub struct App<T: Transport> {
     /// The scripted sequences that pose enemies in the map last read, as
     /// commands for our addon (HM-55).
     seqs: Option<(String, Vec<String>)>,
+    /// HM-46: games on this PC take turns changing level; when to let the
+    /// next one go (a second after ours arrived).
+    change_lock: Option<levels::ChangeLock>,
+    lock_release_at: Option<Instant>,
+    /// Host: a level change waits for the new map's list, then holds.
+    hold_due: bool,
+    /// Host: the hold after a level change while players load.
+    hold: Option<levels::LevelHold>,
+    /// Host: the clients whose games take part (they said `Loaded`).
+    with_game: BTreeSet<u8>,
+    /// Host: who has loaded which map generation (gen, slots).
+    loaded: (u32, BTreeSet<u8>),
+    /// Our game is held still (`levels::FREEZE`) since then.
+    frozen_at: Option<Instant>,
+    /// Client: the map generation our level change left; our game is held
+    /// in the new map until the host lets everyone go in a newer one.
+    level_from: Option<u32>,
+    /// Client: the newest generation the host let everyone go in.
+    go_gen: Option<u32>,
+    /// Who the host's level change waits for, by slot.
+    hold_waiting: Vec<u8>,
+    /// The game speed to go back to after a hold (`host_timescale`).
+    play_scale: f32,
+    /// When our game was last held, and last let go (for checks).
+    held_at: Option<Instant>,
+    released_at: Option<Instant>,
     /// HM-43: how much of the campaign's resin our player has been given
     /// (saved in our game's own save folder), once the campaign is known.
     ledger: Option<Ledger>,
@@ -267,6 +307,11 @@ impl<T: Transport> App<T> {
         let now = Instant::now();
         let world = WorldLink::new(matches!(session, Session::Host(_)));
         let game = vconsole::Client::connect(cfg.console.clone());
+        let change_lock = cfg
+            .change_lock
+            .clone()
+            .or_else(|| cfg.game_dir.as_deref().map(levels::change_lock_path))
+            .map(levels::ChangeLock::new);
         let mut app = App {
             cfg,
             game,
@@ -298,6 +343,19 @@ impl<T: Transport> App<T> {
             follow_at: None,
             autosave_back: None,
             seqs: None,
+            change_lock,
+            lock_release_at: None,
+            hold_due: false,
+            hold: None,
+            with_game: BTreeSet::new(),
+            loaded: (0, BTreeSet::new()),
+            frozen_at: None,
+            level_from: None,
+            go_gen: None,
+            hold_waiting: Vec::new(),
+            play_scale: 1.0,
+            held_at: None,
+            released_at: None,
             ledger: None,
             own_resin: 0,
             resin_giving: None,
@@ -424,6 +482,18 @@ impl<T: Transport> App<T> {
     /// Sends a command (or several joined with `;`) to the game's console,
     /// as one packet. Dropped while the console isn't connected.
     pub fn command(&mut self, cmd: &str) {
+        // HM-46: a check that runs the game faster (`host_timescale`, HM-54)
+        // gets that speed back after a level change's hold, not 1.
+        for part in cmd.split(';') {
+            let mut w = part.split_whitespace();
+            if w.next() == Some("host_timescale") {
+                if let Some(v) = w.next().and_then(|v| v.parse::<f32>().ok()) {
+                    if v > 0.0 {
+                        self.play_scale = v;
+                    }
+                }
+            }
+        }
         self.send(cmd);
     }
 
@@ -454,6 +524,13 @@ impl<T: Transport> App<T> {
     /// Leaves cleanly: takes the avatars out of the game and, on a client,
     /// says bye to the host.
     pub fn shutdown(&mut self) {
+        // HM-46: never leave a game held still.
+        if self.frozen_at.take().is_some() {
+            self.send(&levels::unfreeze_command(self.play_scale));
+        }
+        if let Some(l) = self.change_lock.as_mut() {
+            l.release();
+        }
         if matches!(self.state, GameState::Running(_)) && !self.avatars.is_empty() {
             let cmds: Vec<String> = self
                 .avatars
@@ -659,6 +736,21 @@ impl<T: Transport> App<T> {
                 self.send_all(&cmds);
                 self.arrive();
                 self.give_resin();
+                // HM-46: the host's level change holds until every game
+                // has loaded; ours just has.
+                match &mut self.session {
+                    Session::Host(_) => {
+                        if self.hold_due {
+                            self.hold_due = false;
+                            self.start_hold(now);
+                        }
+                    }
+                    Session::Client(c) => {
+                        if c.slot().is_some() {
+                            c.send_loaded();
+                        }
+                    }
+                }
             }
             "SPOT" => self.spot(&t),
             "WRESIN" => self.resin_found(&t),
@@ -793,6 +885,7 @@ impl<T: Transport> App<T> {
         if let Some(line) = said {
             self.say(&line);
         }
+        self.hold_client();
         self.try_match();
     }
 
@@ -948,8 +1041,11 @@ impl<T: Transport> App<T> {
             Session::Client(_) => self.send(levels::NO_ARRIVAL_SAVE),
             Session::Host(_) => {
                 if self.pending_cp {
-                    // Just arrived from a level change.
-                    self.autosave_back = Some(now + levels::ARRIVAL_SAVE_BACK);
+                    // Just arrived from a level change: the save comes back
+                    // once everyone has loaded (HM-46), or after the time
+                    // limit should the hold never start.
+                    self.autosave_back =
+                        Some(now + self.cfg.hold_limit + levels::ARRIVAL_SAVE_BACK);
                 } else {
                     self.send(levels::ARRIVAL_SAVE);
                 }
@@ -958,6 +1054,14 @@ impl<T: Transport> App<T> {
         if self.pending_cp && matches!(self.session, Session::Host(_)) {
             self.pending_cp = false;
             self.send("hlamp_spot cp");
+        }
+        // HM-46: arrived; the next game on this PC may change level soon.
+        if !resync && self.change_lock.as_ref().is_some_and(|l| l.is_held()) {
+            self.lock_release_at = Some(now + levels::FOLLOW_AFTER);
+        }
+        // A fresh addon in a game we had held: the load let it go.
+        if !resync && self.frozen_at.is_some() {
+            self.frozen_at = None;
         }
         // HM-43: a give our addon never confirmed died with its script.
         self.resin_giving = None;
@@ -1191,8 +1295,18 @@ impl<T: Transport> App<T> {
                 pos: [0.0; 3],
                 ang: [0.0; 3],
             });
+        // HM-46: another game on this PC waits for ours to arrive first.
+        let lock_taken = self.change_lock.as_mut().map_or(true, |l| l.try_take());
         h.level_change(&map, &landmark, QTransform::from_transform(&at));
         self.cfg.map = Some(map.clone());
+        // Once the new map is listed, the game is held until everyone has
+        // loaded it.
+        self.hold_due = true;
+        self.hold = None;
+        self.hold_waiting.clear();
+        if !lock_taken {
+            self.say("another game on this PC is changing level too; ours goes on anyway");
+        }
         // Arriving is a checkpoint; the game's own save after the level
         // change is off until then (`levels::NO_ARRIVAL_SAVE`).
         self.pending_cp = true;
@@ -1204,6 +1318,185 @@ impl<T: Transport> App<T> {
         self.state = GameState::Loading(map);
         self.step = LoadStep::Play;
         self.until = now + self.cfg.map_timeout;
+    }
+
+    /// Host (HM-46): our game has loaded and listed the map it changed level
+    /// to. It is held still until every other player's game has loaded it
+    /// too, or the time limit passes; with nobody to wait for, everyone
+    /// goes at once.
+    fn start_hold(&mut self, now: Instant) {
+        let Session::Host(h) = &mut self.session else {
+            return;
+        };
+        let gen = h.world().gen();
+        let map = h.map().to_string();
+        let here: BTreeSet<u8> = h.players().iter().map(|p| p.0).collect();
+        let expected: Vec<u8> = self
+            .with_game
+            .iter()
+            .copied()
+            .filter(|s| here.contains(s))
+            .collect();
+        let loaded = if self.loaded.0 == gen {
+            self.loaded.1.clone()
+        } else {
+            BTreeSet::new()
+        };
+        match levels::LevelHold::start(now, self.cfg.hold_limit, expected.clone(), &loaded) {
+            None => {
+                h.level_wait(&[]);
+                self.autosave_back = Some(now + levels::ARRIVAL_SAVE_BACK);
+                if !expected.is_empty() {
+                    self.say(&format!(
+                        "everyone had loaded {map} before our game: nobody waits"
+                    ));
+                }
+            }
+            Some(hold) => {
+                let waiting = hold.waiting();
+                h.level_wait(&waiting);
+                self.hold = Some(hold);
+                self.hold_waiting = waiting.clone();
+                self.freeze(now);
+                let names = self.names_of(&waiting);
+                self.say(&format!(
+                    "our game is held still until everyone has loaded {map}: waiting for {names} (at most {}s)",
+                    self.cfg.hold_limit.as_secs()
+                ));
+            }
+        }
+    }
+
+    /// Host: someone loaded or left during the hold.
+    fn hold_changed(&mut self) {
+        let Some(hold) = &self.hold else {
+            return;
+        };
+        let waiting = hold.waiting();
+        if waiting.is_empty() {
+            self.end_hold(Instant::now());
+            return;
+        }
+        if waiting != self.hold_waiting {
+            if let Session::Host(h) = &mut self.session {
+                h.level_wait(&waiting);
+            }
+            let names = self.names_of(&waiting);
+            self.say(&format!("still waiting for {names} to load the map"));
+            self.hold_waiting = waiting;
+        }
+    }
+
+    /// Host: everyone has loaded, or the time limit passed: everyone goes.
+    fn end_hold(&mut self, now: Instant) {
+        let Some(hold) = self.hold.take() else {
+            return;
+        };
+        let late = hold.done(now).unwrap_or_else(|| hold.waiting());
+        let secs = hold.held_for(now).as_secs_f32();
+        self.hold_waiting.clear();
+        if let Session::Host(h) = &mut self.session {
+            h.level_wait(&[]);
+        }
+        self.autosave_back = Some(now + levels::ARRIVAL_SAVE_BACK);
+        let line = if late.is_empty() {
+            format!("everyone has loaded the map after {secs:.1}s: our game goes on")
+        } else {
+            let names = self.names_of(&late);
+            format!(
+                "gave up waiting for {names} after {secs:.0}s: our game goes on, and they join as late joiners do once their games have loaded"
+            )
+        };
+        self.unfreeze(&line);
+    }
+
+    /// Client (HM-46): our game has listed the map its level change led
+    /// to. Until the host lets everyone go, it is held still.
+    fn hold_client(&mut self) {
+        if !matches!(self.session, Session::Client(_)) || self.frozen_at.is_some() {
+            return;
+        }
+        let Some(from) = self.level_from else {
+            return;
+        };
+        if self.go_gen.is_some_and(|g| g > from) {
+            self.level_from = None;
+            return;
+        }
+        self.freeze(Instant::now());
+        let who = if self.hold_waiting.is_empty() {
+            "the others".to_string()
+        } else {
+            self.names_of(&self.hold_waiting.clone())
+        };
+        self.say(&format!(
+            "our game is held still until everyone has loaded the map (waiting for {who})"
+        ));
+    }
+
+    fn freeze(&mut self, now: Instant) {
+        if self.frozen_at.is_none() {
+            self.frozen_at = Some(now);
+            self.held_at = Some(now);
+            self.send(levels::FREEZE);
+        }
+    }
+
+    fn unfreeze(&mut self, line: &str) {
+        if self.frozen_at.take().is_some() {
+            self.send(&levels::unfreeze_command(self.play_scale));
+            self.last_line = Instant::now();
+            self.released_at = Some(self.last_line);
+        }
+        self.say(line);
+    }
+
+    /// Players by slot, as names for the log and the window.
+    fn names_of(&self, slots: &[u8]) -> String {
+        let rows = self.players();
+        let names: Vec<String> = slots
+            .iter()
+            .map(|s| match rows.iter().find(|r| r.slot == *s) {
+                Some(r) if r.me && matches!(self.session, Session::Client(_)) => {
+                    format!("{} (slot {s}, us)", r.name)
+                }
+                Some(r) => format!("{} (slot {s})", r.name),
+                None => format!("slot {s}"),
+            })
+            .collect();
+        if names.is_empty() {
+            "nobody".to_string()
+        } else {
+            names.join(", ")
+        }
+    }
+
+    /// HM-46: while a level change holds the games, what the window shows:
+    /// who is still loading.
+    pub fn hold_note(&self) -> Option<String> {
+        let held = self.hold.is_some() || self.frozen_at.is_some();
+        if !held {
+            return None;
+        }
+        let who = if self.hold_waiting.is_empty() {
+            "the others".to_string()
+        } else {
+            self.names_of(&self.hold_waiting)
+        };
+        Some(format!(
+            "held still after the level change until everyone has loaded; still loading: {who}"
+        ))
+    }
+
+    /// Whether our game is held still after a level change (HM-46).
+    pub fn is_held(&self) -> bool {
+        self.frozen_at.is_some()
+    }
+
+    /// When our game was last held still after a level change, and when it
+    /// was last let go (HM-46, for checks).
+    pub fn last_hold(&self) -> (Option<Instant>, Option<Instant>) {
+        (self.held_at, self.released_at)
     }
 
     /// Our game made an autosave: on the host, a checkpoint.
@@ -1350,6 +1643,9 @@ impl<T: Transport> App<T> {
         }
         self.state = GameState::Idle;
         self.retry_at = Some(now + self.cfg.retry);
+        if let Some(l) = self.change_lock.as_mut() {
+            l.release();
+        }
     }
 
     // ---- the session ----
@@ -1377,6 +1673,13 @@ impl<T: Transport> App<T> {
             }
             HostEvent::Left { slot } => {
                 self.say(&format!("slot {slot} left"));
+                self.with_game.remove(&slot);
+                if self.hold.as_mut().is_some_and(|h| h.left(slot)) {
+                    self.say(&format!(
+                        "slot {slot} left while loading: the level change no longer waits for it"
+                    ));
+                    self.hold_changed();
+                }
                 self.remove_avatar(slot);
                 if let Session::Host(h) = &mut self.session {
                     let cmds = self.world.host_orphans(h, slot);
@@ -1472,6 +1775,22 @@ impl<T: Transport> App<T> {
                     ));
                 }
             }
+            HostEvent::Loaded { slot } => {
+                let Session::Host(h) = &self.session else {
+                    return;
+                };
+                let gen = h.world().gen();
+                self.with_game.insert(slot);
+                if self.loaded.0 != gen {
+                    self.loaded = (gen, BTreeSet::new());
+                }
+                self.loaded.1.insert(slot);
+                if self.hold.as_mut().is_some_and(|h| h.loaded(slot)) {
+                    let name = self.names_of(&[slot]);
+                    self.say(&format!("{name} has loaded the map"));
+                    self.hold_changed();
+                }
+            }
             HostEvent::Match { slot, report } => {
                 let mut line = format!(
                     "slot {slot} matched {} entities; {} of theirs and {} of ours left over, {} ties",
@@ -1512,12 +1831,11 @@ impl<T: Transport> App<T> {
                 self.say(&format!("the host moved to {map}"));
                 self.retry_at = None;
                 self.world.host_moved();
-                match &self.follow {
-                    Some((to, _, _)) if *to == map => {
-                        self.follow_at = Some(Instant::now() + levels::FOLLOW_AFTER);
-                    }
-                    Some(_) => self.follow = None,
-                    None => {}
+                // The host went somewhere else than the level change we
+                // were to follow (it loaded a save): load that instead.
+                if self.follow.as_ref().is_some_and(|(to, _, _)| *to != map) {
+                    self.follow = None;
+                    self.follow_at = None;
                 }
                 // The host reloaded the map we are in: list again for the
                 // new generation (another map loads first and lists then).
@@ -1606,19 +1924,40 @@ impl<T: Transport> App<T> {
                 };
                 let old = c.world().map().to_string();
                 self.retry_at = None;
+                // HM-46: our game is held in the new map until the host
+                // lets everyone go.
+                self.level_from = Some(c.world().gen());
                 if matches!(&self.state, GameState::Running(m) if *m == old) {
-                    // Our game follows once the host's has loaded and
-                    // saved: two games on one PC share the files a level
-                    // change goes through (HM-34 runs).
+                    // Our game follows at once, unless another game on this
+                    // PC is changing level: they share the files a level
+                    // change goes through (HM-34 runs), so it waits its turn.
                     self.say(&format!(
-                        "the host's game changes level to {map}: ours follows from where the host's player was once the host's game has loaded, keeping our health, ammo and inventory"
+                        "the host's game changes level to {map}: ours follows from where the host's player was, keeping our health, ammo and inventory"
                     ));
                     self.follow = Some((map, landmark, at.to_transform()));
-                    self.follow_at = None;
+                    self.follow_at = Some(Instant::now() + self.cfg.follow_delay);
                 } else {
                     self.say(&format!(
                         "the host's game changes level to {map}; ours loads it"
                     ));
+                }
+            }
+            ClientEvent::LevelWait { gen, waiting } => {
+                if waiting.is_empty() {
+                    self.go_gen = Some(self.go_gen.map_or(gen, |g| g.max(gen)));
+                    self.hold_waiting.clear();
+                    if self.level_from.is_some_and(|from| gen > from) {
+                        self.level_from = None;
+                        if self.frozen_at.is_some() {
+                            self.unfreeze("everyone has loaded the map: our game goes on");
+                        }
+                    }
+                } else if waiting != self.hold_waiting {
+                    let names = self.names_of(&waiting);
+                    self.say(&format!(
+                        "the level change waits for {names} to load the map"
+                    ));
+                    self.hold_waiting = waiting;
                 }
             }
             ClientEvent::Refused(reason) => {
@@ -1683,7 +2022,9 @@ impl<T: Transport> App<T> {
                 }
             }
             GameState::Running(_) => {
-                if now.duration_since(self.last_line) >= self.cfg.stale {
+                // A held game says nothing (its script waits too).
+                if self.frozen_at.is_none() && now.duration_since(self.last_line) >= self.cfg.stale
+                {
                     let secs = self.cfg.stale.as_secs();
                     self.say(&format!(
                         "no word from the addon for {secs}s; checking on it"
@@ -1693,12 +2034,32 @@ impl<T: Transport> App<T> {
             }
         }
 
-        if self.autosave_back.is_some_and(|t| now >= t) {
+        if self.hold.is_none() && self.autosave_back.is_some_and(|t| now >= t) {
             self.autosave_back = None;
             self.send(levels::ARRIVAL_SAVE);
         }
+        // HM-46: the level change's hold, and its time limit.
+        if self.hold.as_ref().is_some_and(|h| h.done(now).is_some()) {
+            self.end_hold(now);
+        }
+        if let Some(t) = self.frozen_at {
+            if matches!(self.session, Session::Client(_))
+                && now.duration_since(t) >= self.cfg.hold_limit + levels::HOLD_SPARE
+            {
+                self.level_from = None;
+                self.unfreeze("no word from the host about the level change: our game goes on");
+            }
+        }
+        if self.lock_release_at.is_some_and(|t| now >= t) {
+            self.lock_release_at = None;
+            if let Some(l) = self.change_lock.as_mut() {
+                l.release();
+            }
+        }
         if let (Some(at), GameState::Running(_)) = (self.follow_at, &self.state) {
-            if now >= at {
+            // Our turn: no other game on this PC is changing level.
+            let turn = now >= at && self.change_lock.as_mut().map_or(true, |l| l.try_take());
+            if turn {
                 self.follow_at = None;
                 if let Some((map, landmark, at)) = self.follow.take() {
                     self.world.host_moved();

@@ -83,6 +83,14 @@ pub enum ClientEvent {
         landmark: String,
         at: QTransform,
     },
+    /// After the host's level change to map generation `gen` (HM-46): the
+    /// host's game is held until the players in `waiting` (slots) have
+    /// loaded; empty lets everyone go. Not dropped for another generation:
+    /// a game still loading needs to hear that it may go.
+    LevelWait {
+        gen: u32,
+        waiting: Vec<u8>,
+    },
     /// The host's digest of its world for our map generation (HM-40),
     /// once its list is complete here.
     Digest(Vec<u64>),
@@ -185,6 +193,18 @@ impl<T: Transport> Client<T> {
         let msg = Message::Match {
             gen: self.world.gen(),
             report,
+        };
+        let _ = self
+            .transport
+            .send(HOST_PEER, &msg.encode(), Reliability::Reliable);
+    }
+
+    /// Tells the host our game has its map generation loaded, matched and
+    /// written (HM-46): the host holds a level change until every player's
+    /// game has.
+    pub fn send_loaded(&mut self) {
+        let msg = Message::Loaded {
+            gen: self.world.gen(),
         };
         let _ = self
             .transport
@@ -414,6 +434,9 @@ impl<T: Transport> Client<T> {
                     self.counted(Applied::WrongGen);
                 }
             }
+            Message::LevelWait { gen, waiting } => {
+                out.push(ClientEvent::LevelWait { gen, waiting });
+            }
             Message::Resin(r) => {
                 if self.world.apply_resin(r) == Applied::New {
                     out.push(ClientEvent::Resin(r));
@@ -459,7 +482,8 @@ impl<T: Transport> Client<T> {
             | Message::Pong { .. }
             | Message::Request { .. }
             | Message::OwnerMotion { .. }
-            | Message::Match { .. } => {}
+            | Message::Match { .. }
+            | Message::Loaded { .. } => {}
         }
     }
 

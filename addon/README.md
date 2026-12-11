@@ -62,6 +62,8 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | --- | --- |
 | `HLAMP 3 HELLO version=<addon version> map=<map>` | The script has started. `version` is `HLAMP_VERSION`, which matches `addonversion` in `addoninfo.txt` (a test checks this too). |
 | `HLAMP 3 PONG id=<id> map=<map>` | Answer to `hlamp_ping <id>`. |
+| `HLAMP 3 TIME t=<game time> thinks=<n> npc=<x,y,z\|none>` | Answer to `hlamp_time`. For checks (HM-46): the game time, how many times the script's think has run, and where the test enemy made by `hlamp_testnpc` is. |
+| `HLAMP 3 TESTNPC ok=<0\|1>` | Answer to `hlamp_testnpc`. |
 | `HLAMP 3 POSE seq=<n> vr=<0\|1> head=<t> left=<t> right=<t>` | The local player's head and hands, 30 times a second (see `hlamp_rate`). `seq` counts up from 1. In VR: the headset (`GetHMDAvatar`) and each hand's glove (`GetVRHand(0)` left, `GetVRHand(1)` right). Without VR: `vr=0`, the head is the eyes (`EyePosition`, `EyeAngles`) and both hands are `none`. A VR part that is missing is `none`; the script never stops on one. |
 | `HLAMP 3 RATE rate=<n>` | Answer to `hlamp_rate`. |
 | `HLAMP 3 SLOT slot=<n> state=added name=<name>` | Answer to `hlamp_add`. `state=broken` if a prop could not be made. |
@@ -132,6 +134,8 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | Command | Does |
 | --- | --- |
 | `hlamp_ping <id>` | Prints `PONG`. Used by `hlamp-check` to prove the addon is loaded and answering. |
+| `hlamp_time` | Prints `TIME`. For checks (HM-46: a level change's hold). |
+| `hlamp_testnpc <class> <x> <y> <z>` | Makes an enemy there for a check and prints `TESTNPC`; `hlamp_time` then says where it is. |
 | `hlamp_rate <n>` | `POSE` lines a second, 0 to 90 (0 stops them; default 30, HM-12's rate). Prints `RATE`. |
 | `hlamp_add <slot> <name>` | Draws another player in slot 0-15: a headset prop, left and right glove props and a name tag above the head, all non-solid, parked far outside the map until the first pose. Replaces what was in the slot. Prints `SLOT`. In the first second after the script starts (while its models finish loading) the avatar waits: poses sent for it are kept, and it is spawned, and `SLOT` printed, when that second is over. |
 | `hlamp_remove <slot>` | Removes a slot's avatar. Prints `SLOT`. |

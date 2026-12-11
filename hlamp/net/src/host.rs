@@ -82,6 +82,11 @@ pub enum HostEvent {
         ver: u32,
         action: Action,
     },
+    /// A client's game has the current map generation loaded, matched and
+    /// written (HM-46).
+    Loaded {
+        slot: u8,
+    },
     /// A client matched its entities to the host's list.
     Match {
         slot: u8,
@@ -356,6 +361,17 @@ impl<T: Transport> Host<T> {
             },
             Reliability::Reliable,
         );
+    }
+
+    /// After a level change (HM-46): tells everyone that the host's game is
+    /// held until the players in `waiting` have loaded the current map
+    /// generation; an empty list lets everyone go (reliable).
+    pub fn level_wait(&mut self, waiting: &[u8]) {
+        let msg = Message::LevelWait {
+            gen: self.world.gen(),
+            waiting: waiting.to_vec(),
+        };
+        self.broadcast(None, &msg, Reliability::Reliable);
     }
 
     /// The host reached a checkpoint: everyone is told (reliable).
@@ -671,6 +687,11 @@ impl<T: Transport> Host<T> {
             Ok(Message::Match { gen, report }) => {
                 if gen == self.world.gen() {
                     out.push(HostEvent::Match { slot, report });
+                }
+            }
+            Ok(Message::Loaded { gen }) => {
+                if gen == self.world.gen() {
+                    out.push(HostEvent::Loaded { slot });
                 }
             }
             Ok(Message::DigestReply { gen, buckets, ids }) => {

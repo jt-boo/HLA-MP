@@ -646,6 +646,78 @@ fn a_level_change_comes_first_then_the_new_map_and_its_checkpoint() {
     }
 }
 
+/// HM-46: after a level change each client says when its game has loaded
+/// the new generation (`Loaded`, dropped for another one), and the host
+/// says who it still waits for and when everyone may go (`LevelWait`).
+#[test]
+fn clients_say_they_have_loaded_and_the_host_says_who_it_waits_for() {
+    let mut sim = Sim::new(Conditions::bad(46));
+    sim.host.set_list(list(6, "a"));
+    sim.join();
+    sim.join();
+    sim.until("both converged", |s| s.converged());
+    let old_gen = sim.host.world().gen();
+    // A Loaded for the old generation, crossing the new map, is dropped.
+    sim.clients[1].send_loaded();
+    sim.host.new_map("a2_pistol");
+    sim.host.set_list(list(4, "b"));
+    sim.until("the clients are in the new generation", |s| s.converged());
+    let gen = sim.host.world().gen();
+    assert_eq!(gen, old_gen + 1);
+    sim.host.level_wait(&[1, 2]);
+    sim.clients[0].send_loaded();
+    let mut loaded = Vec::new();
+    let mut waits: Vec<Vec<ClientEvent>> = vec![Vec::new(), Vec::new()];
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        for e in sim.host.pump(Duration::from_millis(1)) {
+            if let HostEvent::Loaded { slot } = e {
+                loaded.push(slot);
+            }
+        }
+        for (i, c) in sim.clients.iter_mut().enumerate() {
+            waits[i].extend(
+                c.pump(Duration::ZERO)
+                    .into_iter()
+                    .filter(|e| matches!(e, ClientEvent::LevelWait { .. })),
+            );
+        }
+        if !loaded.is_empty() && waits.iter().all(|w| !w.is_empty()) {
+            break;
+        }
+        assert!(Instant::now() < end, "Loaded or LevelWait never arrived");
+    }
+    let slot0 = sim.clients[0].slot().unwrap();
+    assert_eq!(
+        loaded,
+        vec![slot0],
+        "only the new generation's Loaded counts"
+    );
+    for w in &waits {
+        assert_eq!(
+            w,
+            &vec![ClientEvent::LevelWait {
+                gen,
+                waiting: vec![1, 2]
+            }]
+        );
+    }
+    // Everyone may go.
+    sim.host.level_wait(&[]);
+    let mut go = [false, false];
+    while !go.iter().all(|g| *g) {
+        assert!(Instant::now() < end, "the go never arrived");
+        sim.host.pump(Duration::from_millis(1));
+        for (i, c) in sim.clients.iter_mut().enumerate() {
+            if c.pump(Duration::ZERO).iter().any(|e| {
+                matches!(e, ClientEvent::LevelWait { gen: g, waiting } if *g == gen && waiting.is_empty())
+            }) {
+                go[i] = true;
+            }
+        }
+    }
+}
+
 // ---- HM-35: the snapshot a late joiner gets ----
 
 fn q(x: i32) -> QTransform {
