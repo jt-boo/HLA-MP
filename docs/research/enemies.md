@@ -803,11 +803,8 @@ template).
   point (`hlamp_wscript` carries how long ago it began; the puppet's cycle
   is set to match), at the host's yaw, and plays no animation codes until
   the script ends; then it goes back to them.
-- Not shared: act-busy hints (`ai_goal_actbusy`, `info_node_hint`
-  activities) pick an animation inside the enemy's animgraph, which can't
-  be read (see "Exact animation"); in chapter 2 they are a few zombies in
-  `a2_hideout` and one in `a2_pistol`. Their puppets play the codes as
-  before (HM-60).
+- Act-busy hints (`ai_goal_actbusy`, `info_node_hint` activities) don't
+  use a scripted sequence: HM-60 below shares them.
 
 ### Results
 
@@ -908,6 +905,92 @@ behind whole glass.
   thrown object. Whether its game names the player as the cause (a window
   has no health, so HM-41's hit hooks don't see it) decides whether it
   becomes a request or stays local.
+
+### Act-busy zombies (HM-60)
+
+A map can also make a zombie "act busy" at a hint: an `ai_goal_actbusy`
+sends its actor to an `info_hint` or `info_node_hint` whose `hintactivity`
+names an entry in the game's `scripts/actbusy.txt` (in `pak01`). Before
+HM-60 a client's puppet showed none of it: while busy the zombie's
+`b_walking` stays true (s55), so the puppet walked on the spot.
+
+**What chapter 2 has** (`tools/entlump.py`):
+- `a2_hideout`: `ai_goal_actbusy @actbusy_zombies` (active from the
+  start, search range 1024) whose only actor is the glass smasher
+  (`npc_zombie_glass_smasher`, HM-69), and an `info_hint` at
+  1031.8,1216.7,10 (yaw 0, for alert and combat only) with
+  `Zombie_Bang_Fence`. The zombie's `OnFoundEnemy` outputs aim at
+  `@actbusy_zombiesFIXME`, which doesn't exist.
+- `a2_pistol`: `info_node_hint act_busy_traincar_doors` with
+  `Zombie_Frustrated`, and no `ai_goal_actbusy`; a relay disables the hint.
+  `Zombie_Frustrated` is neither an entry in `actbusy.txt` nor an activity
+  of the zombie's model (its sequence block, `ASEQ`, names no such
+  activity), so no zombie can play anything there: nothing to share.
+- `a2_quarantine_entrance`: none.
+
+**What the game plays.** `actbusy.txt` has four zombie entries, and each
+only sets two animgraph parameters: `b_act_busy` true and
+`e_act_busy_type` (`Zombie_Inspect_Ground` 0, `Zombie_Inspect_Above` 1,
+`Zombie_Bang_Fence` 2, `Zombie_Lean_Fence` 3). Both parameters can be read
+from a script on the zombie (`GetGraphParameter`; the type reads as a
+number). What the graph plays for them was read from the graph file
+itself (`animgraphs/zombie_classic.vanmgrph_c`: a KV3 file, binary
+version 1 with LZ4, decoded offline): its `act_busy` state machine has
+
+| Type | Entry | Loop while busy | Exit (once `b_act_busy` is off) |
+| --- | --- | --- | --- |
+| 0 ground_inspect | `zombie_act_busy_ground_inspect_enter` | `..._ground_inspect_idle` (with a head look-at) | `..._ground_inspect_exit` |
+| 1 player_above | - | `..._player_above_idle` (with a head look-at) | - |
+| 2 fence_banging | - | `..._pounding_head_02` or `..._pounding_hitting_01`, picked at random (equal weights) each time | `..._pounding_exit` |
+| 3 fence_leaning | - | `..._pounding_shoulderlean_01` | `..._pounding_exit` |
+
+Which fence-pounding loop the graph picked can't be read, but the eyes
+tell (s56, two `prop_dynamic`s playing each loop, read every 0.25 s over a
+whole 7.6 s loop): the head-pounding loop's eyes come within 9 units of
+the origin (along its facing) about every second, the hitting loop's
+never come nearer than 15.4.
+
+**Probes** (`docs/research/enemies-runs/`): s53 and s54 waited for the
+glass smasher to act busy after its window with `notarget` on, and it
+never did (s53 also renamed it, so the goal lost its actor). s55, with the
+player standing behind the window (where the map's look trigger is) and
+`god` instead: after its action the zombie walked to the hint, turned to
+yaw 0 and read `b_act_busy=true e_act_busy_type=2`; a `prop_dynamic`
+playing `zombie_act_busy_pounding_head_02` had its eyes within 0.7 to 1.4
+units of the zombie's, one playing the hitting loop 7 to 17 units. After
+`Deactivate` on the goal, `b_act_busy` read false at once and the zombie
+played its exit (moving back about 28 units, 1.6 s:
+`SequenceDuration` works on the zombie itself), then walked.
+
+**As built.**
+- **Host:** every poll, a zombie that is in no scripted sequence has its
+  `b_act_busy` read; when it is on, its `e_act_busy_type` picks the row
+  above and the zombie is reported as a script (`WSCRIPT`, as HM-55's):
+  an action with the entry, then the loop, looping, from when the host
+  saw it begin, at the zombie's place and yaw. For the fence-pounding
+  loop it reports the head-pounding one first and switches to the hitting
+  one if the eyes never came within 9 units in its first 3 s. When
+  `b_act_busy` goes off, it reports the exit (once, for its length), then
+  nothing. An attack ends both at once.
+- **Client:** nothing new: its puppet plays the host's script as it does
+  HM-55's, then goes back to the codes.
+- Act busy is not "scripted" for the enemies' chase of other players (an
+  enemy busy because the host's player can't be reached may still go for
+  a client's player who can).
+
+**Results** (`hlamp-bot pair --map a2_hideout --world --busy`, 3 runs,
+all passed; the third with `--net bad --bots 2`): the window action
+ended about 14 s after the relay, then the zombie walked to the hint and
+was busy 26 to 28 s after the relay, always with the head-pounding loop; the client's puppet played it
+at the same 200 ms look, eyes 1.1 to 2.8 units apart on average (7.6 at
+worst, on the bad network) over 15 looks. After the goal was turned off
+the exit reached the puppet at the same look, and both games were back on
+the animation codes 1.6 s later.
+
+**Not checked yet:** a zombie that picked the hitting loop (none did in
+four runs; the graph's choice node has a fixed seed, which may be why),
+so the switch is checked only by s56's numbers; the ground-inspect and
+player-above rows (not in chapter 2); act busy on other kinds of enemy.
 
 ## Thrown objects (HM-56)
 

@@ -167,6 +167,9 @@ pub struct Options {
     /// Also check the glass-smasher zombie (`--glass`, HM-69; with
     /// `--world`, on `a2_hideout`): see [`Rig::check_glass`].
     pub glass: bool,
+    /// Also check the act-busy zombie (`--busy`, HM-60; with `--world`,
+    /// on `a2_hideout`): see [`Rig::check_busy`].
+    pub busy: bool,
     /// Also check a prop held by its constraints swinging (`--tied`,
     /// HM-74; with `--world`, on `a2_pistol`): see [`Rig::check_tied`].
     pub tied: bool,
@@ -279,6 +282,7 @@ impl Default for Options {
             enemies: false,
             thrown: false,
             glass: false,
+            busy: false,
             tied: false,
             shove: None,
             shots: None,
@@ -2890,6 +2894,206 @@ impl Rig<'_> {
             "glass: the host's zombie {zombie} began its action at {act} ms; the client's puppet played {} (from {c_entry} ms, each look 200 ms apart); the window {glass} broke in the host's game at {hb} ms and in the client's at {cb} ms ({gap} ms later, by the host's state); the action ended in the host's game at {} ms",
             played.join(" then "),
             host_ended.map_or("-".to_string(), |e| e.to_string())
+        ))
+    }
+
+    /// HM-60 (`--busy`, on `a2_hideout`): the act-busy zombie. The glass
+    /// smasher is the actor of the map's `ai_goal_actbusy` whose hint
+    /// (`Zombie_Bang_Fence`) stands behind it: once its window is smashed
+    /// and its enemy can't reach it, it pounds that fence (the game's
+    /// `actbusy.txt` sets its animgraph's `b_act_busy`; the graph plays one
+    /// of two loops). Both players stand on the other side of the window
+    /// (where the map's look trigger is), with `god` on. The host's game
+    /// fires the window's relay; read back every 200 ms: the host's script
+    /// and the client's puppet. The client's puppet must play the host's
+    /// loop; then the host's game turns the goal off, and the puppet must
+    /// play the host's exit and go back to the animation codes after it.
+    fn check_busy(&mut self, opts: &Options) -> Result<String, Failure> {
+        let step = "busy";
+        const LOOPS: [&str; 5] = [
+            "zombie_act_busy_pounding_head_02",
+            "zombie_act_busy_pounding_hitting_01",
+            "zombie_act_busy_pounding_shoulderlean_01",
+            "zombie_act_busy_ground_inspect_idle",
+            "zombie_act_busy_player_above_idle",
+        ];
+        const EXIT: &str = "zombie_act_busy_pounding_exit";
+        if opts.map != "a2_hideout" {
+            return Err(fail(step, "the busy check runs on a2_hideout"));
+        }
+        self.until(
+            step,
+            opts.reply,
+            &|_| "the world is not ready in both games".to_string(),
+            &|r| {
+                r.players.iter().all(|p| p.app.world_stats().ready)
+                    && r.players[1].app.world().is_listed()
+            },
+        )?;
+        let Some(zombie) = self.players[0]
+            .app
+            .world()
+            .list()
+            .iter()
+            .find(|l| l.name == "npc_zombie_glass_smasher")
+            .map(|l| l.id)
+        else {
+            return Err(fail(step, "the host's world lists no npc_zombie_glass_smasher"));
+        };
+        for i in 0..2 {
+            self.players[i].app.command(&format!(
+                "sv_cheats 1;god;{} 1190 {} 0;setang 0 180 0",
+                opts.setpos,
+                1096 + 40 * i
+            ));
+        }
+        self.run(step, Duration::from_millis(1500))?;
+        self.players[0]
+            .app
+            .command("ent_fire logic_relay_start_glass_smash Trigger");
+        let t0 = Instant::now();
+        let ms = |t0: Instant| t0.elapsed().as_millis() as u64;
+        let mut timeline: Vec<String> = Vec::new();
+        let mut last = String::new();
+        let mut played: Vec<String> = Vec::new();
+        // The host's loop (its last pick), when it began and was last
+        // changed; the client's puppet playing it.
+        let mut host_busy: Option<u64> = None;
+        let mut host_loop = String::new();
+        let mut host_pick_at = 0u64;
+        let mut client_loop: Option<u64> = None;
+        // Eyes apart (relative to each one's origin) once the pick is final.
+        let mut apart: Vec<f32> = Vec::new();
+        let mut off_at: Option<u64> = None;
+        let (mut host_exit, mut client_exit) = (None, None);
+        let (mut host_end, mut client_end) = (None, None);
+        let until = t0 + Duration::from_secs(90);
+        loop {
+            let h = self.npc_info(0, zombie, step, opts)?;
+            let c = self.npc_info(1, zombie, step, opts)?;
+            let now = ms(t0);
+            let hs = hlamp_net::enemies::Script::parse(&h.script);
+            let hl = hs
+                .as_ref()
+                .and_then(|s| s.anims.iter().find(|a| LOOPS.contains(&a.as_str())).cloned());
+            if let Some(l) = &hl {
+                if host_busy.is_none() {
+                    host_busy = Some(now);
+                }
+                if *l != host_loop {
+                    host_loop = l.clone();
+                    host_pick_at = now;
+                    client_loop = None;
+                    apart.clear();
+                }
+            }
+            if !host_loop.is_empty() && c.script == host_loop && client_loop.is_none() {
+                client_loop = Some(now);
+            }
+            if hl.is_some() && client_loop.is_some() && now >= host_pick_at + 1000 {
+                if let (Some(he), Some(ce), Some(ha), Some(ca)) = (h.eyes, c.eyes, h.at, c.pupat) {
+                    let d: f32 = (0..3)
+                        .map(|k| ((he[k] - ha.pos[k]) - (ce[k] - ca.pos[k])).powi(2))
+                        .sum::<f32>()
+                        .sqrt();
+                    apart.push(d);
+                }
+            }
+            if off_at.is_some() {
+                if host_exit.is_none() && hs.as_ref().is_some_and(|s| s.anims[0] == EXIT) {
+                    host_exit = Some(now);
+                }
+                if client_exit.is_none() && c.script == EXIT {
+                    client_exit = Some(now);
+                }
+                if host_end.is_none() && hs.is_none() {
+                    host_end = Some(now);
+                }
+                if client_exit.is_some() && client_end.is_none() && c.script == "-" {
+                    client_end = Some(now);
+                }
+            }
+            if c.script != "-" && played.last() != Some(&c.script) {
+                played.push(c.script.clone());
+            }
+            let line = format!(
+                "host {} | client puppet {} (seq {})",
+                hs.as_ref()
+                    .map(|s| format!(
+                        "{} {}",
+                        if s.act { "act" } else { "idle" },
+                        s.anims.join("/")
+                    ))
+                    .unwrap_or_else(|| "-".into()),
+                c.script,
+                c.seq,
+            );
+            if line != last {
+                timeline.push(format!("{now} ms: {line}"));
+                last = line;
+            }
+            // Busy long enough for the loop to be told apart and looked at:
+            // turn the goal off in the host's game.
+            if off_at.is_none() && hl.is_some() && client_loop.is_some() && apart.len() >= 15 {
+                self.players[0]
+                    .app
+                    .command("ent_fire @actbusy_zombies Deactivate");
+                off_at = Some(now);
+                timeline.push(format!("{now} ms: the host's game turned @actbusy_zombies off"));
+            }
+            let done = host_end.is_some() && client_end.is_some();
+            let late = off_at.is_some_and(|o| now > o + 8000);
+            if done || late || Instant::now() >= until {
+                break;
+            }
+            self.run(step, Duration::from_millis(200))?;
+        }
+        for l in &timeline {
+            self.say(&format!("busy: {l}"));
+        }
+        let Some(busy) = host_busy else {
+            return Err(fail(
+                step,
+                "the host's zombie never reported an act-busy loop (in 90 s after its window's relay)",
+            ));
+        };
+        let Some(c_loop) = client_loop else {
+            return Err(fail(
+                step,
+                format!("the host's zombie played {host_loop}; the client's puppet never did (played {played:?})"),
+            ));
+        };
+        let lag = c_loop.saturating_sub(host_pick_at);
+        if lag > 1000 {
+            return Err(fail(
+                step,
+                format!("the client's puppet began {host_loop} {lag} ms after the host's"),
+            ));
+        }
+        let Some(off) = off_at else {
+            return Err(fail(step, "the zombie wasn't busy long enough to be looked at"));
+        };
+        let Some(hx) = host_exit else {
+            return Err(fail(step, "the goal was turned off, but the host reported no exit"));
+        };
+        let Some(cx) = client_exit else {
+            return Err(fail(
+                step,
+                format!("the host's zombie played {EXIT}; the client's puppet never did (played {played:?})"),
+            ));
+        };
+        let (Some(he), Some(ce)) = (host_end, client_end) else {
+            return Err(fail(
+                step,
+                "the exit never ended in both games (the puppet stayed on it)",
+            ));
+        };
+        let mean = apart.iter().sum::<f32>() / apart.len().max(1) as f32;
+        let worst = apart.iter().cloned().fold(0.0f32, f32::max);
+        Ok(format!(
+            "busy: the host's zombie {zombie} was busy at {busy} ms ({host_loop} from {host_pick_at} ms); the client's puppet played it {lag} ms later, eyes {mean:.1} units apart on average ({worst:.1} at worst, {} looks); turned off at {off} ms: exit in the host's report at {hx} ms, on the puppet at {cx} ms; back on the codes at {ce} ms (the host's ended at {he} ms); the puppet played {}",
+            apart.len(),
+            played.join(" then ")
         ))
     }
 
@@ -8711,6 +8915,17 @@ fn steps<'a>(
             return Err(fail("glass", "the glass check needs --world"));
         }
         let g = rig.check_glass(opts)?;
+        rig.say(&g);
+        world = Some(match world {
+            Some(w) => format!("{w}; {g}"),
+            None => g,
+        });
+    }
+    if opts.busy {
+        if !opts.world {
+            return Err(fail("busy", "the busy check needs --world"));
+        }
+        let g = rig.check_busy(opts)?;
         rig.say(&g);
         world = Some(match world {
             Some(w) => format!("{w}; {g}"),

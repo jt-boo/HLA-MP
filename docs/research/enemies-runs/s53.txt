@@ -1,0 +1,82 @@
+# HM-60: the act-busy zombie of a2_hideout. The glass smasher
+# (npc_zombie_glass_smasher) is the actor of ai_goal_actbusy @actbusy_zombies,
+# whose hint (info_hint, hintactivity Zombie_Bang_Fence) is 120 units behind
+# it. What its animgraph parameters read while it acts busy and when it
+# stops, how long the act-busy sequences are on the enemy, and which of the
+# two fence-pounding loops a prop_dynamic matches.
+map a2_hideout
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd notarget
+cmd hle_alias gz npc_zombie 1028.4 1097 -1
+cmd hle_alias ssg scripted_sequence 1028.4 1097 -1
+cmd hle_npcs
+cmd hle_try gz SequenceDuration zombie_act_busy_pounding_exit
+cmd hle_try gz SequenceDuration zombie_act_busy_pounding_head_02
+cmd hle_try gz SequenceDuration zombie_act_busy_pounding_hitting_01
+cmd hle_try gz GetGraphParameter e_act_busy_type
+cmd hle_fire ssg BeginSequence
+wait 4
+cmd hle_npcs
+wait 4
+cmd hle_npcs
+wait 4
+cmd hle_npcs
+wait 4
+cmd hle_npcs
+wait 4
+cmd hle_npcs
+wait 4
+cmd hle_npcs
+wait 4
+cmd hle_npcs
+wait 4
+cmd hle_npcs
+wait 4
+cmd hle_npcs
+cmd hle_anim gz
+cmd hle_spawnabs ph prop_dynamic 1031.8 1416.7 10 0 model models/creatures/zombie_classic/zombie_classic.vmdl DefaultAnim zombie_act_busy_pounding_head_02
+cmd hle_spawnabs pt prop_dynamic 1031.8 1616.7 10 0 model models/creatures/zombie_classic/zombie_classic.vmdl DefaultAnim zombie_act_busy_pounding_hitting_01
+cmd hle_spawnabs ps prop_dynamic 1231.8 1416.7 10 0 model models/creatures/zombie_classic/zombie_classic.vmdl DefaultAnim zombie_act_busy_pounding_shoulderlean_01
+wait 2
+cmd hle_npcs
+cmd hle_cmp gz ph eyes chest
+cmd hle_cmp gz pt eyes chest
+cmd hle_cmp gz ps eyes chest
+wait 1
+cmd hle_cmp gz ph eyes chest
+cmd hle_cmp gz pt eyes chest
+wait 1
+cmd hle_cmp gz ph eyes chest
+cmd hle_cmp gz pt eyes chest
+wait 1
+cmd hle_cmp gz ph eyes chest
+cmd hle_cmp gz pt eyes chest
+wait 1
+cmd hle_cmp gz ph eyes chest
+cmd hle_cmp gz pt eyes chest
+cmd hle_try ph SequenceDuration zombie_act_busy_pounding_exit
+cmd hle_try ph SequenceDuration zombie_act_busy_pounding_head_02
+cmd hle_try ph SequenceDuration zombie_act_busy_pounding_hitting_01
+wait 6
+cmd hle_npcs
+cmd hle_fire @actbusy_zombies Deactivate
+wait 0.5
+cmd hle_npcs
+wait 0.5
+cmd hle_npcs
+wait 0.5
+cmd hle_npcs
+wait 0.5
+cmd hle_npcs
+wait 1
+cmd hle_npcs
+wait 1
+cmd hle_npcs
+wait 1
+cmd hle_npcs
+wait 2
+cmd hle_npcs
+wait 3
+cmd hle_npcs

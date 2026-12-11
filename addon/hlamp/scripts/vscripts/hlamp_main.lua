@@ -7540,23 +7540,113 @@ S.NPC_POLL = NPC_POLL
         return head .. age .. tail, head .. tail
     end
 
+    -- HM-60: act busy (docs/research/enemies.md, "Act-busy zombies
+    -- (HM-60)"). A hint's act-busy entry (the game's scripts/actbusy.txt)
+    -- sets the zombie's animgraph parameters b_act_busy and e_act_busy_type,
+    -- and the graph's act_busy states play these (read from the graph,
+    -- animgraphs/zombie_classic.vanmgrph_c): an entry, a loop while busy,
+    -- and an exit once b_act_busy is off. The fence-pounding loop is one of
+    -- two, picked at random; which one is told by where the eyes are.
+    local BUSY = {
+        [0] = { entry = "zombie_act_busy_ground_inspect_enter", play = { "zombie_act_busy_ground_inspect_idle" },
+            exit = "zombie_act_busy_ground_inspect_exit" },
+        [1] = { play = { "zombie_act_busy_player_above_idle" } },
+        [2] = { play = { "zombie_act_busy_pounding_head_02", "zombie_act_busy_pounding_hitting_01" },
+            exit = "zombie_act_busy_pounding_exit" },
+        [3] = { play = { "zombie_act_busy_pounding_shoulderlean_01" }, exit = "zombie_act_busy_pounding_exit" },
+    }
+    local BUSY_BLEND = 0.6  -- seconds into the loop before the eyes tell anything (the graph blends 0.5 s)
+    local BUSY_NEAR = 9     -- units: eyes this little ahead of the origin: the head-pounding loop (s56)
+    local BUSY_TELL = 3.0   -- seconds: never that near by then: the hitting loop (its eyes stay 15 ahead)
+    local BUSY_EXIT = 1.6   -- seconds an exit plays when the game doesn't tell its length
+
+    -- How far ahead of its origin an enemy's eyes are (along its facing).
+    local function eyesAhead(e)
+        local okA, idx = pcall(function() return e:ScriptLookupAttachment("eyes") end)
+        if not okA or idx == nil or idx <= 0 then
+            return nil
+        end
+        local d = e:GetAttachmentOrigin(idx) - e:GetAbsOrigin()
+        local yaw = math.rad(e:GetAnglesAsVector().y)
+        return d.x * math.cos(yaw) + d.y * math.sin(yaw)
+    end
+
+    -- Host: an act-busy zombie's script (as S.ssOn's entries are), or nil.
+    local function busyOf(n, e, now, attacking)
+        if n.kind.prefix ~= "npc_zombie" then
+            return nil
+        end
+        local b = n.busy
+        local on = graphBool(e, "b_act_busy")
+        if not on and b == nil then
+            return nil -- most of the time: one read
+        end
+        attacking = attacking()
+        local def, ty
+        if on then
+            local okT, v = pcall(function() return e:GetGraphParameter("e_act_busy_type") end)
+            ty = okT and tonumber(v) or nil
+            def = ty ~= nil and BUSY[ty] or nil
+        end
+        if def ~= nil and not attacking then
+            if b == nil or b.ty ~= ty or b.exit then
+                b = { ty = ty, def = def, t0 = now, pick = 1 }
+                n.busy = b
+            end
+            if #def.play > 1 and not b.sure and now - b.t0 >= BUSY_BLEND then
+                local ahead = eyesAhead(e)
+                if ahead ~= nil and ahead < BUSY_NEAR then
+                    b.pick, b.sure = 1, true
+                elseif now - b.t0 >= BUSY_TELL then
+                    b.pick, b.sure = 2, true
+                end
+            end
+            b.at, b.yaw = e:GetAbsOrigin(), e:GetAnglesAsVector().y
+            return { e = { entry = def.entry, play = def.play[b.pick], loop = true }, act = true,
+                t0 = b.t0, at = b.at, yaw = b.yaw }
+        end
+        if b == nil then
+            return nil
+        end
+        if not b.exit then
+            if b.def.exit == nil or attacking or not valid(e) then
+                n.busy = nil
+                return nil
+            end
+            b.exit, b.t0 = true, now
+            local okD, d = pcall(function() return e:SequenceDuration(b.def.exit) end)
+            b.dur = (okD and type(d) == "number" and d > 0) and d or BUSY_EXIT
+        end
+        if attacking or now - b.t0 >= b.dur then
+            n.busy = nil
+            return nil
+        end
+        return { e = { entry = b.def.exit }, act = true, t0 = b.t0, at = b.at, yaw = b.yaw }
+    end
+
     -- Host, every NPC_POLL: an enemy's script, sent when it began or ended
     -- and again now and then (the app keeps the same script as it was). A
     -- script ends with its sequence's outputs, its enemy's death, or the
     -- enemy attacking (it left the sequence) or walking off in its idle.
+    -- An enemy in no scripted sequence may be act busy (HM-60).
     S.sendScript = function(w, id, n, now)
         local e = n.copy
         local st = S.ssOn[e]
-        if st ~= nil and not st.ended then
-            local attacking = false
+        local function attacking()
             for _, pc in ipairs(n.kind.params) do
                 if (pc[2] == A_ATTACK or pc[2] == A_ATTACK2) and graphBool(e, pc[1]) then
-                    attacking = true
+                    return true
                 end
             end
-            if attacking or (not st.act and (n.speed or 0) >= NPC_WALK) then
+            return false
+        end
+        if st ~= nil and not st.ended then
+            if attacking() or (not st.act and (n.speed or 0) >= NPC_WALK) then
                 st.ended = true
             end
+        end
+        if st == nil or st.ended then
+            st = busyOf(n, e, now, attacking)
         end
         if st ~= nil and not st.ended and (st.act and (st.e.entry or st.e.play) or (not st.act and st.e.idle)) then
             local text, key = scriptText(st, now)

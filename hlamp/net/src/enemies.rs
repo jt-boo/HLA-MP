@@ -343,6 +343,24 @@ mod tests {
     }
 
     #[test]
+    fn act_busy_scripts_read_and_write() {
+        // HM-60: an act-busy loop has no entry; a new pick of the loop
+        // from the same start is a different script; the exit plays once.
+        let t = "act,1,5000,0,1032,1216,0,-,zombie_act_busy_pounding_head_02,-";
+        let s = Script::parse(t).unwrap();
+        assert!(s.act && s.looped);
+        assert_eq!(s.anims[0], "");
+        assert_eq!(s.anims[1], "zombie_act_busy_pounding_head_02");
+        assert_eq!(s.text(), t);
+        let mut other = s.clone();
+        other.anims[1] = "zombie_act_busy_pounding_hitting_01".into();
+        assert!(!s.same_as(&other));
+        let exit = Script::parse("act,0,9000,0,1032,1216,0,zombie_act_busy_pounding_exit,-,-").unwrap();
+        assert!(exit.act && !exit.looped);
+        assert_eq!(exit.anims[0], "zombie_act_busy_pounding_exit");
+    }
+
+    #[test]
     fn bad_scripts_are_dropped() {
         for bad in [
             "",

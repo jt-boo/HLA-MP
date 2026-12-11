@@ -1,0 +1,85 @@
+# HM-60: the two fence-pounding loops a zombie's graph picks between at
+# random (Fence_Bang_Idle: zombie_act_busy_pounding_head_02 or
+# zombie_act_busy_pounding_hitting_01). Where each one's eyes are, relative
+# to its origin, every 0.25 s over a whole loop of the longer one: which
+# readings tell them apart.
+map a2_hideout
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd notarget
+cmd hle_spawnabs ph prop_dynamic 1031.8 1416.7 10 0 model models/creatures/zombie_classic/zombie_classic.vmdl DefaultAnim zombie_act_busy_pounding_head_02
+cmd hle_spawnabs pt prop_dynamic 1031.8 1616.7 10 0 model models/creatures/zombie_classic/zombie_classic.vmdl DefaultAnim zombie_act_busy_pounding_hitting_01
+wait 1
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25
+cmd hle_cmp ph pt eyes
+wait 0.25

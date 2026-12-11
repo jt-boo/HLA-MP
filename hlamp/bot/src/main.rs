@@ -94,6 +94,10 @@ problem. Both games are closed and the addon taken out afterwards.
                    a2_hideout): its scripted action begun in the host's
                    game plays on the client's puppet, and the window it
                    smashes breaks in both games
+  --busy           the act-busy zombie (HM-60; with --world, on a2_hideout):
+                   after its window, the glass smasher pounds a fence the
+                   players stand behind; the client's puppet plays the
+                   same loop, then the same exit once it stops
   --tied           a hinged lid held by its constraint (HM-74; with
                    --world, on a2_pistol): opened in the host's game it
                    opens in the client's; knocked in the client's game by
@@ -529,7 +533,7 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
             let mut value = |name: &str| it.next().ok_or(format!("{name} needs a value"));
             match arg.as_str() {
                 "--moves" | "--map" | "--world" | "--doors" | "--props" | "--enemies"
-                | "--thrown" | "--glass" | "--tied" | "--shove" | "--shots" | "--levels"
+                | "--thrown" | "--glass" | "--busy" | "--tied" | "--shove" | "--shots" | "--levels"
                 | "--late" | "--puzzles" | "--desync" | "--resin" | "--slow-client"
                     if chapter =>
                 {
@@ -554,6 +558,7 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
                 "--enemies" => opts.enemies = true,
                 "--thrown" => opts.thrown = true,
                 "--glass" => opts.glass = true,
+                "--busy" => opts.busy = true,
                 "--tied" => opts.tied = true,
                 "--shove" => {
                     let v = value("--shove")?;

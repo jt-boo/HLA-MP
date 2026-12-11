@@ -890,6 +890,17 @@ front of the zombie, outside the window, and both games take a picture at
 the same moment 1.2 s into the action: `glass-host.jpg` and
 `glass-client.jpg` (keep `DIR` out of the repo).
 
+**`--busy`** (HM-60; with `--world`, `--map a2_hideout`) checks the
+act-busy zombie. Both players stand behind the glass smasher's window
+(1190,1096,0, `god` on) and the host's game fires the window's relay; once
+its action is over and it can't reach the players, the zombie walks to the
+map's `Zombie_Bang_Fence` hint and pounds the fence. Every 200 ms both
+games are read back (`hlamp_wnpcinfo`): the client's puppet must play the
+host's loop within 1 s, and its eyes are compared with the host's zombie's
+(each relative to its origin). Then the host's game turns the goal off
+(`@actbusy_zombies Deactivate`): the puppet must play the host's exit and
+go back to the animation codes when the host's ends.
+
 **`--thrown`** (HM-56; with `--world`, `--map a2_pistol`) checks thrown
 objects on enemies. The host's game makes a zombie (`check_thrown` at
 450,650,336). The client's player takes the nearest unbreakable prop both
