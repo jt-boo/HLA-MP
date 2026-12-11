@@ -7389,6 +7389,24 @@ impl Rig<'_> {
         let ver0 = self.players[0].app.world().get(id).map_or(0, |e| e.ver);
         // Changes since the step began (a first rest, HM-73, isn't one).
         let ver = |r: &Rig| r.players[0].app.world().get(id).map_or(0, |e| e.ver) - ver0;
+        // HM-81: what the output itself does in the host's world. The host's
+        // own physics may still write the prop a new rest (it settles or is
+        // nudged) at any time, which bumps `ver` without any request; only
+        // FIRED is what a fired OnUser1 changes, so that is what is checked.
+        let fired_now = |r: &Rig| {
+            r.players[0]
+                .app
+                .world()
+                .get(id)
+                .is_some_and(|e| e.state.has(flags::FIRED))
+        };
+        let fired0 = fired_now(self);
+        if fired0 {
+            return Err(fail(
+                step,
+                format!("entity {id} was already fired in the host's world"),
+            ));
+        }
 
         // 1. The client's own logic fires it: drift, nothing sent.
         let before = stats(self);
@@ -7406,12 +7424,13 @@ impl Rig<'_> {
         // HM-59: only requests for this prop count; the client's player may
         // ask about other things meanwhile (it is still playing the map).
         let asked = after.0.asked_for(id) - before.0.asked_for(id);
-        if asked != 0 || ver(self) != 0 {
+        if asked != 0 || fired_now(self) {
             return Err(fail(
                 step,
                 format!(
                     "the client's own logic reached the host: {asked} request(s) for entity {id}, \
-                     which the host's world has at version {}",
+                     which the host's world {} fired ({} change(s) since the step began)",
+                    if fired_now(self) { "has" } else { "hasn't" },
                     ver(self)
                 ),
             ));
@@ -7445,9 +7464,19 @@ impl Rig<'_> {
                 h.refused > before.1.refused && c.restored > before.0.restored
             },
         )?;
-        if ver(self) != 0 || stats(self).1.applied != before.1.applied {
-            return Err(fail(step, format!("the far request changed entity {id}")));
+        let applied = stats(self).1.applied - before.1.applied;
+        if fired_now(self) || applied != 0 {
+            return Err(fail(
+                step,
+                format!(
+                    "the far request changed entity {id}: the host applied {applied} request(s), \
+                     the host's world {} it fired ({} change(s) since the step began)",
+                    if fired_now(self) { "has" } else { "hasn't" },
+                    ver(self)
+                ),
+            ));
         }
+        let settled = ver(self);
         let far = dist(at, client_at);
 
         // 3. Next to it: the host's game does it. The player is put next to
@@ -7561,7 +7590,8 @@ impl Rig<'_> {
         self.until_still(step, opts.reply)?;
         Ok(format!(
             "authority: {class} {id}: fired by the client's own logic, {drift} local drift and no request{}; \
-             by its player {far:.0} units away, refused by the host and put back; \
+             by its player {far:.0} units away, refused by the host and put back \
+             (the host's own physics wrote it {settled} new state(s) meanwhile); \
              by its player {:.0} units away, {} request(s) in {tries} tr{}, done by the host's game",
             if others.is_empty() {
                 String::new()
