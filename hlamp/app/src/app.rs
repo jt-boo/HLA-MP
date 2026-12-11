@@ -862,6 +862,11 @@ impl<T: Transport> App<T> {
                     self.say(&line);
                 }
             }
+            "WLOST" => {
+                if let Some(line) = self.world.lost_at_list(&t) {
+                    self.say(&line);
+                }
+            }
             "WREVIVED" if t.get("ok") == Some("0") => {
                 let id = t.get("id").unwrap_or("?").to_string();
                 self.say(&format!(

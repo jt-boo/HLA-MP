@@ -576,6 +576,28 @@ pub fn revive_command(id: u32, at: Option<&QTransform>) -> String {
     }
 }
 
+/// `hlamp_wrevive <id> <x y z pitch yaw roll | - - - - - -> <class>
+/// <model|-> <name|->` (HM-82): as [`revive_command`], for an id our game
+/// may know nothing of (it lost the entity before its id came, or never had
+/// it): what the host's world knows of it. Our own unbound entity of that
+/// class and name near there is bound; otherwise one is made, a prop only
+/// when its model is known.
+pub fn revive_as_command(
+    id: u32,
+    at: Option<&QTransform>,
+    class: &str,
+    model: &str,
+    name: &str,
+) -> String {
+    let t = at.map_or_else(|| "- - - - - -".to_string(), transform_args);
+    format!(
+        "hlamp_wrevive {id} {t} {} {} {}",
+        word(class),
+        word(model),
+        word(name)
+    )
+}
+
 /// `hlamp_wpark <id> <x y z pitch yaw roll> [tied]` (HM-40): a prop our
 /// game has somewhere else than the host's rest is put there frozen, until
 /// the host moves it or our player comes near (a prop the host's game holds
@@ -1099,6 +1121,15 @@ mod tests {
         assert_eq!(
             spawn_command(9, "npc_headcrab", "", &QTransform::default(), "a b"),
             "hlamp_wspawn 9 npc_headcrab - 0 0 0 0 0 0 a_b"
+        );
+        // HM-82: the transform keeps its six places when unknown.
+        assert_eq!(
+            revive_as_command(9, None, "prop_physics", "", "a b"),
+            "hlamp_wrevive 9 - - - - - - prop_physics - a_b"
+        );
+        assert_eq!(
+            revive_as_command(9, Some(&QTransform::default()), "item_x", "m.vmdl", ""),
+            "hlamp_wrevive 9 0 0 0 0 0 0 item_x m.vmdl -"
         );
     }
 

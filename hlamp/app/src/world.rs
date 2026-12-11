@@ -556,6 +556,13 @@ pub struct WorldLink {
     /// Client: when to look again before the next digest (a door was on
     /// its way at the last look).
     again_at: Option<f64>,
+    /// Client (HM-82): ids the host's world has that our game has no entity
+    /// for: what our game lost before its id came (`WLOST`), and the host's
+    /// leftovers of the matching that can be made again. Our addon may
+    /// never look at them, so a look pass without them counts them gone and
+    /// the repair binds or makes them; the first look that finds one there
+    /// takes it off.
+    unbound: BTreeSet<u32>,
 }
 
 /// How soon a look is taken again when a door was still on its way.
@@ -777,9 +784,22 @@ impl WorldLink {
         let report = m.report(&local, w.list());
         let pairs: Vec<(u32, u32)> = m.ids.iter().map(|(n, id)| (*n, *id)).collect();
         self.ids = m.ids.values().copied().collect();
+        self.take_leftovers(w, &m.host_left);
         self.ids_given = true;
         self.stats.matched = Some(report.clone());
         Some((wl::ids_commands(&pairs), report))
+    }
+
+    /// Client (HM-82): the host's leftovers of the matching that can be made
+    /// again (props, items, enemies) are ids our game lacks: the desync
+    /// repair binds our own copy if one comes, or makes it.
+    fn take_leftovers(&mut self, world: &World, host_left: &[u32]) {
+        for id in host_left {
+            if world.class_of(*id).is_some_and(desync::revivable) {
+                self.ids.insert(*id);
+                self.unbound.insert(*id);
+            }
+        }
     }
 
     /// `WREADY`: our addon has its ids. On a client, returns the commands
@@ -1774,8 +1794,32 @@ impl WorldLink {
     /// Client: a `WOBS` line, how one entity looks in our game now.
     pub fn obs_line(&mut self, t: &Tagged) -> Result<(), String> {
         let (id, o) = Obs::from_tagged(t)?;
+        if o.there {
+            self.unbound.remove(&id);
+        }
         self.obs.insert(id, o);
         Ok(())
+    }
+
+    /// Client (HM-82): a `WLOST` line: our game's listed entity went before
+    /// its id came (its own map logic removed it), or our own copy of it was
+    /// bound instead (`bound=1`). An unbound one is gone from our game while
+    /// the host's world has it: the next look pass counts it gone and the
+    /// repair makes it again. Returns the line to log.
+    pub fn lost_at_list(&mut self, t: &Tagged) -> Option<String> {
+        let id: u32 = t.get("id")?.parse().ok()?;
+        let class = t.get("class").unwrap_or("?");
+        let name = t.get("name").unwrap_or("-");
+        if t.get("bound") == Some("1") {
+            return Some(format!(
+                "our game's {class} {name} went before it had its id; our own copy of it nearby took id {id}"
+            ));
+        }
+        self.ids.insert(id);
+        self.unbound.insert(id);
+        Some(format!(
+            "our game's {class} {name} (id {id}) went before it had its id; the desync repair makes it again from the host's state"
+        ))
     }
 
     fn name_of(world: &World, id: u32) -> String {
@@ -1809,6 +1853,10 @@ impl WorldLink {
         let mut bad = BTreeSet::new();
         let ids: Vec<u32> = self.ids.iter().copied().collect();
         for id in ids {
+            if !self.obs.contains_key(&id) && self.unbound.contains(&id) {
+                // HM-82: our addon has nothing to look at for it: gone here.
+                self.obs.insert(id, Obs::default());
+            }
             let Some(o) = self.obs.get(&id) else {
                 continue;
             };
@@ -1931,7 +1979,15 @@ impl WorldLink {
                 .rest
                 .or_else(|| world.motion().get(&id).map(|(_, m)| m.at))
                 .or_else(|| state.spawn.as_ref().map(|s| s.at));
-            cmds.push(wl::revive_command(id, at.as_ref()));
+            if self.unbound.contains(&id) {
+                // HM-82: our addon may know nothing of it: what the host's
+                // world knows (a spawn's model; a listed one's class and name).
+                let model = state.spawn.as_ref().map_or("", |s| s.model.as_str());
+                let name = if name == "-" { "" } else { name.as_str() };
+                cmds.push(wl::revive_as_command(id, at.as_ref(), &class, model, name));
+            } else {
+                cmds.push(wl::revive_command(id, at.as_ref()));
+            }
             self.stats.revived += 1;
             self.stats.lost.remove(&id);
             how = "made again";
@@ -2720,6 +2776,99 @@ mod tests {
         assert!(link.host_digest(&client, &digest::digest(&host)).is_some());
         let found = link.obs_done(&client);
         assert!(found.say.is_empty(), "{:?}", found.say);
+    }
+
+    /// HM-82: a host id our game has no entity for (its own logic removed
+    /// the entity before the id came, so our addon never looks at it) is
+    /// counted gone by the next look pass and made again in that one round.
+    #[test]
+    fn a_host_id_with_no_binding_here_is_repaired_within_one_digest_round() {
+        let mut host = host_world();
+        let rest = QTransform {
+            pos: quantise_pos([100.0, 0.0, 0.0]),
+            ang: [0, 12000, 0],
+        };
+        host.set(
+            2,
+            EntState {
+                rest: Some(rest),
+                ..EntState::default()
+            },
+        );
+        let mut client = World::new();
+        client.enter(host.gen(), "m");
+        client.take_list_part(host.gen(), 0, 1, host.list().to_vec());
+        for (id, e) in host.entries() {
+            client.apply(host.gen(), *id, e.ver, e.state.clone());
+        }
+        let host_digest = digest::digest(&host);
+        // Before HM-82: no look for id 2 at all, so nothing differed.
+        let mut link = ready_client();
+        assert!(link.host_digest(&client, &host_digest).is_some());
+        look(&mut link, "id=1 ok=1 door=0");
+        look(&mut link, "id=3 ok=1");
+        assert_eq!(link.obs_done(&client).reply, None);
+        // Our addon says it lost id 2 before the id came.
+        let mut link = ready_client();
+        link.ids.remove(&2);
+        let say = link
+            .lost_at_list(&tagged(
+                "HLAMP 3 WLOST id=2 class=prop_physics name=bar bound=0",
+            ))
+            .unwrap();
+        assert!(say.contains("makes it again"), "{say}");
+        assert!(link.host_digest(&client, &host_digest).is_some());
+        look(&mut link, "id=1 ok=1 door=0");
+        look(&mut link, "id=3 ok=1");
+        let found = link.obs_done(&client);
+        let (buckets, ids) = found.reply.expect("a reply");
+        assert_eq!(ids, vec![2]);
+        assert_eq!(buckets, vec![digest::bucket_of(2) as u8]);
+        assert!(
+            found
+                .say
+                .iter()
+                .any(|l| l.contains("entity 2 (prop_physics") && l.contains("there host's there, ours gone")),
+            "{:?}",
+            found.say
+        );
+        // The host's answer makes it again at its rest, with what the
+        // host's world knows of it, then parks it there.
+        let (cmds, say) = link.repair(&client, 2, &client.state_of(2));
+        assert_eq!(cmds[0], "hlamp_wrevive 2 100 0 0 0 120 0 prop_physics - -");
+        assert!(cmds.iter().any(|c| c == "hlamp_wpark 2 100 0 0 0 120 0"), "{cmds:?}");
+        assert!(say.contains("made again"), "{say}");
+        // Once our game shows it, it is an id like any other.
+        look(&mut link, "id=2 ok=1 at=100.00,0.00,0.00,0.00,120.00,0.00");
+        assert!(!link.unbound.contains(&2));
+        // Our own copy bound instead: nothing to make.
+        let mut link = ready_client();
+        link.lost_at_list(&tagged(
+            "HLAMP 3 WLOST id=2 class=prop_physics name=bar bound=1",
+        ));
+        assert!(link.unbound.is_empty());
+    }
+
+    /// HM-82: the host's leftovers of the matching that can be made again
+    /// are ids our game lacks, repaired like a lost one; logic isn't.
+    #[test]
+    fn the_host_s_leftovers_that_can_be_made_again_are_repaired() {
+        let host = host_world();
+        let mut client = World::new();
+        client.enter(host.gen(), "m");
+        client.take_list_part(host.gen(), 0, 1, host.list().to_vec());
+        let mut link = ready_client();
+        link.ids = [1].into_iter().collect();
+        link.take_leftovers(&client, &[2, 3, 4]);
+        assert_eq!(link.ids, [1, 2, 4].into_iter().collect());
+        assert_eq!(link.unbound, [2, 4].into_iter().collect());
+        assert!(link.host_digest(&client, &digest::digest(&host)).is_some());
+        look(&mut link, "id=1 ok=1 door=0");
+        let (_, ids) = link.obs_done(&client).reply.expect("a reply");
+        assert_eq!(ids, vec![2, 4]);
+        // Nothing of it in our game: made from what the host's world knows.
+        let (cmds, _) = link.repair(&client, 4, &client.state_of(4));
+        assert_eq!(cmds[0], "hlamp_wrevive 4 - - - - - - npc_zombie - -");
     }
 
     #[test]

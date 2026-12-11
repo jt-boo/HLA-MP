@@ -540,7 +540,10 @@ What it does, over and over:
   (`desyncs`, `repaired`, `revived`, `unknown_removed`, `unrepaired`; on the
   host `repair_asks`, `repair_sent`). One entity is repaired at most 3 times
   a map; one its game can't make again (logic, a door) is logged once and
-  left.
+  left. HM-82: an id its game has no entity for is repaired too: one its
+  game lost before the id came (`our game's ... went before it had its
+  id`), and the host's matching leftovers that can be made again; a look
+  pass that doesn't report such an id counts it gone.
 - follows level changes, checkpoints and respawns (HM-34,
   `app/src/levels.rs`; the rules are in `docs/projects/P-1.md`, "Level
   changes, checkpoints and respawn"): when the host's game changes level

@@ -3499,6 +3499,33 @@ local function ready(w)
     emit("WREADY", { { "ids", count }, { "role", w.role } })
 end
 
+-- HM-82: whether trigger trig has one of `things` (this game's listed
+-- physics objects and items) inside it now. Disabling a trigger ends every
+-- touch at once, and its OnEndTouch runs the map's logic in this game alone:
+-- a2_headcrabs_tunnel's wheel trigger, disabled with the shotgun bar in it,
+-- unlocked the wheel and enabled the trigger that removes the bar, before
+-- the bar had its id. Such a trigger is left as it is.
+S.holdsThing = function(trig, things)
+    local ok, c, lo, hi = pcall(function()
+        return trig:GetCenter(), trig:GetBoundingMins(), trig:GetBoundingMaxs()
+    end)
+    if not ok or c == nil then
+        return false
+    end
+    local reach = (hi - lo):Length() / 2 + 8
+    for _, e in ipairs(things) do
+        -- Only a touch the trigger counts (its flags and filter let the
+        -- thing in): a trigger for players only ends no touch of a prop.
+        if valid(e) and (e:GetAbsOrigin() - c):Length() <= reach then
+            local okT, touching = pcall(function() return trig:IsTouching(e) end)
+            if okT and touching == true then
+                return true
+            end
+        end
+    end
+    return false
+end
+
 -- Lists the shared entities: one WENT line each, then WLIST count=<n>
 -- map=<map> role=<role> time=<game time> (and on the host WREADY).
 -- (A field, not a local: the main chunk may hold at most 200 locals.)
@@ -3507,6 +3534,10 @@ function S.listWorld(role)
     local w = S.world
     local n = 0
     local count = 0
+    -- HM-82: a client's listed entities as listed (class, model, name,
+    -- place): one that goes before its id comes is still known by its id,
+    -- so every look reports it gone and the desync repair makes it again.
+    w.listInfo = {}
     if role == "host" then
         S.listTies(w) -- HM-79: which props hang on constraints at load
     end
@@ -3523,6 +3554,14 @@ function S.listWorld(role)
             if role == "host" then
                 id = n
                 assign(w, e, n)
+            else
+                local okM, model = pcall(function() return e:GetModelName() end)
+                w.listInfo[n] = {
+                    class = e:GetClassname(),
+                    model = (okM and model ~= nil and model ~= "") and model or nil,
+                    name = (name ~= nil and name ~= "") and name or nil,
+                    t = transformOf(e),
+                }
             end
             local fields = {
                 { "n", n },
@@ -3561,8 +3600,14 @@ function S.listWorld(role)
         return
     end
     -- Rule 4: this game doesn't run shared logic by itself.
-    local stripped, randoms = 0, 0
+    local stripped, randoms, kept = 0, 0, 0
     local choose = wordSet((RANDOM_LOGIC[mapName()] or {}).choose)
+    local things = {} -- HM-82: what a trigger may hold
+    for _, ent in pairs(w.byN) do
+        if prefixed(ent:GetClassname(), MOVING) then
+            table.insert(things, ent)
+        end
+    end
     for n, ent in pairs(w.byN) do
         local class = ent:GetClassname()
         if RANDOM_CLASSES[class] and choose[ent:GetName()] then
@@ -3579,6 +3624,8 @@ function S.listWorld(role)
                 w.seen[copy] = true
                 w.slept = w.slept + 1
             end
+        elseif CLIENT_DISABLE[class] and S.holdsThing(ent, things) then
+            kept = kept + 1 -- HM-82: disabling it would run its OnEndTouch
         elseif CLIENT_DISABLE[class] then
             fire(ent, "Disable")
             stripped = stripped + 1
@@ -3597,7 +3644,7 @@ function S.listWorld(role)
         cues = 0
     end
     emit("WSTRIP", { { "count", stripped }, { "slept", w.slept }, { "random", randoms },
-        { "guarded", w.guarded }, { "cues", cues } })
+        { "guarded", w.guarded }, { "cues", cues }, { "kept", kept } })
     local okT, errT = pcall(S.holdTies) -- HM-72
     if not okT then
         emit("ERROR", { { "where", "holdTies" }, { "what", errT } })
@@ -3631,9 +3678,38 @@ Convars:RegisterCommand("hlamp_wids", function(_, pairsText)
             w.stripped[id] = true
         elseif valid(e) then
             assign(w, e, id)
+        elseif id ~= nil then
+            S.lostAtList(w, tonumber(n), id)
         end
     end
 end, "HLA-MP: give listed entities the host's ids", 0)
+
+-- HM-82: listed entity n went before its id came (this game's own logic
+-- removed it). Our own unbound copy of it near its place, if this game made
+-- one again, is bound; otherwise the id keeps what the listing saw (class,
+-- model, name, place), so every look reports it gone (WOBS ok=0) and the
+-- desync repair makes it again (hlamp_wrevive). Answers WLOST id= class=
+-- name= bound=<0|1>.
+S.lostAtList = function(w, n, id)
+    local info = w.listInfo and w.listInfo[n]
+    if info == nil or w.byId[id] ~= nil then
+        return
+    end
+    local own = nil
+    if info.name ~= nil and info.t ~= nil then
+        own = S.ownUnbound(w, info.class, info.name, info.t)
+    end
+    if own ~= nil then
+        assign(w, own, id)
+    else
+        w.classOf[id] = info.class
+        w.modelOf[id] = info.model
+        w.nameOf[id] = info.name
+        w.pos[id] = info.t
+    end
+    emit("WLOST", { { "id", id }, { "class", info.class }, { "name", info.name or "-", 128 },
+        { "bound", own ~= nil and 1 or 0 } })
+end
 
 -- hlamp_wready: a client's ids are all given; reports start. Answers WREADY.
 Convars:RegisterCommand("hlamp_wready", function()
@@ -4992,8 +5068,11 @@ end, "HLA-MP: how the shared entities look in this game (desync repair)", 0)
 -- hlamp_wrevive <id> [x y z pitch yaw roll]: this game lost shared entity
 -- id that the host's still has; make it again (class, model and name it had
 -- here) at that transform, or where it last was, with the host's id.
+-- HM-82: [class model name] after the transform: what the host's world
+-- knows of an id this game never had (a leftover of the matching): our own
+-- unbound one near there is bound, else one is made when the model is known.
 -- Answers WREVIVED id=<id> ok=<0|1>.
-Convars:RegisterCommand("hlamp_wrevive", function(_, idText, x, y, z, p, yw, r)
+Convars:RegisterCommand("hlamp_wrevive", function(_, idText, x, y, z, p, yw, r, hClass, hModel, hName)
     local w = W()
     local id = tonumber(idText)
     if id == nil then
@@ -5003,16 +5082,33 @@ Convars:RegisterCommand("hlamp_wrevive", function(_, idText, x, y, z, p, yw, r)
         emit("WREVIVED", { { "id", id }, { "ok", 1 }, { "why", "there" } })
         return
     end
-    local class = w.classOf[id]
+    local class, model, name = w.classOf[id], w.modelOf[id], w.nameOf[id]
     local t = { tonumber(x), tonumber(y), tonumber(z), tonumber(p), tonumber(yw), tonumber(r) }
     if t[6] == nil then
         t = w.pos[id]
+    end
+    if class == nil and hClass ~= nil and hClass ~= "-" and t ~= nil then
+        class = hClass
+        model = (hModel ~= nil and hModel ~= "-") and hModel or nil
+        name = (hName ~= nil and hName ~= "-") and hName or nil
+        if model == nil and string.sub(class, 1, 5) == "prop_" then
+            -- A prop can't be made without its model: only bound.
+            local own = name and S.ownUnbound(w, class, name, t)
+            if own ~= nil then
+                assign(w, own, id)
+                w.known[id] = { flags = 0 }
+                emit("WBOUND", { { "id", id }, { "class", class }, { "name", name, 128 } })
+            end
+            emit("WREVIVED", { { "id", id }, { "ok", own ~= nil and 1 or 0 },
+                { "why", own ~= nil and "bound" or "unknown" } })
+            return
+        end
     end
     if class == nil or t == nil then
         emit("WREVIVED", { { "id", id }, { "ok", 0 }, { "why", "unknown" } })
         return
     end
-    local e = spawnAs(w, id, class, w.modelOf[id], t, w.nameOf[id])
+    local e = spawnAs(w, id, class, model, t, name)
     if valid(e) then
         w.gone[id] = nil
         w.obsSent[id] = nil
