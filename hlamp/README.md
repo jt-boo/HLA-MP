@@ -104,7 +104,10 @@ cargo fmt --all --check
 ```
 
 `cargo fmt --all --check` has to pass on what is committed; a round that
-leaves it failing leaves the next worker unrelated changes. Also worth
+leaves it failing leaves the next worker unrelated changes. `cargo test
+--workspace` runs it too (`check/tests/fmt.rs`, HM-80) and fails naming the
+unformatted files; it is skipped, with a printed note, only when rustfmt
+isn't installed. Also worth
 running:
 
 ```

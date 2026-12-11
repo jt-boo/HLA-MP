@@ -2828,7 +2828,8 @@ mod tests {
             found
                 .say
                 .iter()
-                .any(|l| l.contains("entity 2 (prop_physics") && l.contains("there host's there, ours gone")),
+                .any(|l| l.contains("entity 2 (prop_physics")
+                    && l.contains("there host's there, ours gone")),
             "{:?}",
             found.say
         );
@@ -2836,7 +2837,10 @@ mod tests {
         // host's world knows of it, then parks it there.
         let (cmds, say) = link.repair(&client, 2, &client.state_of(2));
         assert_eq!(cmds[0], "hlamp_wrevive 2 100 0 0 0 120 0 prop_physics - -");
-        assert!(cmds.iter().any(|c| c == "hlamp_wpark 2 100 0 0 0 120 0"), "{cmds:?}");
+        assert!(
+            cmds.iter().any(|c| c == "hlamp_wpark 2 100 0 0 0 120 0"),
+            "{cmds:?}"
+        );
         assert!(say.contains("made again"), "{say}");
         // Once our game shows it, it is an id like any other.
         look(&mut link, "id=2 ok=1 at=100.00,0.00,0.00,0.00,120.00,0.00");
