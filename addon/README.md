@@ -284,7 +284,10 @@ addon's part of them.
     while one of the host's enemies' puppets touches it (its box, grown by
     12 units, meets the puppet's): a puppet is moved by setting its place
     and can shove props the host's enemy never touched, so that shove is
-    frozen like any other. A still prop more than 0.1 units or 0.1
+    frozen like any other. HM-42: only holding, pulling, catching,
+    hitting or throwing it starts "lately" (5 s); taking it because it moved does
+    not, so a prop the host refused and put back that keeps wobbling here
+    is frozen once our player is gone, not claimed again. A still prop more than 0.1 units or 0.1
     degree off its rest is put back there while asleep (up to 3 times per
     rest), as is a prop of ours that settled a little off the rest it was
     given. A client copy that still won't stay is kept frozen at the rest

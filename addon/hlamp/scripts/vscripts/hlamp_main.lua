@@ -2521,14 +2521,22 @@ local function unride(e, p)
     p.placedAt = Time()
 end
 
--- Our player took prop id: this game simulates it from now on.
-local function takeProp(w, id)
+-- Our player took prop id: this game simulates it from now on. A take
+-- by hand (held, pulled, caught) counts as our player's doing for a while
+-- (CAUSE_WINDOW). A take by propsLook (`moved`: it started moving next to
+-- our player, or while our player's hit or throw still counted) starts no
+-- new window. HM-42: it did, so a prop the host refused and put back that
+-- kept wobbling here was taken again and again, each take renewing the
+-- window, long after our player had walked away.
+local function takeProp(w, id, moved)
     local p = w.prop and w.prop[id]
     local e = w.byId[id]
     if p == nil or not valid(e) then
         return nil
     end
-    w.cause[id] = Time()
+    if not moved then
+        w.cause[id] = Time()
+    end
     if p.enableAt ~= nil then
         -- it was about to be let go at its rest: let go now
         p.enableAt = nil
@@ -2884,7 +2892,7 @@ local function propsLook(w, now)
                         if near then
                             w.taken = w.taken + 1
                         end
-                        takeProp(w, id)
+                        takeProp(w, id, true)
                         p.releasedAt = Time()
                     else
                         -- Not ours to move: frozen until the host says.
