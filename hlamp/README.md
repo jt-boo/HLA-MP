@@ -1043,7 +1043,10 @@ a rest in the host's game (`hlamp_wpush`), so the host's world says where it
 rests. Then, in the client's game and behind the sync's back
 (`hlamp_wdesync`: the addon reports nothing and puts nothing back by
 itself), a shut door is opened, that prop is moved 40 units, another prop is
-removed and a headcrab is made. Within 5 s the client's game must be back:
+removed and a headcrab is made. The door is given 2.5 s to start opening (a
+physics door, `prop_door_rotating_physics`, can take over a second); one that
+doesn't is named and passed over for the next shut door, up to 12 (HM-71).
+Within 5 s of the prop changes the client's game must be back:
 the door shut as in the host's game, the prop within 1 unit of the host's
 rest, the removed prop made again, the headcrab removed, each counted in the
 client app's repairs; after 5 s more the client's copy of the host's world

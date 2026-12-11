@@ -536,8 +536,9 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
             let mut value = |name: &str| it.next().ok_or(format!("{name} needs a value"));
             match arg.as_str() {
                 "--moves" | "--map" | "--world" | "--doors" | "--props" | "--enemies"
-                | "--thrown" | "--glass" | "--panes" | "--busy" | "--tied" | "--shove" | "--shots" | "--levels"
-                | "--late" | "--puzzles" | "--desync" | "--resin" | "--slow-client"
+                | "--thrown" | "--glass" | "--panes" | "--busy" | "--tied" | "--shove"
+                | "--shots" | "--levels" | "--late" | "--puzzles" | "--desync" | "--resin"
+                | "--slow-client"
                     if chapter =>
                 {
                     return Err(format!("{arg} is for hlamp-bot pair, not chapter"))

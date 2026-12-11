@@ -355,7 +355,8 @@ mod tests {
         let mut other = s.clone();
         other.anims[1] = "zombie_act_busy_pounding_hitting_01".into();
         assert!(!s.same_as(&other));
-        let exit = Script::parse("act,0,9000,0,1032,1216,0,zombie_act_busy_pounding_exit,-,-").unwrap();
+        let exit =
+            Script::parse("act,0,9000,0,1032,1216,0,zombie_act_busy_pounding_exit,-,-").unwrap();
         assert!(exit.act && !exit.looped);
         assert_eq!(exit.anims[0], "zombie_act_busy_pounding_exit");
     }

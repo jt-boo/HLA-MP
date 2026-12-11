@@ -110,6 +110,14 @@ use crate::scenario::{best_match, FOLLOW_TOLERANCE, FOLLOW_WINDOW};
 /// a digest every 2 s, the look, the reply and the repair.
 pub const DESYNC_WITHIN: Duration = Duration::from_secs(5);
 
+/// How many shut doors the desync check tries before giving up (HM-71):
+/// some shut doors never open on Open (a2_pistol's), so it passes over
+/// those.
+const DESYNC_DOOR_TRIES: usize = 12;
+
+/// How long the desync check waits for a door it opened to start (HM-71).
+const DESYNC_DOOR_START: Duration = Duration::from_millis(2500);
+
 /// How high the eyes are above the player's origin, which `setpos` sets.
 /// A move puts the origin this far below the eyes plus [`LIFT`], so the
 /// player drops onto the floor instead of into it.
@@ -2944,7 +2952,10 @@ impl Rig<'_> {
         let total = panes.len();
         let mut said: Vec<String> = Vec::new();
         let parse3 = |v: Option<&str>| -> Option<[f32; 3]> {
-            let v: Vec<f32> = v?.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+            let v: Vec<f32> = v?
+                .split(',')
+                .filter_map(|x| x.trim().parse().ok())
+                .collect();
             (v.len() == 3).then(|| [v[0], v[1], v[2]])
         };
         // A window both games have whole, with a place to stand in sight
@@ -2974,8 +2985,7 @@ impl Rig<'_> {
                     skipped.push(format!("{id} {}", t.get("why").unwrap_or("?")));
                     continue;
                 };
-                if r
-                    .put_client(step, [stand[0], stand[1], stand[2] + LIFT], opts)
+                if r.put_client(step, [stand[0], stand[1], stand[2] + LIFT], opts)
                     .is_err()
                 {
                     skipped.push(format!("{id} not put at {stand:?}"));
@@ -2987,7 +2997,12 @@ impl Rig<'_> {
                 step,
                 format!(
                     "no whole window with a place to stand in sight of it (of {total}; {})",
-                    skipped.iter().take(12).cloned().collect::<Vec<_>>().join("; ")
+                    skipped
+                        .iter()
+                        .take(12)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join("; ")
                 ),
             ))
         };
@@ -2998,10 +3013,14 @@ impl Rig<'_> {
             while t0.elapsed() < Duration::from_secs(3) && (hb.is_none() || cb.is_none()) {
                 r.run(step, Duration::from_millis(100))?;
                 let ms = t0.elapsed().as_millis() as u64;
-                if hb.is_none() && r.winfo_all(0, id, step, opts.reply)?.get("shattered") == Some("1") {
+                if hb.is_none()
+                    && r.winfo_all(0, id, step, opts.reply)?.get("shattered") == Some("1")
+                {
                     hb = Some(ms);
                 }
-                if cb.is_none() && r.winfo_all(1, id, step, opts.reply)?.get("shattered") == Some("1") {
+                if cb.is_none()
+                    && r.winfo_all(1, id, step, opts.reply)?.get("shattered") == Some("1")
+                {
                     cb = Some(ms);
                 }
             }
@@ -3017,10 +3036,16 @@ impl Rig<'_> {
                 h.get("shatterby").unwrap_or("?"),
             );
             if cb.is_none() {
-                return Err(fail(step, format!("{line}: the client's player didn't break it")));
+                return Err(fail(
+                    step,
+                    format!("{line}: the client's player didn't break it"),
+                ));
             }
             if hb.is_none() || known & hlamp_net::world::flags::BROKEN == 0 {
-                return Err(fail(step, format!("{line}: it stayed broken only in the client's game")));
+                return Err(fail(
+                    step,
+                    format!("{line}: it stayed broken only in the client's game"),
+                ));
             }
             Ok(line)
         };
@@ -3029,25 +3054,33 @@ impl Rig<'_> {
         for _ in 0..4 {
             let (id, _) = pick(self, &mut panes)?;
             self.run(step, Duration::from_millis(300))?;
-            let t = self.ask(1, &format!("hlamp_wshootat {id}"), "WSHOTAT", Some(id), step, opts.reply)?;
+            let t = self.ask(
+                1,
+                &format!("hlamp_wshootat {id}"),
+                "WSHOTAT",
+                Some(id),
+                step,
+                opts.reply,
+            )?;
             if t.get("ok") != Some("1") {
                 said.push(format!("shot at {id} met {}", t.get("ent").unwrap_or("?")));
                 continue;
             }
-            shot = Some(
-                watch(self, id)
-                    .map_err(|f| fail(step, format!("shot: {}", f.reason)))?,
-            );
+            shot = Some(watch(self, id).map_err(|f| fail(step, format!("shot: {}", f.reason)))?);
             break;
         }
         let Some(shot) = shot else {
-            return Err(fail(step, format!("no window in plain sight to shoot: {}", said.join("; "))));
+            return Err(fail(
+                step,
+                format!("no window in plain sight to shoot: {}", said.join("; ")),
+            ));
         };
         said.clear();
         // 2. A thrown prop: the nearest unbreakable prop both games have at
         // the same place to the next window's standing place.
         let (pane, stand) = pick(self, &mut panes)?;
-        let flat = |a: &[f32; 3], b: &[f32; 3]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
+        let flat =
+            |a: &[f32; 3], b: &[f32; 3]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
         let mut props: Vec<(u32, [f32; 3])> = Vec::new();
         for l in list.iter().filter(|l| l.class == "prop_physics") {
             let h = self.prop_info(0, l.id, step, opts)?;
@@ -3070,12 +3103,9 @@ impl Rig<'_> {
             self.put_client_near(step, &at, opts)?;
             self.players[1].app.command(&format!("hlamp_wgrab {prop}"));
             if self
-                .until(
-                    step,
-                    opts.reply,
-                    &|_| String::new(),
-                    &|r| r.players[0].app.world().state_of(prop).owner == me,
-                )
+                .until(step, opts.reply, &|_| String::new(), &|r| {
+                    r.players[0].app.world().state_of(prop).owner == me
+                })
                 .is_err()
             {
                 said.push(format!("prop {prop} never given to the client"));
@@ -3102,10 +3132,15 @@ impl Rig<'_> {
                     break;
                 }
                 Err(f) if f.reason.contains("didn't break it") => {
-                    said.push(format!("prop {prop} (mass {mass}) didn't break window {pane}"));
+                    said.push(format!(
+                        "prop {prop} (mass {mass}) didn't break window {pane}"
+                    ));
                 }
                 Err(f) => {
-                    return Err(fail(step, format!("thrown prop {prop} (mass {mass}): {}", f.reason)));
+                    return Err(fail(
+                        step,
+                        format!("thrown prop {prop} (mass {mass}): {}", f.reason),
+                    ));
                 }
             }
         }
@@ -6224,16 +6259,19 @@ impl Rig<'_> {
             })
             .collect();
         let dinfo = self.winfo_many(1, &doors, step, opts.reply)?;
-        let door = doors
+        let shut: Vec<u32> = doors
             .iter()
             .copied()
-            .find(|id| {
+            .filter(|id| {
                 dinfo[id].get("valid") == Some("1")
                     && dinfo[id]
                         .get("door")
                         .is_some_and(|d| d.starts_with("closed"))
             })
-            .ok_or_else(|| fail(step, "no shut door in the client's game"))?;
+            .collect();
+        if shut.is_empty() {
+            return Err(fail(step, "no shut door in the client's game"));
+        }
         // Past the grace after the rest was written to the client's game.
         self.wait_game(step, Duration::from_secs(4))?;
         if self.scale != 1.0 {
@@ -6242,18 +6280,69 @@ impl Rig<'_> {
         let rest = state(self, moved).rest.expect("rested").to_transform();
         let before = self.players[1].app.world_stats().clone();
         let host_before = self.players[0].app.world_stats().clone();
-        // 3. Behind the sync's back, in the client's game.
+        // 3. Behind the sync's back, in the client's game. HM-71: a door
+        // shut in both games may start late (a2_pistol's physics doors) or
+        // never open on Open, so each shut door is given time and tried in
+        // turn until one does.
+        let named = |r: &Rig, id: u32| {
+            r.players[0]
+                .app
+                .world()
+                .list()
+                .iter()
+                .find(|l| l.id == id)
+                .map_or(format!("{id}"), |l| {
+                    format!("{} {} ({id})", l.class, l.name)
+                })
+        };
+        let mut door = None;
+        let mut refused = Vec::new();
+        for id in shut.iter().copied().take(DESYNC_DOOR_TRIES) {
+            let sent = Instant::now();
+            self.players[1]
+                .app
+                .command(&format!("hlamp_wdesync {id} open"));
+            // A physics door (prop_door_rotating_physics) can take over a
+            // second to start.
+            let mut opened = false;
+            while !opened && sent.elapsed() < DESYNC_DOOR_START {
+                self.run(step, Duration::from_millis(250))?;
+                let c = self.winfo_many(1, &[id], step, opts.reply)?;
+                opened = c[&id].get("door").is_some_and(|d| d.starts_with("open"));
+            }
+            if opened {
+                door = Some(id);
+                break;
+            }
+            refused.push(named(self, id));
+        }
+        if !refused.is_empty() {
+            let text = format!(
+                "doors that didn't open on hlamp_wdesync in the client's game, passed over: {}",
+                refused.join(", ")
+            );
+            self.say(&text);
+        }
+        let door = door.ok_or_else(|| {
+            fail(
+                step,
+                format!(
+                    "hlamp_wdesync opened none of {} shut doors in the client's game: {}",
+                    refused.len(),
+                    refused.join(", ")
+                ),
+            )
+        })?;
+        // Timed from here: the door is open by now.
         let at = rest.pos;
+        let t0 = Instant::now();
         self.players[1].app.command(&format!(
-            "hlamp_wdesync {door} open;hlamp_wdesync {moved} move 40 0 0;hlamp_wdesync {lost} remove;hlamp_wdesync 0 spawn npc_headcrab - {} {} {}",
+            "hlamp_wdesync {moved} move 40 0 0;hlamp_wdesync {lost} remove;hlamp_wdesync 0 spawn npc_headcrab - {} {} {}",
             at[0], at[1], at[2] + 48.0
         ));
-        let t0 = Instant::now();
         self.run(step, Duration::from_millis(300))?;
         let c = self.winfo_many(1, &[door, moved, lost], step, opts.reply)?;
-        if c[&lost].get("valid") != Some("0")
-            || !c[&door].get("door").is_some_and(|d| d.starts_with("open"))
-        {
+        if c[&lost].get("valid") != Some("0") {
             return Err(fail(
                 step,
                 format!(
