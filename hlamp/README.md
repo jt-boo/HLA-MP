@@ -817,6 +817,15 @@ after every other step (it takes both games to another map):
    12 doors and props in the client's game must be as they were (state, and
    place within 16 units: resting props still settle a little).
 
+**`--early`** (HM-57) starts the second game right after the host's, so it
+waits at its main menu until its app joins and loads the host's map, as a
+player's game often does when they join a friend. Without it the second
+game starts once the host's map has loaded. With `--world` the client must
+still match every shared entity: such a game runs the addon before the map's
+`logic_auto` entities fire, so the addon's list waits for the first second
+of game time (`pair --world --map a2_quarantine_entrance --early`: 526 of
+526 matched; 515 before the fix).
+
 **`--late`** (HM-35; on `a2_pistol`) joins late: before the second game
 starts, the host's game plays alone. Its player walks into a `trigger_once`
 (one-shot logic), a door is opened (`hlamp_wdo <id> fire OnOpen`), the
@@ -890,8 +899,9 @@ difference doesn't stop the run; it ends with a summary and PASS only if no
 step had one. The run still compares the games directly (`hlamp_winfo`)
 rather than trusting the digests, which it checks. Takes `pair`'s `--bots`,
 `--setpos`, `--game-dir`, `--addon`, `--port`, `--show`, `--quiet`,
-`--keep-addon`, `--net`, `--fast` and `--real-time` (HM-54: at the default
-`--fast 4` the run takes about 5.5 minutes instead of 9.5 to 12).
+`--keep-addon`, `--net`, `--fast`, `--real-time` (HM-54: at the default
+`--fast 4` the run takes about 5.5 minutes instead of 9.5 to 12) and
+`--early` (HM-57).
 
 What it measured (HM-36, release build, four runs, two games and two bots):
 every run reached the end of the route, with three level changes (30, 36

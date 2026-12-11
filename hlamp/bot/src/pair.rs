@@ -184,6 +184,10 @@ pub struct Options {
     /// an enemy and makes a zombie; once the second game has joined, every
     /// shared entity must be the same in both games.
     pub late: bool,
+    /// Start the second game early (`--early`, HM-57): right after the
+    /// host's, so it waits at its main menu until its app joins and loads
+    /// the host's map, as a friend's game often does in real play.
+    pub early: bool,
     /// Check the desync repair (`--desync`, HM-40; with [`Options::world`],
     /// on a map with doors and props): see [`DESYNC_WITHIN`].
     pub desync: bool,
@@ -256,6 +260,7 @@ impl Default for Options {
             puzzles: None,
             levels: false,
             late: false,
+            early: false,
             desync: false,
             chapter: None,
             fast: FAST,

@@ -116,6 +116,9 @@ problem. Both games are closed and the addon taken out afterwards.
                    breaks a breakable, kills an enemy and makes a zombie;
                    once the second game joins, every shared entity must be
                    the same in both games and every living enemy drawn
+  --early          start the second game right after the host's (HM-57), so
+                   it waits at its main menu until its app joins and loads
+                   the host's map, as a friend's game often does
   --desync         desync repair (HM-40; with --world, on a map with doors
                    and props such as a2_quarantine_entrance): in the
                    client's game a door is opened, a prop moved and one
@@ -151,7 +154,7 @@ the two games' map, avatars and every shared entity (doors, buttons, props,
 puzzles, enemies) and prints what differs; entities the client's own game
 removed are listed apart, grouped by name. PASS only if no step differed.
 Takes pair's --bots, --setpos, --game-dir, --addon, --port, --show, --quiet,
---keep-addon, --net, --fast and --real-time, and:
+--keep-addon, --net, --fast, --real-time and --early, and:
   --route FILE     the route to drive (default: hlamp/bot/routes/chapter2.route;
                    the format is in hlamp/bot/src/route.rs)
 
@@ -523,6 +526,7 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
                 "--shots" => shots = Some(PathBuf::from(value("--shots")?)),
                 "--levels" => opts.levels = true,
                 "--late" => opts.late = true,
+                "--early" => opts.early = true,
                 "--desync" => opts.desync = true,
                 "--puzzles" => {
                     opts.puzzles = Some(match value("--puzzles")?.as_str() {
@@ -662,11 +666,10 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
     let second: RefCell<Option<game::Game>> = RefCell::new(None);
     let client_port = port + 1;
     let client_net = opts.net.for_end(1);
-    // HM-54: not started earlier (waiting at its menu while the host's
-    // game loads): a game already at its menu when its app joins lists the
-    // map's entities before the map's logic_auto has fired, and 11 of 526
-    // in a2_quarantine_entrance are left unmatched.
-    let mut start_client = || -> Result<App<LocalClient>, String> {
+    // The second game starts once the host's game runs the addon in the
+    // map, or with --early (HM-57) right away, so it waits at its main menu
+    // until its app joins and loads the host's map.
+    let start_second = || -> Result<(), String> {
         game::close_instance_lock(first_pid, Duration::from_secs(60))
             .map_err(|e| format!("could not let a second copy start: {e}"))?;
         say("closed the first game's instance lock");
@@ -679,6 +682,22 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
             g.id().unwrap_or(0)
         ));
         *second.borrow_mut() = Some(g);
+        Ok(())
+    };
+    if opts.early {
+        if let Err(e) = start_second() {
+            println!("FAIL: setup: {e}");
+            for g in games.iter_mut() {
+                g.wait_or_kill(Duration::ZERO);
+            }
+            let _ = installed.remove();
+            return ExitCode::from(2);
+        }
+    }
+    let mut start_client = || -> Result<App<LocalClient>, String> {
+        if second.borrow().is_none() {
+            start_second()?;
+        }
         let t = LocalClient::connect_with(host_addr, client_net)
             .map_err(|e| format!("the client can't reach the host: {e}"))?;
         let mut cfg = Config::new(SocketAddr::from(([127, 0, 0, 1], client_port)), "client");

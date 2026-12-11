@@ -193,6 +193,8 @@ S.nextPose = 0
 S.lastThink = nil
 S.waiting = S.waiting or {}   -- slot -> {name, target}: added during the hold
 S.holdUntil = Time() + HOLD
+S.listAfter = Time() + 1.0    -- HM-57: hlamp_wlist waits until then
+S.listPending = nil           -- the role hlamp_wlist asked for, waiting
 S.downAt = nil                -- HM-34: when DOWN was last said
 S.atLevel = nil               -- HM-34: the level change our player stands in
 S.nextLevelLook = 0
@@ -398,6 +400,14 @@ local function think()
         dt = now - S.lastThink
     end
     S.lastThink = now
+    if S.listPending ~= nil and now >= S.listAfter and S.listWorld ~= nil then
+        local role = S.listPending
+        S.listPending = nil
+        local okL, errL = pcall(S.listWorld, role)
+        if not okL then
+            emit("ERROR", { { "where", "wlist" }, { "what", errL } })
+        end
+    end
     if next(S.waiting) ~= nil and now >= S.holdUntil then
         local okW, errW = pcall(spawnWaiting)
         if not okW then
@@ -941,10 +951,10 @@ local function ready(w)
     emit("WREADY", { { "ids", count }, { "role", w.role } })
 end
 
--- hlamp_wlist host|client: lists the shared entities. Answers one WENT line
--- each, then WLIST count=<n> map=<map> role=<role> (and on the host WREADY).
-Convars:RegisterCommand("hlamp_wlist", function(_, role)
-    role = (role == "host") and "host" or "client"
+-- Lists the shared entities: one WENT line each, then WLIST count=<n>
+-- map=<map> role=<role> time=<game time> (and on the host WREADY).
+-- (A field, not a local: the main chunk may hold at most 200 locals.)
+function S.listWorld(role)
     S.world = freshWorld(role)
     local w = S.world
     local n = 0
@@ -974,7 +984,10 @@ Convars:RegisterCommand("hlamp_wlist", function(_, role)
         end
         e = Entities:Next(e)
     end
-    emit("WLIST", { { "count", count }, { "map", mapName() }, { "role", role } })
+    emit("WLIST", {
+        { "count", count }, { "map", mapName() }, { "role", role },
+        { "time", string.format("%.2f", Time()) },
+    })
     if role == "host" then
         ready(w)
         return
@@ -1001,6 +1014,22 @@ Convars:RegisterCommand("hlamp_wlist", function(_, role)
         end
     end
     emit("WSTRIP", { { "count", stripped }, { "slept", w.slept } })
+end
+
+-- hlamp_wlist host|client: lists the shared entities (listWorld). HM-57: a
+-- game that was already at its menu runs this script, and its app asks for
+-- the list, before the map's logic_auto entities have fired: what they
+-- spawn (a point_template's console, its tanks and battery) isn't there yet
+-- and they are still there themselves. So the list waits until 1 s of game
+-- time after the script started (S.listAfter); the think lists then.
+Convars:RegisterCommand("hlamp_wlist", function(_, role)
+    role = (role == "host") and "host" or "client"
+    if Time() < S.listAfter then
+        S.listPending = role
+        return
+    end
+    S.listPending = nil
+    S.listWorld(role)
 end, "HLA-MP: list the shared entities (host or client)", 0)
 
 -- hlamp_wids n_id,n_id,...: gives a client's listed entities the host's ids.
