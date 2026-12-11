@@ -1859,6 +1859,10 @@ impl Rig<'_> {
             hp0.unwrap_or(0),
             hp1.unwrap_or(0)
         ));
+        // HM-66: the hits are proven. The zombies to come would otherwise
+        // kill the client's player, who then comes back next to the host,
+        // too far away to shoot them.
+        self.players[1].app.command("sv_cheats 1;god");
         let Some((head_amount, head_hp)) = walking_shot else {
             return Err(fail(
                 step,
@@ -5428,7 +5432,7 @@ impl Rig<'_> {
     /// (a `logic_case`) pick at random: break the board, or drop it. Only the
     /// host's game may pick: the client's game has no such picker, and the
     /// host's result reaches it as state. Three board groups are hurt
-    /// (`hlamp_whurt`): one in the client's game only by the world (a
+    /// (`hlamp_wdamage`): one in the client's game only by the world (a
     /// puppet's shove: nothing happens anywhere), one in the host's game
     /// only (the host picks; the client follows), and one by the client's
     /// player (a shot: the client asks, the host's game picks, the client
@@ -5463,11 +5467,11 @@ impl Rig<'_> {
             ));
         }
         for (i, cmd) in [
-            (1, format!("hlamp_whurt {} 5", ids[0])),
-            (0, format!("hlamp_whurt {} 5", ids[1])),
-            (1, format!("hlamp_whurt {} 5 player", ids[2])),
+            (1, format!("hlamp_wdamage {} 5", ids[0])),
+            (0, format!("hlamp_wdamage {} 5", ids[1])),
+            (1, format!("hlamp_wdamage {} 5 player", ids[2])),
         ] {
-            let t = self.ask(i, &cmd, "WHURT", None, step, opts.reply)?;
+            let t = self.ask(i, &cmd, "WDAMAGE", None, step, opts.reply)?;
             if t.get("ok") != Some("1") {
                 return Err(fail(step, format!("`{cmd}` did nothing: {t:?}")));
             }

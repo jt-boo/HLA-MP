@@ -396,6 +396,12 @@ still within 1.5 times the reach, the hit counts (`WNPCHIT`): the host
 sends that player `Hurt` and their game takes the damage on its own player
 (`WHURT`, 10 for a zombie, 5 for a headcrab). The avatar itself is never
 hurt or killed.
+HM-66: from HM-63 until HM-66 a checks-only command was also registered as
+`hlamp_whurt`. The game keeps the last command registered under a name, so
+`Hurt` reached the client's game but was read as "hurt the shared entity
+numbered like the damage", and the client's player never lost health. The checks-only command
+is now `hlamp_wdamage`. No two console commands of the addon may share a
+name.
 
 **Measured** (both runs passed):
 

@@ -800,6 +800,9 @@ it has (`hlamp_wnpcinfo`, `hlamp_whealth`):
    HM-53: while it walks, the client's player shoots its puppet's head: the
    puppet must be flinching at the bot's next look, and the shot must count
    as a head shot in both games, taking more than the body would.
+   HM-66: once the hit is proven, the client's game turns on `god`, so the
+   zombies of step 4 can't kill its player (it would come back next to the
+   host's player, too far away to shoot them).
 4. HM-53: the client's player kills that zombie with head shots, a second
    zombie (`check_zombie2`) with body shots and a headcrab
    (`check_headcrab`): each must take as many shots as one game's own
@@ -913,7 +916,7 @@ board, nails and `5822_relay_removed_board` must still be there 3 s later,
 none of them frozen, since a frozen nail let go can break the board's
 constraints. Then (HM-63) the random break-or-fall pick: the client's game
 must have no `5823_relay_break_or_fall` (the host's has), and three board
-groups are hurt with `hlamp_whurt`: `5823` in the client's game by the
+groups are hurt with `hlamp_wdamage`: `5823` in the client's game by the
 world (as a puppet's shove: nothing may pick, it hangs in both), `5824` in
 the host's game, and `5825` by the client's player (a shot: the client asks,
 the host's game picks). 8 s later each must be the same in both games:

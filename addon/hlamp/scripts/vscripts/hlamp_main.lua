@@ -5685,16 +5685,18 @@ Convars:RegisterCommand("hlamp_whit", function(_, idText, amountText, who)
     end
 end, "HLA-MP: hurt our copy of an enemy (checks)", 0)
 
--- hlamp_whurt <id> <amount> [player]: hurts a shared entity in this game
+-- hlamp_wdamage <id> <amount> [player]: hurts a shared entity in this game
 -- only, as a shot by our player (or the world: a puppet's shove, a zombie)
 -- would, so its OnTakeDamage wiring runs here (HM-63: a nailed board's
--- break-or-fall pick). For checks (hlamp-bot pair --late). Prints WHURT.
-Convars:RegisterCommand("hlamp_whurt", function(_, idText, amountText, who)
+-- break-or-fall pick). For checks (hlamp-bot pair --late). Prints WDAMAGE.
+-- (HM-66: it was also named hlamp_whurt, which replaced the enemy-hit
+-- command above, so the host's enemies never hurt a client's player.)
+Convars:RegisterCommand("hlamp_wdamage", function(_, idText, amountText, who)
     local w = W()
     local id = tonumber(idText)
     local e = w.byId[id]
     if not valid(e) then
-        emit("WHURT", { { "id", idText or "-" }, { "ok", 0 } })
+        emit("WDAMAGE", { { "id", idText or "-" }, { "ok", 0 } })
         return
     end
     local by = nil
@@ -5707,9 +5709,9 @@ Convars:RegisterCommand("hlamp_whurt", function(_, idText, amountText, who)
     local ok, err = pcall(function() e:TakeDamage(info) end)
     DestroyDamageInfo(info)
     if not ok then
-        emit("ERROR", { { "where", "whurt" }, { "what", err } })
+        emit("ERROR", { { "where", "wdamage" }, { "what", err } })
     end
-    emit("WHURT", { { "id", id }, { "ok", ok and 1 or 0 } })
+    emit("WDAMAGE", { { "id", id }, { "ok", ok and 1 or 0 } })
 end, "HLA-MP: hurt a shared entity in this game only (checks)", 0)
 
 -- hlamp_wnpcinfo <id>: answers WNPCINFO with what this game has for an
