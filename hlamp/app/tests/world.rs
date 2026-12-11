@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use fake_console::FakeConsole;
 use hlamp_app::{App, Config, WorldStats};
 use hlamp_net::local::{LocalClient, LocalHost};
+use hlamp_net::props::Trail;
 use hlamp_net::{Conditions, Transport};
 
 const MAP: &str = "a2_quarantine_entrance";
@@ -285,7 +286,12 @@ struct Running {
     thread: Option<JoinHandle<String>>,
     stats: Arc<Mutex<WorldStats>>,
     log: Arc<Mutex<Vec<String>>>,
+    /// HM-76: the trail of prop [`TRAIL_ID`] in this app.
+    trail: Arc<Mutex<Option<Trail>>>,
 }
+
+/// The prop whose trail [`Running`] keeps (HM-76).
+const TRAIL_ID: u32 = 7;
 
 impl Running {
     fn spawn<T: Transport + Send + 'static>(
@@ -294,13 +300,15 @@ impl Running {
         let stop = Arc::new(AtomicBool::new(false));
         let stats = Arc::new(Mutex::new(WorldStats::default()));
         let log = Arc::new(Mutex::new(Vec::new()));
-        let (s, st, l) = (stop.clone(), stats.clone(), log.clone());
+        let trail = Arc::new(Mutex::new(None));
+        let (s, st, l, tr) = (stop.clone(), stats.clone(), log.clone(), trail.clone());
         let thread = thread::spawn(move || {
             let sink = Box::new(move |line: &str| l.lock().unwrap().push(line.to_string()));
             let mut app = make(sink);
             while !s.load(Ordering::SeqCst) {
                 app.step(Duration::from_millis(2));
                 *st.lock().unwrap() = app.world_stats().clone();
+                *tr.lock().unwrap() = app.prop_trail(TRAIL_ID).cloned();
             }
             app.shutdown();
             "stopped".to_string()
@@ -310,7 +318,12 @@ impl Running {
             thread: Some(thread),
             stats,
             log,
+            trail,
         }
+    }
+
+    fn trail(&self) -> Option<Trail> {
+        self.trail.lock().unwrap().clone()
     }
 
     fn stats(&self) -> WorldStats {
@@ -539,6 +552,51 @@ fn host_changes_reach_the_client_and_nothing_comes_back() {
     // Each removal was written into the client's game exactly once.
     assert_eq!(b.count(|c| c == "hlamp_wset 3 1 - 0 120 10 0 0 0 0"), 1);
     assert_eq!(b.count(|c| c == "hlamp_wset 10 1 - 0 400 10 0 0 0 0"), 1);
+}
+
+/// HM-76: a prop moving in the host's game is played back in the client's
+/// from the host's samples: every place the client wrote is the host's
+/// place at that playback time (the host's trail of sent samples), which is
+/// what the chapter run compares a moving prop with.
+#[test]
+fn a_moving_prop_is_the_host_s_place_at_the_client_s_playback_time() {
+    // A clean network: a lost or late sample makes the client carry the
+    // prop on past its newest one (its last turn kept), a real gap that
+    // the chapter run looks at again rather than a fault of the playback.
+    let (a, b, host, client) = start_pair(Conditions::none());
+    b.stand_at(300.0);
+    for k in 0..12 {
+        let x = 100 + 4 * k;
+        a.change(TRAIL_ID, |_| {
+            format!(
+                "WMOVE list={TRAIL_ID}:{x}.00,20.00,30.00,0.00,{}.00,0.00",
+                10 * k
+            )
+        });
+        thread::sleep(Duration::from_millis(40));
+    }
+    wait_until("the client played it to the end", || {
+        b.ent(TRAIL_ID).unwrap().moved_to.as_deref()
+            == Some("144.00 20.00 30.00 0.00 110.00 0.00 0 0 0")
+    });
+    let (sent, shown) = (host.trail().unwrap(), client.trail().unwrap());
+    let newest = sent.places().last().unwrap().0;
+    let mut checked = 0;
+    // Up to the host's newest sample: after it the client carries the prop
+    // on for a moment, then holds it there.
+    for (t, at) in shown.places().filter(|(t, _)| *t <= newest) {
+        let Some(want) = sent.at(*t) else { continue };
+        checked += 1;
+        let d = (0..3)
+            .map(|i| (at.pos[i] - want.pos[i]).abs())
+            .fold(0.0, f32::max);
+        let turn = (at.ang[1] - want.ang[1]).abs();
+        assert!(
+            d < 0.5 && turn < 0.5,
+            "at {t}: shown {at:?}, the host's then {want:?}"
+        );
+    }
+    assert!(checked >= 3, "only {checked} places compared");
 }
 
 /// HM-41: only what the client's own player did becomes a request, and the

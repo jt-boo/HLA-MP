@@ -312,9 +312,9 @@ impl<T: Transport> Host<T> {
 
     /// Where moving entities are now in the host's game: one host tick (the
     /// host's clock), sent unreliable in batches (newest wins on every
-    /// client).
-    pub fn send_motion(&mut self, list: &[Moving]) {
-        self.motion_to(None, list);
+    /// client). Returns the tick they went out with.
+    pub fn send_motion(&mut self, list: &[Moving]) -> u32 {
+        self.motion_to(None, list)
     }
 
     /// Sends motion to everyone but `except` (the owner a sample came from).

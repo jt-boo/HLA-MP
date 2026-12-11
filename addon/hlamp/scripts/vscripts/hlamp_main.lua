@@ -5837,6 +5837,11 @@ S.swingTo = function(w, e, p, r)
     p.tieFixes = 0
 end
 
+-- HM-76: seconds after which a moving prop is sent again even if it moved
+-- less than a step (half of FOLLOW_WAIT). (A field: the main chunk may hold
+-- at most 200 locals.)
+S.KEEP_SENT = 0.5
+
 -- One look at the props (every PROP_FAST seconds).
 local function propsLook(w, now)
     local moves = {}
@@ -5886,8 +5891,17 @@ local function propsLook(w, now)
                     p.lastMove = now
                 end
                 local fast = p.held or p.taken
-                local due = fast or now - p.sentT >= PROP_SLOW - 0.001
-                if p.moving and due and moved(t, p.sent) then
+                -- HM-76: half a look early counts: looks come a little
+                -- under PROP_FAST apart, so three of them fell short of
+                -- PROP_SLOW and a prop went out every fourth look (7.5 a
+                -- second, under the 100 ms a copy plays behind).
+                local due = fast or now - p.sentT >= PROP_SLOW - PROP_FAST / 2
+                -- HM-76: a prop that keeps moving a little (afloat, rocking
+                -- within a step of the last sample) is still sent every
+                -- KEEP_SENT: a copy that hears nothing for FOLLOW_WAIT goes
+                -- back to its old rest and its own physics, and a lost
+                -- sample can't leave it apart for long.
+                if p.moving and due and (moved(t, p.sent) or now - p.sentT >= S.KEEP_SENT) then
                     p.sent = t
                     p.sentT = now
                     table.insert(moves, string.format("%d:%s,%.0f,%.0f,%.0f,%d", id, fmt(t),
@@ -6217,8 +6231,30 @@ end, "HLA-MP: a held prop rides its holder's avatar hand", 0)
 -- hlamp_wpush <id|name> <vx vy vz>: the prop is knocked here, by nobody.
 -- hlamp_wbreak <id> player|world: the prop breaks here.
 -- (HM-72: each takes a name too, as hlamp_wdamage, for routes.)
+-- HM-76: or @x,y,z: the shared prop nearest that point, within 32 units
+-- (for routes: props have no names, and ids differ from run to run).
 S.idOrName = function(w, idText)
     local id = tonumber(idText)
+    if id == nil and idText ~= nil and string.sub(idText, 1, 1) == "@" then
+        local c = {}
+        for v in string.gmatch(string.sub(idText, 2), "[^,]+") do
+            table.insert(c, tonumber(v))
+        end
+        if #c ~= 3 then
+            return nil
+        end
+        local best = 32
+        for pid, _ in pairs(w.prop or {}) do
+            local e = w.byId[pid]
+            if valid(e) then
+                local d = (e:GetAbsOrigin() - Vector(c[1], c[2], c[3])):Length()
+                if d <= best then
+                    best, id = d, pid
+                end
+            end
+        end
+        return id
+    end
     if id == nil and idText ~= nil then
         local named = Entities:FindByName(nil, idText)
         id = named and w.idOf[named]

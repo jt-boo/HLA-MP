@@ -1033,6 +1033,18 @@ host's stands); what differs is looked at again twice, 3 s apart, before it
 counts, and up to three times more while a prop that differs hasn't settled
 in the host's game yet (it stands away from its last rest there: moved again
 just before the look, so its new rest hasn't reached the client; HM-50).
+A prop the client's game is playing back from the host's samples (HM-76: a
+prop still moving in the host's game, afloat say) is compared with the
+host's place at the client's playback time, 100 ms behind, not with the
+host's newest: the host's app keeps the samples it sent (by its clock), the
+client's app the places it wrote into its game (by playback time), and the
+client's game shows the last place written before it was asked. A copy that
+shows no such place (its own physics moved it) is compared as at rest. The
+step line counts these ("N moving props at the client's playback time").
+`hlamp/bot/routes/hideout-water.route` (HM-76) starts in `a2_hideout`,
+knocks the kitchen props into the water in the host's game
+(`hlamp_wpush @x,y,z`, the prop nearest a point) and compares them while
+they float.
 Each step prints one line: what it did, how many entities were
 compared and how many differ, the client's repairs during the step (drift
 put back and states restored, HM-41), the desync repair's work (HM-40:
@@ -1083,7 +1095,13 @@ had no difference, the oil drum no longer differs, and the desync repair
 put 7 to 27 props back during a run. What still differs: the zombie's
 bottle in `a2_headcrabs_tunnel`, a hinged locker door in `a2_pistol` once
 (HM-74's kind), and, in three runs, props in `a2_hideout` knocked into
-the water by the players' path, which float on and are compared mid-drift. Two of the first runs' differences were the run's own:
+the water by the players' path, which float on and are compared mid-drift
+(HM-76: the client's copies followed the host's samples all along; the run
+now compares them at the client's playback time, and in three runs after
+it, seeds 520135, 507341 and 286996, no `a2_hideout` step differed and the
+floating props were within 0.83; the water route, seed 214071, passed with
+every step's props within 0.62, though a first look caught the tumbling
+prop's copy up to 25 degrees behind for a moment, positions within 0.4). Two of the first runs' differences were the run's own:
 a level change fired from the middle of a trigger in the air (the players
 fell out of the next map), and a button's `count` read from the host's game,
 which keeps none.

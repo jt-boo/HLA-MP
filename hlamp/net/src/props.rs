@@ -498,6 +498,76 @@ impl Playback {
     }
 }
 
+/// How long a [`Trail`] keeps its places (ms).
+pub const TRAIL_MS: f64 = 3000.0;
+
+/// HM-76: the last few seconds of where a prop was, by the host's clock:
+/// on the host the samples it sent, on a client the places it wrote to its
+/// game. A check compares a moving prop in a client's game with the host's
+/// place at the client's playback time (the host's sample from
+/// [`DELAY_MS`] earlier), not with the host's newest.
+#[derive(Clone, Debug, Default)]
+pub struct Trail {
+    places: VecDeque<(f64, Transform)>,
+}
+
+impl Trail {
+    /// A place at `t` (host ms); places older than [`TRAIL_MS`] before the
+    /// newest are dropped. Out-of-order places are put in order.
+    pub fn push(&mut self, t: f64, at: Transform) {
+        let i = self.places.partition_point(|(u, _)| *u <= t);
+        self.places.insert(i, (t, at));
+        let newest = self.places.back().map_or(t, |(u, _)| *u);
+        while self
+            .places
+            .front()
+            .is_some_and(|(u, _)| *u < newest - TRAIL_MS)
+        {
+            self.places.pop_front();
+        }
+    }
+
+    /// The newest place at or before `t`, with its time.
+    pub fn last_at(&self, t: f64) -> Option<(f64, Transform)> {
+        self.places.iter().rev().find(|(u, _)| *u <= t).copied()
+    }
+
+    /// Where the trail puts the prop at `t`: interpolated between the places
+    /// around it as a playback does (angles the short way round), the
+    /// newest one held after it. None before the oldest place.
+    pub fn at(&self, t: f64) -> Option<Transform> {
+        let (t0, _) = self.places.front()?;
+        if t < *t0 {
+            return None;
+        }
+        for (i, (tb, b)) in self.places.iter().enumerate() {
+            if t <= *tb {
+                if i == 0 || t == *tb {
+                    return Some(*b);
+                }
+                let (ta, a) = self.places[i - 1];
+                let k = ((t - ta) / (tb - ta)) as f32;
+                let mut at = a;
+                for j in 0..3 {
+                    at.pos[j] = a.pos[j] + (b.pos[j] - a.pos[j]) * k;
+                    at.ang[j] = wrap(a.ang[j] + wrap(b.ang[j] - a.ang[j]) * k);
+                }
+                return Some(at);
+            }
+        }
+        self.places.back().map(|(_, b)| *b)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.places.is_empty()
+    }
+
+    /// Its places, oldest first.
+    pub fn places(&self) -> impl Iterator<Item = &(f64, Transform)> {
+        self.places.iter()
+    }
+}
+
 /// A transform composed with another (`parent` then `local`), and the
 /// inverse: where `child` sits in `parent`'s frame. Angles are the game's
 /// (pitch, yaw, roll) in degrees. Used to put a held prop in its holder's
@@ -595,6 +665,40 @@ pub mod frame {
 mod tests {
     use super::*;
     use crate::world::{flags, Listed};
+
+    fn tr(x: f32, yaw: f32) -> Transform {
+        Transform {
+            pos: [x, 0.0, 0.0],
+            ang: [0.0, yaw, 0.0],
+        }
+    }
+
+    #[test]
+    fn a_trail_gives_the_place_at_a_time_and_forgets_old_ones() {
+        let mut t = Trail::default();
+        assert!(t.at(0.0).is_none());
+        t.push(1000.0, tr(0.0, 170.0));
+        t.push(1200.0, tr(20.0, -170.0)); // across +-180: the short way
+        t.push(1100.0, tr(5.0, 180.0)); // late: put in order
+        assert!(t.at(999.0).is_none());
+        assert_eq!(t.at(1000.0), Some(tr(0.0, 170.0)));
+        let mid = t.at(1150.0).unwrap();
+        assert!((mid.pos[0] - 12.5).abs() < 1e-4, "{mid:?}");
+        assert!((wrap(mid.ang[1] - -175.0)).abs() < 1e-3, "{mid:?}");
+        assert_eq!(
+            t.at(5000.0),
+            Some(tr(20.0, -170.0)),
+            "held after the newest"
+        );
+        assert_eq!(t.last_at(1199.0), Some((1100.0, tr(5.0, 180.0))));
+        assert_eq!(t.last_at(999.0), None);
+        t.push(1000.0 + TRAIL_MS + 150.0, tr(30.0, 0.0));
+        assert!(
+            t.at(1150.0).is_none(),
+            "older than TRAIL_MS before the newest"
+        );
+        assert_eq!(t.at(1200.0), Some(tr(20.0, -170.0)));
+    }
 
     fn world() -> World {
         let mut w = World::new();

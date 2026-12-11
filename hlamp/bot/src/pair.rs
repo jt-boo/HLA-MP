@@ -365,6 +365,13 @@ pub trait Side {
     fn last_hold(&self) -> (Option<Instant>, Option<Instant>) {
         (None, None)
     }
+    /// HM-76: a prop's trail in this game and the playback time now.
+    fn prop_trail(&self, _id: u32) -> Option<hlamp_net::props::Trail> {
+        None
+    }
+    fn playback_now(&self) -> Option<f64> {
+        None
+    }
 }
 
 impl<T: Transport> Side for App<T> {
@@ -403,6 +410,12 @@ impl<T: Transport> Side for App<T> {
     }
     fn world(&self) -> &World {
         App::world(self)
+    }
+    fn prop_trail(&self, id: u32) -> Option<hlamp_net::props::Trail> {
+        App::prop_trail(self, id).cloned()
+    }
+    fn playback_now(&self) -> Option<f64> {
+        App::playback_now(self)
     }
 }
 
@@ -591,6 +604,10 @@ struct Compared {
     /// stand away from their last rest there): moved again just before the
     /// look, so the client still follows them or waits for the new rest.
     settling: usize,
+    /// HM-76: props compared at the client's playback time (moving in the
+    /// host's game, played back in the client's), and the largest gap.
+    followed: usize,
+    worst_followed: f32,
 }
 
 /// What the host's game did by itself before the second game started
@@ -778,6 +795,10 @@ struct Rig<'a> {
     part: &'static str,
     /// HM-54: the game time scale both games run at now (1: real time).
     scale: f32,
+    /// HM-76: each game's playback time (host ms) when the last
+    /// `hlamp_winfo` for an entity was sent to it: the place it answers is
+    /// the last one its app wrote before then.
+    asked_at: BTreeMap<(usize, u32), f64>,
 }
 
 /// Where one part of a run spent its (wall) time (HM-54).
@@ -5186,6 +5207,11 @@ impl Rig<'_> {
             let mut left: Vec<std::collections::BTreeSet<u32>> = Vec::new();
             for &i in games {
                 self.players[i].inbox.clear();
+                if let Some(t) = self.players[i].app.playback_now() {
+                    for id in chunk.iter() {
+                        self.asked_at.insert((i, *id), t);
+                    }
+                }
                 self.players[i].app.command(&cmd);
                 left.push(chunk.iter().copied().collect());
             }
@@ -5832,6 +5858,7 @@ impl Rig<'_> {
         let (mut same, mut skipped, mut placed) = (0usize, 0usize, 0usize);
         let (mut worst_prop, mut worst_door) = (0.0f32, 0.0f32);
         let mut settling = 0usize;
+        let (mut followed, mut worst_followed) = (0usize, 0.0f32);
         for id in &ids {
             let class = host.class_of(*id).unwrap_or("-").to_string();
             if hlamp_net::enemies::is_enemy(&class) {
@@ -5912,7 +5939,7 @@ impl Rig<'_> {
                 || class == "func_movelinear";
             if (prop || door) && a.get("valid") == Some("1") && b.get("valid") == Some("1") {
                 if let (Some(x), Some(y)) = (tr(a), tr(b)) {
-                    let d = apart(&x, &y);
+                    let mut d = apart(&x, &y);
                     placed += 1;
                     let tied = prop && a.get("tied") == Some("1") && b.get("tied") == Some("1");
                     let limit = if Some(*id) == exact {
@@ -5922,16 +5949,31 @@ impl Rig<'_> {
                     } else {
                         LATE_SAME
                     };
+                    // HM-76: a prop the client's game plays back from the
+                    // host's samples is DELAY_MS behind: compared with the
+                    // host's place at the client's playback time.
+                    let mut then = None;
+                    if prop && !tied && d > limit && Some(*id) != exact {
+                        if let Some((dp, want)) = self.at_playback(*id, &y) {
+                            followed += 1;
+                            worst_followed = worst_followed.max(dp);
+                            d = dp;
+                            then = Some(want);
+                        }
+                    }
                     if prop {
                         worst_prop = worst_prop.max(d);
                     } else {
                         worst_door = worst_door.max(d);
                     }
                     if d > limit {
-                        diff.push(format!(
-                            "{d:.2} apart (host {:?}, client {:?})",
-                            x.pos, y.pos
-                        ));
+                        diff.push(match then {
+                            Some(w) => format!(
+                                "{d:.2} apart at the client's playback time (host's then {:?} {:?}, client {:?} {:?})",
+                                w.pos, w.ang, y.pos, y.ang
+                            ),
+                            None => format!("{d:.2} apart (host {:?}, client {:?})", x.pos, y.pos),
+                        });
                         let host_rest = a
                             .get("rest")
                             .and_then(|r| protocol::parse_transform(r).ok().flatten());
@@ -6029,7 +6071,31 @@ impl Rig<'_> {
             dead,
             worst_npc,
             settling,
+            followed,
+            worst_followed,
         })
+    }
+
+    /// HM-76: how far the client's copy of prop `id`, at `y`, is from the
+    /// host's place at the client's playback time, and that place. The
+    /// client's game shows the last place its app wrote before it was asked
+    /// (the console runs in order); that write's playback time picks the
+    /// host's sample (its trail of sent samples, by tick). None when the
+    /// client isn't playing the prop back (no write within a playback's
+    /// life before it was asked), or its game doesn't show that write
+    /// (its own physics moved it): then it is compared as at rest.
+    fn at_playback(
+        &self,
+        id: u32,
+        y: &hlamp_net::Transform,
+    ) -> Option<(f32, hlamp_net::Transform)> {
+        let asked = *self.asked_at.get(&(1, id))?;
+        let (t, shown) = self.players[1].app.prop_trail(id)?.last_at(asked)?;
+        if asked - t > hlamp_net::props::PLAYBACK_DONE_MS || apart(&shown, y) > LATE_SAME {
+            return None;
+        }
+        let want = self.players[0].app.prop_trail(id)?.at(t)?;
+        Some((apart(&want, y), want))
     }
 
     /// The late-join step's second half (HM-35): the second game joined
@@ -7860,13 +7926,21 @@ impl Rig<'_> {
                 }
             );
             let line = format!(
-                "{label}: {}{} {} shared entities compared ({} same, {} removed in a client by design, {} doors and props placed, {} living and {} dead enemies), {} differ{}; {repairs}; {:.0}s",
+                "{label}: {}{} {} shared entities compared ({} same, {} removed in a client by design, {} doors and props placed{}, {} living and {} dead enemies), {} differ{}; {repairs}; {:.0}s",
                 if did.is_empty() { String::new() } else { format!("{}; ", did.join("; ")) },
                 map,
                 c.ids,
                 c.same,
                 c.skipped,
                 c.placed,
+                if c.followed == 0 {
+                    String::new()
+                } else {
+                    format!(
+                        ", {} moving props at the client's playback time (within {:.2})",
+                        c.followed, c.worst_followed
+                    )
+                },
                 c.alive,
                 c.dead,
                 problems.len(),
@@ -8152,6 +8226,7 @@ pub fn run<'a>(
         timing: Timing::default(),
         part: "",
         scale: 1.0,
+        asked_at: BTreeMap::new(),
     };
     let r = steps(&mut rig, client, start_client, opts);
     // Back to real time, should a step have failed while sped up.

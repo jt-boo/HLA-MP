@@ -54,7 +54,7 @@ use crate::desync::{self, Obs};
 use hlamp_net::digest::{self, REPAIR_TRIES};
 use hlamp_net::enemies;
 use hlamp_net::matching::{match_entities, Local};
-use hlamp_net::props::{self, frame, Budget, Clock, Playback, DELAY_MS, PER_BEAT};
+use hlamp_net::props::{self, frame, Budget, Clock, Playback, Trail, DELAY_MS, PER_BEAT};
 use hlamp_net::world::{
     flags, quantise_pos, EntState, Hold, Listed, MatchReport, Moving, QTransform, Shot, Spawn,
     NO_OWNER,
@@ -492,6 +492,11 @@ pub struct WorldLink {
     clock: Clock,
     /// What was last written to our game per followed prop.
     shown: BTreeMap<u32, Transform>,
+    /// HM-76: the last seconds of each followed prop's places written to
+    /// our game, by playback time (host ms); on the host, of the samples it
+    /// sent, by tick. For checks: a moving prop is compared at the
+    /// client's playback time.
+    trails: BTreeMap<u32, Trail>,
     /// Client: claims sent and not answered yet, with the epoch the host
     /// will give if it grants them.
     claims: BTreeMap<u32, u16>,
@@ -1067,6 +1072,31 @@ impl WorldLink {
         }
     }
 
+    /// Host: our samples went out at `tick` (HM-76: kept in each prop's
+    /// trail, the host's place at a client's playback time).
+    pub fn sent(&mut self, tick: u32, list: &[Moving]) {
+        for m in list {
+            self.trails
+                .entry(m.id)
+                .or_default()
+                .push(tick as f64, m.at.to_transform());
+        }
+    }
+
+    /// HM-76: a prop's trail: on the host the samples it sent (by tick), on
+    /// a client the places written to its game (by playback time).
+    pub fn trail(&self, id: u32) -> Option<&Trail> {
+        self.trails.get(&id)
+    }
+
+    /// HM-76: the playback time now (host ms, [`DELAY_MS`] behind the
+    /// host's clock as seen here), once a sample came.
+    pub fn playback_now(&self) -> Option<f64> {
+        let t0 = self.t0?;
+        let now = t0.elapsed().as_secs_f64() * 1000.0;
+        self.clock.host_now(now).map(|h| h - DELAY_MS)
+    }
+
     /// Whether a beat has prop or enemy work: samples to send, or props and
     /// enemies to play back.
     pub fn has_props(&self) -> bool {
@@ -1133,6 +1163,7 @@ impl WorldLink {
                     .is_some_and(|old| apart(old, &sh.at) < 0.01);
                 if !same {
                     self.shown.insert(id, sh.at);
+                    self.trails.entry(id).or_default().push(t, sh.at);
                     moves.push((id, sh.at, sh.vel));
                 }
             }

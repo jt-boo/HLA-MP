@@ -394,4 +394,13 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn the_water_route_reads() {
+        // HM-76: the kitchen props knocked into a2_hideout's water.
+        let path = default_route_path().with_file_name("hideout-water.route");
+        let r = Route::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(r.map, "a2_hideout");
+        assert_eq!(r.maps(), vec!["a2_hideout"]);
+    }
 }

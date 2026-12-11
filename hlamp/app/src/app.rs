@@ -377,6 +377,17 @@ impl<T: Transport> App<T> {
         self.world.stats()
     }
 
+    /// HM-76: a prop's last seconds of places in our game (on the host the
+    /// samples sent, on a client the places played back), by the host's
+    /// clock; and a client's playback time now.
+    pub fn prop_trail(&self, id: u32) -> Option<&hlamp_net::props::Trail> {
+        self.world.trail(id)
+    }
+
+    pub fn playback_now(&self) -> Option<f64> {
+        self.world.playback_now()
+    }
+
     /// The shared world: the host's own, or on a client the host's as last
     /// received.
     pub fn world(&self) -> &World {
@@ -2154,7 +2165,10 @@ impl<T: Transport> App<T> {
         cmds.extend(moves);
         if !send.is_empty() {
             match &mut self.session {
-                Session::Host(h) => h.send_motion(&send),
+                Session::Host(h) => {
+                    let tick = h.send_motion(&send);
+                    self.world.sent(tick, &send);
+                }
                 Session::Client(c) => c.send_owner_motion(&send),
             }
         }
