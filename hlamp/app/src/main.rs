@@ -136,6 +136,8 @@ fn core(argv: &[String]) -> ExitCode {
         println!("[{t:8.2}] {line}");
     });
     let mut cfg = Config::new(args.console, &args.name);
+    // HM-55: the game's folder, for the map's scripted sequences.
+    cfg.game_dir = hlamp_app::setup::find_game_dir(&hlamp_app::setup::steam_dir()).ok();
     let stop = AtomicBool::new(false);
 
     let TransportKind::Local = args.transport;

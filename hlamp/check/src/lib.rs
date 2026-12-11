@@ -8,6 +8,8 @@
 //! - [`protocol`]: the addon's tagged console lines (`HLAMP 1 PONG ...`).
 //! - [`addon`]: copying the addon in and out of `game/hlvr_addons`.
 //! - [`game`]: starting and stopping the game.
+//! - [`maps`]: a map's entities read from its `.vpk` (HM-55: what its
+//!   scripted sequences play).
 //! - [`check`]: the steps over VConsole (tested against the fake console).
 //! - [`view`]: watch mode, the remembered switch between hidden and watched
 //!   runs, and the side-by-side window layout.
@@ -17,6 +19,7 @@
 pub mod addon;
 pub mod check;
 pub mod game;
+pub mod maps;
 pub mod protocol;
 pub mod view;
 pub mod world;

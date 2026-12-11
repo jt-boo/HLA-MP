@@ -205,6 +205,12 @@ impl<T: Transport> Host<T> {
         self.stale_motion
     }
 
+    /// The host's clock (ms since the host started), as motion ticks have
+    /// it, without taking a tick (HM-55: when an enemy's script began).
+    pub fn clock_ms(&self) -> u32 {
+        self.started.elapsed().as_millis().min(u32::MAX as u128) as u32
+    }
+
     /// The host's clock for motion: milliseconds since the host started,
     /// always newer than the last tick.
     fn next_tick(&mut self) -> u32 {

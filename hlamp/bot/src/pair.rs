@@ -90,7 +90,7 @@
 //! The game takes one console client at a time and the app is it, so the
 //! check reads each game through its app ([`App::tap_console`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -400,6 +400,19 @@ struct NpcInfo {
     chase: String,
     #[allow(dead_code)]
     sends: String,
+    /// HM-55: host, the scripted animation it sent (the
+    /// `hlamp_net::enemies::Script` text, `started` as an age); client, the
+    /// animation its puppet plays for the host's script; `-` for none.
+    script: String,
+    /// Client: how many ms after the host's enemy began its action the
+    /// puppet began it.
+    slag: Option<u32>,
+    /// Where its eyes are (host: its enemy's; client: the puppet's).
+    eyes: Option<[f32; 3]>,
+    /// Client: the host's script it keeps (`-`, `idle` or `act`) and how
+    /// many it was given (for failure messages).
+    #[allow(dead_code)]
+    swant: String,
 }
 
 /// Where the enemy step puts things in `a2_pistol` (open floor near the
@@ -409,6 +422,27 @@ const ZOMBIE_AT: [f32; 3] = [450.0, 650.0, 336.0];
 const CLIENT_WAITS: [f32; 3] = [600.0, 650.0, 336.0];
 /// A client's copy of an enemy is kept this far above the host's health.
 const HP_PAD: i32 = 100_000;
+/// HM-55: an enemy's scripted animation on the client: its puppet begins
+/// the host's action at most this late (ms), faces within this many
+/// degrees of the host's enemy, and its eyes are this near the host's
+/// enemy's (units; waiting in a pose, and on average during an action, as
+/// two games asked one after the other can be).
+const SCRIPT_LAG_MS: u32 = 200;
+const SCRIPT_YAW: f32 = 10.0;
+const SCRIPT_IDLE_EYES: f32 = 6.0;
+/// An idle whose eyes move more than this (units) in a second moves: each
+/// game is at its own point of the loop, so its eyes are held only to
+/// [`SCRIPT_MOVING_IDLE_EYES`] (the HM-52 puppet's plain idle was 13.7 off a
+/// still one, the busy pose facing away about 25).
+const SCRIPT_IDLE_SWAY: f32 = 3.0;
+const SCRIPT_MOVING_IDLE_EYES: f32 = 16.0;
+const SCRIPT_ACT_EYES: f32 = 12.0;
+/// HM-55: the late join's scripted enemy in `a2_pistol`: its sequence (it
+/// loops until cancelled) and its name.
+const LATE_SCRIPTED: (&str, &str) = (
+    "4517_ss_zombie_lean_on_pillar",
+    "4517_npc_zombie_leaning_on_wall",
+);
 /// HM-53: the damage of one of the check's shots: the pistol's
 /// (`vr_energygun_dmg` reads 8 in the game).
 const SHOT_DMG: i32 = 8;
@@ -496,6 +530,9 @@ struct LatePlay {
     broken: Option<u32>,
     killed: Option<u32>,
     zombie: Option<u32>,
+    /// HM-55: the enemy left mid-way through a looping scripted action,
+    /// and the host's script for it.
+    scripted: Option<(u32, hlamp_net::enemies::Script)>,
     said: Vec<String>,
 }
 
@@ -1168,6 +1205,13 @@ impl Rig<'_> {
             pdbg: t.get("pdbg").unwrap_or("-").to_string(),
             deathms: t.get("deathms").and_then(|v| v.parse().ok()),
             chase: t.get("chase").unwrap_or("-").to_string(),
+            script: t.get("script").unwrap_or("-").to_string(),
+            slag: t.get("slag").and_then(|v| v.parse().ok()),
+            swant: t.get("swant").unwrap_or("-").to_string(),
+            eyes: t.get("eyes").and_then(|v| {
+                let p: Vec<f32> = v.split(',').filter_map(|x| x.parse().ok()).collect();
+                (p.len() == 3).then(|| [p[0], p[1], p[2]])
+            }),
             sends: format!(
                 "{} goal {} named {} dist {} attacks {}",
                 t.get("sends").unwrap_or("-"),
@@ -1484,6 +1528,32 @@ impl Rig<'_> {
         said.push(format!(
             "all {same} puppets look like the host's enemies (body parts, material group, scale, colour and clothing read back equal; {clothed} wear clothing)"
         ));
+
+        // 1c. (HM-55) Enemies the map holds in a scripted pose play it on
+        // the client; the pictures (`--shots`) show them in it; then two
+        // scripted actions begun in the host's game. Before the zombies of
+        // steps 2 to 4: these enemies stand far from them.
+        if opts.map == "a2_pistol" {
+            let lines = self.check_scripts(&enemies, opts, false)?;
+            for l in &lines {
+                self.say(&format!("scripts: {l}"));
+            }
+            said.extend(lines);
+        }
+        if let Some((from, to)) = &opts.shots {
+            let n = self.enemy_shots(&enemies, from, to, step, opts)?;
+            said.push(format!(
+                "{n} picture(s) of enemies saved in {}",
+                to.display()
+            ));
+        }
+        if opts.map == "a2_pistol" {
+            let lines = self.check_scripts(&enemies, opts, true)?;
+            for l in &lines {
+                self.say(&format!("scripts: {l}"));
+            }
+            said.extend(lines);
+        }
 
         // 2. A zombie the host's game makes is shared too.
         self.players[0].app.command(&format!(
@@ -1843,11 +1913,288 @@ impl Rig<'_> {
             [start[0], start[1], start[2] - EYE_HEIGHT + LIFT],
             opts,
         )?;
-        if let Some((from, to)) = &opts.shots {
-            let n = self.enemy_shots(&enemies, from, to, step, opts)?;
-            said.push(format!("{n} picture(s) of enemies saved in {}", to.display()));
-        }
         Ok(format!("enemies: {}", said.join("; ")))
+    }
+
+    /// HM-55: the client's puppet of an enemy in a scripted animation in
+    /// the host's game plays the same named animation. Every enemy the
+    /// host's game holds in a scripted idle (the map's poses, from the
+    /// start) is checked; then two sequences are begun in the host's game,
+    /// one that ends by itself and one that loops until it is cancelled.
+    fn check_scripts(
+        &mut self,
+        enemies: &[u32],
+        opts: &Options,
+        actions: bool,
+    ) -> Result<Vec<String>, Failure> {
+        let step = "scripts";
+        let mut said = Vec::new();
+        let eye_gap = |h: &NpcInfo, c: &NpcInfo| match (h.eyes, c.eyes) {
+            (Some(a), Some(b)) => {
+                Some(((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt())
+            }
+            _ => None,
+        };
+        let yaw_gap = |h: &NpcInfo, c: &NpcInfo| match (h.at, c.pupat) {
+            (Some(a), Some(b)) => {
+                let d = (a.ang[1] - b.ang[1]).rem_euclid(360.0);
+                Some(d.min(360.0 - d))
+            }
+            _ => None,
+        };
+        // What the host's script has the puppet play first.
+        let first = |s: &hlamp_net::enemies::Script| {
+            s.anims
+                .iter()
+                .find(|a| !a.is_empty())
+                .cloned()
+                .unwrap_or_default()
+        };
+        // a. The map's poses: the same idle, the eyes where the host's are.
+        if !actions {
+            let (mut posed, mut worst_eye, mut worst_yaw) = (0, 0.0f32, 0.0f32);
+            let mut names = Vec::new();
+            let mut moving = Vec::new();
+            for id in enemies {
+                let h = self.npc_info(0, *id, step, opts)?;
+                let Some(hs) = hlamp_net::enemies::Script::parse(&h.script) else {
+                    continue;
+                };
+                if !h.valid || hs.act {
+                    continue;
+                }
+                let want = first(&hs);
+                let until = Instant::now() + opts.reply;
+                let c = loop {
+                    let c = self.npc_info(1, *id, step, opts)?;
+                    if c.script == want {
+                        break c;
+                    }
+                    if Instant::now() >= until {
+                        return Err(fail(
+                        step,
+                        format!(
+                            "enemy {id} waits in {want} in the host's game; the client's puppet plays {:?} ({c:?})",
+                            c.script
+                        ),
+                    ));
+                    }
+                    self.run(step, Duration::from_millis(200))?;
+                };
+                // The pose shows once the puppet has played it a moment. Some
+                // idles move (a zombie pounding its head): where in its loop
+                // each game is isn't known, so the eyes are compared over a
+                // second.
+                self.run(step, Duration::from_millis(300))?;
+                let (mut sum, mut looks) = (0.0f32, 0);
+                let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+                let mut seqs = BTreeSet::new();
+                for _ in 0..5 {
+                    let h2 = self.npc_info(0, *id, step, opts)?;
+                    let c2 = self.npc_info(1, *id, step, opts)?;
+                    sum += eye_gap(&h2, &c2).unwrap_or(f32::MAX / 8.0);
+                    looks += 1;
+                    if let Some(e) = h2.eyes {
+                        for k in 0..3 {
+                            lo[k] = lo[k].min(e[k]);
+                            hi[k] = hi[k].max(e[k]);
+                        }
+                    }
+                    seqs.insert(c2.seq.clone());
+                    self.run(step, Duration::from_millis(200))?;
+                }
+                let eye = sum / looks as f32;
+                // An idle that moves (a zombie pounding its head) is at
+                // a point of its loop each game picked by itself: only
+                // a still one's eyes can be held to the tight limit.
+                let sway = (0..3).map(|k| hi[k] - lo[k]).fold(0.0f32, f32::max);
+                let limit = if sway > SCRIPT_IDLE_SWAY {
+                    SCRIPT_MOVING_IDLE_EYES
+                } else {
+                    SCRIPT_IDLE_EYES
+                };
+                let yaw = yaw_gap(&h, &c).unwrap_or(f32::MAX);
+                if eye > limit || yaw > SCRIPT_YAW || seqs.len() != 1 || !seqs.contains(&want) {
+                    return Err(fail(
+                    step,
+                    format!(
+                        "enemy {id} in {want}: the client's puppet plays {seqs:?}, its eyes {eye:.1} units from the host's enemy's on average (limit {limit}: the host's eyes moved {sway:.1}), turned {yaw:.1} degrees from it"
+                    ),
+                ));
+                }
+                if sway > SCRIPT_IDLE_SWAY {
+                    moving.push(format!("{want} {eye:.1}"));
+                } else {
+                    worst_eye = worst_eye.max(eye);
+                }
+                worst_yaw = worst_yaw.max(yaw);
+                posed += 1;
+                names.push(want);
+            }
+            if posed == 0 {
+                return Err(fail(
+                    step,
+                    "no enemy of the host's game waits in a scripted pose",
+                ));
+            }
+            names.sort();
+            names.dedup();
+            said.push(format!(
+            "{posed} enemies the map holds in a pose ({}) play the same idle on the client (eyes {worst_eye:.1} units from the host's on average at worst; in idles that move, where each game is in the loop differs: {}; turned within {worst_yaw:.1} degrees)",
+            names.join(", "),
+            if moving.is_empty() { "none".to_string() } else { moving.join(", ") }
+        ));
+            return Ok(said);
+        }
+        // b. Actions begun in the host's game.
+        for (ss, target, ends) in [
+            (
+                "ss_surprise_zombie",
+                "zombie_act_busy_door_pushthrough",
+                true,
+            ),
+            (
+                "4517_ss_zombie_lean_on_pillar",
+                "4517_npc_zombie_leaning_on_wall",
+                false,
+            ),
+        ] {
+            let Some(id) = self.players[0]
+                .app
+                .world()
+                .list()
+                .iter()
+                .find(|l| l.name == target)
+                .map(|l| l.id)
+            else {
+                return Err(fail(step, format!("the host's world lists no {target}")));
+            };
+            self.players[0]
+                .app
+                .command(&format!("ent_fire {ss} BeginSequence"));
+            let until = Instant::now() + opts.reply;
+            let hs = loop {
+                let h = self.npc_info(0, id, step, opts)?;
+                if let Some(s) = hlamp_net::enemies::Script::parse(&h.script).filter(|s| s.act) {
+                    break s;
+                }
+                if Instant::now() >= until {
+                    return Err(fail(
+                        step,
+                        format!("{ss} began, but the host's game reports no action for enemy {id} ({h:?})"),
+                    ));
+                }
+                self.run(step, Duration::from_millis(100))?;
+            };
+            let until = Instant::now() + opts.reply;
+            let mut seen = BTreeSet::new();
+            let lag = loop {
+                let c = self.npc_info(1, id, step, opts)?;
+                seen.insert(format!("{}:{:?}:{}", c.script, c.slag, c.swant));
+                if c.script != "-" && hs.anims.contains(&c.script) {
+                    if let Some(l) = c.slag {
+                        break l;
+                    }
+                }
+                if Instant::now() >= until {
+                    return Err(fail(
+                        step,
+                        format!(
+                            "{ss}: the host's enemy {id} plays {:?}; the client's puppet plays {:?} (scripts written {}, seen {seen:?}, {c:?})",
+                            hs.anims,
+                            c.script,
+                            self.players[1].app.world_stats().scripts
+                        ),
+                    ));
+                }
+                self.run(step, Duration::from_millis(50))?;
+            };
+            if lag > SCRIPT_LAG_MS {
+                return Err(fail(
+                    step,
+                    format!("{ss}: the client's puppet began the action {lag} ms after the host's enemy"),
+                ));
+            }
+            // Side by side while it plays: the eyes and the facing.
+            let (mut sum, mut n, mut worst, mut yaw_worst) = (0.0f32, 0, 0.0f32, 0.0f32);
+            let mut played = BTreeSet::new();
+            let watch_until = Instant::now() + Duration::from_millis(3000);
+            while Instant::now() < watch_until {
+                let h = self.npc_info(0, id, step, opts)?;
+                let c = self.npc_info(1, id, step, opts)?;
+                if h.script == "-" {
+                    break; // it ended
+                }
+                if let Some(e) = eye_gap(&h, &c) {
+                    sum += e;
+                    n += 1;
+                    worst = worst.max(e);
+                }
+                if let Some(y) = yaw_gap(&h, &c) {
+                    yaw_worst = yaw_worst.max(y);
+                }
+                played.insert(c.script.clone());
+                self.run(step, Duration::from_millis(200))?;
+            }
+            if yaw_worst > SCRIPT_YAW {
+                return Err(fail(
+                    step,
+                    format!("{ss}: the client's puppet turned up to {yaw_worst:.1} degrees from the host's enemy"),
+                ));
+            }
+            let mean = if n > 0 { sum / n as f32 } else { f32::MAX };
+            if mean > SCRIPT_ACT_EYES {
+                return Err(fail(
+                    step,
+                    format!(
+                        "{ss}: the client's puppet's eyes were {mean:.1} units from the host's enemy's on average ({worst:.1} at worst, {n} looks)"
+                    ),
+                ));
+            }
+            if !ends {
+                self.players[0]
+                    .app
+                    .command(&format!("ent_fire {ss} CancelSequence"));
+            }
+            // It ends in the host's game, then in the client's.
+            let until = Instant::now() + Duration::from_secs(10);
+            loop {
+                let h = self.npc_info(0, id, step, opts)?;
+                if h.script == "-" {
+                    break;
+                }
+                if Instant::now() >= until {
+                    return Err(fail(
+                        step,
+                        format!("{ss}: the host's enemy {id} never ended its action ({h:?})"),
+                    ));
+                }
+                self.run(step, Duration::from_millis(100))?;
+            }
+            let ended = Instant::now();
+            let until = ended + Duration::from_secs(2);
+            loop {
+                let c = self.npc_info(1, id, step, opts)?;
+                if c.script == "-" {
+                    break;
+                }
+                if Instant::now() >= until {
+                    return Err(fail(
+                        step,
+                        format!("{ss}: the host's enemy {id} ended its action; the client's puppet still plays {:?}", c.script),
+                    ));
+                }
+                self.run(step, Duration::from_millis(50))?;
+            }
+            let played: Vec<String> = played.into_iter().filter(|p| p != "-").collect();
+            said.push(format!(
+                "{ss} begun in the host's game: the client's puppet began {} {lag} ms after the host's enemy, its eyes {mean:.1} units from the host's on average ({worst:.1} at worst, {n} looks), turned within {yaw_worst:.1} degrees, and went back to the host's animation codes {} ms after the host's enemy {}",
+                played.join(" then "),
+                ended.elapsed().as_millis(),
+                if ends { "ended it" } else { "was cancelled" }
+            ));
+        }
+        Ok(said)
     }
 
     /// HM-53: the client's player shoots enemy `id`'s puppet at a part
@@ -2098,7 +2445,9 @@ impl Rig<'_> {
 
     /// HM-52 (`--shots`): pictures of up to three of the host's living
     /// enemies from the same place in both games. Returns how many were
-    /// saved.
+    /// saved. HM-55: every enemy in a scripted pose comes first (and is
+    /// pictured beyond the three), and `eyes.txt` beside the pictures
+    /// gives each one's script and eye point in both games.
     fn enemy_shots(
         &mut self,
         ids: &[u32],
@@ -2131,15 +2480,37 @@ impl Rig<'_> {
         }
         let mut saved = 0;
         let mut taken = 0;
+        let mut order = Vec::new();
         for id in ids {
-            if taken >= 3 {
+            let h = self.npc_info(0, *id, step, opts)?;
+            if h.valid {
+                order.push((h.script == "-", *id));
+            }
+        }
+        order.sort();
+        let mut eyes = String::new();
+        for (plain, id) in &order {
+            let id = &id;
+            if taken >= 3 && *plain {
                 break;
             }
-            let h = self.npc_info(0, *id, step, opts)?;
+            let h = self.npc_info(0, **id, step, opts)?;
             let Some(at) = h.at.filter(|_| h.valid) else {
                 continue;
             };
             taken += 1;
+            let c = self.npc_info(1, **id, step, opts)?;
+            let gap = match (h.eyes, c.eyes) {
+                (Some(a), Some(b)) => format!(
+                    "{:.1}",
+                    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+                ),
+                _ => "-".to_string(),
+            };
+            eyes.push_str(&format!(
+                "{id} host script {} eyes {:?}; client plays {} eyes {:?}; {gap} units apart\n",
+                h.script, h.eyes, c.seq, c.eyes
+            ));
             // 80 units in front of where it faces, looking back at it.
             let yaw = at.ang[1].to_radians();
             let eye = [at.pos[0] + 80.0 * yaw.cos(), at.pos[1] + 80.0 * yaw.sin(), at.pos[2]];
@@ -2162,7 +2533,7 @@ impl Rig<'_> {
                 };
                 if let Some(p) = found {
                     let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("jpg").to_string();
-                    let dest = to.join(format!("{id}-{who}.{ext}"));
+                    let dest = to.join(format!("{}-{who}.{ext}", **id));
                     if std::fs::copy(&p, &dest).is_ok() {
                         let _ = std::fs::remove_file(&p);
                         saved += 1;
@@ -2170,6 +2541,7 @@ impl Rig<'_> {
                 }
             }
         }
+        let _ = std::fs::write(to.join("eyes.txt"), eyes);
         Ok(saved)
     }
 
@@ -3560,8 +3932,8 @@ impl Rig<'_> {
             .collect();
         for e in &enemies {
             let n = self.npc_info(0, e.id, step, opts)?;
-            if !n.valid {
-                continue;
+            if !n.valid || e.name == LATE_SCRIPTED.1 {
+                continue; // HM-55: that one plays its scripted action
             }
             let id = e.id;
             self.players[0].app.command(&hlamp_check::world::do_command(
@@ -3604,6 +3976,45 @@ impl Rig<'_> {
         let z = find(self).expect("found");
         play.zombie = Some(z);
         play.said.push(format!("a zombie made ({z})"));
+        // HM-55: an enemy begins a scripted action that loops until it is
+        // cancelled: the joiner comes in mid-way through it.
+        if let Some(id) = enemies
+            .iter()
+            .find(|l| l.name == LATE_SCRIPTED.1)
+            .map(|l| l.id)
+        {
+            self.players[0]
+                .app
+                .command(&format!("ent_fire {} BeginSequence", LATE_SCRIPTED.0));
+            let until = Instant::now() + opts.reply;
+            loop {
+                let h = self.npc_info(0, id, step, opts)?;
+                if let Some(s) = hlamp_net::enemies::Script::parse(&h.script).filter(|s| s.act) {
+                    play.said.push(format!(
+                        "{} ({id}) began its scripted action {}",
+                        LATE_SCRIPTED.1,
+                        s.anims
+                            .iter()
+                            .filter(|a| !a.is_empty())
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join(" then ")
+                    ));
+                    play.scripted = Some((id, s));
+                    break;
+                }
+                if Instant::now() >= until {
+                    return Err(fail(
+                        step,
+                        format!(
+                            "{} began, but the host's game reports no action ({h:?})",
+                            LATE_SCRIPTED.0
+                        ),
+                    ));
+                }
+                self.run(step, Duration::from_millis(100))?;
+            }
+        }
         put_host(self, [start[0], start[1], start[2] - EYE_HEIGHT + LIFT]);
         self.wait_game(step, Duration::from_secs(2))?;
         if self.scale != 1.0 {
@@ -4116,8 +4527,9 @@ impl Rig<'_> {
                         .join(", ")
                 )
             };
+            let scripted = self.late_script(step, opts, play)?;
             return Ok(format!(
-                "late join: before the second game started, {}; the joiner matched {} entities ({} of its own and {} of the host's left over), and all {} shared entities are the same in both games ({same} compared, {skipped} removed in a client by design, {placed} doors and props at most {:.2} and {:.2} units apart, {alive} living enemies drawn within {worst_npc:.2} units, {dead} dead in both){roller}{drifted}",
+                "late join: before the second game started, {}; the joiner matched {} entities ({} of its own and {} of the host's left over), and all {} shared entities are the same in both games ({same} compared, {skipped} removed in a client by design, {placed} doors and props at most {:.2} and {:.2} units apart, {alive} living enemies drawn within {worst_npc:.2} units, {dead} dead in both){roller}{drifted}{scripted}",
                 play.said.join(", "),
                 m.matched,
                 m.client_left,
@@ -4127,6 +4539,82 @@ impl Rig<'_> {
                 worst_prop,
             ));
         }
+    }
+
+    /// HM-55: the enemy that was mid-way through its looping scripted
+    /// action when the second game joined: the joiner's puppet plays the
+    /// host's action where the host's enemy is in it (past the entry, in
+    /// the loop), facing the same way.
+    fn late_script(
+        &mut self,
+        step: &'static str,
+        opts: &Options,
+        play: &LatePlay,
+    ) -> Result<String, Failure> {
+        let Some((id, s)) = &play.scripted else {
+            return Ok(String::new());
+        };
+        let id = *id;
+        let h = self.npc_info(0, id, step, opts)?;
+        let hs = hlamp_net::enemies::Script::parse(&h.script).filter(|x| x.act);
+        if hs.is_none() {
+            return Err(fail(
+                step,
+                format!(
+                    "{} ({id}) no longer plays its scripted action in the host's game ({h:?})",
+                    LATE_SCRIPTED.1
+                ),
+            ));
+        }
+        // Past the entry by now: the action's loop.
+        let want = s.anims[1].clone();
+        let until = Instant::now() + opts.reply;
+        let c = loop {
+            let c = self.npc_info(1, id, step, opts)?;
+            if c.script == want {
+                break c;
+            }
+            if Instant::now() >= until {
+                return Err(fail(
+                    step,
+                    format!(
+                        "{} ({id}) plays {want} in the host's game; the joiner's puppet plays {:?} ({c:?})",
+                        LATE_SCRIPTED.1, c.script
+                    ),
+                ));
+            }
+            self.run(step, Duration::from_millis(200))?;
+        };
+        let h = self.npc_info(0, id, step, opts)?;
+        let yaw = match (h.at, c.pupat) {
+            (Some(a), Some(b)) => {
+                let d = (a.ang[1] - b.ang[1]).rem_euclid(360.0);
+                d.min(360.0 - d)
+            }
+            _ => f32::MAX,
+        };
+        if yaw > SCRIPT_YAW {
+            return Err(fail(
+                step,
+                format!("{} ({id}): the joiner's puppet is turned {yaw:.1} degrees from the host's enemy", LATE_SCRIPTED.1),
+            ));
+        }
+        let eyes = match (h.eyes, c.eyes) {
+            (Some(a), Some(b)) => format!(
+                ", eyes {:.1} units apart",
+                ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+            ),
+            _ => String::new(),
+        };
+        // Stop it, so the run leaves the map as it found it.
+        self.players[0]
+            .app
+            .command(&format!("ent_fire {} CancelSequence", LATE_SCRIPTED.0));
+        Ok(format!(
+            "; {} ({id}), mid-way through its scripted action when the second game joined, plays {want} in the joiner's game too ({} ms into it when the joiner began it, turned {yaw:.1} degrees from the host's{eyes})",
+            LATE_SCRIPTED.1,
+            c.slag.map_or("-".to_string(), |l| l.to_string())
+        ))
     }
 
     fn check_world(&mut self, opts: &Options) -> Result<String, Failure> {

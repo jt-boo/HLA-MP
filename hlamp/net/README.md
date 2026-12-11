@@ -119,14 +119,15 @@ yaw and roll as three u16 (degrees times 65536/360; read back in
 (-180, 180], about 0.0055 degrees a step). A pose with both hands is 61
 bytes; head only (no VR) is 25.
 
-`PROTOCOL` is 10 (2 added the pings; 3 the world messages and `gen` in
+`PROTOCOL` is 12 (2 added the pings; 3 the world messages and `gen` in
 `Welcome` and `Map`; 4 `Restate`; 5 `ver` in `Request` and `count` in an
 entity state; 6 physics props: `epoch` and `hold` in a state, the epoch and
 velocity in `Motion`, `OwnerMotion`, and the claim, rest and hold requests;
 7 enemies: an animation code in each moving entry, and `Hurt`; 8 puzzles:
 the `Progress` request, a wheel or handle turned to so many thousandths;
 9 level changes: `LevelChange`; 10 the desync digest: `Digest` and
-`DigestReply`).
+`DigestReply`; 11 the `Shot` request and an enemy's `look` in a state; 12 an
+enemy's scripted animation, `script`, in a state, HM-55).
 Change it whenever any message's encoding changes.
 
 ## The world (protocol 3, HM-29)

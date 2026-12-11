@@ -738,6 +738,20 @@ it has (`hlamp_wnpcinfo`, `hlamp_whealth`):
    read back from both games (`hlamp_wnpcinfo`'s `look`: material group,
    mesh group mask, scale, colour, clothing models) must be equal, and the
    hidden copy's mask and material group too.
+   HM-55: every enemy the map holds in a scripted pose (a `scripted_sequence`'s
+   idle) must be played by its puppet with the same named animation (the
+   puppet's own sequence read back), facing within 10 degrees, its eye point
+   within 6 units of the host's enemy's on average over a second (16 for an
+   idle that moves by itself, where each game is at its own point of the
+   loop). Then (after the pictures of `--shots`) two sequences are begun in
+   the host's game (`ent_fire ... BeginSequence`): `ss_surprise_zombie`, which
+   ends by itself, and `4517_ss_zombie_lean_on_pillar`, which loops until
+   cancelled (`CancelSequence`). For each, the client's puppet must begin the
+   host's action at most 200 ms after the host's enemy, face within 10
+   degrees, keep its eyes within 12 units of the host's on average while it
+   plays, and go back to the animation codes once the host's enemy ends.
+   These run before steps 2 to 4 (those enemies stand far from the zombies
+   made there).
 2. The host's game makes a zombie (`check_zombie` at 450,650,336): the
    client's game must draw it, looking like the host's (HM-52).
 3. The client player stands at 600,650,336, nearer to the zombie than the
@@ -794,8 +808,9 @@ starts, the host's game plays alone. Its player walks into a `trigger_once`
 (one-shot logic), a door is opened (`hlamp_wdo <id> fire OnOpen`), the
 crank wheel is turned all the way and done (`hlamp_wturn`, `hlamp_wtest`),
 a prop is knocked to a new rest (`hlamp_wpush`), a breakable is broken
-(`hlamp_wbreak`), an enemy is killed (`hlamp_wdo <id> damage 10000`) and a
-zombie is made (`hlamp_wnpcspawn`). Then the second game starts and joins.
+(`hlamp_wbreak`), an enemy is killed (`hlamp_wdo <id> damage 10000`), a
+zombie is made (`hlamp_wnpcspawn`) and (HM-55) the zombie leaning on the
+pillar begins its scripted action, which loops. Then the second game starts and joins.
 Once its world is ready, every shared entity of the host's list and every
 entity the host made is asked for in both games (`hlamp_winfo`, sixteen to a
 command line) and must be the same: there or gone, a door's state and
@@ -803,7 +818,9 @@ place, a button's presses, a puzzle's state and turn, a prop's place (the
 knocked one within 0.1 units of the host's rest, others within 1), and the
 flags the client has from the host; every living enemy must be drawn by a
 puppet where the host's stands and every dead one gone; the roller door the
-wheel opens must be at the same height. Classes a client removes at load
+wheel opens must be at the same height; and (HM-55) the leaning zombie's
+puppet must play the host's looping action (past its entry), facing within
+10 degrees of the host's. Classes a client removes at load
 (rule 4: autosaves, makers, templates) are not compared. Entities the
 client's own game removed after it joined (local drift its app logged, not
 the snapshot's doing; HM-44) are listed apart in the PASS line.

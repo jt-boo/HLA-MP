@@ -247,6 +247,11 @@ pub enum Report {
     /// text form of [`hlamp_net::enemies::Look`]. Sent once it has an id and
     /// again when it changes.
     Look(u32, String),
+    /// `WSCRIPT id=<id> s=<script>|-` (HM-55, host): a scripted animation
+    /// the host's enemy plays (or `-`: it plays none now, it is back to its
+    /// AI), in the text form of [`hlamp_net::enemies::Script`] with `started`
+    /// holding how many ms ago it began.
+    Script(u32, Option<hlamp_net::enemies::Script>),
 }
 
 impl Report {
@@ -287,6 +292,18 @@ impl Report {
                 let parsed = hlamp_net::enemies::Look::parse(look)
                     .ok_or_else(|| format!("WLOOK look {look:?}"))?;
                 Report::Look(num(t, "id")?, parsed.text())
+            }
+            "WSCRIPT" => {
+                let s = field(t, "s")?;
+                let script = if s == "-" {
+                    None
+                } else {
+                    Some(
+                        hlamp_net::enemies::Script::parse(s)
+                            .ok_or_else(|| format!("WSCRIPT s {s:?}"))?,
+                    )
+                };
+                Report::Script(num(t, "id")?, script)
             }
             "WHIT" => {
                 let dmg: i32 = num(t, "dmg")?;
@@ -397,6 +414,74 @@ fn set_args(id: u32, s: &EntState) -> String {
 /// a client's puppet and copy. Only a look that reads as one is written.
 pub fn look_command(id: u32, look: &str) -> Option<String> {
     hlamp_net::enemies::Look::parse(look).map(|l| format!("hlamp_wlook {id} {}", l.text()))
+}
+
+/// `hlamp_wscript <id> <idle|act> <loop> <age-ms> <yaw> <a> <b> <c>` (HM-55):
+/// the host's enemy plays a scripted animation, begun `age_ms` ago; the
+/// client's puppet plays the same. `hlamp_wscript <id> -`: it plays none
+/// (back to the animation codes).
+pub fn script_command(id: u32, script: Option<&hlamp_net::enemies::Script>, age_ms: u32) -> String {
+    match script {
+        None => format!("hlamp_wscript {id} -"),
+        Some(s) => {
+            let n = |a: &String| {
+                if a.is_empty() {
+                    "-".to_string()
+                } else {
+                    a.clone()
+                }
+            };
+            format!(
+                "hlamp_wscript {id} {} {} {age_ms} {} {} {} {}",
+                if s.act { "act" } else { "idle" },
+                s.looped as u8,
+                s.yaw,
+                n(&s.anims[0]),
+                n(&s.anims[1]),
+                n(&s.anims[2])
+            )
+        }
+    }
+}
+
+/// `hlamp_wss <name> <target> <flags> <loop> <x> <y> <z> <yaw> <idle>
+/// <entry> <play> <post>` (HM-55): one of the map's scripted sequences that
+/// poses an enemy, as the map's `.vpk` has it (`-` for no animation). The
+/// host's addon watches it and reports what its enemy plays; a client's
+/// addon removes its own copy, so only the host's runs. `None` when a name
+/// isn't safe to put on the console.
+pub fn ss_command(s: &crate::maps::ScriptSeq) -> Option<String> {
+    let safe = |x: &str| {
+        !x.is_empty()
+            && x.len() <= 80
+            && x.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+    };
+    let anim = |x: &String| {
+        if x.is_empty() {
+            Some("-".to_string())
+        } else {
+            safe(x).then(|| x.clone())
+        }
+    };
+    if !safe(&s.name) || !safe(&s.target) {
+        return None;
+    }
+    Some(format!(
+        "hlamp_wss {} {} {} {} {:.1} {:.1} {:.1} {:.1} {} {} {} {}",
+        s.name,
+        s.target,
+        s.flags,
+        s.looped as u8,
+        s.at[0],
+        s.at[1],
+        s.at[2],
+        s.yaw,
+        anim(&s.idle)?,
+        anim(&s.entry)?,
+        anim(&s.play)?,
+        anim(&s.post)?
+    ))
 }
 
 /// `hlamp_wset <id> <flags> <hp|-> <count> <x y z pitch yaw roll|->`: the
@@ -1026,6 +1111,46 @@ mod tests {
         assert_eq!(look_command(12, "1,2,3;quit"), None);
         let t = crate::protocol::parse("HLAMP 3 WLOOK id=12 look=1,2,x").unwrap();
         assert!(Report::from_tagged(&t).is_err());
+        let t = crate::protocol::parse(
+            "HLAMP 3 WSCRIPT id=7 s=act,0,350,270,-737,1069,385,zombie_act_busy_wall_lean_facing,zombie_act_busy_train_window_wander_02,-",
+        )
+        .unwrap();
+        match Report::from_tagged(&t) {
+            Ok(Some(Report::Script(7, Some(s)))) => {
+                assert!(s.act && !s.looped);
+                assert_eq!(s.started, 350);
+                assert_eq!(
+                    script_command(7, Some(&s), 120),
+                    "hlamp_wscript 7 act 0 120 270 zombie_act_busy_wall_lean_facing zombie_act_busy_train_window_wander_02 -"
+                );
+            }
+            other => panic!("{other:?}"),
+        }
+        let t = crate::protocol::parse("HLAMP 3 WSCRIPT id=7 s=-").unwrap();
+        assert_eq!(Report::from_tagged(&t), Ok(Some(Report::Script(7, None))));
+        assert_eq!(script_command(7, None, 0), "hlamp_wscript 7 -");
+        let t =
+            crate::protocol::parse("HLAMP 3 WSCRIPT id=7 s=act,0,1,2,3,4,5,a;quit,-,-").unwrap();
+        assert!(Report::from_tagged(&t).is_err());
+        let mut ss = crate::maps::ScriptSeq {
+            name: "4517_ss_zombie_lean_on_pillar".into(),
+            target: "4517_npc_zombie_leaning_on_wall".into(),
+            flags: 240,
+            at: [-736.875, 1068.9558, 384.6284],
+            yaw: 270.0,
+            idle: "zombie_act_busy_wall_lean_facing_idle".into(),
+            entry: "zombie_act_busy_wall_lean_facing".into(),
+            play: "zombie_act_busy_train_window_wander_02".into(),
+            looped: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            ss_command(&ss).as_deref(),
+            Some("hlamp_wss 4517_ss_zombie_lean_on_pillar 4517_npc_zombie_leaning_on_wall 240 1 -736.9 1069.0 384.6 270.0 zombie_act_busy_wall_lean_facing_idle zombie_act_busy_wall_lean_facing zombie_act_busy_train_window_wander_02 -")
+        );
+        ss.play = "x;quit".into();
+        assert_eq!(ss_command(&ss), None);
+
         let t = crate::protocol::parse("HLAMP 3 WNPCHIT slot=2 id=12 dmg=10").unwrap();
         assert_eq!(
             Report::from_tagged(&t),

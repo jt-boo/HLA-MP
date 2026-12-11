@@ -1303,6 +1303,79 @@ Convars:RegisterCommand("hle_hp", function(_, name)
 end, "HM-53: an entity's health", 0)
 
 ---------------------------------------------------------------------------
+-- HM-55: scripted sequences on enemies
+
+-- hle_alias <alias> <class> <x> <y> <z>: the nearest entity of a class to a
+-- point gets a short name the other commands take (it is renamed).
+Convars:RegisterCommand("hle_alias", function(_, alias, class, x, y, z)
+    local p = Vector(tonumber(x), tonumber(y), tonumber(z))
+    local best, bd = nil, 1e9
+    for _, e in ipairs(Entities:FindAllByClassname(class)) do
+        local d = (e:GetAbsOrigin() - p):Length()
+        if d < bd then
+            best, bd = e, d
+        end
+    end
+    if best == nil then
+        emit("HLEERR", "what=alias class=" .. tostring(class))
+        return
+    end
+    emit("HLEALIAS", "alias=" .. alias .. " i=" .. best:GetEntityIndex() .. " name=" .. tostring(best:GetName())
+        .. " pos=" .. v3(best:GetAbsOrigin()) .. " ang=" .. v3(best:GetAnglesAsVector()) .. " d=" .. f2(bd)
+        .. " model=" .. tostring(get(best, "GetModelName")))
+    best:SetEntityName(alias)
+end, "HM-55: name the nearest entity of a class", 0)
+
+-- hle_ssall: every scripted_sequence, with its outputs reported (HLESS).
+Convars:RegisterCommand("hle_ssall", function()
+    local list = Entities:FindAllByClassname("scripted_sequence")
+    for _, e in ipairs(list) do
+        local i = e:GetEntityIndex()
+        local name = tostring(e:GetName())
+        emit("HLESSENT", "i=" .. i .. " name=" .. name .. " pos=" .. v3(e:GetAbsOrigin())
+            .. " ang=" .. v3(e:GetAnglesAsVector()))
+        local scope = e:GetOrCreatePrivateScriptScope()
+        for _, out in ipairs({ "OnBeginSequence", "OnEndSequence", "OnCancelSequence", "OnCancelFailedSequence",
+            "OnPostIdleEndSequence", "OnScriptEvent01" }) do
+            local fname = "HLE_SS_" .. out
+            scope[fname] = function(args)
+                local a = args and args.activator
+                emit("HLESS", "t=" .. f2(Time()) .. " i=" .. i .. " name=" .. name .. " output=" .. out
+                    .. " activator=" .. tostring(a and valid(a) and (a:GetClassname() .. "/" .. tostring(a:GetName())
+                    .. "/" .. a:GetEntityIndex()) or "-")
+                    .. " caller=" .. tostring(args and args.caller and valid(args.caller) and args.caller:GetEntityIndex() or "-"))
+            end
+            local ok = pcall(function() e:RedirectOutput(out, fname, e) end)
+            if not ok then
+                emit("HLEERR", "what=sshook i=" .. i .. " output=" .. out)
+            end
+        end
+    end
+    emit("HLESSDONE", "n=" .. #list)
+end, "HM-55: list scripted sequences and report their outputs", 0)
+
+-- hle_npcs: every zombie and headcrab: place, angles and a few parameters.
+Convars:RegisterCommand("hle_npcs", function(...)
+    for _, class in ipairs({ "npc_zombie", "npc_headcrab", "npc_headcrab_armored" }) do
+        for _, e in ipairs(Entities:FindAllByClassname(class)) do
+            local parts = {}
+            for _, p in ipairs({ "b_act_busy", "e_act_busy_type", "b_ss_mover_enabled", "b_walking",
+                "b_scripted", "b_in_scripted_sequence" }) do
+                local ok, v = try(e, "GetGraphParameter", p)
+                table.insert(parts, p .. "=" .. (ok and tostring(v) or "ERR"))
+            end
+            local eyes = pointOn(e, "eyes", 0)
+            emit("HLENPC", "t=" .. f2(Time()) .. " i=" .. e:GetEntityIndex() .. " class=" .. class
+                .. " name=" .. tostring(e:GetName()) .. " pos=" .. v3(e:GetAbsOrigin())
+                .. " ang=" .. v3(e:GetAnglesAsVector())
+                .. " eyes=" .. (eyes and v3(eyes - e:GetAbsOrigin()) or "-")
+                .. " seq=" .. tostring(get(e, "GetSequence")) .. " " .. table.concat(parts, " "))
+        end
+    end
+    emit("HLENPCDONE", "t=" .. f2(Time()))
+end, "HM-55: zombies and headcrabs with their poses", 0)
+
+---------------------------------------------------------------------------
 -- The frame think
 
 local frames = { n = 0, since = 0 }

@@ -3692,7 +3692,11 @@ local function chaseLook(w, now)
     end
     for id, n in pairs(w.npc) do
         local e = n.copy
-        if valid(e) and (health(e) or 0) > 0 then
+        if valid(e) and S.scripted ~= nil and S.scripted(e) then
+            -- HM-55: in a scripted sequence (a pose the map holds it in):
+            -- it waits for the map's own trigger, as in single player.
+            stopChase(n)
+        elseif valid(e) and (health(e) or 0) > 0 then
             local at = e:GetAbsOrigin()
             local best, bestD = nil, CHASE_RANGE
             for slot, f in pairs(feet) do
@@ -3789,6 +3793,7 @@ local function npcSend(w, now)
             n.at, n.atT = t, now
             n.speed = (n.speed or 0) * 0.5 + speed * 0.5
             local code = animOf(n, e, n.speed)
+            S.sendScript(w, id, n, now) -- HM-55
             local last = n.last
             local changed = last == nil or code ~= n.sentAnim or now - n.sent >= NPC_KEEP
                 or math.abs(t[1] - last[1]) > NPC_STEP or math.abs(t[2] - last[2]) > NPC_STEP
@@ -3823,6 +3828,10 @@ local function npcHits(w)
 end
 
 S.npcLook = function(w, now)
+    S.ssTick(w, now) -- HM-55
+    if w.role ~= "host" then
+        S.scriptPlay(w, now)
+    end
     if w.role == "host" then
         S.shotTick(w)
         npcSend(w, now)
@@ -3844,6 +3853,345 @@ S.npcLook = function(w, now)
     end
 end
 S.NPC_POLL = NPC_POLL
+
+-- Scripted animations (HM-55; docs/research/enemies.md, "Scripted
+-- animations (HM-55)"). A map's scripted_sequence holds an enemy in a pose
+-- (its idle, from when it spawns) and, once begun, plays its action (an
+-- entry, then the action once or looping, then an idle after it). The
+-- game's scripts can't read what a sequence plays, so the app reads it from
+-- the map's .vpk and gives it here (hlamp_wss).
+--
+-- Host: each such sequence's outputs are hooked. Its enemy's script (the
+-- phase, the names, when it began, where it stood) goes out as WSCRIPT, and
+-- as "-" when it ended; the app keeps it as the enemy's state. An enemy in
+-- a script isn't sent after other players (that would break the sequence).
+--
+-- Client: its own copies of those sequences are removed (only the host's
+-- run), and the puppet plays the host's named animations from as far in as
+-- the host's enemy is (hlamp_wscript), instead of the animation codes,
+-- until the host's script ends.
+;(function()
+    local SS_START_ON_SPAWN = 16
+    local SS_SCAN = 1.0        -- seconds between looks for new scripted sequences
+    local SCRIPT_AGAIN = 10.0  -- host: an unchanged script is sent again this often
+    local SS_NEAR = 64         -- units: which of several same-named sequences an entry is
+    local SS_OUTPUTS = { "OnBeginSequence", "OnEndSequence", "OnCancelSequence" }
+
+    S.ssList = S.ssList or {}  -- the map's sequences that pose enemies (hlamp_wss)
+    S.ssHooked = S.ssHooked or {} -- sequence entity -> its entry (host) / true (client: removed)
+    S.ssOn = S.ssOn or {}      -- enemy entity -> {e = entry, act, t0, at, ended} (host)
+    S.ssMarked = S.ssMarked or {} -- enemy entity -> true: its spawn idle was noted once
+    S.ssNext = 0
+
+    local function none(s)
+        if s == nil or s == "" or s == "-" then
+            return nil
+        end
+        return s
+    end
+
+    -- hlamp_wss <name> <target> <flags> <loop> <x> <y> <z> <yaw> <idle>
+    -- <entry> <play> <post>: one of the map's sequences that poses an enemy.
+    Convars:RegisterCommand("hlamp_wss", function(_, name, target, flags, loop, x, y, z, yaw, idle, entry, play, post)
+        if name == nil or post == nil then
+            return
+        end
+        local key = name .. "@" .. x .. "," .. y .. "," .. z
+        for _, e in ipairs(S.ssList) do
+            if e.key == key then
+                return -- sent again (a resync): already known
+            end
+        end
+        table.insert(S.ssList, {
+            key = key, name = name, target = target, flags = tonumber(flags) or 0,
+            loop = loop == "1", at = Vector(tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0),
+            yaw = tonumber(yaw) or 0,
+            idle = none(idle), entry = none(entry), play = none(play), post = none(post),
+        })
+        S.ssNext = 0
+    end, "HLA-MP: a scripted sequence of the map that poses an enemy", 0)
+
+    -- The entry for a sequence entity: by name, the nearest when several
+    -- share it (a template's are placed where it spawns: then the first).
+    local function entryOf(ss)
+        local name = ss:GetName()
+        local best, bd = nil, math.huge
+        for _, e in ipairs(S.ssList) do
+            if e.name == name then
+                local d = (e.at - ss:GetAbsOrigin()):Length()
+                if best == nil or d < bd then
+                    best, bd = e, d
+                end
+            end
+        end
+        return best
+    end
+
+    -- The enemy a sequence poses: its target by name, the nearest one.
+    local function targetOf(e, near)
+        local best, bd = nil, math.huge
+        for _, t in ipairs(Entities:FindAllByName(e.target)) do
+            if kindOf(t:GetClassname()) ~= nil and (health(t) or 0) > 0 then
+                local d = (t:GetAbsOrigin() - near):Length()
+                if d < bd then
+                    best, bd = t, d
+                end
+            end
+        end
+        return best
+    end
+
+    local function begin(e, npc, act)
+        local a = npc:GetAnglesAsVector()
+        S.ssOn[npc] = { e = e, act = act, t0 = Time(), at = npc:GetAbsOrigin(), yaw = a.y }
+    end
+
+    -- Host: a sequence's outputs.
+    local function hook(w, ss, e)
+        S.ssHooked[ss] = e
+        local scope = ss:GetOrCreatePrivateScriptScope()
+        scope.HLAMP_SS_BEGIN = function()
+            local npc = targetOf(e, ss:GetAbsOrigin())
+            if npc ~= nil then
+                S.ssMarked[npc] = true
+                begin(e, npc, true)
+                S.ssOn[npc].ss = ss
+            end
+        end
+        local function ended(params)
+            local act = params and params.activator
+            for npc, st in pairs(S.ssOn) do
+                if st.e == e and (st.ss == ss or npc == act) and not st.ended then
+                    st.ended = true
+                end
+            end
+        end
+        scope.HLAMP_SS_END = ended
+        scope.HLAMP_SS_CANCEL = ended
+        local fn = { OnBeginSequence = "HLAMP_SS_BEGIN", OnEndSequence = "HLAMP_SS_END",
+            OnCancelSequence = "HLAMP_SS_CANCEL" }
+        for _, out in ipairs(SS_OUTPUTS) do
+            pcall(function() ss:RedirectOutput(out, fn[out], ss) end)
+        end
+    end
+
+    -- Every SS_SCAN: sequences not seen yet (templates make some later).
+    -- Host: hooked, and an enemy whose sequence starts when it spawns is
+    -- noted in its idle. Client: removed.
+    S.ssTick = function(w, now)
+        if now < S.ssNext or #S.ssList == 0 then
+            return
+        end
+        S.ssNext = now + SS_SCAN
+        for _, ss in ipairs(Entities:FindAllByClassname("scripted_sequence")) do
+            if S.ssHooked[ss] == nil then
+                local e = entryOf(ss)
+                if e ~= nil then
+                    if w.role == "client" then
+                        S.ssHooked[ss] = true
+                        UTIL_Remove(ss)
+                    else
+                        hook(w, ss, e)
+                    end
+                end
+            end
+        end
+        if w.role ~= "host" then
+            return
+        end
+        for ss, e in pairs(S.ssHooked) do
+            if e ~= true and valid(ss) and e.idle ~= nil
+                and math.floor(e.flags / SS_START_ON_SPAWN) % 2 == 1 then
+                for _, npc in ipairs(Entities:FindAllByName(e.target)) do
+                    if S.ssMarked[npc] == nil and kindOf(npc:GetClassname()) ~= nil then
+                        S.ssMarked[npc] = true
+                        begin(e, npc, false)
+                    end
+                end
+            end
+        end
+    end
+
+    -- Host: whether an enemy is in a script now.
+    S.scripted = function(e)
+        local st = S.ssOn[e]
+        return st ~= nil and not st.ended
+    end
+
+    -- Host: the script text for enemy n (see hlamp_net::enemies::Script),
+    -- with how many ms ago it began; nil when it plays none.
+    local function scriptText(st, now)
+        local e = st.e
+        local a, b, c
+        if st.act then
+            a, b, c = e.entry, e.play, e.post
+        else
+            a = e.idle
+        end
+        local age = math.max(0, math.floor((now - st.t0) * 1000 + 0.5))
+        local head = string.format("%s,%d,", st.act and "act" or "idle", (e.loop and st.act) and 1 or 0)
+        local tail = string.format(",%d,%d,%d,%d,%s,%s,%s", math.floor(st.yaw + 0.5),
+            math.floor(st.at.x + 0.5), math.floor(st.at.y + 0.5), math.floor(st.at.z + 0.5),
+            a or "-", b or "-", c or "-")
+        return head .. age .. tail, head .. tail
+    end
+
+    -- Host, every NPC_POLL: an enemy's script, sent when it began or ended
+    -- and again now and then (the app keeps the same script as it was). A
+    -- script ends with its sequence's outputs, its enemy's death, or the
+    -- enemy attacking (it left the sequence) or walking off in its idle.
+    S.sendScript = function(w, id, n, now)
+        local e = n.copy
+        local st = S.ssOn[e]
+        if st ~= nil and not st.ended then
+            local attacking = false
+            for _, pc in ipairs(n.kind.params) do
+                if (pc[2] == A_ATTACK or pc[2] == A_ATTACK2) and graphBool(e, pc[1]) then
+                    attacking = true
+                end
+            end
+            if attacking or (not st.act and (n.speed or 0) >= NPC_WALK) then
+                st.ended = true
+            end
+        end
+        if st ~= nil and not st.ended and (st.act and (st.e.entry or st.e.play) or (not st.act and st.e.idle)) then
+            local text, key = scriptText(st, now)
+            if key ~= n.scriptKey or now >= (n.scriptAgain or 0) then
+                n.scriptKey, n.scriptText = key, text
+                n.scriptAgain = now + SCRIPT_AGAIN
+                emit("WSCRIPT", { { "id", id }, { "s", text, 255 } })
+            end
+        elseif n.scriptKey ~= nil then
+            n.scriptKey, n.scriptText, n.scriptAgain = nil, nil, nil
+            emit("WSCRIPT", { { "id", id }, { "s", "-" } })
+        end
+    end
+
+    -- Client: how long a named animation of the puppet is (seconds), once
+    -- known: from the game when it tells, else read while it plays.
+    local function durOf(n, name)
+        n.durs = n.durs or {}
+        if n.durs[name] == nil and valid(n.puppet) then
+            local ok, d = pcall(function() return n.puppet:SequenceDuration(name) end)
+            if ok and type(d) == "number" and d > 0 then
+                n.durs[name] = d
+            end
+        end
+        return n.durs[name]
+    end
+
+    -- Client: what the puppet plays now for the host's script: the name,
+    -- whether it loops, and how far into it (seconds; nil: from where it is).
+    local function wanted(n, s, now)
+        local t = now - s.t0
+        if not s.act then
+            return s.a[1], true, nil
+        end
+        local entry, play, post = s.a[1], s.a[2], s.a[3]
+        if entry ~= nil then
+            local d = durOf(n, entry)
+            if d == nil or t < d then
+                return entry, false, t
+            end
+            t = t - d
+        end
+        if play ~= nil then
+            local d = durOf(n, play)
+            if s.loop then
+                return play, true, (d ~= nil and d > 0) and (t % d) or nil
+            end
+            if d == nil or t < d then
+                return play, false, t
+            end
+            t = t - d
+        end
+        if post ~= nil then
+            return post, true, nil
+        end
+        return play or entry, false, nil -- hold until the host's script ends
+    end
+
+    -- Client: the host's script for enemy id, kept until it ends.
+    Convars:RegisterCommand("hlamp_wscript", function(_, idText, phase, loop, ageText, yaw, a, b, c)
+        local w = W()
+        local id = tonumber(idText)
+        if id == nil or w.role ~= "client" then
+            return
+        end
+        w.scriptWant = w.scriptWant or {}
+        w.scriptN = w.scriptN or {}
+        w.scriptN[id] = (w.scriptN[id] or 0) + 1
+        if phase == "-" or phase == nil then
+            w.scriptWant[id] = nil
+        else
+            local age = (tonumber(ageText) or 0) / 1000
+            w.scriptWant[id] = {
+                act = phase == "act", loop = loop == "1", t0 = Time() - age, age = age,
+                yaw = tonumber(yaw), a = { none(a), none(b), none(c) },
+            }
+        end
+        local ok, err = pcall(S.scriptPlay, w, Time(), id)
+        if not ok then
+            emit("ERROR", { { "where", "wscript" }, { "what", err } })
+        end
+    end, "HLA-MP: the host's scripted animation for an enemy", 0)
+
+    -- Client: whether the puppet of enemy id plays a script.
+    S.scriptOn = function(w, id)
+        return w.scriptWant ~= nil and w.scriptWant[id] ~= nil
+    end
+
+    -- Client, every NPC_POLL (and when a script arrives): each puppet plays
+    -- what the host's script has it play now.
+    S.scriptPlay = function(w, now, only)
+        for id, n in pairs(w.npc) do
+            if (only == nil or only == id) and valid(n.puppet) then
+                local s = w.scriptWant and w.scriptWant[id]
+                if s == nil then
+                    if n.scriptAnim ~= nil then
+                        -- Back to the codes: the next hlamp_wnpc plays the host's.
+                        n.scriptAnim, n.anim = nil, nil
+                        fire(n.puppet, "SetDefaultAnimation", n.kind.anims[A_IDLE])
+                        fire(n.puppet, "SetAnimation", n.kind.anims[A_IDLE])
+                    end
+                else
+                    -- Learn the length of what plays now (before it is known).
+                    if n.scriptAnim ~= nil and n.durs ~= nil and n.durs[n.scriptAnim] == nil then
+                        local okS, seq = pcall(function() return n.puppet:GetSequence() end)
+                        if okS and seq == n.scriptAnim then
+                            local okD, d = pcall(function() return n.puppet:ActiveSequenceDuration() end)
+                            if okD and type(d) == "number" and d > 0 then
+                                n.durs[n.scriptAnim] = d
+                            end
+                        end
+                    end
+                    n.durs = n.durs or {}
+                    local name, loops, at = wanted(n, s, now)
+                    if name ~= nil and (name ~= n.scriptAnim or s ~= n.scriptFor) then
+                        if s ~= n.scriptFor and s.act then
+                            -- How late our puppet began the host's action (checks).
+                            n.scriptLag = math.floor(s.age * 1000 + 0.5)
+                        end
+                        n.scriptAnim, n.scriptFor = name, s
+                        n.anim = nil
+                        fire(n.puppet, "SetDefaultAnimation", loops and name or n.kind.anims[A_IDLE])
+                        fire(n.puppet, "SetAnimation", name)
+                        n.scriptCycle = nil
+                        local d = durOf(n, name)
+                        if at ~= nil and at > 0.05 and d ~= nil and d > 0 then
+                            n.scriptCycle = math.min(at / d, 0.999)
+                        end
+                    elseif n.scriptCycle ~= nil then
+                        -- Begun part way (a late join): set once it plays.
+                        local cyc = n.scriptCycle
+                        n.scriptCycle = nil
+                        pcall(function() n.puppet:SetCycle(cyc) end)
+                    end
+                end
+            end
+        end
+    end
+end)()
 
 -- Host: a client's hit on an enemy, applied as damage (so it can die here,
 -- which SetHealth alone doesn't do). The attacker is the world: our own
@@ -3998,7 +4346,7 @@ end
     -- Client: the puppet plays its flinch now, without waiting for the host.
     local function flinch(n)
         local name = n.kind.anims[A_FLINCH]
-        if name ~= nil and valid(n.puppet) then
+        if name ~= nil and valid(n.puppet) and n.scriptAnim == nil then
             n.anim = A_FLINCH
             n.flinchTo = Time() + FLINCH_HOLD
             fire(n.puppet, "SetAnimation", name)
@@ -4251,7 +4599,12 @@ Convars:RegisterCommand("hlamp_wnpc", function(_, idText, x, y, z, p, yw, r, ani
             code = A_IDLE
         end
         -- HM-53: a flinch this game played for its own player's shot plays
-        -- out before the host's animation comes back.
+        -- out before the host's animation comes back. HM-55: a puppet
+        -- playing the host's scripted animation plays no codes.
+        if S.scriptOn(w, tonumber(idText)) then
+            n.shownAt = t
+            return
+        end
         if Time() >= (n.flinchTo or 0) or code == A_FLINCH or not LOOPS[code] then
             playAnim(n, code)
         end
@@ -4386,6 +4739,28 @@ Convars:RegisterCommand("hlamp_wnpcinfo", function(_, idText)
         -- Once it died: milliseconds from this game's last shot at it to
         -- its ragdoll.
         { "deathms", (w.deathMs or {})[id] or "-" },
+        -- HM-55: the scripted animation (host: the script it sent; client:
+        -- the name its puppet plays for the host's script, and how many ms
+        -- after the host's enemy began its action the puppet began it),
+        -- and where the eyes are (host: its enemy's; client: the puppet's).
+        { "script", (n and (w.role == "client" and n.scriptAnim or n.scriptText)) or "-", 255 },
+        { "slag", (n and n.scriptLag) or "-" },
+        { "swant", (function()
+            local s = w.scriptWant and w.scriptWant[id]
+            return (s == nil and "-" or (s.act and "act" or "idle")) .. "/" .. ((w.scriptN or {})[id] or 0)
+        end)() },
+        { "eyes", (function()
+            local from = n and (w.role == "client" and n.puppet or n.copy)
+            if not valid(from) then
+                return "-"
+            end
+            local okA, idx = pcall(function() return from:ScriptLookupAttachment("eyes") end)
+            if not okA or idx == nil or idx <= 0 then
+                return "-"
+            end
+            local p = from:GetAttachmentOrigin(idx)
+            return string.format("%.1f,%.1f,%.1f", p.x, p.y, p.z)
+        end)() },
     })
 end, "HLA-MP: print what the addon knows of an enemy", 0)
 

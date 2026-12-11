@@ -123,6 +123,13 @@ pub fn entity_hash(id: u32, ver: u32, s: &EntState) -> u64 {
         }
         None => h.u32(0),
     }
+    match &s.script {
+        Some(l) => {
+            h.u32(1);
+            h.str(l);
+        }
+        None => h.u32(0),
+    }
     h.0
 }
 

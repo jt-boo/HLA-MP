@@ -621,3 +621,125 @@ feet met the floor). Its shots hurt only the enemy aimed at.
   pellets, rapid fire) can only be checked with a headset (the gate).
 - Thrown objects and grenades against enemies on clients (s39).
 
+
+## Scripted animations (HM-55)
+
+A map makes some enemies act out a scene: a zombie pounding its head on a
+fence, one leaning on a pillar, one pushing through a door. In the host's
+game these are `scripted_sequence`s; before HM-55 a client's puppet ignored
+them and stood in its plain idle (or walked on the spot), facing wherever.
+
+### What chapter 2 makes its enemies play
+
+Read from the maps' entity lumps (`tools/entlump.py`, and in Rust
+`hlamp_check::maps`, which reads a map's `.vpk` directly):
+
+- **`a2_quarantine_entrance`:** no scripted sequence poses an enemy.
+- **`a2_pistol`** (16 sequences aimed at zombies and headcrabs):
+  - `zombie_spawn_sequence` (`npc_zombie_spawning_a`): idle
+    `zombie_act_busy_pounding_head_01`, action `fence_exit`; starts when
+    spawned (flag 16); a script event in the action fires the fence's relay.
+  - `4517_ss_zombie_lean_on_pillar`: idle `wall_lean_facing_idle`, entry
+    `wall_lean_facing`, action `train_window_wander_02`, looping. Begun by
+    the zombie being hurt (`OnDamaged`, through a relay); runs until it is
+    cancelled.
+  - `ss_surprise_zombie`: idle `door_pushthrough_idle`, action
+    `door_pushthrough`, which ends by itself after about 3.9 s; the relay
+    that begins it also animates the door prop (a `prop_dynamic`, shared as
+    a door already).
+  - Bench zombies (`bench_getup_right`), chair zombies (`chair idle_01/02`,
+    action `chair_getup_stumble`, made by templates), the subway sign zombie
+    (`subway_sign` idle and exit, whose script events set an animgraph
+    parameter), the machine slappers (`machine_slapping` idle and exit),
+    `zombie_spawn_sequence_damaged` (not started on spawn), and two
+    `headcrab_pipe_spawn` with the same name.
+  - Made by templates later: `4539_zombie_spawn_sequence` (idle
+    `train_window_wander_01`, action `reaching_over_obstacle`, looping) and
+    `ss_vent_headcrab` (`headcrab_armored_leap_out_of_space`).
+  - Not a scripted animation: `aiscripted_schedule ss_room_headcrab` only
+    moves the headcrab (its walk is shared as motion already), and an
+    `info_node_hint` with the act-busy activity `Zombie_Frustrated`.
+- **`a2_hideout`:** `2663_ss_headcrab_on_roof` (idle
+  `cable_roof_bundle_pre_idle`), `ss_zombie_smash_glass` (entry
+  `glass_smasher` with its pre-idle), and act-busy zombies
+  (`ai_goal_actbusy @actbusy_zombies`, hint `Zombie_Bang_Fence`). The
+  vortigaunt and kitchen sequences aim at `generic_actor`s and the 29
+  `logic_choreographed_scene`s at the vortigaunt and caged headcrabs: not
+  enemies (HM-51).
+
+At run time the game names the sequences without the map's `[PR#]` prefix,
+and `a2_pistol` holds 15 of them once loaded (one more comes from a
+template).
+
+### What the game allows (probe s41, `docs/research/enemies-runs/s41.txt`)
+
+- `OnBeginSequence`, `OnEndSequence` and `OnCancelSequence` can be caught
+  with `RedirectOutput` on the sequence. On begin the activator is the
+  sequence itself; on end and cancel it is the enemy.
+- A sequence whose enemy isn't there yet (a template's) fires
+  `OnCancelSequence` every second with no activator: ignored.
+- An animgraph enemy's own sequence can't be read (`GetSequence` gives its
+  ragdoll sequence), so the host reports what the map's sequence plays,
+  not what it reads back.
+- A `prop_dynamic` puppet told `SetAnimation` with the same named sequence
+  takes the enemy's pose: the leaning idle put its eyes within 0.04 units
+  of the zombie's (the plain idle was 13.7 units off), the entry within
+  0.25 to 3 units. `GetSequence` on the puppet gives the name back.
+
+### As built
+
+- The app reads the map's sequences that aim at enemies from its `.vpk`
+  (`hlamp_check::maps::script_seqs`) and sends each to its game
+  (`hlamp_wss`) before the world starts.
+- **Host:** its addon hooks each sequence's outputs, and notes the enemies
+  a start-on-spawn sequence holds in its idle. An enemy in a scripted
+  animation is reported (`WSCRIPT`): idle or action, the names (entry,
+  action, idle after), whether the action loops, when it began, and the
+  yaw and place it stood at. It ends on the sequence's end or cancel, the
+  enemy's death, its first attack, or (in an idle) its walking off. The app keeps it in the enemy's
+  state (`script`, protocol 12, versioned like the rest of the state), with
+  the start on the host's clock, so a late joiner gets it in the snapshot.
+- **Client:** its own copies of those sequences are removed (only the
+  host's run). The puppet plays the host's named animations from the same
+  point (`hlamp_wscript` carries how long ago it began; the puppet's cycle
+  is set to match), at the host's yaw, and plays no animation codes until
+  the script ends; then it goes back to them.
+- Not shared: act-busy hints (`ai_goal_actbusy`, `info_node_hint`
+  activities) pick an animation inside the enemy's animgraph, which can't
+  be read (see "Exact animation"); in chapter 2 they are a few zombies in
+  `a2_hideout` and one in `a2_pistol`. Their puppets play the codes as
+  before (HM-60).
+
+### Results
+
+`hlamp-bot pair --map a2_pistol --world --enemies` (quiet, two games):
+
+| What | Plain network | `--net bad --bots 2` |
+| --- | --- | --- |
+| Enemies in a map pose, same idle on the client | 6 of 6 (5 poses) | 6 of 6 |
+| Their eyes apart, still idles (average over 1 s) | 0.9 units at worst | 0.8 |
+| Eyes apart, the zombie pounding its head (its own point of the loop in each game) | 10.8 | 7.0 |
+| Facing | within 0.0 degrees | within 0.0 |
+| `ss_surprise_zombie`: the puppet began the action after the host's | 21 ms | 85 ms |
+| its eyes apart while it played (average, worst of 11 or 12 looks) | 3.9 (10.5) | 6.2 (21.6) |
+| back on the animation codes after the host's ended it | 31 ms | 15 ms |
+| `4517_ss_zombie_lean_on_pillar`: began after the host's | 33 ms | 53 ms |
+| its eyes apart while it played | 1.7 (4.5) | 2.4 (8.2) |
+| back on the codes after it was cancelled | 31 ms | 29 ms |
+
+The worst single looks are a step of the animation apart (the two games
+read their eyes at slightly different moments while the zombie lunges
+through the door). In `pair --late` the leaning zombie was mid-way through
+its looping action when the second game joined: the joiner's puppet played
+the same action (the start came with the snapshot, 23 s into it), facing
+within 0.0 degrees, eyes 21.9 units apart at one look (the action walks
+the zombie about, and the joiner's loop was started from the host's time).
+
+With `--shots`, all six posed zombies were pictured from the same place in
+both games (kept out of the repo): the same pose, and eye points read at
+the same moment 0.0 to 0.7 units apart for the still idles, 2.5 for the
+zombie pounding its head.
+
+The enemy-shot step of `pair --enemies` (HM-53) still fails about half
+the runs with or without HM-55 (tracked as HM-58); the runs above are
+those that got past it.

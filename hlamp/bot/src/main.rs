@@ -417,6 +417,7 @@ fn check(argv: &[String]) -> ExitCode {
     let host = transport.local_addr();
     let mut cfg = Config::new(SocketAddr::from(([127, 0, 0, 1], port)), "host");
     cfg.map = Some(opts.map.clone());
+    cfg.game_dir = Some(game_dir.clone());
     let t0 = Instant::now();
     let mut app = App::host(
         transport,
@@ -645,6 +646,7 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
     };
     let mut cfg = Config::new(SocketAddr::from(([127, 0, 0, 1], port)), "host");
     cfg.map = Some(opts.map.clone());
+    cfg.game_dir = Some(game_dir.clone());
     let mut host = App::host(transport, cfg, log("host app"));
     say(&format!("the host app hosts on {host_addr}"));
 
@@ -673,7 +675,8 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
         *second.borrow_mut() = Some(g);
         let t = LocalClient::connect_with(host_addr, client_net)
             .map_err(|e| format!("the client can't reach the host: {e}"))?;
-        let cfg = Config::new(SocketAddr::from(([127, 0, 0, 1], client_port)), "client");
+        let mut cfg = Config::new(SocketAddr::from(([127, 0, 0, 1], client_port)), "client");
+        cfg.game_dir = Some(game_dir.clone());
         Ok(App::join(t, cfg, log("client app")))
     };
     let mut client: Option<App<LocalClient>> = None;

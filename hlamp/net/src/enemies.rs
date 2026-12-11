@@ -214,9 +214,165 @@ impl Look {
     }
 }
 
+/// A scripted animation an enemy plays in the host's game (HM-55): a map's
+/// `scripted_sequence` holds it in a pose (its idle, before the action) or
+/// plays its action (an entry, then the action, once or looping, then an
+/// idle after it). Every other game's puppet plays the same named
+/// animations from the same moment, instead of the codes in [`anim`]
+/// (`docs/research/enemies.md`, "Scripted animations (HM-55)").
+///
+/// Its text form, as the entity's state carries it
+/// ([`crate::world::EntState::script`]):
+/// `<phase>,<loop>,<started>,<yaw>,<x>,<y>,<z>,<a>,<b>,<c>` where `phase` is
+/// `idle` (`a` the idle; `b`, `c` are `-`) or `act` (`a` the entry, `b` the
+/// action, `c` the idle after it; `-` for none), `loop` is 1 when the action
+/// loops, `started` when the phase began on the host's clock (ms, as motion
+/// ticks; in the addon's `WSCRIPT` report: how many ms ago), `yaw` in whole
+/// degrees and `x,y,z` in whole units where the host's enemy stood when it
+/// began. Names are animation names (letters, digits, `_ . -`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Script {
+    pub act: bool,
+    pub looped: bool,
+    pub started: u32,
+    pub yaw: i32,
+    pub at: [i32; 3],
+    pub anims: [String; 3],
+}
+
+/// How far apart (ms) two reports of the same script's start may be and
+/// still be the same start (the addon reports a script's age in its game's
+/// time, read a frame apart).
+pub const SCRIPT_SAME_MS: u32 = 250;
+
+fn anim_name(s: &str) -> Option<String> {
+    if s == "-" {
+        return Some(String::new());
+    }
+    (!s.is_empty()
+        && s.len() <= 80
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')))
+    .then(|| s.to_string())
+}
+
+impl Script {
+    /// Reads the text form; `None` when it isn't one (never passed on).
+    pub fn parse(s: &str) -> Option<Script> {
+        let p: Vec<&str> = s.split(',').collect();
+        if p.len() != 10 || s.len() > LOOK_MAX {
+            return None;
+        }
+        let act = match p[0] {
+            "act" => true,
+            "idle" => false,
+            _ => return None,
+        };
+        let looped = match p[1] {
+            "1" => true,
+            "0" => false,
+            _ => return None,
+        };
+        let anims = [anim_name(p[7])?, anim_name(p[8])?, anim_name(p[9])?];
+        if anims[0].is_empty() && anims[1].is_empty() {
+            return None; // nothing to play
+        }
+        Some(Script {
+            act,
+            looped,
+            started: p[2].parse().ok()?,
+            yaw: p[3].parse().ok()?,
+            at: [p[4].parse().ok()?, p[5].parse().ok()?, p[6].parse().ok()?],
+            anims,
+        })
+    }
+
+    /// The text form.
+    pub fn text(&self) -> String {
+        let n = |s: &String| {
+            if s.is_empty() {
+                "-".to_string()
+            } else {
+                s.clone()
+            }
+        };
+        format!(
+            "{},{},{},{},{},{},{},{},{},{}",
+            if self.act { "act" } else { "idle" },
+            self.looped as u8,
+            self.started,
+            self.yaw,
+            self.at[0],
+            self.at[1],
+            self.at[2],
+            n(&self.anims[0]),
+            n(&self.anims[1]),
+            n(&self.anims[2])
+        )
+    }
+
+    /// The same script as `other`: nothing a client would show
+    /// differently. An action must have begun within [`SCRIPT_SAME_MS`] of
+    /// the other's; an idle loops, so when it began doesn't matter (the
+    /// addon times it in game time, which a check may speed up).
+    pub fn same_as(&self, other: &Script) -> bool {
+        let gap = self.started.wrapping_sub(other.started);
+        self.act == other.act
+            && self.looped == other.looped
+            && self.anims == other.anims
+            && (!self.act || gap <= SCRIPT_SAME_MS || gap.wrapping_neg() <= SCRIPT_SAME_MS)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scripts_read_and_write() {
+        let t = "act,1,123456,270,-737,1069,385,zombie_act_busy_wall_lean_facing,zombie_act_busy_train_window_wander_02,-";
+        let s = Script::parse(t).unwrap();
+        assert!(s.act && s.looped);
+        assert_eq!(s.started, 123456);
+        assert_eq!(s.at, [-737, 1069, 385]);
+        assert_eq!(s.anims[2], "");
+        assert_eq!(s.text(), t);
+        let idle = Script::parse("idle,0,0,90,1,2,3,zombie_act_busy_chair_idle_02,-,-").unwrap();
+        assert!(!idle.act);
+        assert_eq!(idle.anims[0], "zombie_act_busy_chair_idle_02");
+    }
+
+    #[test]
+    fn bad_scripts_are_dropped() {
+        for bad in [
+            "",
+            "act,1,0,0,0,0,0,a,b",
+            "run,1,0,0,0,0,0,a,b,c",
+            "act,2,0,0,0,0,0,a,b,c",
+            "act,1,x,0,0,0,0,a,b,c",
+            "act,1,0,0,0,0,0,a;quit,b,c",
+            "act,1,0,0,0,0,0,a b,b,c",
+            "act,1,0,0,0,0,0,-,-,c",
+        ] {
+            assert_eq!(Script::parse(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_script_reported_again_is_the_same() {
+        let a = Script::parse("act,0,1000,0,0,0,0,a,b,-").unwrap();
+        let mut b = a.clone();
+        b.started = 1200;
+        assert!(a.same_as(&b) && b.same_as(&a));
+        b.started = 1300;
+        assert!(!a.same_as(&b));
+        b.started = 1000;
+        b.act = false;
+        assert!(!a.same_as(&b));
+        let mut c = b.clone();
+        c.started = 90_000;
+        assert!(b.same_as(&c), "an idle is the same whenever it began");
+    }
 
     #[test]
     fn looks_read_and_write() {

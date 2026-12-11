@@ -93,6 +93,12 @@ startdisabled start_disabled puzzletype puzzle_type hacking_plug hackingplug
 start_hacking hack_difficulty difficulty vscripts thinkfunction target filtername
 damagefilter toner_port startactive initial_state initialstate startlocked locked
 start_locked speed solid interactas health propername template_name initial_orientation desired_orientation junction_orientation junction_toplogy inset_distance connection_0 connection_1 connection_2 connection_3 start_entity end_entity first_path_node startvisible startportvisible starthacked showintro introvariation hackdifficultyname puzzlespawntarget rack0_active rack1_active rack2_active rack3_active tank0_start_missing tank1_start_missing tank2_start_missing tank3_start_missing locked_on_start returntocompletion completion_value max min startvalue initialvalue
+m_iszentity m_iszplay m_iszidle m_iszentry m_iszplayanim m_iszpostidle m_iszcustommove m_isznextscript
+m_flradius m_flrepeat m_fmoveto m_bloopactionsequence m_bsynchpostidles m_bignoregravity
+m_bdisablenpccollisions m_iszpreidle onplayerdeath m_bprioritizebusy actor busysearchrange
+visibleonly type allowteleport seeentity seeentitytimeout sightmethod safezone hinttype
+hintactivity nodefov hintgroup ignorefacing minimumstate maximumstate generictype scenefile
+target1 target2 target3 target4 schedule forcestate goalent interruptability
 """.split()
 HASHES = {murmur2(k.encode()): k for k in KEYS}
 

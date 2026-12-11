@@ -43,6 +43,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -91,6 +92,10 @@ pub struct Config {
     pub hello_timeout: Duration,
     /// After a failed map load, wait this long before trying again.
     pub retry: Duration,
+    /// The game's folder, for reading a map's own entities (HM-55: what
+    /// its scripted sequences play). Without it enemies' scripted
+    /// animations aren't shared.
+    pub game_dir: Option<PathBuf>,
 }
 
 impl Config {
@@ -106,6 +111,7 @@ impl Config {
             map_timeout: Duration::from_secs(180),
             hello_timeout: Duration::from_secs(15),
             retry: Duration::from_secs(10),
+            game_dir: None,
         }
     }
 }
@@ -217,6 +223,9 @@ pub struct App<T: Transport> {
     follow_at: Option<Instant>,
     /// Host: when to turn the game's save after a level change back on.
     autosave_back: Option<Instant>,
+    /// The scripted sequences that pose enemies in the map last read, as
+    /// commands for our addon (HM-55).
+    seqs: Option<(String, Vec<String>)>,
 }
 
 impl<T: Transport> App<T> {
@@ -271,6 +280,7 @@ impl<T: Transport> App<T> {
             follow: None,
             follow_at: None,
             autosave_back: None,
+            seqs: None,
         };
         let addr = app.cfg.console.addr;
         app.say(&format!("waiting for the game's console at {addr}"));
@@ -798,7 +808,12 @@ impl<T: Transport> App<T> {
                     self.say(&line);
                 }
             }
-            (Report::Npc(_) | Report::Attack { .. } | Report::Hit(..), _) => {}
+            (Report::Script(id, s), Session::Host(h)) => {
+                if let Some(line) = self.world.host_script(h, id, s) {
+                    self.say(&line);
+                }
+            }
+            (Report::Npc(_) | Report::Attack { .. } | Report::Hit(..) | Report::Script(..), _) => {}
             (r, _) => self.world_report_rest(r, prop),
         }
     }
@@ -882,6 +897,12 @@ impl<T: Transport> App<T> {
         if resync && self.world.is_ready_in(&map) {
             list = false;
         }
+        // HM-55: before the world starts, what the map's scripted sequences
+        // play: the host's addon reports its enemies' scripted animations,
+        // a client's takes out its own copies of those sequences.
+        for cmd in self.script_seq_commands(&map) {
+            self.send(&cmd);
+        }
         if list {
             let cmd = self.world.start(&map);
             self.send(&cmd);
@@ -907,6 +928,40 @@ impl<T: Transport> App<T> {
             self.pending_cp = false;
             self.send("hlamp_spot cp");
         }
+    }
+
+    /// The map's scripted sequences that pose enemies, read from the map's
+    /// `.vpk` (HM-55), as `hlamp_wss` commands. None without the game's
+    /// folder or when the map can't be read (said once).
+    fn script_seq_commands(&mut self, map: &str) -> Vec<String> {
+        let Some(dir) = self.cfg.game_dir.clone() else {
+            return Vec::new();
+        };
+        if let Some((m, cmds)) = &self.seqs {
+            if m == map {
+                return cmds.clone();
+            }
+        }
+        let vpk = hlamp_check::maps::map_vpk(&dir, map);
+        let cmds: Vec<String> = match hlamp_check::maps::vpk_entities(&vpk) {
+            Ok(ents) => hlamp_check::maps::script_seqs(&ents)
+                .iter()
+                .filter(|s| hlamp_net::enemies::is_enemy(&s.target_class))
+                .filter_map(hlamp_check::world::ss_command)
+                .collect(),
+            Err(e) => {
+                self.warn_once(format!(
+                    "can't read {map}'s scripted sequences, so enemies' scripted animations aren't shared: {e}"
+                ));
+                Vec::new()
+            }
+        };
+        self.say(&format!(
+            "{} scripted sequences pose enemies in {map}",
+            cmds.len()
+        ));
+        self.seqs = Some((map.to_string(), cmds.clone()));
+        cmds
     }
 
     // ---- level changes, checkpoints and respawn (HM-34) ----
@@ -1266,6 +1321,11 @@ impl<T: Transport> App<T> {
                     return;
                 };
                 let cmds = self.world.state(c.world(), id, ver, &state);
+                // HM-55: what an enemy's puppet plays now, for the log.
+                for cmd in cmds.iter().filter(|c| c.starts_with("hlamp_wscript ")) {
+                    let line = format!("enemy's scripted animation: {cmd}");
+                    self.say(&line);
+                }
                 self.send_all(&cmds);
             }
             ClientEvent::Restate { id, state } => {

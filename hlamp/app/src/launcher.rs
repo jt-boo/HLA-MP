@@ -554,6 +554,7 @@ fn play<T: Transport>(
         plan.name.trim().to_string()
     };
     let mut cfg = Config::new(console, &name);
+    cfg.game_dir = Some(game_dir.clone());
     if plan.is_host() {
         cfg.map = Some(host_map(plan));
     }

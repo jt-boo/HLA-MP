@@ -160,6 +160,11 @@ pub struct EntState {
     /// attached clothing at random when it spawns, so every other game sets
     /// its copy to these. Opaque here; see [`crate::enemies::Look`].
     pub look: Option<String>,
+    /// A scripted animation the host's enemy plays (HM-55): a map's
+    /// `scripted_sequence` holding it in a pose or playing its action, so
+    /// every other game's puppet plays the same named animations from the
+    /// same moment. Opaque here; see [`crate::enemies::Script`].
+    pub script: Option<String>,
 }
 
 /// Where a held prop sits in its holder's hand: the hand (0 left, 1 right)
@@ -198,6 +203,7 @@ impl Default for EntState {
             epoch: 0,
             hold: None,
             look: None,
+            script: None,
         }
     }
 }

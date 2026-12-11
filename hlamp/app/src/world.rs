@@ -120,6 +120,9 @@ pub struct WorldStats {
     /// Host: hits by our enemies on other players, sent to their games;
     /// client: hits on our player from the host's enemies, applied.
     pub hurts: u64,
+    /// Scripted animations of enemies (HM-55): host, changes that went into
+    /// an enemy's state; client, ones written to our game.
+    pub scripts: u64,
     // ---- the desync repair (HM-40) ----
     /// Client: the host's digests checked against our game.
     pub digests: u64,
@@ -434,6 +437,8 @@ pub struct WorldLink {
     npc_follow: BTreeMap<u32, Playback>,
     /// Client: what was last written per enemy (place and animation).
     npc_shown: BTreeMap<u32, (Transform, u16)>,
+    /// Client: the scripted animation last written per enemy (HM-55).
+    scripts: BTreeMap<u32, Option<String>>,
     // ---- the desync repair (HM-40) ----
     /// Client: when (our clock, ms) each entity's state was last written to
     /// our game: a look within [`REPAIR_GRACE_MS`] may be mid-change.
@@ -576,6 +581,7 @@ impl WorldLink {
         self.npc_out.clear();
         self.npc_follow.clear();
         self.npc_shown.clear();
+        self.scripts.clear();
     }
 
     /// A `WENT` line.
@@ -643,6 +649,12 @@ impl WorldLink {
             return Vec::new();
         };
         let mut cmds = Vec::new();
+        // The host's clock first: a scripted animation begun before we
+        // joined starts as far into it as the host's is (HM-55).
+        let now = self.now_ms();
+        for (tick, _) in c.world().motion().values() {
+            self.clock.observe(now, *tick);
+        }
         let entries: Vec<(u32, u32, EntState)> = c
             .world()
             .entries()
@@ -701,11 +713,77 @@ impl WorldLink {
         if let Some(cmd) = state.look.as_deref().and_then(|l| wl::look_command(id, l)) {
             cmds.push(cmd);
         }
+        if let Some(cmd) = self.script_command(id, state) {
+            cmds.push(cmd);
+        }
         self.written.insert(id, ver);
         let now = self.now_ms();
         self.written_ms.insert(id, now);
         self.stats.written += 1;
         cmds
+    }
+
+    /// Client: the host's scripted animation for an enemy (HM-55), when it
+    /// differs from what our game was last told: the puppet plays it from
+    /// as far in as the host's enemy is now (by the host's clock), or goes
+    /// back to the animation codes when it ended.
+    fn script_command(&mut self, id: u32, state: &EntState) -> Option<String> {
+        let want = state.script.as_deref().and_then(enemies::Script::parse);
+        let text = want.as_ref().map(|s| s.text());
+        let had = self.scripts.get(&id).cloned().flatten();
+        if text == had {
+            return None;
+        }
+        if text.is_none() && !self.scripts.contains_key(&id) {
+            return None; // never had one
+        }
+        self.scripts.insert(id, text);
+        let now = self.now_ms();
+        let age = match (&want, self.clock.host_now(now)) {
+            (Some(s), Some(host_now)) => (host_now - s.started as f64).clamp(0.0, 3.6e6) as u32,
+            _ => 0,
+        };
+        self.stats.scripts += 1;
+        Some(wl::script_command(id, want.as_ref(), age))
+    }
+
+    /// Host: our enemy plays a scripted animation, begun `started` ms ago
+    /// (the addon's `WSCRIPT`), or none now. State, so a late joiner gets
+    /// it too; the same script reported again changes nothing (HM-55).
+    pub fn host_script<T: Transport>(
+        &mut self,
+        h: &mut Host<T>,
+        id: u32,
+        script: Option<enemies::Script>,
+    ) -> Option<String> {
+        let mut s = h.world().state_of(id);
+        let old = s.script.as_deref().and_then(enemies::Script::parse);
+        let new = script.map(|mut sc| {
+            sc.started = h.clock_ms().wrapping_sub(sc.started);
+            sc
+        });
+        let same = match (&old, &new) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.same_as(b),
+            _ => false,
+        };
+        if same || h.world().class_of(id).is_none() {
+            return None;
+        }
+        let line = match &new {
+            Some(sc) => format!(
+                "enemy {id} {} {}",
+                if sc.act { "begins its scripted action" } else { "waits in its scripted pose" },
+                sc.anims.iter().filter(|a| !a.is_empty()).cloned().collect::<Vec<_>>().join(" then ")
+            ),
+            None => format!("enemy {id} is back to its own animation"),
+        };
+        s.script = new.map(|sc| sc.text());
+        if h.set_state(id, s).is_some() {
+            self.stats.changes += 1;
+            self.stats.scripts += 1;
+        }
+        Some(line)
     }
 
     // ---- physics props (HM-31) ----
@@ -1280,13 +1358,15 @@ impl WorldLink {
                 changed(self, id, s);
             }
             // Props go through `host_prop` (HM-31), enemies through
-            // `host_npcs` and `host_attack` (HM-32).
+            // `host_npcs` and `host_attack` (HM-32), scripts through
+            // `host_script` (HM-55).
             Report::Move(_)
             | Report::Claim(_)
             | Report::Rest(..)
             | Report::Hold(..)
             | Report::Npc(_)
             | Report::Hit(..)
+            | Report::Script(..)
             | Report::Attack { .. } => {}
             Report::Spawn {
                 n,
@@ -1679,6 +1759,7 @@ impl WorldLink {
             Report::Move(_)
             | Report::Spawn { .. }
             | Report::Look(..)
+            | Report::Script(..)
             | Report::Claim(_)
             | Report::Rest(..)
             | Report::Hold(..)

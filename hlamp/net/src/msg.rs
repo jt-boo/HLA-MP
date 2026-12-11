@@ -17,7 +17,7 @@ use crate::world::{
 
 /// Session protocol version. A host refuses a hello carrying any other one.
 /// Bump it whenever the encoding of any message changes.
-pub const PROTOCOL: u16 = 11;
+pub const PROTOCOL: u16 = 12;
 
 /// Slots 0..MAX_PLAYERS. Slot 0 is always the host's own player.
 pub const MAX_PLAYERS: usize = 16;
@@ -338,7 +338,8 @@ impl W {
             | (((s.count != 0) as u8) << 3)
             | (((s.epoch != 0) as u8) << 4)
             | ((s.hold.is_some() as u8) << 5)
-            | ((s.look.is_some() as u8) << 6);
+            | ((s.look.is_some() as u8) << 6)
+            | ((s.script.is_some() as u8) << 7);
         self.u8(has);
         if let Some(h) = s.health {
             self.i32(h);
@@ -363,6 +364,9 @@ impl W {
             self.hold(h);
         }
         if let Some(l) = &s.look {
+            self.str(l);
+        }
+        if let Some(l) = &s.script {
             self.str(l);
         }
     }
@@ -469,6 +473,11 @@ impl<'a> R<'a> {
         } else {
             None
         };
+        let script = if has & 128 != 0 {
+            Some(self.str()?)
+        } else {
+            None
+        };
         Ok(EntState {
             flags,
             owner,
@@ -479,6 +488,7 @@ impl<'a> R<'a> {
             epoch,
             hold,
             look,
+            script,
         })
     }
     fn hold(&mut self) -> Result<Hold, DecodeError> {
@@ -1074,6 +1084,7 @@ mod tests {
                 off: qt(-3),
             }),
             look: Some("1790905671,6478392321118212,100,255,255,255,models/z/jacket.vmdl".into()),
+            script: Some("act,1,123456,270,-737,1069,385,zombie_entry,zombie_play,-".into()),
         };
         let mv = |i: u32| Moving {
             id: i,

@@ -1,0 +1,63 @@
+# HM-55: the zombie leaning on the pillar (a2_pistol): what the host can
+# read while it waits in its scripted idle and while its sequence plays,
+# whether a prop_dynamic plays the same named animations, and how close its
+# eye point comes. Also every scripted_sequence's outputs (HLESS).
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd notarget
+cmd setpos -500 900 400
+cmd hle_ssall
+cmd hle_npcs
+cmd hle_alias lean npc_zombie -736.9 1069 384.6
+cmd hle_alias sslean scripted_sequence -736.9 1069 384.6
+cmd hle_anim lean
+cmd hle_spawnabs pl prop_dynamic -536.9 1069 384.6 270 model models/creatures/zombie_classic/zombie_classic.vmdl DefaultAnim zombie_act_busy_wall_lean_facing_idle
+cmd hle_spawnabs pi prop_dynamic -336.9 1069 384.6 270 model models/creatures/zombie_classic/zombie_classic.vmdl DefaultAnim zombie_classic_stand_idle_aware_01
+wait 2
+cmd hle_cmp lean pl eyes chest
+cmd hle_cmp lean pi eyes chest
+wait 0.5
+cmd hle_cmp lean pl eyes chest
+cmd hle_anim pl
+cmd hle_fire sslean BeginSequence
+cmd hle_seqboth pi pl zombie_act_busy_wall_lean_facing
+wait 0.3
+cmd hle_cmp lean pl eyes chest
+cmd hle_npcs
+wait 0.5
+cmd hle_cmp lean pl eyes chest
+cmd hle_anim pl
+wait 0.5
+cmd hle_cmp lean pl eyes chest
+wait 0.5
+cmd hle_cmp lean pl eyes chest
+cmd hle_anim lean
+wait 1
+cmd hle_cmp lean pl eyes chest
+cmd hle_anim pl
+wait 1
+cmd hle_cmp lean pl eyes chest
+cmd hle_npcs
+wait 2
+cmd hle_cmp lean pl eyes chest
+cmd hle_anim pl
+cmd hle_anim lean
+wait 3
+cmd hle_cmp lean pl eyes chest
+cmd hle_npcs
+# the surprise zombie (door push-through), then a spawn sequence
+cmd hle_alias sur npc_zombie -1769.9 904.5 385.2
+cmd hle_alias sssur scripted_sequence -1760.6 895.7 385.8
+cmd hle_fire sssur BeginSequence
+wait 3
+cmd hle_npcs
+cmd hle_alias bench npc_zombie -191.3 911.8 385.4
+cmd hle_alias ssbench scripted_sequence -191.3 911.8 385.4
+cmd hle_fire ssbench BeginSequence
+wait 4
+cmd hle_npcs
+cmd hle_fire ssbench CancelSequence
+wait 1
+cmd hle_npcs
