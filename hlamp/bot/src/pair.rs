@@ -583,6 +583,10 @@ struct Compared {
     alive: usize,
     dead: usize,
     worst_npc: f32,
+    /// HM-50: of `bad`, the props the host's game hasn't settled yet (they
+    /// stand away from their last rest there): moved again just before the
+    /// look, so the client still follows them or waits for the new rest.
+    settling: usize,
 }
 
 /// What the host's game did by itself before the second game started
@@ -5606,6 +5610,7 @@ impl Rig<'_> {
         let mut enemies = Vec::new();
         let (mut same, mut skipped, mut placed) = (0usize, 0usize, 0usize);
         let (mut worst_prop, mut worst_door) = (0.0f32, 0.0f32);
+        let mut settling = 0usize;
         for id in &ids {
             let class = host.class_of(*id).unwrap_or("-").to_string();
             if hlamp_net::enemies::is_enemy(&class) {
@@ -5706,6 +5711,12 @@ impl Rig<'_> {
                             "{d:.2} apart (host {:?}, client {:?})",
                             x.pos, y.pos
                         ));
+                        let host_rest = a
+                            .get("rest")
+                            .and_then(|r| protocol::parse_transform(r).ok().flatten());
+                        if prop && host_rest.is_some_and(|r| apart(&x, &r) > LATE_SAME) {
+                            settling += 1;
+                        }
                     }
                 }
             }
@@ -5796,6 +5807,7 @@ impl Rig<'_> {
             alive,
             dead,
             worst_npc,
+            settling,
         })
     }
 
@@ -5844,6 +5856,7 @@ impl Rig<'_> {
                 alive,
                 dead,
                 worst_npc,
+                ..
             } = self.compare_world(step, opts, play.pushed)?;
             // What the wheel opened: the roller door at the same height.
             let mut roller = String::new();
@@ -7530,7 +7543,13 @@ impl Rig<'_> {
                     Err(f) => Some(format!("avatars: {}", f.reason)),
                 };
                 c = self.compare_world(step, opts, None)?;
-                if (c.bad.iter().all(|b| stuck.contains(b)) && avatars.is_none()) || tries >= 3 {
+                // HM-50: a prop the host's game moved again just before the
+                // last look (and hasn't settled) gets up to 3 more looks: its
+                // rest reaches the client only once it settles.
+                let settled = c.settling == 0 || tries >= 6;
+                if (c.bad.iter().all(|b| stuck.contains(b)) && avatars.is_none())
+                    || (tries >= 3 && settled)
+                {
                     break;
                 }
                 self.say(&format!(

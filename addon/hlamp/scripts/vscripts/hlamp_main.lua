@@ -3582,9 +3582,20 @@ Convars:RegisterCommand("hlamp_wid", function(_, n, id)
     local w = W()
     local e = w.byN[tonumber(n)]
     id = tonumber(id)
-    if valid(e) and id ~= nil then
+    if id == nil or e == nil then
+        return
+    end
+    w.byN[tonumber(n)] = nil
+    if valid(e) then
         assign(w, e, id)
-        w.byN[tonumber(n)] = nil
+    elseif not w.gone[id] then
+        -- HM-50: it went before its id came back (a trigger_once touched
+        -- and removed at once, the WSPAWN to hlamp_wid round trip slowed):
+        -- nothing would ever say so, and every other game would keep the
+        -- copy the host's state makes. Reported gone now, as pollWorld would.
+        w.gone[id] = true
+        w.known[id] = { flags = WF_REMOVED }
+        emit("WGONE", { { "id", id }, { "by", "world" } })
     end
 end, "HLA-MP: give a spawned entity its id", 0)
 
@@ -5270,6 +5281,17 @@ local function offRest(t, r)
     return turnApart(t, r) > REST_ANG
 end
 
+-- HM-50: whether the host's new rest r is a creep from the last one t (a
+-- leaning prop sliding slowly in the host's game), not a real move: within
+-- 8 units and 30 degrees.
+S.creptTo = function(t, r)
+    if t == nil or r == nil then
+        return false
+    end
+    local d = math.sqrt((t[1] - r[1]) ^ 2 + (t[2] - r[2]) ^ 2 + (t[3] - r[3]) ^ 2)
+    return d <= 8 and turnApart(t, r) <= 30
+end
+
 local function still(a, b)
     if a == nil or b == nil then
         return false
@@ -5894,11 +5916,37 @@ Convars:RegisterCommand("hlamp_wown", function(_, idText, mode, ...)
             if p.riding then
                 unride(e, p)
             end
+            -- HM-50: a copy that wouldn't stay at the host's last rest here
+            -- (put back, or parked), given a new rest close by: the host's
+            -- prop creeps (leaning, sliding slowly), re-rested every second
+            -- or two. Let go at each one, this game's physics tips it its
+            -- own way before the next. Kept parked at the new rest instead,
+            -- until the host moves it or our player comes near.
+            local creep = w.role == "client" and mode ~= "mine" and not p.riding
+                and (p.parked or p.fixes > 0) and p.rest ~= nil
+                and not S.stillTied(p) and S.creptTo(p.rest, rest)
             p.rest = rest
             p.fixes = 0
             p.backs = 0
             p.parked = false
             local here = transformOf(e)
+            if creep and not nearPlayer(rest) then
+                setMotion(e, false)
+                setAt(e, rest)
+                p.enableAt = nil
+                p.frozen = true
+                p.parked = true
+                p.fixes = REST_FIXES
+                p.placedAt = now
+                p.moving = false
+                p.held = false
+                p.releasedAt = nil
+                p.taken = false
+                p.prev = rest
+                p.prevT = now
+                w.corrected = w.corrected + 1
+                return
+            end
             if w.role == "client" and mode ~= "mine" and not p.frozen and S.stillTied(p)
                 and not S.tiedNear(e, rest) then
                 S.untie(p, id) -- HM-63: the host's came loose

@@ -2065,6 +2065,91 @@ mod tests {
         assert_eq!(cmds, vec!["hlamp_wid 1000001 77".to_string()]);
     }
 
+    /// HM-50: a trigger_once the host's game made and removed before its
+    /// id came back. The addon reports it gone on `hlamp_wid`; the host's
+    /// state is then removed (still saying how it was made), and a client
+    /// removes its copy, or never makes one when the removal comes first.
+    #[test]
+    fn a_spawn_gone_before_its_id_is_removed_in_every_game() {
+        use hlamp_net::world::Applied;
+        use std::cell::RefCell;
+        let mut host = WorldLink::new(true);
+        let world = RefCell::new(hlamp_net::World::new());
+        let gen = world.borrow_mut().new_gen("a2_pistol");
+        let sent = RefCell::new(Vec::new());
+        let report = |host: &mut WorldLink, r: Report| {
+            let snap = world.borrow().clone();
+            host.host_report(
+                r,
+                |id| snap.state_of(id),
+                |id, s| {
+                    let mut w = world.borrow_mut();
+                    let v = w.set(id, s);
+                    if let Some(v) = v {
+                        sent.borrow_mut().push((id, v, w.state_of(id)));
+                    }
+                    v
+                },
+                |s, sp| {
+                    let mut w = world.borrow_mut();
+                    let (id, v) = w.spawn(s, sp);
+                    sent.borrow_mut().push((id, v, w.state_of(id)));
+                    id
+                },
+            )
+        };
+        let spawn = Report::Spawn {
+            n: 1000001,
+            class: "trigger_once".into(),
+            name: "t".into(),
+            model: String::new(),
+            at: Transform::default(),
+        };
+        let cmds = report(&mut host, spawn);
+        let id = sent.borrow()[0].0;
+        assert_eq!(cmds, vec![format!("hlamp_wid 1000001 {id}")]);
+        // The addon's answer to that hlamp_wid when the entity went first.
+        report(&mut host, Report::Gone(id, Cause::World));
+        let sent = sent.into_inner();
+        assert_eq!(sent.len(), 2, "{sent:?}");
+        let (id, _, gone) = sent[1].clone();
+        assert!(gone.has(flags::REMOVED));
+        assert_eq!(
+            gone.spawn.as_ref().map(|s| s.class.as_str()),
+            Some("trigger_once")
+        );
+
+        // A client given them in order makes it, then removes it.
+        let client = |order: &[usize]| {
+            let mut c = WorldLink::new(false);
+            c.stats.ready = true;
+            c.set_slot(1);
+            let mut cw = hlamp_net::World::new();
+            cw.enter(gen, "a2_pistol");
+            let mut cmds = Vec::new();
+            for &i in order {
+                let (id, ver, s) = sent[i].clone();
+                if cw.apply(gen, id, ver, s.clone()) == Applied::New {
+                    cmds.extend(c.state(&cw, id, ver, &s));
+                }
+            }
+            cmds
+        };
+        let cmds = client(&[0, 1]);
+        assert!(
+            cmds[0].starts_with(&format!("hlamp_wspawn {id} trigger_once")),
+            "{cmds:?}"
+        );
+        assert!(
+            cmds.last()
+                .unwrap()
+                .starts_with(&format!("hlamp_wset {id} 1 ")),
+            "{cmds:?}"
+        );
+        // Crossed (a snapshot or repair behind a live removal): never made.
+        assert!(client(&[1, 0]).is_empty());
+    }
+
     #[test]
     fn break_pieces_and_ragdolls_are_not_shared() {
         // HM-45: what the HM-35 run saw the host share as spawns.

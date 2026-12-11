@@ -1013,7 +1013,10 @@ players where they are, and every shared entity the same in both (the
 `--late` comparison: there or gone, doors, presses, puzzles, prop places,
 the flags the client has, every living enemy drawn by a puppet where the
 host's stands); what differs is looked at again twice, 3 s apart, before it
-counts. Each step prints one line: what it did, how many entities were
+counts, and up to three times more while a prop that differs hasn't settled
+in the host's game yet (it stands away from its last rest there: moved again
+just before the look, so its new rest hasn't reached the client; HM-50).
+Each step prints one line: what it did, how many entities were
 compared and how many differ, the client's repairs during the step (drift
 put back and states restored, HM-41), the desync repair's work (HM-40:
 found, repaired, made again, and entities the client's game made by itself
@@ -1043,7 +1046,11 @@ removes `a2_hideout`'s `trigger_mural_far` and cardboard cage and
 `a2_pistol`'s ammo crate (HM-48, which stops all three: `docs/research/chapter.md`, "Looks, crates and the cardboard cage") besides HM-44's boards (HM-72 makes it a rule for everything whose damage or break drives map logic, after the train door's rebar: `docs/research/chapter.md`, "Damage and constraint breaks"); once, the client's
 sleeping copy of a zombie was killed by its own world (HM-49); under `--net
 bad`, a spawned trigger the host's game had fired stayed in the client's,
-and props by the train cars rested a few units apart (HM-50). In
+and props by the train cars rested a few units apart (HM-50: the host's
+addon now reports an entity it made that went before its id came back from
+the app, which nothing reported before; the props' rests matched in later
+`--net bad` runs, and props still held by a constraint have their own
+tolerance since HM-44). In
 `a2_headcrabs_tunnel` (the next chapter) an oil drum and a zombie's bottle
 differ on arrival. Two of the first runs' differences were the run's own:
 a level change fired from the middle of a trigger in the air (the players

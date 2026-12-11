@@ -148,7 +148,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_wlist host\|client` | Lists the shared entities (`WENT` lines, then `WLIST`) and starts the world over for this map. Asked for in the first second of game time after the script started, it answers when that second is up (HM-57): a game that was already at its menu runs the script before the map's `logic_auto` entities fire, and what they spawn would be missing from the list. The host's addon gives each its id and is ready (`WREADY`); a client's takes away the authority of shared logic (`WSTRIP`; each enemy is replaced by a sleeping, hidden copy, which is handed what the enemy carried, such as a zombie's clip: HM-35) and waits for its ids. |
 | `hlamp_wids <n>_<id>,<n>_<id>,...` | A client's ids, from the app's matching. Not `n:id`: the console splits arguments at `:`. At most about 480 characters a command; the app sends several. |
 | `hlamp_wready` | A client's ids are all given: report from now on. Prints `WREADY`. |
-| `hlamp_wid <n> <id>` | The host's app gives an entity reported by `WSPAWN` its id. |
+| `hlamp_wid <n> <id>` | The host's app gives an entity reported by `WSPAWN` its id. HM-50: if the entity is already gone (a `trigger_once` touched and removed in the moment the id took to come back), it answers `WGONE id=<id> by=world` instead, so the host's state says it is removed and no other game keeps a copy. |
 | `hlamp_wset <id> <flags> <hp\|-> <count> <x y z pitch yaw roll\|-> [force]` | The host's state of an entity, replayed in a client's game: removed (a copy of the host's enemy first lets go of what it carried, as the host's enemy drops it: HM-35), broken (`Break`), open (`Open`/`Close`), locked (`Lock`/`Unlock`), health (`SetHealth`; HM-53: a host enemy's health at or below 0 shows its death at once, without waiting for the host's game to remove it, about 0.75 s later). It becomes the entity's known state, so its effects are never reported back. With `force` (HM-41: local drift, or a refused request) open/closed and locked/unlocked are fired again even when the known state already says so, since the game may differ from it. HM-30: a door is applied as in "Doors, buttons and triggers" below, the transform being where the host's door stopped; `count` is a button's presses, each new one replayed once. |
 | `hlamp_wmove <id> <x y z pitch yaw roll> [<vx vy vz>]` | Places an entity where another game has it. A prop another game simulates is frozen (`DisableMotion`) and placed (angles, then origin); its velocity is kept in case our player takes it over (HM-31). Ignored for a prop this game simulates or one riding a hand. |
 | `hlamp_wown <id> <mine\|host\|player> [<x y z pitch yaw roll>]` | Who simulates a prop now (HM-31): this game, the host's (a client: at rest here, frozen while the host moves it), or another player's (frozen here, following). With a transform, the prop has settled there: it is set exactly (angles, then origin) with motion on, in every game. A prop of ours given to another player is dropped and frozen. |
@@ -350,7 +350,11 @@ addon's part of them.
     given. A client copy that still won't stay is kept frozen at the rest
     (parked) until the host moves it or our player comes within 72 units;
     when the host's own copy won't stay, where it stays is reported as the
-    new rest.
+    new rest. HM-50: such a new rest within 8 units and 30 degrees of the
+    last (a leaning prop creeping in the host's game, re-rested every second
+    or two) finds a client copy that had to be put back or parked at the
+    last one parked straight away at the new one, unless our player is
+    within reach, rather than let go to tip its own way again.
   - *Setting a rest*: a copy already within 0.1 of it is only placed (it
     stays asleep); any other is frozen, placed (angles, then origin), and
     let go two looks later with `Sleep` (turning motion on wakes a prop,
