@@ -131,6 +131,13 @@ pub fn entity_hash(id: u32, ver: u32, s: &EntState) -> u64 {
         }
         None => h.u32(0),
     }
+    match &s.cue {
+        Some(c) => {
+            h.u32(1);
+            h.str(c);
+        }
+        None => h.u32(0),
+    }
     h.0
 }
 

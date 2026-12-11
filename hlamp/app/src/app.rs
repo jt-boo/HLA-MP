@@ -972,7 +972,28 @@ impl<T: Transport> App<T> {
                     self.say(&line);
                 }
             }
-            (Report::Npc(_) | Report::Attack { .. } | Report::Hit(..) | Report::Script(..), _) => {}
+            (
+                Report::Cue {
+                    id,
+                    input,
+                    param,
+                    delay_ms,
+                    kind,
+                },
+                Session::Host(h),
+            ) => {
+                if let Some(line) = self.world.host_cue(h, id, &input, &param, delay_ms, kind) {
+                    self.say(&line);
+                }
+            }
+            (
+                Report::Npc(_)
+                | Report::Attack { .. }
+                | Report::Hit(..)
+                | Report::Script(..)
+                | Report::Cue { .. },
+                _,
+            ) => {}
             (r, _) => self.world_report_rest(r, prop),
         }
     }

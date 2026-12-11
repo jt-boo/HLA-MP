@@ -3062,8 +3062,11 @@ end
 
 local function listable(e)
     local ok, class = pcall(function() return e:GetClassname() end)
-    if not ok or class == nil or not prefixed(class, SHARED) then
+    if not ok or class == nil then
         return false
+    end
+    if not prefixed(class, SHARED) and not (S.isCue ~= nil and S.isCue(e)) then
+        return false -- HM-51: a story cue is shared whatever its class
     end
     local okN, name = pcall(function() return e:GetName() end)
     if okN and name ~= nil and string.sub(name, 1, 5) == "hlamp" then
@@ -3448,6 +3451,12 @@ local function ready(w)
             emit("ERROR", { { "where", "props" }, { "what", err } })
         end
     end
+    if S.setupCues ~= nil then
+        local ok, err = pcall(S.setupCues, w) -- HM-51
+        if not ok then
+            emit("ERROR", { { "where", "cues" }, { "what", err } })
+        end
+    end
     if w.role == "client" and S.watchCauses ~= nil then
         local ok, err = pcall(S.watchCauses, w)
         if not ok then
@@ -3488,7 +3497,8 @@ function S.listWorld(role)
                 { "id", id },
                 { "i", e:GetEntityIndex() },
                 { "class", e:GetClassname() },
-                { "name", (name ~= nil and name ~= "") and name or "-", 128 },
+                -- HM-51: a client's renamed cue lists as the map named it
+                { "name", (name ~= nil and name ~= "") and S.cueBase(name) or "-", 128 },
                 { "pos", string.format("%.2f,%.2f,%.2f", p.x, p.y, p.z) },
             }
             -- HM-73: the host's physics props carry their exact place and
@@ -3540,8 +3550,13 @@ function S.listWorld(role)
             w.guarded = w.guarded + 1
         end
     end
+    local okC, cues = pcall(S.cueStrip, w) -- HM-51
+    if not okC then
+        emit("ERROR", { { "where", "cueStrip" }, { "what", cues } })
+        cues = 0
+    end
     emit("WSTRIP", { { "count", stripped }, { "slept", w.slept }, { "random", randoms },
-        { "guarded", w.guarded } })
+        { "guarded", w.guarded }, { "cues", cues } })
     local okT, errT = pcall(S.holdTies) -- HM-72
     if not okT then
         emit("ERROR", { { "where", "holdTies" }, { "what", errT } })
@@ -4771,6 +4786,8 @@ Convars:RegisterCommand("hlamp_winfo", function(_, idText)
         -- HM-63: removed at map load by rule 4 (a client's makers,
         -- templates, autosaves and random pickers).
         { "stripped", w.stripped[id] and 1 or 0 },
+        -- HM-51: story cues reported (host) or played (client) on it.
+        { "cues", (w.cueN and w.cueN[id]) or 0 },
         -- HM-69: this game's window broke (its own OnBroken fired).
         { "shattered", (w.shattered and w.shattered[id]) and 1 or 0 },
         { "door", d and (d.inner .. (d.locked and "+locked" or "")) or "-" },
@@ -8508,6 +8525,297 @@ Convars:RegisterCommand("hlamp_whealth", function()
 end, "HLA-MP: print our player's health (checks)", 0)
 
 -- One look at the listed entities: gone and health (props: propsLook).
+---------------------------------------------------------------------------
+-- Story cues (HM-51; docs/projects/P-1.md, "Story cues";
+-- docs/research/chapter.md, "Story cues").
+--
+-- A client's game doesn't run the story (rule 4), so a scene, sound, music
+-- cue, radio line, fade, moving part or teleport that only the host's logic
+-- starts would play in the host's game only, and one a client's own map
+-- logic starts (its trigger fired at load before rule 4 turned it off)
+-- would play there by itself. hlamp_storycues.lua (tools/storycues.py)
+-- lists, by map, every output wired to such an entity ("source output
+-- target input param delay times kind").
+--
+-- Host: every source's output is hooked; when it fires, WCUE id=<target>
+-- in=<input> p=<param> d=<delay ms> k=<once|music|state> goes to the app,
+-- which counts it in the target's state. A scene is reported from its own
+-- OnStart and OnCanceled instead (whatever started it, even before the
+-- addon did), and a load-time wiring (logic_auto) whose delay is still to
+-- come when the map is listed is reported then.
+--
+-- Client: every listed cue target is renamed (name .. CUE_SUFFIX) when the
+-- map is listed, so its own logic, even an input already queued, misses it;
+-- hlamp_wcue <id> <input> <param> <delay ms> plays the host's cue on it
+-- (WCUEPLAY). Hints and the player's own sounds stay per player: they are
+-- not in the table.
+
+S.CUE_SUFFIX = "_hlampcue"
+S.CUE_RETRY = 2.0 -- seconds between looks for sources not found yet (host)
+-- Sources that are each player's own in every game (a client's runs for its
+-- own player and is never the host's to decide): a cue they start in a
+-- client's game plays there too (WCUEOWN), as before HM-51 (the radio's
+-- line when this player first uses a health station, runs out of ammo...).
+S.CUE_OWN = { "item_healthcharger", "trigger_detect_bullet_fire", "trigger_player_out_of_ammo",
+    "trigger_xen_flora_intercept", "trigger_resource_analyzer", "item_hlvr_" }
+
+-- This map's wiring, parsed once a map: {lines = {...}, targets = {name = true}}.
+function S.cueWiring()
+    local map = mapName()
+    if S.cueMap == map and S.cueData ~= nil then
+        return S.cueData
+    end
+    local data = { lines = {}, targets = {} }
+    local ok, all = pcall(require, "hlamp_storycues")
+    local text = ok and type(all) == "table" and all[map] or nil
+    if not ok then
+        emit("ERROR", { { "where", "cues" }, { "what", all } })
+    end
+    for line in string.gmatch(text or "", "[^\r\n]+") do
+        local src, out, target, input, param, delay, times, kind =
+            string.match(line, "^(%S+) (%S+) (%S+) (%S+) (%S+) (%S+) (%S+) (%S+)$")
+        if src ~= nil then
+            table.insert(data.lines, {
+                src = src, out = out, target = target, input = input, param = param,
+                delay = tonumber(delay) or 0, times = tonumber(times) or -1, kind = kind,
+            })
+            data.targets[target] = kind
+        end
+    end
+    S.cueMap = map
+    S.cueData = data
+    return data
+end
+
+-- A cue entity's name as the map gave it (a client's has CUE_SUFFIX).
+function S.cueBase(name)
+    if name ~= nil and #name > #S.CUE_SUFFIX
+        and string.sub(name, -#S.CUE_SUFFIX) == S.CUE_SUFFIX then
+        return string.sub(name, 1, #name - #S.CUE_SUFFIX)
+    end
+    return name
+end
+
+-- Whether e is a story cue of this map (listed and shared whatever its class).
+function S.isCue(e)
+    local ok, name = pcall(function() return e:GetName() end)
+    if not ok or name == nil or name == "" then
+        return false
+    end
+    return S.cueWiring().targets[S.cueBase(name)] ~= nil
+end
+
+-- once, music or state: what a late joiner does with it (hlamp_net::cues).
+function S.cueKind(kind, input)
+    if kind == "mover" or kind == "teleport" then
+        return "state"
+    end
+    if input == "StopSound" or input == "Cancel" or input == "Pause" or input == "Resume"
+        or input == "ToggleSound" then
+        return "state"
+    end
+    if kind == "music" then
+        return "music"
+    end
+    return "once"
+end
+
+-- The param as the game takes it (the table and WCUE have it percent-encoded).
+function S.cueParam(p)
+    if p == nil or p == "-" then
+        return ""
+    end
+    return (string.gsub(p, "%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
+end
+
+-- Host: a cue on entity id begins in `delay` seconds.
+function S.cueReport(w, id, input, param, delay, kind)
+    if w.role ~= "host" or id == nil then
+        return
+    end
+    w.cueN[id] = (w.cueN[id] or 0) + 1
+    emit("WCUE", { { "id", id }, { "in", input }, { "p", param, 200 },
+        { "d", math.floor((delay or 0) * 1000 + 0.5) }, { "k", S.cueKind(kind, input) } })
+end
+
+-- The listed entities a wiring's target name stands for (ids).
+function S.cueIds(w, name)
+    local list = {}
+    for id, n in pairs(w.nameOf) do
+        if S.cueBase(n) == name and not w.gone[id] then
+            table.insert(list, id)
+        end
+    end
+    return list
+end
+
+-- The entities a wiring's source stands for: by name, or `class@x,y,z`.
+function S.cueSources(src)
+    local list = {}
+    local class, x, y, z = string.match(src, "^([%w_]+)@(%-?%d+),(%-?%d+),(%-?%d+)$")
+    if class ~= nil then
+        local e = Entities:FindByClassnameNearest(class, Vector(tonumber(x), tonumber(y), tonumber(z)), 8)
+        if e ~= nil then
+            table.insert(list, e)
+        end
+        return list
+    end
+    local e = Entities:FindByName(nil, src)
+    while e ~= nil do
+        table.insert(list, e)
+        e = Entities:FindByName(e, src)
+    end
+    return list
+end
+
+-- Host: hooks one wiring on its sources; false when none is there yet.
+function S.cueHook(w, li, line)
+    local found = S.cueSources(line.src)
+    if #found == 0 then
+        return false
+    end
+    for _, src in ipairs(found) do
+        local fired = 0
+        hookOut(w, src, line.out, function()
+            fired = fired + 1
+            if line.times > 0 and fired > line.times then
+                return -- the connection is used up: the game sends nothing
+            end
+            for _, id in ipairs(S.cueIds(w, line.target)) do
+                S.cueReport(w, id, line.input, line.param, line.delay, line.kind)
+            end
+        end)
+        w.cueHooks = w.cueHooks + 1
+    end
+    return true
+end
+
+-- Client: a wiring whose source is our player's own plays here too.
+function S.cueHookOwn(w, line)
+    for _, src in ipairs(S.cueSources(line.src)) do
+        if prefixed(src:GetClassname(), S.CUE_OWN) then
+            hookOut(w, src, line.out, function()
+                for _, id in ipairs(S.cueIds(w, line.target)) do
+                    local e = w.byId[id]
+                    if valid(e) then
+                        pcall(DoEntFireByInstanceHandle, e, line.input, S.cueParam(line.param), line.delay, nil, nil)
+                        emit("WCUEOWN", { { "id", id }, { "in", line.input } })
+                    end
+                end
+            end)
+            w.cueHooks = w.cueHooks + 1
+        end
+    end
+end
+
+-- At ready: hooks this map's cues (host) and counts them.
+function S.setupCues(w)
+    local data = S.cueWiring()
+    w.cueN = {}
+    w.cueHooks = 0
+    w.cueMissing = {}
+    w.cueNext = 0
+    local targets = 0
+    for id, n in pairs(w.nameOf) do
+        if data.targets[S.cueBase(n)] ~= nil then
+            targets = targets + 1
+        end
+    end
+    -- Scenes: every start is told (WSCENE, for the checks); the host's
+    -- are reported from the scene's own outputs, whatever starts them.
+    for id, n in pairs(w.nameOf) do
+        if data.targets[S.cueBase(n)] == "scene" then
+            local e = w.byId[id]
+            hookOut(w, e, "OnStart", function()
+                emit("WSCENE", { { "id", id }, { "t", string.format("%.2f", Time()) } })
+                S.cueReport(w, id, "Start", "-", 0, "scene")
+            end)
+            hookOut(w, e, "OnCanceled", function() S.cueReport(w, id, "Cancel", "-", 0, "scene") end)
+            w.cueHooks = w.cueHooks + 2
+        end
+    end
+    if w.role == "client" then
+        for _, line in ipairs(data.lines) do
+            if line.src ~= "load" then
+                S.cueHookOwn(w, line)
+            end
+        end
+    end
+    if w.role == "host" then
+        local now = Time()
+        for li, line in ipairs(data.lines) do
+            if line.kind == "scene" and (line.input == "Start" or line.input == "Cancel") then
+                -- reported from the scene's own outputs
+            elseif line.src == "load" then
+                -- Fired at map load in every game; one still to come is the
+                -- host's to report (a client's own misses its renamed target).
+                if line.delay > now + 0.05 then
+                    for _, id in ipairs(S.cueIds(w, line.target)) do
+                        S.cueReport(w, id, line.input, line.param, line.delay - now, line.kind)
+                    end
+                end
+            elseif not S.cueHook(w, li, line) then
+                w.cueMissing[li] = line
+            end
+        end
+    end
+    local missing = 0
+    for _ in pairs(w.cueMissing) do
+        missing = missing + 1
+    end
+    emit("WCUES", { { "wirings", #data.lines }, { "targets", targets }, { "hooks", w.cueHooks },
+        { "missing", missing }, { "renamed", w.cueRenamed or 0 } })
+end
+
+-- Host, every CUE_RETRY: hooks wirings whose source wasn't there (a
+-- template's, made later).
+function S.cueThink(w, now)
+    if w.role ~= "host" or w.cueMissing == nil or now < w.cueNext then
+        return
+    end
+    w.cueNext = now + S.CUE_RETRY
+    for li, line in pairs(w.cueMissing) do
+        if S.cueHook(w, li, line) then
+            w.cueMissing[li] = nil
+        end
+    end
+end
+
+-- Client, when the map is listed: renames its cue targets so its own logic
+-- can't start them (an input queued for the old name misses too).
+function S.cueStrip(w)
+    local renamed = 0
+    for _, e in pairs(w.byN) do
+        if valid(e) and S.isCue(e) then
+            local name = e:GetName()
+            if S.cueBase(name) == name then
+                e:SetEntityName(name .. S.CUE_SUFFIX)
+            end
+            renamed = renamed + 1
+        end
+    end
+    w.cueRenamed = renamed
+    return renamed
+end
+
+-- hlamp_wcue <id> <input> <param> <delay ms>: a client's game plays the
+-- host's cue on its own entity. Answers WCUEPLAY id= in= d= ok=.
+Convars:RegisterCommand("hlamp_wcue", function(_, idText, input, param, delayText)
+    local w = W()
+    local id = tonumber(idText)
+    local e = id and w.byId[id]
+    local d = (tonumber(delayText) or 0) / 1000
+    if not valid(e) or input == nil then
+        emit("WCUEPLAY", { { "id", idText }, { "in", input }, { "ok", 0 } })
+        return
+    end
+    pcall(DoEntFireByInstanceHandle, e, input, S.cueParam(param), d, nil, nil)
+    if w.cueN ~= nil then
+        w.cueN[id] = (w.cueN[id] or 0) + 1
+    end
+    emit("WCUEPLAY", { { "id", id }, { "in", input }, { "d", math.floor(d * 1000 + 0.5) }, { "ok", 1 } })
+end, "HLA-MP: play the host's story cue", 0)
+
 local function pollWorld(w)
     for id, e in pairs(w.byId) do
         local k = w.known[id] or { flags = 0 }
@@ -8614,6 +8922,12 @@ local function worldThink(now)
     if w.role == "host" and now >= w.nextScan then
         w.nextScan = now + SCAN
         scanWorld(w)
+    end
+    if w.cueMissing ~= nil then
+        local ok, err = pcall(S.cueThink, w, now) -- HM-51
+        if not ok then
+            emit("ERROR", { { "where", "cueThink" }, { "what", err } })
+        end
     end
     for id, wait in pairs(w.pressWait) do
         if now >= wait.due then

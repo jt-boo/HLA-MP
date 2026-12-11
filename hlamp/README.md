@@ -74,6 +74,13 @@ console on a free local port. A run takes a few seconds and ends with every
   bye, peer ids not reused, strangers and stray messages ignored, lost
   unreliable packets, failed sessions), plus a full session (three players
   join, a pose is relayed, one leaves, the host goes away) over it.
+- Story cues (HM-51): `net/src/cues.rs` (a cue plays once, a doubled one
+  never, a lost one is made up by the next state, news keeps the wiring's
+  delay whatever the clock, a late joiner skips old lines and scenes but
+  keeps music and what stays set, and a joiner whose clock can't tell yet
+  skips lines), `check/src/world.rs` (`WCUE` read, `hlamp_wcue` written) and
+  `bot/src/route.rs` (the `near` and `same` route lines, and the story cue
+  routes read).
 - The desync repair (HM-40): `net/src/digest.rs` (equal worlds give equal
   digests in any order; a changed field, a missed version or an entity a
   game shows otherwise marks exactly its bucket; what a client's game made
@@ -1105,6 +1112,42 @@ prop's copy up to 25 degrees behind for a moment, positions within 0.4). Two of 
 a level change fired from the middle of a trigger in the air (the players
 fell out of the next map), and a button's `count` read from the host's game,
 which keeps none.
+
+**Story cues** (HM-51). Every chapter run also matches the story cues the
+host's game started (`WCUE`) with what the client's game played
+(`WCUEPLAY`): each step's line says how many the host started while the
+client's game was ready, how many the client played and how much later the
+latest took effect, how many came before the client's game was ready for
+them (not asked for: a late joiner doesn't replay old cues, and a cue fired
+as the host's game starts a level change is cut off with the map), and the
+scenes each game
+started (`WSCENE`). A cue the client's game didn't play, one that took
+effect more than 200 ms plus the network's delay (`--net`'s latency and
+jitter) after the host's, or a scene the client's game started by itself is
+a difference. Two route lines check where a scene leaves things: `near X Y Z
+UNITS` (both players' feet within that many units of the point) and `same
+NAME` (the shared entities of that name at the same place in both games,
+within 2 units). Three routes run the scenes the tester named; run them at
+real time (`--real-time`: a cue's delay is game time, the network's is
+wall time):
+
+- `hlamp/bot/routes/arrival.route`: chapter 2's opening, arriving as
+  players do, by chapter 1's level change (`a1_intro_world_2`'s train car)
+  into `a2_quarantine_entrance`: the scene starts in both games, the train
+  stops at the same place (`same @traincar_movelinear`) and both players
+  end on the platform (`near -865 2452 450 96`).
+- `hlamp/bot/routes/arrival-direct.route`: the same with the map loaded
+  directly, so the client's game is ready only after the host's scene
+  began, as a late joiner's is: it plays none of it, but the train and the
+  players end the same.
+- `hlamp/bot/routes/elevator.route`: chapter 1's elevator in
+  `a1_intro_world`: after the opening, both players stand in it, the host's
+  player presses its button, and both must come out at the street (`near
+  1192 -944 -384 128`).
+
+`elevator.route` waits 50 s first: the map's opening puts the player on the
+refuge's balcony 39 s in, so a player moved before that is moved back. The
+results are in `docs/research/chapter.md` ("Story cues").
 
 If a player turns during a dump, the dump is taken again once it stands
 still, up to 5 times. (Watch mode games ignore the tester's mouse and keyboard

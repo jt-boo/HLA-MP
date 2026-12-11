@@ -51,6 +51,7 @@ use hlamp_check::protocol::Tagged;
 use hlamp_check::world::{self as wl, Cause, Mode, NpcSample, Report, Sample, Went};
 
 use crate::desync::{self, Obs};
+use hlamp_net::cues;
 use hlamp_net::digest::{self, REPAIR_TRIES};
 use hlamp_net::enemies;
 use hlamp_net::matching::{match_entities, Local};
@@ -134,6 +135,12 @@ pub struct WorldStats {
     /// Scripted animations of enemies (HM-55): host, changes that went into
     /// an enemy's state; client, ones written to our game.
     pub scripts: u64,
+    /// Story cues (HM-51): host, cues our game started that went into an
+    /// entity's state; client, the host's cues played in our game.
+    pub cues: u64,
+    /// Client: the host's cues too old to play when they reached us (a
+    /// late joiner's), counted as played.
+    pub cues_skipped: u64,
     // ---- the desync repair (HM-40) ----
     /// Client: the host's digests checked against our game.
     pub digests: u64,
@@ -520,6 +527,12 @@ pub struct WorldLink {
     npc_shown: BTreeMap<u32, (Transform, u16)>,
     /// Client: the scripted animation last written per enemy (HM-55).
     scripts: BTreeMap<u32, Option<String>>,
+    /// Client: the number of the host's last cue played (or skipped) per
+    /// entity (HM-51), so each cue plays once.
+    cues_played: BTreeMap<u32, u32>,
+    /// Client: the states being written are what a joining game catches up
+    /// on (HM-51: a cue whose age can't be told is then not played).
+    joining: bool,
     // ---- the desync repair (HM-40) ----
     /// Client: when (our clock, ms) each entity's state was last written to
     /// our game: a look within [`REPAIR_GRACE_MS`] may be mid-change.
@@ -663,6 +676,7 @@ impl WorldLink {
         self.npc_follow.clear();
         self.npc_shown.clear();
         self.scripts.clear();
+        self.cues_played.clear();
     }
 
     /// A `WENT` line.
@@ -776,12 +790,14 @@ impl WorldLink {
             .iter()
             .map(|(id, e)| (*id, e.ver, e.state.clone()))
             .collect();
+        self.joining = true;
         for (id, ver, state) in entries {
             cmds.extend(self.write_state_of(c.world(), id, ver, &state));
             if self.is_prop(c.world(), id) && self.ids.contains(&id) {
                 cmds.extend(self.prop_state(id, &state));
             }
         }
+        self.joining = false;
         let now = self.now_ms();
         let motion: Vec<(u32, Moving)> = c.world().motion().values().copied().collect();
         for (tick, m) in motion {
@@ -823,6 +839,7 @@ impl WorldLink {
             && state.spawn.is_none()
             && state.look.is_none()
             && state.script.is_none()
+            && state.cue.is_none()
             && self.ids.contains(&id)
             && world
                 .class_of(id)
@@ -857,7 +874,19 @@ impl WorldLink {
                 _ => return Vec::new(),
             }
         }
-        cmds.push(wl::set_command(id, state));
+        // HM-51: an entity whose state is only a story cue (a sound, a
+        // scene) has nothing else to set.
+        let only_cue = state.cue.is_some()
+            && state.flags == 0
+            && state.health.is_none()
+            && state.count == 0
+            && state.spawn.is_none();
+        if !only_cue {
+            cmds.push(wl::set_command(id, state));
+        }
+        if let Some(cmd) = self.cue_command(id, state) {
+            cmds.push(cmd);
+        }
         // The host's look for an enemy (HM-52): the addon sets it on the
         // puppet and copy once, and again only when it differs.
         if let Some(cmd) = state.look.as_deref().and_then(|l| wl::look_command(id, l)) {
@@ -895,6 +924,61 @@ impl WorldLink {
         };
         self.stats.scripts += 1;
         Some(wl::script_command(id, want.as_ref(), age))
+    }
+
+    /// Client: the host's story cue on this entity (HM-51), played once:
+    /// after the wiring's delay still to come, or not at all when it is
+    /// too old ([`cues::decide`]: a late joiner's lines and scenes).
+    fn cue_command(&mut self, id: u32, state: &EntState) -> Option<String> {
+        let cue = state.cue.as_deref().and_then(cues::Cue::parse)?;
+        let now = self.now_ms();
+        let played = self.cues_played.get(&id).copied();
+        match cues::decide(played, &cue, self.clock.host_now(now), self.joining) {
+            cues::Decision::Done => None,
+            cues::Decision::Skip { .. } => {
+                self.cues_played.insert(id, cue.n);
+                self.stats.cues_skipped += 1;
+                None
+            }
+            cues::Decision::Play { delay_ms } => {
+                self.cues_played.insert(id, cue.n);
+                self.stats.cues += 1;
+                Some(wl::cue_command(id, &cue, delay_ms))
+            }
+        }
+    }
+
+    /// Host: our game's story started a cue on entity `id` (the addon's
+    /// `WCUE`), taking effect `delay_ms` from now. State, counted, so each
+    /// plays once in every other game (HM-51).
+    pub fn host_cue<T: Transport>(
+        &mut self,
+        h: &mut Host<T>,
+        id: u32,
+        input: &str,
+        param: &str,
+        delay_ms: u32,
+        kind: cues::Kind,
+    ) -> Option<String> {
+        h.world().class_of(id)?;
+        let mut s = h.world().state_of(id);
+        let old = s.cue.as_deref().and_then(cues::Cue::parse);
+        let cue = cues::Cue::next(old.as_ref(), input, param, h.clock_ms(), delay_ms, kind);
+        s.cue = Some(cue.text());
+        if h.set_state(id, s).is_some() {
+            self.stats.changes += 1;
+            self.stats.cues += 1;
+        }
+        Some(format!(
+            "story cue {} on {id} ({}{})",
+            cue.n,
+            input,
+            if delay_ms > 0 {
+                format!(", in {:.1}s", delay_ms as f64 / 1000.0)
+            } else {
+                String::new()
+            }
+        ))
     }
 
     /// Host: our enemy plays a scripted animation, begun `started` ms ago
@@ -1566,6 +1650,7 @@ impl WorldLink {
             | Report::Npc(_)
             | Report::Hit(..)
             | Report::Script(..)
+            | Report::Cue { .. }
             | Report::Attack { .. } => {}
             Report::Spawn {
                 n,
@@ -1982,6 +2067,7 @@ impl WorldLink {
             | Report::Spawn { .. }
             | Report::Look(..)
             | Report::Script(..)
+            | Report::Cue { .. }
             | Report::Claim(_)
             | Report::Rest(..)
             | Report::Swing(..)

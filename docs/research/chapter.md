@@ -388,7 +388,8 @@ fire hardly any wired outputs (`coup_gate`'s `_OnOpen`, once).
 | Buttons | `OnIn`, `OnPressed` | **State**: a press count, each new press replayed once |
 | Touch triggers | `OnStartTouch`, `OnTrigger`, `OnEndTouch` | **Host-only logic.** Fired only in the host's game, by its players and by clients' requests; a `trigger_once` fired is gone everywhere |
 | What triggers and buttons drive | relays, counters, `logic_*`, `math_*` | **Host-only logic**, except the outputs a client's replayed press or door input runs in its own game; their effects on shared entities come as state |
-| Cosmetic effects | sounds (`snd_event_point`, `StartSound`), particles, hints, speech, vis boxes | **Left local**: each game plays what its own inputs and outputs run. A sound or hint that only a trigger starts plays only in the host's game (see below) |
+| Story cues | inputs to scenes (`logic_choreographed_scene`), sounds and music (`point_soundevent`, `snd_event_point`, `ambient_generic`), radio and speech lines (`point_player_speak`), fades (`env_fade`), a scene's moving parts (`func_movelinear`) and teleports it turns on (`trigger_teleport`) | **State** since HM-51: the host's game reports each cue its logic starts, every other game plays it on its own entity, which its own logic can no longer reach. See "Story cues" below |
+| Other cosmetic effects | particles, hints, vis boxes, soundscapes | **Left local**: each game plays what its own inputs and outputs run. A hint is per player by nature |
 | Changelevel and autosave triggers | `trigger_changelevel`, `trigger_autosave` | **Skipped here**: disabled on clients (rule 4); level changes and checkpoints are HM-34 |
 | Random picks | `logic_case` sent `PickRandom` or `PickRandomShuffle`, `logic_timer` with a random interval, `logic_random_outputs` | **Host-only logic** since HM-63: a client's game removes them at map load, the host's pick changes shared entities as state, and a client's player's hit that makes one pick (a nailed board's `OnTakeDamage`) is a request. See "Random map logic" below |
 | Look triggers | `trigger_look` (143 in the campaign) | **Host-only logic** since HM-48: disabled on clients (rule 4); a client's addon tests its own player's look and asks the host's game to fire it. See "Looks, crates and the cardboard cage" below |
@@ -398,9 +399,9 @@ fire hardly any wired outputs (`coup_gate`'s `_OnOpen`, once).
 
 **Known limits.**
 
-- A sound, hint or music cue started only by a trigger plays only in the
-  host's game (the music trigger near the gate, the radio lines). Whether
-  to replay those cosmetic outputs in clients is a question for the gate.
+- Since HM-51 a scene, sound, music cue or radio line the host's story
+  starts plays in every game ("Story cues" below). A hint or particle that
+  only a trigger starts still shows only in the host's game.
 - A door the host's map locks or unlocks without a player trying it is
   shared only through what caused it; a door locked in one game and not
   the other is put right when a player tries it.
@@ -653,6 +654,110 @@ the same; 50 damage from the client's player on the other rebar removes
 its trigger in both games; the client's player pulling board `2692` tears
 it loose in both. Two full chapter runs (plain and `--net bad`) list
 nothing gone in the client's game by its own logic.
+
+## Story cues (HM-51)
+
+The tester's report: a map's opening scene wasn't the same in every game,
+and audio must be in sync. Measured on 2026-12-11 in quiet games without
+VR, with the research probe `hlamp_cues.lua` (run scripts as in "Doors,
+buttons and triggers"); the wiring comes from the maps' entity lumps
+(`tools/storycues.py`).
+
+**What the maps start.** `python tools/storycues.py "<game>/game/hlvr/maps"
+--counts` counts, map by map, the outputs wired to a cue entity, by kind:
+
+| Map | Wirings | Scenes | Sounds | Music | Speech, radio | Fades | Moving parts | Teleports | At load |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `a2_quarantine_entrance` | 68 | 1 | 24 | 7 | 30 | 0 | 5 | 1 | 1 (the train's `SetPosition`) |
+| `a2_pistol` | 87 | 0 | 47 | 18 | 18 | 4 | 0 | 0 | 2 |
+| `a2_hideout` | 94 | 30 | 34 | 18 | 11 | 0 | 1 | 0 | 0 |
+| `a1_intro_world` | 169 | 39 | 81 | 23 | 0 | 10 | 15 | 1 | 3 |
+| `a1_intro_world_2` | 162 | 56 | 87 | 5 | 0 | 4 | 9 | 1 | 0 |
+
+The whole campaign has 3,511 such wirings; only 18 are fired at map load
+(a `logic_auto`), and only one of those starts a scene (`a5_vault`).
+Speech in chapter 2 is the radio (`speech_radio`, a `point_player_speak`:
+`SpeakConcept` with a concept such as `speech:first_dead_barnacle`);
+chapter 1's lines are scenes. Music is `point_soundevent`s named
+`snd_music_*`. Hints (`point_instructor_event`, 17 in
+`a2_quarantine_entrance`) are per player by nature and stay local.
+
+**Chapter 2's opening.** The player arrives in a train car. A `trigger_once`
+around it (`trigger_arrival`) fires as the player spawns, about 4 s into
+the map: 5 s later `traincar_tunnel_relay` (the train's mover,
+`@traincar_movelinear`, `Close`; the tunnel's vignette), 5.5 s later the
+scene `vcd_arrival` (Alyx and Russell, `alyx_russell_quarantine_arrival.vcd`,
+about 27 s). Its event 1 (3.4 s in) runs `traincar_stop_relay` (the stop
+sound, the shake, the crates' constraints broken), its event 2 (about 25 s
+in) runs `relay_train_arrival`: the door opens, the music
+(`@snd_music_combine_wall_intro`, which the map misnames: nothing has that
+name, so it never plays, in the game alone either), the save, and
+`traincar_teleport` turned on 1 s later, which puts whoever stands in the
+car on the platform (`traincar_destination_target`, -865 2452 450). Before
+HM-51 a client's `trigger_arrival` fired in its own game too when it loaded
+(before rule 4 turned it off), so its scene started on its own, at its own
+moment; after that the host's train stopped and its teleport turned on in
+the host's game only.
+
+**Chapter 1's elevator** is in `a1_intro_world` (the apartment block, at
+-952 1736 54). It is a fake ride: the player stands in it
+(`elevator_trigger` sets `205_8032_button_branch`) and presses its button
+(`205_8032_button_center_pusher`, `OnIn`), which fires `relay_fake_elevator`:
+the doors close, the autosave, the travel sounds (1.5 s and 6 s), 4 s later
+the lights flicker off with a fade out (`205_2653_elevator_fade_out`), and
+4.1 s later `@teleport_elevator_trigger` is turned on, which moves the
+player to the other elevator at the street (`@teleport_elevator_destination`,
+1192 -944 -384), where `273_3358`'s relays fade back in and flicker the
+lights on. In a client's game the button press was replayed (HM-30), but its
+branch, set only by the host's trigger, never let the ride start: the
+client's player stayed behind.
+
+**What the game showed** (`hlamp_cues.lua`):
+
+| Question | Answer |
+| --- | --- |
+| Can a script see an input arrive (an `Input<Name>` function in the entity's scope, as in Source 1)? | **No.** It is never called, for `StartSound`, `Start`, `SpeakConcept` or a mover's `Close`, and can't block one |
+| Can it hook a scene's outputs? | Yes: `OnStart`, `OnTrigger1`, `OnTrigger2`, `OnCompletion` and `OnCanceled` with `RedirectOutput`, like any output |
+| Does renaming an entity stop the map's inputs reaching it? | **Yes**, even one already queued: renamed 0.2 s after `trigger_arrival` fired, `vcd_arrival` never started (its delayed `Start` was looked up by name when due). `DoEntFireByInstanceHandle` with a delay still reaches it by handle |
+| Can a script read whether a scene plays, or a sound's length? | No (`IsPlayingScene`, `GetSceneDuration` and `GetSoundDuration` aren't there) |
+| Can the addon load a table from another file? | Yes: `require("hlamp_storycues")` |
+| A scene's class name | `logic_choreographed_scene` isn't found by `FindByClassname`; the addon picks cue entities by name from the wiring table instead |
+
+**How they are shared** (`docs/projects/P-1.md`, "Story cues play from the
+host's game"): the host's addon hooks the outputs wired to each cue (and a
+scene's own `OnStart`) and reports it, the host's app keeps it as the
+entity's state (a count, the input, the parameter, the delay), and a
+client's addon, which renamed its own cue entities when it listed the map,
+plays it on them after the wiring's delay. A late joiner plays only what
+is still to come or still set (a mover's position, a teleport on).
+
+**What the runs showed** (the chapter run's routes, `hlamp/README.md`):
+
+| Route | Network | Cues the host started, played by the client | Latest after the host's | Scenes started (host, client) | Players from the end point |
+| --- | --- | --- | --- | --- | --- |
+| `arrival.route` (by the level change) | plain | 12 of 12 | 61 ms | 3, 1 | 7 and 7 units |
+| `arrival.route` | `--net bad --bots 2` | 13 of 13 | 137 ms | 3, 1 | 7 and 7 units |
+| `arrival-direct.route` (loaded directly) | `--net bad --bots 2` | 2 of 2 (4 from before the client was ready, not replayed) | 138 ms | 1, 0 | 38 and 38 units |
+| `elevator.route` | plain | 38 of 38 | 62 ms | 3, 3 | 6 and 6 units |
+| `elevator.route` | `--net bad --bots 2` | 34 of 34 | 153 ms | 3, 3 | 6 and 6 units |
+
+In `a2_quarantine_entrance` the train's mover ended at the same place in
+both games (0.0 units). By the level change the client's game started
+`vcd_arrival` 0.03 s of game time after the host's (9.81 s and 9.84 s into
+the map); the host's 3 scenes include chapter 1's, which the client's game,
+still loading, missed. The elevator run's remaining differences (Alyx's
+radio and the monitor dial turned in the host's game only, two bikers'
+flags) are not story cues: they are chapter 1's, left for m4.
+
+The whole chapter's route (`chapter2.route`, plain, through
+`a2_quarantine_entrance`, `a2_pistol` and `a2_hideout` into
+`a2_headcrabs_tunnel`): the host's game started 524 cues while the client's
+was ready and the client's played all 524; by the games' own clocks they
+took effect within about 20 ms of each other, except one radio line
+(`speech_radio`'s `SpeakConcept`, played 45 times in `a2_hideout`) 240 ms
+late once, which the run reports as a difference. A cue the host's game
+fires in the frame it starts a level change is cut off with the map in
+every game and isn't asked for. Its other difference is HM-77's bottle.
 
 ## Not measured here
 

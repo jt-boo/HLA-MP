@@ -17,7 +17,7 @@ use crate::world::{
 
 /// Session protocol version. A host refuses a hello carrying any other one.
 /// Bump it whenever the encoding of any message changes.
-pub const PROTOCOL: u16 = 15;
+pub const PROTOCOL: u16 = 16;
 
 /// Slots 0..MAX_PLAYERS. Slot 0 is always the host's own player.
 pub const MAX_PLAYERS: usize = 16;
@@ -386,6 +386,11 @@ impl W {
         if let Some(l) = &s.script {
             self.str(l);
         }
+        // Protocol 16 (HM-51): a second byte of what follows.
+        self.u8(s.cue.is_some() as u8);
+        if let Some(c) = &s.cue {
+            self.str(c);
+        }
     }
     fn hold(&mut self, h: &Hold) {
         self.u8(h.hand);
@@ -495,6 +500,12 @@ impl<'a> R<'a> {
         } else {
             None
         };
+        let more = self.u8()?;
+        let cue = if more & 1 != 0 {
+            Some(self.str()?)
+        } else {
+            None
+        };
         Ok(EntState {
             flags,
             owner,
@@ -506,6 +517,7 @@ impl<'a> R<'a> {
             hold,
             look,
             script,
+            cue,
         })
     }
     fn hold(&mut self) -> Result<Hold, DecodeError> {
@@ -1151,6 +1163,7 @@ mod tests {
             }),
             look: Some("1790905671,6478392321118212,100,255,255,255,models/z/jacket.vmdl".into()),
             script: Some("act,1,123456,270,-737,1069,385,zombie_entry,zombie_play,-".into()),
+            cue: Some("3,StartSound,-,98765,1500,once".into()),
         };
         let mv = |i: u32| Moving {
             id: i,

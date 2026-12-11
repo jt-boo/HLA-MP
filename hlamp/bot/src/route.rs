@@ -35,6 +35,12 @@
 //!                                 landmark, say), then `ent_fire TRIGGER
 //!                                 ChangeLevel` there: for a trigger whose
 //!                                 middle is no place to stand
+//! near -865 2452 400 96           HM-51: once the step settles, both players
+//!                                 stand within 96 units of the point
+//!                                 (where a scene leaves them)
+//! same @traincar_movelinear       HM-51: once the step settles, the shared
+//!                                 entities of that name stand at the same
+//!                                 place in both games (a scene's moving part)
 //! ```
 
 use std::fmt;
@@ -86,6 +92,12 @@ pub enum Action {
     /// With a trigger, the player is put there and the trigger's
     /// `ChangeLevel` fired by console.
     Change(String, [f32; 3], Option<String>),
+    /// HM-51: when the step is compared, both players must stand within
+    /// this many units of the point (where a scene leaves them).
+    Near([f32; 3], f32),
+    /// HM-51: when the step is compared, the shared entities of this name
+    /// must stand at the same place in both games (a scene's moving part).
+    Same(String),
 }
 
 /// A named step: its actions, then the worlds are compared.
@@ -222,6 +234,22 @@ impl Route {
                     }
                     _ => return Err(err("`change` takes MAP X Y Z [TRIGGER]")),
                 },
+                "near" => match rest {
+                    [x, y, z, r] => Action::Near(
+                        point(&[x, y, z]).ok_or_else(|| err("`near` takes X Y Z UNITS"))?,
+                        r.parse()
+                            .ok()
+                            .filter(|r: &f32| r.is_finite() && *r > 0.0)
+                            .ok_or_else(|| err("`near` takes X Y Z UNITS"))?,
+                    ),
+                    _ => return Err(err("`near` takes X Y Z UNITS")),
+                },
+                "same" => match rest {
+                    [name] if is_map_name(name.trim_start_matches('@')) => {
+                        Action::Same(name.to_string())
+                    }
+                    _ => return Err(err("`same` takes an entity NAME")),
+                },
                 _ => return Err(err("unknown instruction")),
             };
             step.actions.push(action);
@@ -354,11 +382,41 @@ mod tests {
             ("map a\nstep s\nwait -1\n", "seconds"),
             ("map a\nstep s\nchange a;b 1 2 3\n", "MAP X Y Z"),
             ("map a\nstep s\nchange b 1 2 3 x;quit\n", "MAP X Y Z"),
+            ("map a\nstep s\nnear 1 2 3\n", "X Y Z UNITS"),
+            ("map a\nstep s\nnear 1 2 3 -4\n", "X Y Z UNITS"),
+            ("map a\nstep s\nsame a;quit\n", "NAME"),
             ("map a\n", "no steps"),
             ("", "empty"),
         ] {
             let e = Route::parse(text).unwrap_err();
             assert!(e.contains(want), "{text:?}: {e}");
+        }
+    }
+
+    #[test]
+    fn reads_where_a_scene_leaves_things() {
+        let r = Route::parse("map a\nstep s\nnear -865 2452 400 96\nsame @traincar_movelinear\n")
+            .unwrap();
+        assert_eq!(
+            r.steps[0].actions,
+            vec![
+                Action::Near([-865.0, 2452.0, 400.0], 96.0),
+                Action::Same("@traincar_movelinear".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_story_cue_routes_read() {
+        let dir = default_route_path().parent().unwrap().to_path_buf();
+        for (file, map) in [
+            ("arrival.route", "a1_intro_world_2"),
+            ("arrival-direct.route", "a2_quarantine_entrance"),
+            ("elevator.route", "a1_intro_world"),
+        ] {
+            let text = std::fs::read_to_string(dir.join(file)).unwrap();
+            let r = Route::parse(&text).unwrap();
+            assert_eq!(r.map, map, "{file}");
         }
     }
 

@@ -799,6 +799,67 @@ struct Rig<'a> {
     /// `hlamp_winfo` for an entity was sent to it: the place it answers is
     /// the last one its app wrote before then.
     asked_at: BTreeMap<(usize, u32), f64>,
+    /// HM-51: the games' story cue lines (`WCUE`, `WCUEPLAY`, `WSCENE`,
+    /// `WREADY`), in the order they came, for [`Rig::cue_check`].
+    cue_log: Vec<CueLine>,
+    /// HM-51: how far [`Rig::cue_check`] has gone through the host's cues.
+    cue_done: usize,
+    /// HM-51: the client's `WCUEPLAY` and `WSCENE` lines already matched.
+    cue_used: std::collections::BTreeSet<usize>,
+}
+
+/// One story cue line of a game (HM-51).
+#[derive(Clone, Debug)]
+struct CueLine {
+    /// 0 the host's game, 1 the client's.
+    game: usize,
+    at: Instant,
+    tag: String,
+    id: u32,
+    input: String,
+    /// When it takes effect after `at` (the wiring's delay), ms.
+    d: u32,
+    ok: bool,
+}
+
+impl CueCheck {
+    fn add(&mut self, o: &CueCheck) {
+        self.needed += o.needed;
+        self.played += o.played;
+        self.before += o.before;
+        self.worst_ms = self.worst_ms.max(o.worst_ms);
+        self.scenes[0] += o.scenes[0];
+        self.scenes[1] += o.scenes[1];
+        self.problems.extend(o.problems.iter().cloned());
+    }
+
+    fn line(&self) -> String {
+        format!(
+            "story cues: {} the host's game started with the client's ready, {} played in the client's ({} missing, latest {} ms after the host's), {} from before the client's game was ready (not replayed), scenes started: host {}, client {}",
+            self.needed,
+            self.played,
+            self.needed - self.played,
+            self.worst_ms,
+            self.before,
+            self.scenes[0],
+            self.scenes[1]
+        )
+    }
+}
+
+/// What [`Rig::cue_check`] found since it last looked.
+#[derive(Clone, Debug, Default)]
+struct CueCheck {
+    /// The host's cues the client's game had to play (it was ready).
+    needed: usize,
+    played: usize,
+    /// The host's cues from before the client's game was ready.
+    before: usize,
+    /// How much later the client's cue took effect than the host's, worst.
+    worst_ms: i64,
+    /// Scenes each game started (`WSCENE`).
+    scenes: [usize; 2],
+    problems: Vec<String>,
 }
 
 /// Where one part of a run spent its (wall) time (HM-54).
@@ -887,7 +948,8 @@ impl Rig<'_> {
     fn once(&mut self, step: &'static str) -> Result<(), Failure> {
         self.timing.tick(step, self.part, self.scale > 1.0);
         let now = Instant::now();
-        for p in &mut self.players {
+        let mut cue_lines = Vec::new();
+        for (gi, p) in self.players.iter_mut().enumerate() {
             p.app.step(Duration::from_millis(1));
             let lines = std::mem::take(&mut *p.lines.lock().unwrap());
             for line in lines {
@@ -900,6 +962,19 @@ impl Rig<'_> {
                     .any(|f| line.contains(f))
                 {
                     return Err(fail(step, format!("the {} said: {}", p.label, line.trim())));
+                }
+                if line.trim_start().starts_with("Changelevel ") {
+                    // HM-51: the game starts a level change; a cue its
+                    // logic fires from here on is cut off with the map.
+                    cue_lines.push(CueLine {
+                        game: gi,
+                        at: now,
+                        tag: "CHANGE".into(),
+                        id: 0,
+                        input: "-".into(),
+                        d: 0,
+                        ok: true,
+                    });
                 }
                 let Some(t) = protocol::parse(&line) else {
                     if p.said.len() < 20 && !line.trim().is_empty() {
@@ -922,10 +997,25 @@ impl Rig<'_> {
                     }
                     p.pose = Some(lp);
                 } else {
+                    if ["WCUE", "WCUEPLAY", "WSCENE", "WREADY"]
+                        .iter()
+                        .any(|k| t.is(k))
+                    {
+                        cue_lines.push(CueLine {
+                            game: gi,
+                            at: now,
+                            tag: t.tag.clone(),
+                            id: t.get("id").and_then(|v| v.parse().ok()).unwrap_or(0),
+                            input: t.get("in").unwrap_or("-").to_string(),
+                            d: t.get("d").and_then(|v| v.parse().ok()).unwrap_or(0),
+                            ok: t.get("ok") != Some("0"),
+                        });
+                    }
                     p.inbox.push(line);
                 }
             }
         }
+        self.cue_log.extend(cue_lines);
         let mut said = Vec::new();
         for b in &mut self.bots {
             said.extend(b.step(Duration::ZERO, now));
@@ -7633,6 +7723,8 @@ impl Rig<'_> {
         // can't mend one that a whole step (and its re-looks) left exactly
         // as it was, so a step with only those doesn't look again.
         let mut stuck: std::collections::BTreeSet<String> = Default::default();
+        // HM-51: the story cues of the whole run.
+        let mut cue_total = CueCheck::default();
         self.until(
             step,
             opts.reply,
@@ -7790,6 +7882,8 @@ impl Rig<'_> {
                             "level change to {next} ({took:.0}s, map generation {gen0} -> {gen1})"
                         ));
                     }
+                    // HM-51: checked once the step is compared.
+                    Action::Near(..) | Action::Same(_) => {}
                 }
             }
 
@@ -7863,6 +7957,29 @@ impl Rig<'_> {
             problems.extend(avatars);
             problems.extend(c.bad.iter().cloned());
             stuck = c.bad.iter().cloned().collect();
+            // HM-51: where the step's scene left the players and its moving
+            // parts, and the story cues the host's game started meanwhile.
+            for a in &st.actions {
+                match a {
+                    Action::Near(at, r) => {
+                        let (line, bad) = self.route_near(*at, *r);
+                        did.push(line);
+                        problems.extend(bad);
+                    }
+                    Action::Same(name) => {
+                        let (line, bad) = self.route_same(name, opts)?;
+                        did.push(line);
+                        problems.extend(bad);
+                    }
+                    _ => {}
+                }
+            }
+            let cc = self.cue_check(opts, false);
+            if cc.needed + cc.before + cc.scenes[0] + cc.scenes[1] > 0 {
+                did.push(cc.line());
+            }
+            cue_total.add(&cc);
+            problems.extend(cc.problems.iter().cloned());
             compared = compared.max(c.ids);
             worst_prop = worst_prop.max(c.worst_prop);
             worst_door = worst_door.max(c.worst_door);
@@ -7997,11 +8114,12 @@ impl Rig<'_> {
             )
         };
         let summary = format!(
-            "chapter run: {} steps through {} in {mins:.1} min (level changes: {}), up to {compared} shared entities compared after each step, doors within {worst_door:.2} and props within {worst_prop:.2} units, enemies' puppets within {worst_npc:.2}; {} step(s) with differences; {drifted}; {repaired}{made}",
+            "chapter run: {} steps through {} in {mins:.1} min (level changes: {}), up to {compared} shared entities compared after each step, doors within {worst_door:.2} and props within {worst_prop:.2} units, enemies' puppets within {worst_npc:.2}; {} step(s) with differences; {drifted}; {repaired}{made}; {}",
             route.steps.len(),
             route.maps().join(" -> "),
             if changes.is_empty() { "none".to_string() } else { changes.join(", ") },
             differ.len(),
+            cue_total.line(),
         );
         self.say(&summary);
         if differ.is_empty() {
@@ -8018,6 +8136,203 @@ impl Rig<'_> {
             step,
             format!("{summary}. Differences: {}", lines.join(" | ")),
         ))
+    }
+
+    /// HM-51 (`near X Y Z R` in a route): both players' feet within `r`
+    /// units of `at`.
+    fn route_near(&self, at: [f32; 3], r: f32) -> (String, Vec<String>) {
+        let mut parts = Vec::new();
+        let mut bad = Vec::new();
+        for p in &self.players {
+            match p.pose {
+                Some(q) => {
+                    let h = q.pose.head.pos;
+                    let f = [h[0], h[1], h[2] - EYE_HEIGHT];
+                    let d =
+                        ((f[0] - at[0]).powi(2) + (f[1] - at[1]).powi(2) + (f[2] - at[2]).powi(2))
+                            .sqrt();
+                    parts.push(format!("{} {d:.0}", p.label));
+                    if d > r {
+                        bad.push(format!(
+                            "the {} player stands {d:.0} units from {:.0} {:.0} {:.0} (at {:.0} {:.0} {:.0}), more than {r:.0}",
+                            p.label, at[0], at[1], at[2], f[0], f[1], f[2]
+                        ));
+                    }
+                }
+                None => bad.push(format!("the {} player's place is not known", p.label)),
+            }
+        }
+        (
+            format!(
+                "players from {:.0} {:.0} {:.0}: {}",
+                at[0],
+                at[1],
+                at[2],
+                parts.join(", ")
+            ),
+            bad,
+        )
+    }
+
+    /// HM-51 (`same NAME` in a route): the shared entities of that name at
+    /// the same place in both games (within 2 units).
+    fn route_same(&mut self, name: &str, opts: &Options) -> Result<(String, Vec<String>), Failure> {
+        let step = "chapter";
+        let ids: Vec<u32> = self.players[0]
+            .app
+            .world()
+            .list()
+            .iter()
+            .filter(|l| l.name == name)
+            .map(|l| l.id)
+            .collect();
+        if ids.is_empty() {
+            return Ok((
+                format!("{name}: none shared"),
+                vec![format!("the host's world lists no {name}")],
+            ));
+        }
+        let mut worst = 0.0f32;
+        let mut bad = Vec::new();
+        for id in &ids {
+            let mut at = [None, None];
+            for (i, slot) in at.iter_mut().enumerate() {
+                let t = self.winfo_all(i, *id, step, opts.reply)?;
+                *slot = protocol::parse_transform(t.get("at").unwrap_or("none"))
+                    .ok()
+                    .flatten();
+            }
+            match (at[0], at[1]) {
+                (Some(h), Some(c)) => {
+                    let d = ((h.pos[0] - c.pos[0]).powi(2)
+                        + (h.pos[1] - c.pos[1]).powi(2)
+                        + (h.pos[2] - c.pos[2]).powi(2))
+                    .sqrt();
+                    worst = worst.max(d);
+                    if d > 2.0 {
+                        bad.push(format!(
+                            "{name} ({id}) stands {d:.1} units apart: host {:.0} {:.0} {:.0}, client {:.0} {:.0} {:.0}",
+                            h.pos[0], h.pos[1], h.pos[2], c.pos[0], c.pos[1], c.pos[2]
+                        ));
+                    }
+                }
+                _ => bad.push(format!("{name} ({id}) has no place in one of the games")),
+            }
+        }
+        Ok((format!("{name} at the same place within {worst:.1}"), bad))
+    }
+
+    /// HM-51: the story cues the host's game started since the last look
+    /// (those due at least a second ago, or all with `all`), matched with
+    /// what the client's game played: each must play once, taking effect no
+    /// more than 200 ms plus the network's delay after the host's. A cue
+    /// from before the client's game was ready (it joined later, a level
+    /// change still loading) isn't asked for: a late joiner doesn't replay
+    /// old cues. Every scene the client's game starts must be one it was
+    /// told to play (`WSCENE` after its `WCUEPLAY ... Start`).
+    fn cue_check(&mut self, opts: &Options, all: bool) -> CueCheck {
+        let mut cc = CueCheck::default();
+        let allow = 200 + (opts.net.latency + opts.net.jitter).as_millis() as i64 + 50;
+        let now = Instant::now();
+        // The client's game is ready for a host's cue when it listed the
+        // map since the host's last level change began (a cue fired as the
+        // host's game leaves a map is cut off with it, in every game).
+        let ready = |log: &[CueLine], before: usize| {
+            log[..before]
+                .iter()
+                .rev()
+                .find(|l| (l.game == 1 && l.tag == "WREADY") || (l.game == 0 && l.tag == "CHANGE"))
+                .filter(|l| l.tag == "WREADY")
+                .map(|l| l.at)
+        };
+        // An id from a map the host's game has left since is named by id
+        // only: the world the app has now is the next map's.
+        let names = |r: &Self, at: usize, id: u32| {
+            if r.cue_log[at..]
+                .iter()
+                .any(|l| l.game == 0 && l.tag == "CHANGE")
+            {
+                "an entity of the map before".to_string()
+            } else {
+                entity_label(r.players[0].app.world(), id)
+            }
+        };
+        let mut i = self.cue_done;
+        while i < self.cue_log.len() {
+            let h = self.cue_log[i].clone();
+            if h.game == 0 && h.tag == "WCUE" {
+                let due = h.at + Duration::from_millis(h.d as u64);
+                if !all && due + Duration::from_secs(1) > now {
+                    break;
+                }
+                if ready(&self.cue_log, i).is_none() {
+                    cc.before += 1;
+                } else {
+                    cc.needed += 1;
+                    let found = (0..self.cue_log.len()).find(|j| {
+                        let c = &self.cue_log[*j];
+                        c.game == 1
+                            && c.tag == "WCUEPLAY"
+                            && c.ok
+                            && c.id == h.id
+                            && c.input == h.input
+                            && c.at + Duration::from_secs(1) >= h.at
+                            && !self.cue_used.contains(j)
+                    });
+                    match found {
+                        Some(j) => {
+                            self.cue_used.insert(j);
+                            cc.played += 1;
+                            let c = &self.cue_log[j];
+                            let cdue = c.at + Duration::from_millis(c.d as u64);
+                            let late = if cdue >= due {
+                                (cdue - due).as_millis() as i64
+                            } else {
+                                -((due - cdue).as_millis() as i64)
+                            };
+                            cc.worst_ms = cc.worst_ms.max(late);
+                            if late > allow {
+                                cc.problems.push(format!(
+                                    "story cue {} on {} ({}) took effect {late} ms after the host's (allowed {allow})",
+                                    h.input,
+                                    names(self, i, h.id),
+                                    h.id
+                                ));
+                            }
+                        }
+                        None => cc.problems.push(format!(
+                            "story cue {} on {} ({}) started in the host's game was not played in the client's",
+                            h.input,
+                            names(self, i, h.id),
+                            h.id
+                        )),
+                    }
+                }
+            }
+            if h.tag == "WSCENE" {
+                cc.scenes[h.game] += 1;
+                if h.game == 1 {
+                    let told = (0..i).rev().any(|j| {
+                        let c = &self.cue_log[j];
+                        c.game == 1
+                            && c.tag == "WCUEPLAY"
+                            && c.id == h.id
+                            && c.input == "Start"
+                            && h.at <= c.at + Duration::from_millis(c.d as u64 + 1500)
+                    });
+                    if !told {
+                        cc.problems.push(format!(
+                            "the client's game started scene {} ({}) by itself",
+                            names(self, i, h.id),
+                            h.id
+                        ));
+                    }
+                }
+            }
+            i += 1;
+        }
+        self.cue_done = i;
+        cc
     }
 
     fn check_drawn(
@@ -8227,6 +8542,9 @@ pub fn run<'a>(
         part: "",
         scale: 1.0,
         asked_at: BTreeMap::new(),
+        cue_log: Vec::new(),
+        cue_done: 0,
+        cue_used: Default::default(),
     };
     let r = steps(&mut rig, client, start_client, opts);
     // Back to real time, should a step have failed while sped up.

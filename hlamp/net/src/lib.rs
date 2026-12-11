@@ -24,6 +24,7 @@
 
 pub mod client;
 pub mod conditions;
+pub mod cues;
 pub mod digest;
 pub mod enemies;
 pub mod host;

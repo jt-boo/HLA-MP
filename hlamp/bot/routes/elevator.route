@@ -1,0 +1,22 @@
+# HM-51: chapter 1's elevator (a1_intro_world, the apartment block). The
+# players stand in the elevator and the host's player presses its button:
+# the doors close, the lights flicker, the screen fades out, and a teleport
+# the map turns on 4.1 s later puts everyone in it at the other elevator,
+# where the screen fades back in. Run it at real time (--real-time).
+#
+#   hlamp-bot chapter --route hlamp/bot/routes/elevator.route --real-time
+map a1_intro_world
+
+step the opening
+# The map opens with the title sequence; 39 s in, its own relay puts the
+# player on the refuge's balcony (and saves). Moving the players before
+# that would have the opening move them back.
+wait 50
+
+step into the elevator
+go -952 1730 56
+
+step the elevator ride
+press host 205_8032_button_center_pusher
+wait 15
+near 1192 -944 -384 128

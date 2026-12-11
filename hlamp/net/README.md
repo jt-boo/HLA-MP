@@ -122,7 +122,7 @@ yaw and roll as three u16 (degrees times 65536/360; read back in
 (-180, 180], about 0.0055 degrees a step). A pose with both hands is 61
 bytes; head only (no VR) is 25.
 
-`PROTOCOL` is 15 (2 added the pings; 3 the world messages and `gen` in
+`PROTOCOL` is 16 (2 added the pings; 3 the world messages and `gen` in
 `Welcome` and `Map`; 4 `Restate`; 5 `ver` in `Request` and `count` in an
 entity state; 6 physics props: `epoch` and `hold` in a state, the epoch and
 velocity in `Motion`, `OwnerMotion`, and the claim, rest and hold requests;
@@ -132,7 +132,8 @@ the `Progress` request, a wheel or handle turned to so many thousandths;
 `DigestReply`; 11 the `Shot` request and an enemy's `look` in a state; 12 an
 enemy's scripted animation, `script`, in a state, HM-55; 13 resin: `Resin`
 and the `Resin` request, HM-43; 14 `Loaded` and `LevelWait`, HM-46; 15 the `Swing` request and the
-`TIED` flag in a prop's state, HM-74).
+`TIED` flag in a prop's state, HM-74; 16 a second byte of what an
+entity's state carries, and a story `cue` in it, HM-51: see "Story cues").
 Change it whenever any message's encoding changes.
 
 ## The world (protocol 3, HM-29)
@@ -280,6 +281,21 @@ joiner with the snapshot once anything is found; `ClientEvent::Resin`).
 `campaign` is a random id per host session, so a game's `Ledger` (what it
 has given its own player of the total, saved in `save/hlamp_<slot>`) is
 never held against another host's total.
+
+## Story cues (protocol 16, HM-51)
+
+`cues.rs`. A scene, sound, music cue, radio line, fade, moving part or
+teleport the host's story starts is part of that entity's state: `cue`,
+the text `n,input,param,at,d,kind` (how many cues the host started on it,
+the last one's input and percent-encoded parameter, the host's clock when
+its game reported it, the wiring's delay in ms, and `once`, `music` or
+`state`). It is the second byte of an entity state's encoding (protocol
+16), and the digest covers it. `cues::decide` says what a game does with
+one: nothing when its count isn't newer than the last it played (a
+duplicate, a repeat), play it after its delay when it comes as news, and
+for what a joining game catches up on, play it only if it is still to come
+or under 2 s old (`once`), under 3 minutes old (`music`) or always
+(`state`); an age the joiner's clock can't tell yet counts as old.
 
 ## Level changes (protocol 9, HM-34)
 

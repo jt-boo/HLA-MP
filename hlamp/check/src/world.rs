@@ -265,6 +265,17 @@ pub enum Report {
     /// AI), in the text form of [`hlamp_net::enemies::Script`] with `started`
     /// holding how many ms ago it began.
     Script(u32, Option<hlamp_net::enemies::Script>),
+    /// `WCUE id=<id> in=<input> p=<param> d=<delay-ms> k=<once|music|state>`
+    /// (HM-51, host): the host's story started a cue on this entity (a
+    /// scene, sound, music, speech line, fade, moving part or teleport); it
+    /// takes effect `d` ms from now. `p` is percent-encoded, `-` for none.
+    Cue {
+        id: u32,
+        input: String,
+        param: String,
+        delay_ms: u32,
+        kind: hlamp_net::cues::Kind,
+    },
 }
 
 impl Report {
@@ -317,6 +328,16 @@ impl Report {
                     )
                 };
                 Report::Script(num(t, "id")?, script)
+            }
+            "WCUE" => {
+                let k = field(t, "k")?;
+                Report::Cue {
+                    id: num(t, "id")?,
+                    input: field(t, "in")?.to_string(),
+                    param: field(t, "p")?.to_string(),
+                    delay_ms: num(t, "d")?,
+                    kind: hlamp_net::cues::Kind::parse(k).ok_or_else(|| format!("WCUE k {k:?}"))?,
+                }
             }
             "WHIT" => {
                 let dmg: i32 = num(t, "dmg")?;
@@ -458,6 +479,12 @@ pub fn script_command(id: u32, script: Option<&hlamp_net::enemies::Script>, age_
             )
         }
     }
+}
+
+/// `hlamp_wcue <id> <input> <param> <delay-ms>` (HM-51): a client's game
+/// plays the host's story cue on its own entity, after `delay_ms`.
+pub fn cue_command(id: u32, cue: &hlamp_net::cues::Cue, delay_ms: u32) -> String {
+    format!("hlamp_wcue {id} {} {} {delay_ms}", cue.input, cue.param)
 }
 
 /// `hlamp_wss <name> <target> <flags> <loop> <x> <y> <z> <yaw> <idle>
@@ -1255,5 +1282,28 @@ mod tests {
             vec!["hlamp_wnpc 7 1.00 2.50 -3.00 0.00 179.99 0.00 2".to_string()]
         );
         assert_eq!(hurt_command(7, 15), "hlamp_whurt 15 7");
+    }
+
+    #[test]
+    fn story_cues_are_read_and_played() {
+        use hlamp_net::cues::{Cue, Kind};
+        let t = crate::protocol::parse(
+            "HLAMP 3 WCUE id=572 in=SpeakConcept p=speech%3Abarnacle_warning d=10 k=once",
+        )
+        .unwrap();
+        assert_eq!(
+            Report::from_tagged(&t),
+            Ok(Some(Report::Cue {
+                id: 572,
+                input: "SpeakConcept".into(),
+                param: "speech%3Abarnacle_warning".into(),
+                delay_ms: 10,
+                kind: Kind::Once,
+            }))
+        );
+        let t = crate::protocol::parse("HLAMP 3 WCUE id=1 in=Start p=- d=0 k=loud").unwrap();
+        assert!(Report::from_tagged(&t).is_err());
+        let c = Cue::next(None, "Close", "-", 5, 0, Kind::State);
+        assert_eq!(cue_command(40, &c, 250), "hlamp_wcue 40 Close - 250");
     }
 }

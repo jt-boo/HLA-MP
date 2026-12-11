@@ -169,6 +169,11 @@ pub struct EntState {
     /// every other game's puppet plays the same named animations from the
     /// same moment. Opaque here; see [`crate::enemies::Script`].
     pub script: Option<String>,
+    /// A story cue the host's game started on this entity (HM-51): a
+    /// scene, sound, music, speech line, fade, moving part or teleport,
+    /// with how many the host started, so each is played once in every
+    /// other game. Opaque here; see [`crate::cues::Cue`].
+    pub cue: Option<String>,
 }
 
 /// Where a held prop sits in its holder's hand: the hand (0 left, 1 right)
@@ -208,6 +213,7 @@ impl Default for EntState {
             hold: None,
             look: None,
             script: None,
+            cue: None,
         }
     }
 }

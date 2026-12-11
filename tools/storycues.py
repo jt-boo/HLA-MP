@@ -1,0 +1,162 @@
+"""Lists the story cues each map starts, and what starts them (HM-51).
+
+A story cue is an input to an entity whose effect a player sees or hears
+in their own game: a choreographed scene (logic_choreographed_scene), a
+sound or music cue (point_soundevent, snd_event_point, ambient_generic),
+a radio or speech line (point_player_speak), a screen fade (env_fade), a
+moving part of a scene (func_movelinear: the train of
+a2_quarantine_entrance) and a teleport a scene turns on (trigger_teleport:
+the elevator of a1_intro_world). A client's game doesn't run the story
+(rule 4): its triggers are disabled and the host's logic decides. So the
+host's addon hooks every output wired to a cue and reports the cue when
+it fires, and a client's addon renames its own cue entities (so its own
+logic can't start them) and plays the host's.
+
+This tool reads the maps' entity lumps (as tools/entlump.py does) and
+prints, for each map, one line per wiring:
+
+    CUE <kind> <target> <input>(<param>) <- <source class> <source> <output> delay=<s> times=<n>
+
+where <source> is the source's name, or `class@x,y,z` for an unnamed one,
+and kind is scene, sound, music, speech, fade, mover or teleport. A source
+that is a logic_auto (OnMapSpawn, OnNewGame...) is marked `load`: it runs
+in each game at its own load, before the addon starts.
+
+    python tools/storycues.py "<game>/game/hlvr/maps" [map ...]
+    python tools/storycues.py "<game>/game/hlvr/maps" --counts
+    python tools/storycues.py "<game>/game/hlvr/maps" --lua
+
+--lua prints addon/hlamp/scripts/vscripts/hlamp_storycues.lua, the table
+the addon loads (`require`): by map, the wirings the host hooks, one a
+line ("source output target input param delay times kind", param
+percent-encoded, "-" when none). Load-time wirings are kept, marked by the source `load`: the host
+reports those it sees still to come when it lists the map.
+Only entity names are printed, never game files.
+"""
+import os, sys, urllib.parse
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import entlump  # noqa: E402
+from randomlogic import clean, maps, read_map  # noqa: E402
+
+# Class -> (kind, inputs that start or stop the cue).
+CUE_CLASSES = {
+    'logic_choreographed_scene': ('scene', ('Start', 'Cancel', 'Pause', 'Resume')),
+    'point_soundevent': ('sound', ('StartSound', 'StopSound')),
+    'snd_event_point': ('sound', ('StartSound', 'StopSound')),
+    'ambient_generic': ('sound', ('PlaySound', 'StopSound', 'ToggleSound')),
+    'point_player_speak': ('speech', ('SpeakConcept',)),
+    'env_fade': ('fade', ('Fade',)),
+    'func_movelinear': ('mover', ('Open', 'Close', 'SetPosition', 'SetSpeed')),
+    'trigger_teleport': ('teleport', ('Enable', 'Disable')),
+}
+LOAD_CLASSES = ('logic_auto',)
+
+
+def kind_of(cls, name):
+    kind = CUE_CLASSES[cls][0]
+    if kind == 'sound' and 'music' in name.lower():
+        return 'music'
+    return kind
+
+
+def num(x):
+    try:
+        return float(x)
+    except Exception:
+        return 0.0
+
+
+def source_spec(props):
+    n = clean(props.get('targetname'))
+    if n:
+        return n
+    o = props.get('origin')
+    if isinstance(o, (list, tuple)) and len(o) == 3:
+        xyz = o
+    else:
+        xyz = [num(v) for v in str(o or '0 0 0').split()[:3]]
+    return '%s@%d,%d,%d' % ((props.get('classname', '?'),) + tuple(int(round(num(v))) for v in xyz))
+
+
+def scan(path):
+    ents, _ = read_map(path)
+    cls = {}
+    for props, _ in ents:
+        n = clean(props.get('targetname'))
+        if n:
+            cls.setdefault(n, props.get('classname', '?'))
+    rows = []
+    for props, conns in ents:
+        sc = props.get('classname', '?')
+        for cn in conns:
+            t = clean(cn.get('m_targetName'))
+            tc = cls.get(t)
+            if tc not in CUE_CLASSES or cn.get('m_inputName') not in CUE_CLASSES[tc][1]:
+                continue
+            # Percent-encoded: the console splits a command's arguments at
+            # spaces and at ":" (speech:barnacle_warning).
+            param = urllib.parse.quote(str(cn.get('m_overrideParam') or '').strip(), safe='._-@!') or '-'
+            rows.append({
+                'kind': kind_of(tc, t), 'target': t, 'tclass': tc,
+                'input': cn.get('m_inputName'), 'param': param,
+                'sclass': sc, 'source': source_spec(props), 'output': cn.get('m_outputName'),
+                'delay': num(cn.get('m_flDelay')), 'times': int(num(cn.get('m_nTimesToFire') or -1)),
+                'load': sc in LOAD_CLASSES,
+            })
+    rows.sort(key=lambda r: (r['kind'], r['target'], r['source'], r['output'], r['delay']))
+    return rows
+
+
+def main():
+    args = sys.argv[1:]
+    lua = '--lua' in args
+    counts = '--counts' in args
+    args = [a for a in args if a not in ('--lua', '--counts')]
+    folder, names = args[0], args[1:]
+    out = []
+    for m, path in maps(folder, names):
+        try:
+            out.append((m, scan(path)))
+        except Exception as e:
+            print('-- %s: %s' % (m, e), file=sys.stderr)
+    if lua:
+        print('-- HLA-MP: the story cues each map wires (HM-51). Generated by')
+        print('-- python tools/storycues.py "<game>/game/hlvr/maps" --lua')
+        print('-- (docs/research/chapter.md, "Story cues"); do not edit by hand.')
+        print('-- By map: "source output target input param delay times kind" a line.')
+        print('return {')
+        for m, rows in out:
+            lines = sorted({'%s %s %s %s %s %g %d %s' % ('load' if r['load'] else r['source'], r['output'],
+                                                          r['target'], r['input'], r['param'],
+                                                          round(r['delay'], 3), r['times'], r['kind'])
+                            for r in rows if ' ' not in r['source'] and ' ' not in r['target']})
+            if not lines:
+                continue
+            print('    %s = [[' % m)
+            for l in lines:
+                print(l)
+            print(']],')
+        print('}')
+        return
+    if counts:
+        total = 0
+        for m, rows in out:
+            by = {}
+            for r in rows:
+                k = r['kind'] + ('(load)' if r['load'] else '')
+                by[k] = by.get(k, 0) + 1
+            total += len(rows)
+            print('%-28s %4d  %s' % (m, len(rows), ' '.join('%s=%d' % kv for kv in sorted(by.items()))))
+        print('total %d' % total)
+        return
+    for m, rows in out:
+        print('== %s' % m)
+        for r in rows:
+            print('CUE %s %s %s(%s) <- %s %s %s delay=%g times=%d%s' % (
+                r['kind'], r['target'], r['input'], r['param'], r['sclass'], r['source'], r['output'],
+                r['delay'], r['times'], ' load' if r['load'] else ''))
+
+
+if __name__ == '__main__':
+    main()
