@@ -87,12 +87,27 @@ console on a free local port. A run takes a few seconds and ends with every
   looked at again, three repairs at most, unknown entities removed or
   kept).
 
-Also worth running before a commit:
+Before a commit, format the workspace and commit the result with the
+round (HM-68: the whole workspace was formatted once, so `cargo fmt` only
+ever changes the files a round touched):
 
 ```
-cargo fmt --check
+cargo fmt --all
+cargo fmt --all --check
+```
+
+`cargo fmt --all --check` has to pass on what is committed; a round that
+leaves it failing leaves the next worker unrelated changes. Also worth
+running:
+
+```
 cargo clippy --all-targets
 ```
+
+`hlamp-check`'s tests also guard the addon's scripts: every
+`Convars:RegisterCommand` in `addon/hlamp/scripts/vscripts/*.lua` must use
+its own name, because a second registration silently replaces the first
+(HM-63 broke `hlamp_whurt` that way).
 
 ### Before handing back a round
 
@@ -107,6 +122,7 @@ The tests have to pass on what is committed, not on the working tree:
    ```
    git worktree add --detach <scratch>/hlamp-check HEAD
    cd <scratch>/hlamp-check/hlamp
+   cargo fmt --all --check
    CARGO_TARGET_DIR=<repo>/hlamp/target cargo test --workspace --no-fail-fast
    cd <repo> && git worktree remove --force <scratch>/hlamp-check
    ```

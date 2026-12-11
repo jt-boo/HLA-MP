@@ -68,4 +68,51 @@ mod tests {
             "addoninfo.txt should have addonversion {version}"
         );
     }
+
+    /// Every console command the addon's scripts register has its own name.
+    /// A second `Convars:RegisterCommand` with the same name silently replaces
+    /// the first (HM-63 did that to `hlamp_whurt`, and the host's enemies
+    /// stopped hurting clients' players until HM-66).
+    #[test]
+    fn addon_commands_are_registered_once() {
+        let dir = repo_addon_dir().join("scripts/vscripts");
+        let mut seen: std::collections::HashMap<String, String> = Default::default();
+        let mut dups = Vec::new();
+        let mut count = 0;
+        let mut files: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == "lua"))
+            .collect();
+        files.sort();
+        for path in files {
+            let file = path.file_name().unwrap().to_string_lossy().to_string();
+            let text = std::fs::read_to_string(&path).unwrap();
+            for (n, line) in text.lines().enumerate() {
+                if line.trim_start().starts_with("--") {
+                    continue;
+                }
+                for (i, _) in line.match_indices("RegisterCommand(") {
+                    let rest = line[i + "RegisterCommand(".len()..].trim_start();
+                    let name = rest
+                        .strip_prefix('"')
+                        .and_then(|r| r.split('"').next())
+                        .unwrap_or_else(|| {
+                            panic!("{file}:{}: RegisterCommand needs a literal name", n + 1)
+                        });
+                    count += 1;
+                    let here = format!("{file}:{}", n + 1);
+                    if let Some(first) = seen.insert(name.to_string(), here.clone()) {
+                        dups.push(format!("{name} ({first} and {here})"));
+                    }
+                }
+            }
+        }
+        assert!(count > 0, "no RegisterCommand calls found in {dir:?}");
+        assert!(
+            dups.is_empty(),
+            "console commands registered twice: {}",
+            dups.join(", ")
+        );
+    }
 }
