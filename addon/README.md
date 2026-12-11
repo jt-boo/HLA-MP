@@ -104,6 +104,8 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 WNPCSPAWNED ok=<0\|1> i=<index\|->` | Answer to `hlamp_wnpcspawn`. |
 | `HLAMP 3 WSPAWN n=<n> i=<index> class=<class> name=<name\|-> model=<model\|-> at=<t>` | Host only, looked for once a second: a shared entity made after the map loaded. The app answers `hlamp_wid <n> <id>`, except for break pieces and ragdolls (HM-45: each game's own), which get no id and are never reported. |
 | `HLAMP 3 WSPAWNED id=<id> ok=<0\|1>` | Answer to `hlamp_wspawn`. |
+| `HLAMP 3 WLATE id=<id> class=<class> kinds=<door,button,trigger,puzzle>` | HM-47: an entity given its id after the addon became ready (the host's spawn after `hlamp_wid`, a client's `hlamp_wspawn`, one the desync repair made again) was set up as a door, button, trigger or puzzle, the same as a listed one. Printed only when it is one of those. |
+| `HLAMP 3 WBOUND id=<id> class=<class> name=<name>` | HM-47, client: `hlamp_wspawn` found an entity of that class and name within 16 units in its own game with no id (its own template ran before its list, the host's after) and gave it the id instead of making a copy, so it keeps the map's wiring. |
 | `HLAMP 3 WOBS id=<id> ok=<0\|1> door=<-\|m\|0\|1> solved=<-\|0\|1> on=<-\|0\|1> prog=<n\|-> count=<n\|-> at=<t\|none>` | HM-40, answer to `hlamp_wobs`: how a shared entity looks in this game now, read from the game: there or gone, a door on its way (`m`), shut or open, a puzzle solved or powered, a handle's turn in thousandths, a button's presses, where a prop is (only one the host's game simulates, not held). |
 | `HLAMP 3 WUNKNOWN i=<index> class=<class> name=<name\|-> model=<model\|-> by=<player\|world>` | HM-40, during `hlamp_wobs` (a client): an entity of a shared class this game made that has no id (made by a script here), reported once. `by=player` when it is our player's own (held, worn, its owner or parent our player). |
 | `HLAMP 3 WOBSEND count=<lines> unknown=<n>` | End of a `hlamp_wobs` pass. |
@@ -171,7 +173,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_wpupsolid 1\|0\|auto` | Client, for checks (HM-62): the host's enemies' puppets' collision. `1` solid (the default: shots meet their hitboxes, and they can shove props); `0` off (`DisableCollision`: props and shots pass through); `auto` off, and on only while our player is within 150 units of the puppet or a hand (without hands, the eyes) points within 48 units of its middle. Answers `WPUPSOLID`. |
 | `hlamp_wnpcinfo <id>`, `hlamp_whealth` | Print `WNPCINFO`, `WHEALTH`. For checks. |
 | `hlamp_wnpcspawn <class> <x> <y> <z> <yaw> <name>` | Makes an enemy in this game as a map's maker would (checks, on the host). |
-| `hlamp_wspawn <id> <class> <model\|-> <x y z pitch yaw roll> <name\|->` | Makes an entity the host's game made (`SpawnEntityFromTableSynchronous`) and gives it the id. Prints `WSPAWNED`. |
+| `hlamp_wspawn <id> <class> <model\|-> <x y z pitch yaw roll> <name\|->` | Makes an entity the host's game made (`SpawnEntityFromTableSynchronous`) and gives it the id; HM-47: on a client, an entity of its own with that class and name within 16 units and no id yet (not an enemy) is given the id instead (`WBOUND`). Once the addon is ready the entity is set up like a listed one (`WLATE`). Prints `WSPAWNED`. |
 | `hlamp_wdo <id> remove\|fire <output> [slot]\|damage <n>\|shot <n> <part> <x,y,z> <dx,dy,dz>\|progress <n>` | On the host: applies a client's request in the host's own game. HM-53: `shot` is a player's shot on an enemy, scaled for the part with this game's skill values (a zombie's head by `sk_zombie_dmg_head`, the body by `sk_npc_chest`, times `sk_dmg_inflict_scale<skill>`) and dealt as the game's bullet damage at the same point of our enemy, pushed the way the shot went. Not a replay, so what changes is reported and goes to everyone. HM-30: a door's `OnOpen`/`OnClose` is done with `Open`/`Close`; a trigger's `OnStartTouch`/`OnEndTouch` is checked first (the avatar of `slot` inside, the trigger enabled) and answered with `WTOUCH`; a button's press waits 0.3 s and is answered with `WPRESS`; HM-33: a puzzle's solve fires its output (a hacking plug's trigger is then taken away) and `progress` turns a handle to `n` thousandths; anything else fires the output with the host's player as its activator. |
 | `hlamp_whook <id> <output>` | Reports the entity's output as `WEVENT` (`RedirectOutput`). The door, button and puzzle tickets hook what they share. |
 | `hlamp_wtest <id> <output> player\|world` | For checks: fires the entity's output in this game with the local player (or nothing) as its activator, as a player's press or the map's own logic would (`hlamp-bot pair --world`). |
@@ -355,8 +357,10 @@ addon's part of them.
     break by its player is a removal request; the host's game breaks its
     copy (`Break`, removed if it doesn't break), and `hlamp_wdo <id> damage`
     that takes a prop's health to 0 breaks it too.
-- **Puzzles (HM-33).** Set up when the addon becomes ready (`WPUZZLES`);
-  the evidence and what is shared how are in
+- **Puzzles (HM-33).** Set up when the addon becomes ready (`WPUZZLES`),
+  and (HM-47) one given its id later, such as a crank wheel a template
+  makes after the list, as it gets it (`WLATE`; doors, buttons and
+  triggers too); the evidence and what is shared how are in
   `docs/research/puzzles-and-physics.md` ("As built (HM-33)"). Each puzzle
   is STATE, never an event: solved (flag 16), a wire path powered (flag
   64), a handle's turn (`count`, thousandths). The addon keeps each

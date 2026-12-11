@@ -373,7 +373,13 @@ twelve, at 8 six). The enemies' puppets were within 2.9 to 3.7 units of the
 host's enemies at every speed. One difference in kind: the crank wheels were "never
 done" in both real-time runs and done in all three sped-up runs, so the
 puzzles phase took 39 s at real time (two 15 s deadlines) and 3 s sped up.
-That is worth a look under HM-47.
+That is worth a look under HM-47. **HM-47 looked:** "never done" was a
+wheel the host's game made after its list (shared only as a spawn, so no
+puzzle hooks: turning it changed nothing in the host's state), not the
+speed. Such an entity is now set up as it gets its id; a route that has
+the host's game make a second wheel and the client turn both
+(`a2_pistol`) ended "never done" before and with no difference after, and
+a full chapter run after it had no difference at either wheel.
 
 The two-game checks (`hlamp-bot pair`, 2 bots), where loading is most of
 the run:

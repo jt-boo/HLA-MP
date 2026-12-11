@@ -1314,10 +1314,22 @@ local function assign(w, e, id)
     if S.newNpc ~= nil and S.kindOf(w.classOf[id]) ~= nil then
         S.newNpc(w, id, e)
     end
+    if w.ready and S.setupLate ~= nil then
+        local ok, err = pcall(S.setupLate, w, id, e)
+        if not ok then
+            emit("ERROR", { { "where", "late" }, { "what", err } })
+        end
+    end
 end
 
 local function ready(w)
     w.ready = true
+    -- HM-47: what is listed now is set up below; what gets its id later
+    -- is set up as it comes (setupLate).
+    w.setUp = {}
+    for _, e in pairs(w.byId) do
+        w.setUp[e] = true
+    end
     if S.setupKinds ~= nil then
         local ok, err = pcall(S.setupKinds, w)
         if not ok then
@@ -1629,11 +1641,10 @@ local function touchAnswered(w, id)
 end
 
 -- Sets up doors, buttons and triggers once the ids are known (both roles).
-local function setupKinds(w)
-    local doors, buttons, triggers, feeds = 0, 0, 0, 0
-    -- HM-63: name -> outputs of the props whose output makes a random
-    -- chooser pick (removed here on a client): a client reports its
-    -- player's doing, and the host fires that output in its own game.
+-- HM-63: name -> outputs of the props whose output makes a random chooser
+-- pick (removed here on a client): a client reports its player's doing,
+-- and the host fires that output in its own game.
+S.feedOutputs = function(w)
     local feed = {}
     if w.role == "client" then
         for word in pairs(wordSet((RANDOM_LOGIC[mapName()] or {}).feed)) do
@@ -1644,64 +1655,76 @@ local function setupKinds(w)
             end
         end
     end
-    for id, e in pairs(w.byId) do
-        local class = w.classOf[id] or ""
-        for _, o in ipairs(feed[e:GetName()] or {}) do
-            hookOut(w, e, o, function(params)
-                if not S.world.replaying and by(params, id) == "player" then
-                    emit("WEVENT", { { "id", id }, { "out", o }, { "by", "player" } })
-                end
-            end)
-            feeds = feeds + 1
-        end
-        if prefixed(class, DOORS) then
-            local t = transformOf(e)
-            w.door[id] = { base = t, last = t, away = 0, still = DOOR_STILL,
-                dir = 0, inner = "closed", locked = false, sent = 0, sentAt = t }
-            for _, out in ipairs(DOOR_OUTPUTS) do
-                hookOut(w, e, out, function(params) doorOutput(w, id, out, params) end)
+    return feed
+end
+
+-- Sets up one shared entity's door, button, window and trigger hooks (at
+-- ready, and HM-47: for one given its id later). Adds to counts n.
+S.setupKind = function(w, id, e, feed, n)
+    local class = w.classOf[id] or ""
+    for _, o in ipairs(feed[e:GetName()] or {}) do
+        hookOut(w, e, o, function(params)
+            if not S.world.replaying and by(params, id) == "player" then
+                emit("WEVENT", { { "id", id }, { "out", o }, { "by", "player" } })
             end
-            doors = doors + 1
-        end
-        local out = pressOutput(class)
-        if out ~= nil then
-            w.press[id] = out
-            w.count[id] = 0
-            hookOut(w, e, out, function(params) pressed(w, id, out, params) end)
-            buttons = buttons + 1
-        end
-        if class == "func_shatterglass" then
-            -- HM-69: a window's break, in either game, is told as OnBreak.
-            -- The host's goes to everyone (each game shatters its own
-            -- pane); a client's is an echo of the host's state, or its
-            -- player's request.
-            w.shattered = w.shattered or {}
-            hookOut(w, e, "OnBroken", function(params)
-                if w.shattered[id] ~= nil then
-                    return
-                end
-                w.shattered[id] = Time()
-                emit("WEVENT", { { "id", id }, { "out", "OnBreak" }, { "by", by(params, id) } })
-            end)
-        end
-        if TOUCH[class] then
-            if w.role == "host" then
-                for _, o in ipairs({ "OnStartTouch", "OnTrigger", "OnEndTouch" }) do
-                    hookOut(w, e, o, function(params)
-                        emit("WEVENT", { { "id", id }, { "out", o }, { "by", by(params, id) } })
-                    end)
-                end
-                for _, o in ipairs({ "OnTouching", "OnNotTouching" }) do
-                    hookOut(w, e, o, function() touchAnswered(w, id) end)
-                end
-            else
-                w.touch[id] = { inside = false }
-            end
-            triggers = triggers + 1
-        end
+        end)
+        n.feeds = n.feeds + 1
     end
-    emit("WKINDS", { { "doors", doors }, { "buttons", buttons }, { "triggers", triggers },
-        { "feeds", feeds } })
+    if prefixed(class, DOORS) then
+        local t = transformOf(e)
+        w.door[id] = { base = t, last = t, away = 0, still = DOOR_STILL,
+            dir = 0, inner = "closed", locked = false, sent = 0, sentAt = t }
+        for _, out in ipairs(DOOR_OUTPUTS) do
+            hookOut(w, e, out, function(params) doorOutput(w, id, out, params) end)
+        end
+        n.doors = n.doors + 1
+    end
+    local out = pressOutput(class)
+    if out ~= nil then
+        w.press[id] = out
+        w.count[id] = 0
+        hookOut(w, e, out, function(params) pressed(w, id, out, params) end)
+        n.buttons = n.buttons + 1
+    end
+    if class == "func_shatterglass" then
+        -- HM-69: a window's break, in either game, is told as OnBreak.
+        -- The host's goes to everyone (each game shatters its own
+        -- pane); a client's is an echo of the host's state, or its
+        -- player's request.
+        w.shattered = w.shattered or {}
+        hookOut(w, e, "OnBroken", function(params)
+            if w.shattered[id] ~= nil then
+                return
+            end
+            w.shattered[id] = Time()
+            emit("WEVENT", { { "id", id }, { "out", "OnBreak" }, { "by", by(params, id) } })
+        end)
+    end
+    if TOUCH[class] then
+        if w.role == "host" then
+            for _, o in ipairs({ "OnStartTouch", "OnTrigger", "OnEndTouch" }) do
+                hookOut(w, e, o, function(params)
+                    emit("WEVENT", { { "id", id }, { "out", o }, { "by", by(params, id) } })
+                end)
+            end
+            for _, o in ipairs({ "OnTouching", "OnNotTouching" }) do
+                hookOut(w, e, o, function() touchAnswered(w, id) end)
+            end
+        else
+            w.touch[id] = { inside = false }
+        end
+        n.triggers = n.triggers + 1
+    end
+end
+
+local function setupKinds(w)
+    local n = { doors = 0, buttons = 0, triggers = 0, feeds = 0 }
+    local feed = S.feedOutputs(w)
+    for id, e in pairs(w.byId) do
+        S.setupKind(w, id, e, feed, n)
+    end
+    emit("WKINDS", { { "doors", n.doors }, { "buttons", n.buttons }, { "triggers", n.triggers },
+        { "feeds", n.feeds } })
 end
 S.setupKinds = setupKinds
 
@@ -2003,46 +2026,89 @@ local function puzzleOutput(w, id, out, params)
     emit("WEVENT", { { "id", id }, { "out", out }, { "by", puzzleBy(w, id, e, params) } })
 end
 
--- Sets up the puzzles once the ids are known (both roles).
-local function setupPuzzles(w)
-    w.puz = {}
+-- Where the crafting stations are (a hacking plug next to one is per player).
+S.craftingStations = function(w)
     local stations = {}
     for id, e in pairs(w.byId) do
-        if string.sub(w.classOf[id] or "", 1, 26) == "prop_hlvr_crafting_station" then
+        if string.sub(w.classOf[id] or "", 1, 26) == "prop_hlvr_crafting_station" and valid(e) then
             table.insert(stations, e:GetAbsOrigin())
         end
     end
-    local counts = { hack = 0, console = 0, path = 0, handle = 0, own = 0 }
-    for id, e in pairs(w.byId) do
-        local spec = PUZZLES[w.classOf[id] or ""]
-        if spec ~= nil then
-            local mine = false
-            if spec.kind == "hack" then
-                for _, at in ipairs(stations) do
-                    if (e:GetAbsOrigin() - at):Length() <= CRAFTING_NEAR then
-                        mine = true
-                    end
-                end
-            end
-            if mine then
-                counts.own = counts.own + 1 -- the crafting station's: per player
-            else
-                local p = { kind = spec.kind, solved = false, on = false, prog = 0, grace = 0 }
-                w.puz[id] = p
-                if spec.kind == "handle" then
-                    p.prog = handleProg(e, p)
-                end
-                for _, out in ipairs(spec.outs) do
-                    hookOut(w, e, out, function(params) puzzleOutput(w, id, out, params) end)
-                end
-                counts[spec.kind] = counts[spec.kind] + 1
+    return stations
+end
+
+-- Sets up one shared entity as a puzzle, if it is one (at ready, and
+-- HM-47: for one given its id later). Adds to counts.
+S.setupPuzzle = function(w, id, e, stations, counts)
+    local spec = PUZZLES[w.classOf[id] or ""]
+    if spec == nil then
+        return
+    end
+    local mine = false
+    if spec.kind == "hack" then
+        for _, at in ipairs(stations) do
+            if (e:GetAbsOrigin() - at):Length() <= CRAFTING_NEAR then
+                mine = true
             end
         end
+    end
+    if mine then
+        counts.own = counts.own + 1 -- the crafting station's: per player
+        return
+    end
+    local p = { kind = spec.kind, solved = false, on = false, prog = 0, grace = 0 }
+    w.puz[id] = p
+    if spec.kind == "handle" then
+        p.prog = handleProg(e, p)
+    end
+    for _, out in ipairs(spec.outs) do
+        hookOut(w, e, out, function(params) puzzleOutput(w, id, out, params) end)
+    end
+    counts[spec.kind] = counts[spec.kind] + 1
+end
+
+-- Sets up the puzzles once the ids are known (both roles).
+local function setupPuzzles(w)
+    w.puz = {}
+    local stations = S.craftingStations(w)
+    local counts = { hack = 0, console = 0, path = 0, handle = 0, own = 0 }
+    for id, e in pairs(w.byId) do
+        S.setupPuzzle(w, id, e, stations, counts)
     end
     emit("WPUZZLES", { { "hacks", counts.hack }, { "consoles", counts.console },
         { "paths", counts.path }, { "handles", counts.handle }, { "per_player", counts.own } })
 end
 S.setupPuzzles = setupPuzzles
+
+-- HM-47: an entity given its id after the addon became ready (the host's
+-- spawn, hlamp_wid; a client's copy of it, hlamp_wspawn; one the desync
+-- repair made again) gets the same doors, buttons, triggers and puzzle
+-- set-up as a listed one, once per entity. Found when a crank wheel a
+-- template made after a level change was shared only as a spawn: turning
+-- it changed nothing in the host's state. Answers WLATE id=<id>
+-- class=<c> kinds=<door,button,trigger,puzzle or ->.
+S.setupLate = function(w, id, e)
+    if not w.ready or w.setUp == nil or w.setUp[e] then
+        return
+    end
+    w.setUp[e] = true
+    local n = { doors = 0, buttons = 0, triggers = 0, feeds = 0 }
+    S.setupKind(w, id, e, S.feedOutputs(w), n)
+    local counts = { hack = 0, console = 0, path = 0, handle = 0, own = 0 }
+    if w.puz ~= nil then
+        w.puz[id] = nil
+        S.setupPuzzle(w, id, e, S.craftingStations(w), counts)
+    end
+    local kinds = {}
+    if n.doors > 0 then table.insert(kinds, "door") end
+    if n.buttons > 0 then table.insert(kinds, "button") end
+    if n.triggers > 0 then table.insert(kinds, "trigger") end
+    if w.puz ~= nil and w.puz[id] ~= nil then table.insert(kinds, "puzzle") end
+    if #kinds > 0 then
+        emit("WLATE", { { "id", id }, { "class", w.classOf[id] or "-" },
+            { "kinds", table.concat(kinds, ",") } })
+    end
+end
 
 -- Turns a handle to `v` (0 to 1) in this game, as a hand would: the handle
 -- itself, then its Position output, which drives what it moves (a roller
@@ -2266,11 +2332,44 @@ Convars:RegisterCommand("hlamp_wmove", function(_, idText, x, y, z, p, yw, r, vx
     w.pos[id] = t
 end, "HLA-MP: place an entity where the host has it", 0)
 
+-- HM-47: an entity of our own game with this class and name, within
+-- 16 units of t (as the list's matching, docs/research/chapter.md), that
+-- has no id yet; or nil.
+S.ownUnbound = function(w, class, name, t)
+    local ok, list = pcall(Entities.FindAllByName, Entities, name)
+    if not ok or list == nil then
+        return nil
+    end
+    local at = Vector(t[1] or 0, t[2] or 0, t[3] or 0)
+    for _, e in ipairs(list) do
+        if valid(e) and w.idOf[e] == nil and not w.stripped[e] and e:GetClassname() == class
+            and (e:GetAbsOrigin() - at):Length() <= 16 then
+            return e
+        end
+    end
+    return nil
+end
+
 -- Makes entity `id` of `class` here (the host's spawn, or HM-40's repair of
 -- one this game lost): its model and name when known, at transform t. A
 -- client's copy of an enemy sleeps, hidden, drawn by a puppet (HM-32).
 -- Returns the entity, or nil.
 local function spawnAs(w, id, class, model, t, name)
+    -- HM-47: a client whose own game already made it (its template ran
+    -- before its list, the host's after) binds that one, which has the
+    -- map's wiring (a crank wheel's Position drives its roller door), rather
+    -- than making a second, unwired copy. Not an enemy: a client's own
+    -- enemies never think (HM-32).
+    if w.role == "client" and name ~= nil and name ~= "-" and S.ownUnbound ~= nil
+        and not (S.kindOf ~= nil and S.kindOf(class) ~= nil) then
+        local own = S.ownUnbound(w, class, name, t)
+        if own ~= nil then
+            assign(w, own, id)
+            w.known[id] = { flags = 0 }
+            emit("WBOUND", { { "id", id }, { "class", class }, { "name", name, 128 } })
+            return own
+        end
+    end
     local kv = {
         origin = string.format("%s %s %s", t[1] or 0, t[2] or 0, t[3] or 0),
         angles = string.format("%s %s %s", t[4] or 0, t[5] or 0, t[6] or 0),
