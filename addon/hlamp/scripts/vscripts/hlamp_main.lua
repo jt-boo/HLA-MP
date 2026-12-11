@@ -6634,6 +6634,49 @@ local function playAnim(n, code)
     fire(n.puppet, "SetAnimation", name)
 end
 
+-- HM-49, client: every barnacle in this game is told to leave enemies of
+-- this class alone (`SetRelationship <class> D_NU`: a host's barnacle told
+-- so let a zombie stand under it, one not told ate it). A barnacle made
+-- later (a template) is told by S.barnacleTick. Our player is still eaten.
+S.BARNACLE_LOOK = 2.0 -- client: seconds between looks for new barnacles
+S.barnaclesIgnore = function(w, class)
+    w.npcClasses = w.npcClasses or {}
+    w.npcClasses[class] = true
+    S.barnacleTick(w, nil)
+end
+S.barnacleTick = function(w, now)
+    if now ~= nil then
+        if now - (w.barnacleAt or -S.BARNACLE_LOOK) < S.BARNACLE_LOOK then
+            return
+        end
+        w.barnacleAt = now
+    end
+    if w.npcClasses == nil then
+        return
+    end
+    w.barnacleTold = w.barnacleTold or setmetatable({}, { __mode = "k" })
+    local ok, list = pcall(Entities.FindAllByClassname, Entities, "npc_barnacle")
+    if not ok or list == nil then
+        return
+    end
+    for _, b in ipairs(list) do
+        if valid(b) then
+            local told = w.barnacleTold[b]
+            if told == nil then
+                told = {}
+                w.barnacleTold[b] = told
+            end
+            for class in pairs(w.npcClasses) do
+                if not told[class] then
+                    told[class] = true
+                    w.barnaclesTold = (w.barnaclesTold or 0) + 1
+                    fire(b, "SetRelationship", class .. " D_NU 99")
+                end
+            end
+        end
+    end
+end
+
 -- A listed enemy got its id. Host: watched. Client: its copy is kept above
 -- the host's health and hidden, and a puppet draws it.
 local function newNpc(w, id, e)
@@ -6648,6 +6691,13 @@ local function newNpc(w, id, e)
         return -- its look goes out from the next npcSend (HM-52)
     end
     setCopyHealth(n, health(e))
+    -- HM-49: only the host's game decides an enemy's health and death, so
+    -- nothing in this game but our player hurts the copy (the world's blow
+    -- killed it here: a zombie let its headcrab go), and this game's
+    -- barnacles leave it alone (each game's barnacle eats what is under it,
+    -- and the copy goes where the host's enemy walks).
+    S.guard(e)
+    S.barnaclesIgnore(w, e:GetClassname())
     pcall(function() e:SetRenderAlpha(0) end)
     local p = e:GetAbsOrigin()
     local a = e:GetAnglesAsVector()
@@ -7070,6 +7120,7 @@ S.npcLook = function(w, now)
     else
         npcHits(w)
         S.pupCollideTick(w)
+        S.barnacleTick(w, now)
     end
 end
 S.NPC_POLL = NPC_POLL

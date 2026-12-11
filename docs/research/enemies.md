@@ -378,6 +378,28 @@ spawns a ragdoll where its puppet stands, and removes the puppet and copy.
 Enemies a client's map would spawn stay unspawned (its makers are off); the
 host's spawns arrive as spawn messages.
 
+**Nothing in a client's world hurts a copy (HM-49).** The padding wasn't
+enough: in the chapter run a client's copy of `a2_pistol`'s fence zombie
+(`npc_zombie_spawning_a`) took 100 damage from something in the client's
+own game and was gone for the rest of the map, with the energy gun clip it
+carries. A blow bigger than the padding (`hlamp_wdamage <id> 1000000` in
+the client's game) killed a copy there: the zombie let its headcrab go and
+its look changed, while the host's zombie lived on. So a client's copy now
+gets the same damage filter as HM-48's crates (`S.guard`: damage only from
+our own player, whose hits are still sent to the host). Nothing else in the
+client's game changes its health, so only the host's state kills it. That
+fence zombie is the one the map feeds to `barnacle_with_resin` (its
+`OnKilled` says "zombie_barnacle_killed"), and each game keeps its own
+barnacles. So a client also tells every barnacle to ignore each enemy class
+it has a copy of (`SetRelationship <class> D_NU 99`, sent again for
+barnacles a template makes later). In the host's game a zombie made under
+that barnacle was eaten, and one made there after the same input lived on.
+A copy left still under the client's barnacle wasn't grabbed in the runs,
+so what took the copy in the chapter run wasn't seen again. Checked with a
+route (`hlamp-bot chapter --route`) that hurts the fence zombie's copy in
+the client's game: with the filter, no hit, no headcrab and no difference;
+the client's player's own hit still went to the host and was applied.
+
 **Templates.** Clients take out the map's spawn templates (HM-29), and an
 enemy needs none: a spawned enemy is drawn by a puppet, which needs only
 the class and model the spawn message carries. Per kind: enemies need only
