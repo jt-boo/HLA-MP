@@ -106,6 +106,8 @@ pub struct Plan {
     pub remove_addon: bool,
     /// Stop by itself after this long (checks).
     pub stop_after: Option<Duration>,
+    /// Host only: how resin is shared (HM-43; default everyone).
+    pub resin: hlamp_net::resin::Mode,
 }
 
 impl Plan {
@@ -122,6 +124,7 @@ impl Plan {
             port: DEFAULT_PORT,
             remove_addon: false,
             stop_after: None,
+            resin: hlamp_net::resin::Mode::Everyone,
         }
     }
 
@@ -326,6 +329,7 @@ fn launch(plan: &Plan, report: &Reporter, cmds: &Receiver<Cmd>) -> Result<String
     let deadline = plan.stop_after.map(|d| Instant::now() + d);
     if plan.is_host() {
         report.line(&format!("host: starting at {}", host_map(plan)));
+        report.line(&format!("host: resin: {}", plan.resin.name()));
     }
     match plan.net {
         Net::Local => {
@@ -557,6 +561,7 @@ fn play<T: Transport>(
     cfg.game_dir = Some(game_dir.clone());
     if plan.is_host() {
         cfg.map = Some(host_map(plan));
+        cfg.resin = plan.resin;
     }
     let app_log = report.clone();
     let log = Box::new(move |l: &str| app_log.line(&format!("app: {l}")));

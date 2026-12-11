@@ -188,6 +188,12 @@ pub struct Options {
     /// an enemy and makes a zombie; once the second game has joined, every
     /// shared entity must be the same in both games.
     pub late: bool,
+    /// Check resin (`--resin`, HM-43; with [`Options::world`]): each
+    /// player's find raises both players' resin by the same amount, once,
+    /// and the item is gone in both games; with [`Options::late`] the
+    /// host's player stores three before the second game starts, and the
+    /// joiner's player must be given all three.
+    pub resin: bool,
     /// Start the second game early (`--early`, HM-57): right after the
     /// host's, so it waits at its main menu until its app joins and loads
     /// the host's map, as a friend's game often does in real play.
@@ -265,6 +271,7 @@ impl Default for Options {
             puzzles: None,
             levels: false,
             late: false,
+            resin: false,
             early: false,
             desync: false,
             chapter: None,
@@ -2702,6 +2709,226 @@ impl Rig<'_> {
         let t = self.ask(i, "hlamp_wprops", "WPROPSINFO", None, step, opts.reply)?;
         let n = |k: &str| t.get(k).and_then(|v| v.parse().ok()).unwrap_or(0);
         Ok((n("pushed"), n("corrected")))
+    }
+
+    // ---- resin (HM-43) ----
+
+    /// Our player's resin in game `i` (`hlamp_resinq`).
+    fn resin_of(&mut self, i: usize, step: &'static str, opts: &Options) -> Result<u32, Failure> {
+        let t = self.ask(i, "hlamp_resinq", "RESIN", None, step, opts.reply)?;
+        t.get("n")
+            .and_then(|v| v.parse().ok())
+            .ok_or_else(|| fail(step, format!("no resin count from the {}", self.players[i].label)))
+    }
+
+    /// Resin items still there in the host's world, by id, with where
+    /// they were listed (not the barnacle's: it hangs out of reach).
+    fn resin_items(&self) -> Vec<(u32, [f32; 3])> {
+        let w = self.players[0].app.world();
+        w.list()
+            .iter()
+            .filter(|l| hlamp_net::resin::is_resin(&l.class) && !l.name.contains("barnacle"))
+            .filter(|l| !w.state_of(l.id).has(flags::REMOVED))
+            .filter_map(|l| w.place_of(l.id).map(|p| (l.id, p)))
+            .collect()
+    }
+
+    /// Player `i` stores resin item `id` (`hlamp_wresin`, standing in for
+    /// the backpack). Returns what it was worth.
+    fn store_resin(
+        &mut self,
+        i: usize,
+        id: u32,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<u32, Failure> {
+        let t = self.ask(i, &format!("hlamp_wresin {id}"), "WRESINSTORE", Some(id), step, opts.reply)?;
+        if t.get("ok") != Some("1") {
+            return Err(fail(
+                step,
+                format!("the {} could not store resin item {id}", self.players[i].label),
+            ));
+        }
+        Ok(t.get("n").and_then(|v| v.parse().ok()).unwrap_or(1))
+    }
+
+    /// With `--late` (HM-43): before the second game starts, the host's
+    /// player stores three resin items. Returns what they were worth.
+    fn resin_before_join(&mut self, opts: &Options) -> Result<u32, Failure> {
+        let step = "resin: before the join";
+        let items = self.resin_items();
+        if items.len() < 5 {
+            return Err(fail(step, format!("only {} resin items in {}", items.len(), opts.map)));
+        }
+        let before = self.resin_of(0, step, opts)?;
+        let mut worth = 0;
+        for (id, _) in items.iter().take(3) {
+            worth += self.store_resin(0, *id, step, opts)?;
+        }
+        self.until(
+            step,
+            opts.reply,
+            &|r| {
+                format!(
+                    "the host's count is {:?} after three finds",
+                    r.players[0].app.world().resin()
+                )
+            },
+            &|r| r.players[0].app.world().resin().map(|x| x.total) == Some(worth),
+        )?;
+        let after = self.resin_of(0, step, opts)?;
+        if after != before + worth {
+            return Err(fail(
+                step,
+                format!("the host's player has {after} resin after finding {worth} from {before}"),
+            ));
+        }
+        self.say(&format!(
+            "before anyone joins, the host's player stored three resin items ({worth} resin)"
+        ));
+        Ok(worth)
+    }
+
+    /// Waits until game `i` has our player at `want` resin, and keeps it
+    /// there (no second give) for 2 s.
+    fn resin_settles(
+        &mut self,
+        i: usize,
+        want: u32,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<(), Failure> {
+        let until = Instant::now() + opts.reply;
+        let mut have = self.resin_of(i, step, opts)?;
+        while have != want && Instant::now() < until {
+            self.run(step, Duration::from_millis(300))?;
+            have = self.resin_of(i, step, opts)?;
+        }
+        if have != want {
+            return Err(fail(
+                step,
+                format!("the {}'s player has {have} resin, not {want}", self.players[i].label),
+            ));
+        }
+        self.run(step, Duration::from_secs(2))?;
+        let have = self.resin_of(i, step, opts)?;
+        if have != want {
+            return Err(fail(
+                step,
+                format!(
+                    "the {}'s player went on to {have} resin after reaching {want}: given twice",
+                    self.players[i].label
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Waits until resin item `id` is gone in both games (looked at in each
+    /// game with `hlamp_winfo`).
+    fn resin_gone(&mut self, id: u32, step: &'static str, opts: &Options) -> Result<(), Failure> {
+        for i in 0..2 {
+            let until = Instant::now() + opts.reply;
+            loop {
+                let t = self.ask(i, &format!("hlamp_winfo {id}"), "WINFO", Some(id), step, opts.reply)?;
+                if t.get("valid") == Some("0") {
+                    break;
+                }
+                if Instant::now() >= until {
+                    return Err(fail(
+                        step,
+                        format!("resin item {id} is still in the {}", self.players[i].label),
+                    ));
+                }
+                self.run(step, Duration::from_millis(300))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// HM-43: the client's player stores a resin item, then the host's:
+    /// each raises both players' resin by what it was worth, once, and is
+    /// gone in both games. With `before` (`--late`), the joiner's player
+    /// was given the host's three earlier finds first.
+    fn check_resin(&mut self, opts: &Options, before: Option<u32>) -> Result<String, Failure> {
+        let step = "resin";
+        self.until(
+            step,
+            opts.reply,
+            &|_| "the world is not ready in both games".to_string(),
+            &|r| {
+                r.players.iter().all(|p| p.app.world_stats().ready)
+                    && r.players[1].app.world().is_listed()
+            },
+        )?;
+        self.run(step, Duration::from_millis(1500))?;
+        let mut said = Vec::new();
+        if let Some(worth) = before {
+            let host = self.resin_of(0, step, opts)?;
+            self.resin_settles(1, host, step, opts)?;
+            said.push(format!(
+                "the second game's player, joining after three finds, was given all {worth} (both have {host})"
+            ));
+        }
+        let (mut h, mut c) = (self.resin_of(0, step, opts)?, self.resin_of(1, step, opts)?);
+        // Where the client's player stood: it goes back there at the end, so
+        // the steps after this one start where they would without it.
+        let home = self.players[1].pose.map(|p| {
+            let at = p.pose.head.pos;
+            [at[0], at[1], at[2] - EYE_HEIGHT + LIFT]
+        });
+        let items = self.resin_items();
+        // The client's player: stands next to an item it can reach.
+        let mut found = None;
+        for (id, at) in items.iter() {
+            if self.put_client_near(step, at, opts).is_ok() {
+                found = Some(*id);
+                break;
+            }
+        }
+        let cid = found.ok_or_else(|| {
+            let listed = self.players[0]
+                .app
+                .world()
+                .list()
+                .iter()
+                .filter(|l| hlamp_net::resin::is_resin(&l.class))
+                .count();
+            fail(
+                step,
+                format!(
+                    "the client's player can't stand by any of {} resin items ({listed} listed)",
+                    items.len()
+                ),
+            )
+        })?;
+        let w = self.store_resin(1, cid, step, opts)?;
+        self.say(&format!(
+            "resin: the client's player stored item {cid} (worth {w}; it had {c}, the host's player {h})"
+        ));
+        self.resin_gone(cid, step, opts)?;
+        self.resin_settles(1, c + w, step, opts)?;
+        self.resin_settles(0, h + w, step, opts)?;
+        (h, c) = (h + w, c + w);
+        said.push(format!("the client's player stored item {cid}: {w} more for both, the item gone in both games"));
+        let hid = self
+            .resin_items()
+            .into_iter()
+            .map(|(id, _)| id)
+            .find(|id| *id != cid)
+            .ok_or_else(|| fail(step, "no resin item left for the host's player"))?;
+        let w2 = self.store_resin(0, hid, step, opts)?;
+        self.resin_gone(hid, step, opts)?;
+        self.resin_settles(0, h + w2, step, opts)?;
+        self.resin_settles(1, c + w2, step, opts)?;
+        said.push(format!(
+            "the host's player stored item {hid}: {w2} more for both, the item gone in both games; both end with {} resin",
+            h + w2
+        ));
+        if let Some(at) = home {
+            self.put_client(step, at, opts)?;
+        }
+        Ok(format!("resin: {}", said.join("; ")))
     }
 
     /// HM-53: the client's player shoots enemy `id`'s puppet at a part
@@ -6564,6 +6791,11 @@ fn steps<'a>(
     } else {
         None
     };
+    let resin_before = if opts.resin && opts.late {
+        Some(rig.resin_before_join(opts)?)
+    } else {
+        None
+    };
     rig.say(&format!(
         "the host game runs the addon in {}; starting the second game",
         opts.map
@@ -6665,6 +6897,17 @@ fn steps<'a>(
     }
     if opts.thrown {
         let t = rig.check_thrown(opts)?;
+        rig.say(&t);
+        world = Some(match world {
+            Some(w) => format!("{w}; {t}"),
+            None => t,
+        });
+    }
+    if opts.resin {
+        if !opts.world {
+            return Err(fail("resin", "the resin check needs --world"));
+        }
+        let t = rig.check_resin(opts, resin_before)?;
         rig.say(&t);
         world = Some(match world {
             Some(w) => format!("{w}; {t}"),

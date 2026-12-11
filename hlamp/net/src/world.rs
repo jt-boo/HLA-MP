@@ -261,6 +261,23 @@ pub enum Action {
     /// whole turn (HM-33): the host's game turns its own, and the result is
     /// the entity's `count`.
     Progress(u32),
+    /// The player stored this resin item in their backpack, and their game
+    /// counted this much (HM-43). The host adds it to the resin found once
+    /// per item; the removal itself is a separate `Remove`.
+    Resin(u16),
+}
+
+/// The resin every player has found this campaign (HM-43), as the host
+/// keeps it: total units stored in any player's backpack, versioned like
+/// every other state. `campaign` is the host's session, so a game's record
+/// of what it was already given ([`crate::resin::Ledger`]) is never held
+/// against another host's total. Not part of a map generation: it carries
+/// across level changes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Resin {
+    pub campaign: u64,
+    pub ver: u32,
+    pub total: u32,
 }
 
 /// Where a player's shot hit an enemy, as the shooter's game saw it on
@@ -335,6 +352,11 @@ pub struct World {
     checkpoint: Option<Checkpoint>,
     /// Newest motion per entity: (host tick, sample).
     motion: BTreeMap<u32, (u32, Moving)>,
+    /// The resin found this campaign (HM-43). Kept across generations.
+    resin: Option<Resin>,
+    /// Host: the resin items already counted, by [`World::resin_key`], so
+    /// no item counts twice. Kept across generations.
+    resin_counted: BTreeSet<String>,
 }
 
 impl World {
@@ -376,6 +398,70 @@ impl World {
     /// Newest motion per entity: (tick, sample).
     pub fn motion(&self) -> &BTreeMap<u32, (u32, Moving)> {
         &self.motion
+    }
+
+    /// The resin found this campaign, once the host has one (HM-43).
+    pub fn resin(&self) -> Option<Resin> {
+        self.resin
+    }
+
+    /// What makes a resin item the same item however often its map is
+    /// loaded (HM-43): for one listed at map load, its map, class and place
+    /// then (a reload or a level change gives it another id but not
+    /// another place); for one the host's game made later, the map
+    /// generation and its id. `None` for an id this generation lacks.
+    pub fn resin_key(&self, id: u32) -> Option<String> {
+        if let Some(l) = self.list.iter().find(|l| l.id == id) {
+            let p = l.pos;
+            return Some(format!("{}/{}/{},{},{}", self.map, l.class, p[0], p[1], p[2]));
+        }
+        let sp = self.ents.get(&id)?.state.spawn.as_ref()?;
+        Some(format!("{}/{}/g{}/{id}", self.map, sp.class, self.gen))
+    }
+
+    // ---- the host's resin (HM-43) ----
+
+    /// Starts the host's resin count for campaign `campaign` at 0.
+    pub fn start_resin(&mut self, campaign: u64) {
+        self.resin = Some(Resin {
+            campaign,
+            ver: 1,
+            total: 0,
+        });
+        self.resin_counted.clear();
+    }
+
+    /// Counts `amount` units of resin from item `id` once: returns the new
+    /// resin state, or why it doesn't count (an item already counted, one
+    /// this generation lacks, no count started).
+    pub fn count_resin(&mut self, id: u32, amount: u32) -> Result<Resin, String> {
+        let key = self
+            .resin_key(id)
+            .ok_or_else(|| format!("no entity {id} in this map generation"))?;
+        let Some(r) = self.resin.as_mut() else {
+            return Err("no resin count started".into());
+        };
+        if amount == 0 {
+            return Err("no resin (0)".into());
+        }
+        if !self.resin_counted.insert(key) {
+            return Err(format!("resin item {id} was already counted"));
+        }
+        r.ver = r.ver.wrapping_add(1);
+        r.total = r.total.saturating_add(amount);
+        Ok(*r)
+    }
+
+    /// A client's side: the host's resin, taken when it is newer or from
+    /// another campaign (a new host).
+    pub fn apply_resin(&mut self, r: Resin) -> Applied {
+        match self.resin {
+            Some(old) if old.campaign == r.campaign && !newer(r.ver, old.ver) => Applied::Stale,
+            _ => {
+                self.resin = Some(r);
+                Applied::New
+            }
+        }
     }
 
     // ---- the host's side ----
@@ -623,6 +709,7 @@ impl World {
                 .map(|(id, e)| (*id, e.ver, e.state.clone()))
                 .collect(),
             checkpoint: if full { self.checkpoint.clone() } else { None },
+            resin: if full { self.resin } else { None },
             motion: self
                 .motion
                 .iter()
@@ -639,6 +726,10 @@ impl World {
     /// another map generation is dropped whole. Returns how many states
     /// were new and how many were stale.
     pub fn apply_snapshot(&mut self, s: &Snapshot) -> (usize, usize) {
+        if let Some(r) = s.resin {
+            // HM-43: the campaign's resin is not part of a generation.
+            self.apply_resin(r);
+        }
         if s.gen != self.gen {
             return (0, 0);
         }
@@ -685,6 +776,8 @@ pub struct Snapshot {
     /// (id, ver, state), by id.
     pub states: Vec<(u32, u32, EntState)>,
     pub checkpoint: Option<Checkpoint>,
+    /// The resin found this campaign (a full snapshot only, HM-43).
+    pub resin: Option<Resin>,
     /// (host tick, sample), by id.
     pub motion: Vec<(u32, Moving)>,
 }

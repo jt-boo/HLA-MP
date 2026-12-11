@@ -118,13 +118,21 @@ The host's game decides; everyone else's game follows it.
 - **Puzzles.** A solved hacking puzzle, the multitool wire puzzle, the
   Combine console, crank wheels and the winch buttons are solved for
   everyone, and whatever they open opens everywhere.
+- **Resin.** Resin anyone puts in their backpack goes to every player: the
+  piece is gone for everyone, and each player's resin goes up by what it
+  was worth, so nobody has to race for it. You spend your own resin as
+  you like. A friend who joins later gets all the resin found so far, and
+  nobody is given the same resin twice, even after a crash or a restart.
+  The host can turn this off by unticking **Everyone gets all resin found**
+  next to **Host a game** (or `--resin first`): then whoever stores a piece
+  keeps it, as before.
 - **Checkpoints.** When the host's game autosaves, everyone else is moved
   to where the host stands.
 - **Level changes.** The host leads (see below).
 
 ### What stays each player's own
 
-- Your health, ammo, weapons, items and resin.
+- Your health, ammo, weapons and items, and the resin you spend.
 - The crafting station (weapon upgrades): each player upgrades their own
   weapons.
 - The hacking puzzle itself: whoever hacks plays it in their own game; the

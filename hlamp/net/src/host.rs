@@ -34,8 +34,21 @@ use crate::msg::{
 use crate::props;
 use crate::transport::{PeerId, Reliability, Transport, TransportEvent};
 use crate::world::{
-    Action, EntState, Listed, MatchReport, Moving, QTransform, Snapshot, Spawn, World,
+    Action, EntState, Listed, MatchReport, Moving, QTransform, Resin, Snapshot, Spawn, World,
 };
+
+/// A new campaign's id (HM-43): random, so two sessions never share one.
+fn campaign_id() -> u64 {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = RandomState::new().build_hasher();
+    h.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos()),
+    );
+    h.finish().max(1)
+}
 
 /// How often the host times each client's round trip.
 pub const PING_EVERY: Duration = Duration::from_secs(1);
@@ -164,6 +177,8 @@ impl<T: Transport> Host<T> {
             world: {
                 let mut w = World::new();
                 w.new_gen(map);
+                // HM-43: this session is a campaign of its own.
+                w.start_resin(campaign_id());
                 w
             },
             tick: 0,
@@ -448,6 +463,15 @@ impl<T: Transport> Host<T> {
             }
         }
         Some(only.len() + ids.len())
+    }
+
+    /// Counts `amount` units of resin from item `id` once (HM-43) and tells
+    /// everyone the new total. Returns it, or why it doesn't count (an item
+    /// already counted).
+    pub fn count_resin(&mut self, id: u32, amount: u32) -> Result<Resin, String> {
+        let r = self.world.count_resin(id, amount)?;
+        self.broadcast(None, &Message::Resin(r), Reliability::Reliable);
+        Ok(r)
     }
 
     /// Sends everyone the digest of the host's world (HM-40), reliable so
@@ -842,6 +866,11 @@ pub fn snapshot_messages(s: &Snapshot) -> Vec<Message> {
             gen,
             cp: cp.clone(),
         });
+    }
+    // HM-43: nothing found yet needs no message (a client's own finds
+    // wait for the first total that has them).
+    if let Some(r) = s.resin.filter(|r| r.total > 0) {
+        out.push(Message::Resin(r));
     }
     for chunk in s.motion.chunks(MAX_MOTION) {
         let mut by_tick: BTreeMap<u32, Vec<Moving>> = BTreeMap::new();

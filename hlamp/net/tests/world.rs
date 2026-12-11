@@ -926,3 +926,109 @@ fn a_digest_finds_a_desync_and_the_repair_comes_back() {
     assert_eq!(restated, vec![(3, open)]);
     assert!(sim.converged(), "{}", sim.describe());
 }
+
+/// HM-43: every player gets all the resin found. The host counts each item
+/// once, whoever asks and however often; the total reaches every client
+/// under a bad network, is carried across a level change, and a client
+/// that joins after three finds gets all three in its snapshot.
+#[test]
+fn resin_found_is_counted_once_and_reaches_everyone() {
+    let mut sim = Sim::new(Conditions::bad(43));
+    let resin = |id: u32, class: &str| Listed {
+        id,
+        class: class.into(),
+        name: String::new(),
+        pos: [id as i32 * 320, 64, 0],
+    };
+    sim.host.set_list(vec![
+        resin(1, "item_hlvr_crafting_currency_small"),
+        resin(2, "item_hlvr_crafting_currency_small"),
+        resin(3, "item_hlvr_crafting_currency_large"),
+    ]);
+    sim.join();
+    sim.join();
+    sim.until("both clients are in", |s| s.converged());
+    let campaign = sim.host.world().resin().unwrap().campaign;
+
+    // Two players ask for the same item at once, one of them twice: it
+    // counts once.
+    for c in 0..2 {
+        sim.clients[c].request(1, Action::Resin(1));
+    }
+    sim.clients[0].request(1, Action::Resin(1));
+    sim.until("three requests reach the host", |s| {
+        s.host_events
+            .iter()
+            .filter(|e| matches!(e, HostEvent::Request { action: Action::Resin(_), .. }))
+            .count()
+            == 3
+    });
+    let mut counted = 0;
+    let mut refused = 0;
+    let events: Vec<HostEvent> = sim.host_events.drain(..).collect();
+    for e in events {
+        if let HostEvent::Request {
+            id,
+            action: Action::Resin(n),
+            ..
+        } = e
+        {
+            match sim.host.count_resin(id, n as u32) {
+                Ok(_) => counted += 1,
+                Err(why) => {
+                    assert!(why.contains("already counted"), "{why}");
+                    refused += 1;
+                }
+            }
+        }
+    }
+    assert_eq!((counted, refused), (1, 2));
+    // The host's own player stores the large one: once, however often.
+    assert_eq!(sim.host.count_resin(3, 5).unwrap().total, 6);
+    assert!(sim.host.count_resin(3, 5).is_err());
+    assert!(sim.host.count_resin(99, 1).is_err(), "no such item");
+    sim.until("both clients have the total", |s| {
+        s.clients
+            .iter()
+            .all(|c| c.world().resin().map(|r| r.total) == Some(6))
+    });
+
+    // A level change: a new map generation keeps the campaign's resin, and
+    // the new map's first item counts.
+    sim.host.new_map("a2_pistol");
+    sim.host.set_list(vec![resin(1, "item_hlvr_crafting_currency_small")]);
+    let r = sim.host.count_resin(1, 1).unwrap();
+    assert_eq!((r.campaign, r.total), (campaign, 7));
+    sim.until("both clients have the new total", |s| {
+        s.clients
+            .iter()
+            .all(|c| c.world().resin().map(|r| r.total) == Some(7))
+    });
+
+    // A player joining now gets everything found so far.
+    sim.join();
+    sim.until("the late joiner has the total", |s| {
+        s.clients[2].world().resin() == s.host.world().resin()
+    });
+}
+
+/// HM-43: the same map loaded again (a reload) gives its items other ids
+/// but not other places, so an item counted before can't count again.
+#[test]
+fn a_reloaded_map_s_resin_does_not_count_twice() {
+    let mut w = World::new();
+    w.new_gen("a2_pistol");
+    w.start_resin(5);
+    let item = |id| Listed {
+        id,
+        class: "item_hlvr_crafting_currency_small".into(),
+        name: String::new(),
+        pos: [100, 200, 300],
+    };
+    w.set_list(vec![item(4)]);
+    assert_eq!(w.count_resin(4, 1).unwrap().total, 1);
+    w.new_gen("a2_pistol");
+    w.set_list(vec![item(9)]);
+    assert!(w.count_resin(9, 1).is_err());
+    assert_eq!(w.resin().unwrap().total, 1);
+}

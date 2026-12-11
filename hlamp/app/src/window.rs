@@ -44,6 +44,7 @@ const ID_COPY: i32 = 106;
 const ID_INVITE: i32 = 107;
 const ID_LEAVE: i32 = 108;
 const ID_MAP: i32 = 109;
+const ID_RESIN: i32 = 110;
 const TIMER: usize = 1;
 /// Tests only: closes the window when it fires.
 const TIMER_CLOSE: usize = 2;
@@ -57,6 +58,10 @@ const CB_ADDSTRING: u32 = 0x0143;
 const CB_GETCURSEL: u32 = 0x0147;
 const CB_SETCURSEL: u32 = 0x014E;
 const CBS_DROPDOWNLIST: u32 = 0x0003;
+const BM_GETCHECK: u32 = 0x00F0;
+const BM_SETCHECK: u32 = 0x00F1;
+const BST_CHECKED: usize = 1;
+const BS_AUTOCHECKBOX: u32 = 0x0003;
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -88,6 +93,9 @@ struct Controls {
     name: HWND,
     /// The host's start map (a drop-down list).
     map: HWND,
+    /// The host's resin setting (HM-43): checked, everyone gets all the
+    /// resin anyone finds; unchecked, whoever stores it keeps it.
+    resin: HWND,
     code: HWND,
     info: HWND,
     copy: HWND,
@@ -229,6 +237,24 @@ impl Gui {
             (16, 84, 420, 20),
         );
         let host = button(self, "Host a game", (16, 106, 140, 30), ID_HOST);
+        self.c.resin = self.control(
+            "BUTTON",
+            "Everyone gets all resin found",
+            WS_TABSTOP | BS_AUTOCHECKBOX,
+            0,
+            (166, 110, 280, 24),
+            ID_RESIN,
+        );
+        let everyone = self.template.resin == hlamp_net::resin::Mode::Everyone;
+        // SAFETY: a message to our own check box.
+        unsafe {
+            SendMessageW(
+                self.c.resin,
+                BM_SETCHECK,
+                if everyone { BST_CHECKED } else { 0 },
+                0,
+            )
+        };
         let lm = label(self, "Start at:", (16, 146, 60, 20));
         // The drop-down's height includes its open list.
         self.c.map = self.control(
@@ -266,6 +292,7 @@ impl Gui {
             self.c.name,
             l2,
             host,
+            self.c.resin,
             lm,
             self.c.map,
             l3,
@@ -349,6 +376,17 @@ impl Gui {
             .and_then(|i| self.maps.get(i).cloned())
     }
 
+    /// The host's resin setting as the check box says (HM-43).
+    fn picked_resin(&self) -> hlamp_net::resin::Mode {
+        // SAFETY: a message to our own check box.
+        let c = unsafe { SendMessageW(self.c.resin, BM_GETCHECK, 0, 0) };
+        if c as usize == BST_CHECKED {
+            hlamp_net::resin::Mode::Everyone
+        } else {
+            hlamp_net::resin::Mode::First
+        }
+    }
+
     /// Tests only: picks `map` in the start map list, as a click would.
     #[cfg(test)]
     fn pick_map(&mut self, map: &str) {
@@ -361,6 +399,7 @@ impl Gui {
         let mut plan = self.template.clone();
         if matches!(role, Role::Host { .. }) {
             plan.map = self.picked_map().or(plan.map);
+            plan.resin = self.picked_resin();
         }
         plan.role = role;
         plan.name = text_of(self.c.name).trim().to_string();
@@ -750,6 +789,7 @@ mod tests {
             log.contains("host: starting at a2_quarantine_entrance"),
             "{log:?}"
         );
+        assert!(log.contains("host: resin: everyone"), "{log:?}");
         assert!(
             info.contains("Ended: failed: the game is not in"),
             "{info:?}"

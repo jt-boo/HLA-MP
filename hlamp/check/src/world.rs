@@ -747,6 +747,9 @@ pub fn do_command(id: u32, action: &Action, slot: Option<u8>) -> String {
         // Prop ownership (HM-31) is the host app's business: its game is
         // told with `hlamp_wown` and `hlamp_wride`, never `hlamp_wdo`.
         Action::Claim(_) | Action::Rest(..) | Action::Hold(..) => String::new(),
+        // Resin found (HM-43) is counted by the host's app; the item's
+        // removal is its own `Remove`.
+        Action::Resin(_) => String::new(),
     }
 }
 

@@ -122,6 +122,13 @@ problem. Both games are closed and the addon taken out afterwards.
                    breaks a breakable, kills an enemy and makes a zombie;
                    once the second game joins, every shared entity must be
                    the same in both games and every living enemy drawn
+  --resin          resin (HM-43; with --world, on a map with resin such as
+                   a2_quarantine_entrance): the client's player stores a
+                   resin item, then the host's (hlamp_wresin stands in for
+                   the backpack): each find raises both players' resin by
+                   the same amount, once, and the item is gone in both
+                   games; with --late the host's player stores three before
+                   the second game starts, and its player must get all three
   --early          start the second game right after the host's (HM-57), so
                    it waits at its main menu until its app joins and loads
                    the host's map, as a friend's game often does
@@ -507,6 +514,7 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
             match arg.as_str() {
                 "--moves" | "--map" | "--world" | "--doors" | "--props" | "--enemies" | "--thrown"
                 | "--shove" | "--shots" | "--levels" | "--late" | "--puzzles" | "--desync"
+                | "--resin"
                     if chapter =>
                 {
                     return Err(format!("{arg} is for hlamp-bot pair, not chapter"))
@@ -539,6 +547,7 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
                 "--shots" => shots = Some(PathBuf::from(value("--shots")?)),
                 "--levels" => opts.levels = true,
                 "--late" => opts.late = true,
+                "--resin" => opts.resin = true,
                 "--early" => opts.early = true,
                 "--desync" => opts.desync = true,
                 "--puzzles" => {

@@ -58,7 +58,7 @@ impl FakeGame {
                     "ent_create" if cmd.contains("hlamp_main") => {
                         let map = s.map.clone()?;
                         s.running = true;
-                        Some(vec![format!("HLAMP 3 HELLO version=0.8.0 map={map}")])
+                        Some(vec![format!("HLAMP 3 HELLO version=0.9.0 map={map}")])
                     }
                     "hlamp_ping" if s.running => {
                         let map = s.map.clone().unwrap_or_default();

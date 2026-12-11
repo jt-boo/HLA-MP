@@ -13,7 +13,9 @@ use std::time::Duration;
 
 use crate::msg::{Message, Pose, MAX_MOTION, PROTOCOL};
 use crate::transport::{Reliability, Transport, TransportEvent, HOST_PEER};
-use crate::world::{Action, Applied, Checkpoint, EntState, MatchReport, Moving, QTransform, World};
+use crate::world::{
+    Action, Applied, Checkpoint, EntState, MatchReport, Moving, QTransform, Resin, World,
+};
 
 /// Another player as this client knows them.
 #[derive(Clone, Debug, PartialEq)]
@@ -84,6 +86,9 @@ pub enum ClientEvent {
     /// The host's digest of its world for our map generation (HM-40),
     /// once its list is complete here.
     Digest(Vec<u64>),
+    /// The resin found this campaign is newer (HM-43): give our player
+    /// what they haven't had of it ([`crate::resin::Ledger`]).
+    Resin(Resin),
     /// The host turned us away; it closes the connection next.
     Refused(String),
     /// The connection to the host is gone.
@@ -407,6 +412,13 @@ impl<T: Transport> Client<T> {
                     out.push(ClientEvent::Hurt { id, amount });
                 } else {
                     self.counted(Applied::WrongGen);
+                }
+            }
+            Message::Resin(r) => {
+                if self.world.apply_resin(r) == Applied::New {
+                    out.push(ClientEvent::Resin(r));
+                } else {
+                    self.dropped_world += 1;
                 }
             }
             Message::Checkpoint { gen, cp } => {

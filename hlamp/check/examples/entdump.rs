@@ -5,7 +5,7 @@
 //! `tools/entcompare.py`.
 //!
 //! ```text
-//! cargo run -p hlamp-check --example entdump -- --script FILE --out DIR --tag NAME [--copies 2]
+//! cargo run -p hlamp-check --example entdump -- --script FILE --out DIR --tag NAME [--copies 2] [--quiet]
 //! ```
 //!
 //! The script has one step per line (`#` starts a comment):
@@ -194,6 +194,8 @@ struct Args {
     tag: String,
     copies: usize,
     port: u16,
+    /// Quiet whatever `hlamp-check mode` says (HM-43).
+    quiet: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -201,6 +203,7 @@ fn parse_args() -> Result<Args, String> {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(game::DEFAULT_GAME_DIR));
     let (mut script, mut out, mut tag, mut copies, mut port) = (None, None, None, 1, 29100u16);
+    let mut quiet = false;
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
         let mut v = || it.next().ok_or(format!("{a} needs a value"));
@@ -211,6 +214,7 @@ fn parse_args() -> Result<Args, String> {
             "--tag" => tag = Some(v()?),
             "--copies" => copies = v()?.parse().map_err(|_| "--copies takes 1 or 2")?,
             "--port" => port = v()?.parse().map_err(|_| "--port takes a number")?,
+            "--quiet" => quiet = true,
             _ => return Err(format!("unknown option {a}")),
         }
     }
@@ -231,6 +235,7 @@ fn parse_args() -> Result<Args, String> {
         tag: tag.ok_or("--tag is needed")?,
         copies,
         port,
+        quiet,
     })
 }
 
@@ -240,7 +245,10 @@ fn run_copy(args: &Args, index: usize, started: Instant) -> Result<(game::Game, 
     let port = args.port + index as u16;
     let launch = game::Launch {
         port,
-        view: View::for_screen(view::load(), Copy { index, count: args.copies }),
+        view: View::for_screen(
+            if args.quiet { view::Mode::Quiet } else { view::load() },
+            Copy { index, count: args.copies },
+        ),
     };
     let mut g = game::Game::start(&args.game_dir, &launch).map_err(|e| format!("could not start the game: {e}"))?;
     let client = Client::connect(Options::new(SocketAddr::from(([127, 0, 0, 1], port))));

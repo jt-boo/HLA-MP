@@ -339,6 +339,10 @@ Run `hlamp` with no arguments for the launcher window:
   the chapter m3 shares; a `--map` given to `hlamp launch` that isn't one of
   them is added and picked). The status log's first line for a host is
   `host: starting at <map>`.
+- **Everyone gets all resin found** (next to **Host a game**, on by
+  default; HM-43): every player gets all the resin anyone stores; off,
+  whoever stores it keeps it. `--resin everyone|first` for `hlamp launch
+  --host`. The status log says `host: resin: <setting>`.
 - **Host a game**: starts Steam (as Half-Life: Alyx, App ID 546560, or
   `HLAMP_STEAM_APP_ID`), waits for the relay network, makes a friends-only
   lobby and shows its **join code** with a **Copy code** button and an
@@ -391,7 +395,8 @@ hlamp launch --join-addr 127.0.0.1:27100 --transport local
 Other options: `--name`, `--novr` (start the game without VR, quietly as the
 checks do: no window, sound or focus; `--show` to watch it), `--game-dir`,
 `--addon`, `--vconport N`, `--no-window`, `--status-log FILE` (every status
-line also goes to FILE), `--secs N` (stop after N seconds) and
+line also goes to FILE), `--secs N` (stop after N seconds),
+`--resin everyone|first` (a host: how resin is shared, HM-43) and
 `--remove-addon` (take the addon out at the end). A `--novr` game is closed
 when the launch ends; a VR game is left running.
 
@@ -1049,6 +1054,18 @@ bad` both passed the authority step: the client's own logic firing a prop's
 output was 1 local drift and no request; its player's press from 1,840 (and
 3,852) units away was refused by the host ("reach 256") and put back; from
 55 units away it was done by the host's game, in one try.
+
+What it measured (HM-43, release build, quiet, one run each): `pair --world
+--resin --map a2_pistol`, also with `--net bad`: the client's player stored
+a resin item (the `hlamp_wresin` stand-in), the host counted it and gave its
+own player 1, the host's player stored another and the client's game gave
+its player 1; both ended with 2 and both items were gone in both games.
+With `--late`, the host's player stored three items before the second game
+started; the joiner was given all 3 at once, then the same two finds left
+both with 5. `--resin` needs resin a player can stand by: `a1_intro_world`
+has none (the check says so). `pair --world --map a2_quarantine_entrance`
+fails its authority step with and without this change (a client request
+for entity 186 at version 0), a fault from before HM-43.
 
 What it measured (HM-39, debug build, one quiet run each): `pair --net bad`
 passed, each game drawing the other within 0.00 units after 4 moves and the

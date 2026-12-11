@@ -94,7 +94,7 @@ UTF-8 (at most 255).
 | 12 | `WorldList` | host to everyone | gen u32, part u16, parts u16, count u16, then count x (id u32, class string, name string, pos 3 x i32) |
 | 13 | `WorldState` | host to everyone | gen u32, id u32, ver u32, state |
 | 14 | `Motion` | host to everyone | gen u32, tick u32 (the host's clock, ms), count u8, then count x moving |
-| 15 | `Request` | client to host | gen u32, id u32, ver u32, action u8 (0 remove, 1 event + output string, 2 damage + i32, 3 claim + epoch u16, 4 rest + epoch u16 + qtransform, 5 hold + epoch u16 + u8 (0 let go, 1 held: hand u8, qtransform)) |
+| 15 | `Request` | client to host | gen u32, id u32, ver u32, action u8 (0 remove, 1 event + output string, 2 damage + i32, 3 claim + epoch u16, 4 rest + epoch u16 + qtransform, 5 hold + epoch u16 + u8 (0 let go, 1 held: hand u8, qtransform), 8 resin + u16 (HM-43)) |
 | 16 | `Match` | client to host | gen u32, matched, client leftovers, host leftovers, ties (u32 each), count u8, then count x sample string |
 | 17 | `Checkpoint` | host to everyone | gen u32, ver u32, name string, qtransform |
 | 18 | `Restate` | host to one client | gen u32, id u32, ver u32, state (as `WorldState`): the host refused that client's request (HM-41) |
@@ -103,6 +103,7 @@ UTF-8 (at most 255).
 | 21 | `LevelChange` | host to everyone | gen u32 (the map being left), map string, landmark string, qtransform (where the host's player stood): the host's game began a level change; clients follow it at once (HM-34) |
 | 22 | `Digest` | host to everyone | gen u32, count u8, then count x u64: the digest of the host's world, one hash per bucket (HM-40) |
 | 23 | `DigestReply` | client to host | gen u32, count u8, then count x bucket u8, then count u16 and count x id u32 (at most 200): the buckets where the client's digest differs, and the entities its game shows otherwise (HM-40) |
+| 24 | `Resin` | host to everyone | campaign u64, ver u32, total u32: the resin every player has found this campaign (HM-43); not tied to a map generation |
 
 All are reliable except `Pose` (reliable only for the poses sent with a
 `Welcome`), `Ping`, `Pong`, `Pings`, `Motion` (reliable only for the
@@ -119,7 +120,7 @@ yaw and roll as three u16 (degrees times 65536/360; read back in
 (-180, 180], about 0.0055 degrees a step). A pose with both hands is 61
 bytes; head only (no VR) is 25.
 
-`PROTOCOL` is 12 (2 added the pings; 3 the world messages and `gen` in
+`PROTOCOL` is 13 (2 added the pings; 3 the world messages and `gen` in
 `Welcome` and `Map`; 4 `Restate`; 5 `ver` in `Request` and `count` in an
 entity state; 6 physics props: `epoch` and `hold` in a state, the epoch and
 velocity in `Motion`, `OwnerMotion`, and the claim, rest and hold requests;
@@ -127,7 +128,8 @@ velocity in `Motion`, `OwnerMotion`, and the claim, rest and hold requests;
 the `Progress` request, a wheel or handle turned to so many thousandths;
 9 level changes: `LevelChange`; 10 the desync digest: `Digest` and
 `DigestReply`; 11 the `Shot` request and an enemy's `look` in a state; 12 an
-enemy's scripted animation, `script`, in a state, HM-55).
+enemy's scripted animation, `script`, in a state, HM-55; 13 resin: `Resin`
+and the `Resin` request, HM-43).
 Change it whenever any message's encoding changes.
 
 ## The world (protocol 3, HM-29)
@@ -256,6 +258,24 @@ except break pieces and gibs; ragdolls, items, the player's own things and
 other classes stay. `digest::REPAIR_TRIES` (3) is the most repairs of one
 entity in a map. What the client's app compares and how it repairs is in
 `app/src/desync.rs` and `app/src/world.rs`.
+
+## Resin (protocol 13, HM-43)
+
+Every player gets all the resin anyone finds (`hlamp_net::resin`). A
+client whose player stored a resin item in the backpack sends a `Request`
+with the action `Resin` (tag 8, then u16: what its game counted); the item's
+removal is its own `Remove` request. The host's app checks it
+(`check_resin` in `app/src/world.rs`: resin, an amount one item can be
+worth, the player within reach of where the item was; the item may already
+be gone) and counts it with `Host::count_resin`, once per item
+(`World::resin_key`: the map, class and load-time place of a listed item,
+so a reload can't count it again; the generation and id of one the host's
+game made later). The new total goes to everyone as `Resin` (reliable,
+versioned like a state, kept across map generations, and sent to a late
+joiner with the snapshot once anything is found; `ClientEvent::Resin`).
+`campaign` is a random id per host session, so a game's `Ledger` (what it
+has given its own player of the total, saved in `save/hlamp_<slot>`) is
+never held against another host's total.
 
 ## Level changes (protocol 9, HM-34)
 

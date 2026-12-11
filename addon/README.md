@@ -121,6 +121,10 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 FOLLOW how=<trigger\|console> name=<name>` | HM-34: answer to `hlamp_follow`: our game began the host's level change, through its own trigger there (named) or the console's `changelevel`. |
 | `HLAMP 3 DOWN hp=<hp> at=<t>` | HM-34: our player's health is at 1 or less (`buddha 1` keeps it from dying); said again every 3 s while it stays there. The app answers with `hlamp_respawn`. |
 | `HLAMP 3 RESPAWN hp=<hp> moved=<0\|1> at=<t>` | HM-34: answer to `hlamp_respawn`: our player is back with this health. |
+| `HLAMP 3 WRESIN id=<id> n=<n>` | HM-43: our player stored resin item `id` in the backpack and our player's count went up by `n`: gone from this game while our player held it lately, with a rise in the count within 1.5 s either side. Once per item. The app asks the host to count it for everyone. |
+| `HLAMP 3 RESINADD n=<n> now=<count>` | HM-43: answer to `hlamp_resin_add`: our player was given `n` resin others found and has `now`. |
+| `HLAMP 3 RESIN n=<count>` | HM-43: answer to `hlamp_resinq`: our player's resin. |
+| `HLAMP 3 WRESINSTORE id=<id> ok=<0\|1> [n=<n>]` | HM-43: answer to `hlamp_wresin`. |
 | `HLAMP 3 WAITLEVEL name=<trigger>` | HM-34, a client: our player walked into a level change, which is off in this game (rule 4): it waits for the host's player. Once per visit. |
 
 ## Console commands
@@ -151,6 +155,9 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_spot <why>` | HM-34: prints `SPOT` with where our player stands. |
 | `hlamp_tp <x> <y> <z> <yaw> <why>` | HM-34: moves our player's feet there. In VR the play space (the HMD anchor) moves by the same amount, so the player keeps their place in the room; without VR the player entity moves. Prints `TP`. |
 | `hlamp_follow <x> <y> <z> <yaw> <map> <landmark\|->` | HM-34, a client: the host's game began a level change with its player at (x, y, z). Moves our player there and fires `ChangeLevel` on our own (disabled) level change trigger there, with our player as the activator (without one the trigger never changes level), or runs `changelevel <map> <landmark>` when there is none (a disabled trigger refuses the console's `changelevel` but takes the input), so our player crosses with its health, ammo and inventory. Prints `FOLLOW`. |
+| `hlamp_resin_add <n>` | HM-43: gives our player `n` resin others found (`hlvr_addresources 0 0 0 <n>`; cheats are on). That rise is never taken for a find. Prints `RESINADD` 0.3 s later. |
+| `hlamp_resinq` | HM-43, checks: prints `RESIN` with our player's resin (the response criterion `current_crafting_currency`, the only way a script reads it). |
+| `hlamp_wresin <id>` | HM-43, checks without VR (no backpack): stands in for our player storing resin item `id`: our player's count goes up by what it is worth (small 1, large 5 here; in VR, what the game adds), and the item is gone, our player its cause. Prints `WRESINSTORE`; `WRESIN` follows as for a real find. |
 | `hlamp_respawn [<x> <y> <z> <yaw>]` | HM-34: our player was down: full health (its maximum), and moved there when given. Prints `RESPAWN`. |
 | `hlamp_whit <id> <n> player\|world` | For checks without a gun: our copy of an enemy takes `n` damage from our player or the world (reported as plain damage). |
 | `hlamp_wshoot <id> <head\|chest\|center> <n>` | For checks without a gun (`hlamp-bot pair --enemies`, HM-53): our player shoots enemy `id`'s puppet as a gun would: a ray from its eyes at that part (`head`: the eyes attachment; `center`: the middle; `chest`: the stomach, shot level from at least 48 units out, since from eye height a close zombie's head is in front of its body), traced as a bullet is (`MASK_SHOT`), and the game's bullet damage `n` on what it meets; the hit is then placed like a VR shot. Answers `WSHOT`. |

@@ -51,8 +51,10 @@ use hlamp_check::addon::NAME as ADDON_NAME;
 use hlamp_check::check::{start_command, JOINED};
 use hlamp_check::protocol::{self, LocalPose, MAX_SLOT, PROTOCOL};
 use hlamp_check::world::Report;
+use hlamp_net::resin::{self, Ledger, Mode as ResinMode};
 use hlamp_net::{
-    Action, Client, ClientEvent, Host, HostEvent, Pose, QTransform, Transform, Transport, World,
+    Action, Client, ClientEvent, Host, HostEvent, Pose, QTransform, Resin, Transform, Transport,
+    World,
 };
 
 use crate::levels;
@@ -62,7 +64,7 @@ use vconsole::Event;
 /// The addon version this app goes with (`HLAMP_VERSION` in the addon; a
 /// test keeps them equal). The session host refuses players whose version
 /// differs.
-pub const ADDON_VERSION: &str = "0.8.0";
+pub const ADDON_VERSION: &str = "0.9.0";
 
 /// Lines the game prints when it drops commands (`docs/research/hla-modding.md`,
 /// "Console throughput"). They are reported, never hidden.
@@ -94,8 +96,12 @@ pub struct Config {
     pub retry: Duration,
     /// The game's folder, for reading a map's own entities (HM-55: what
     /// its scripted sequences play). Without it enemies' scripted
-    /// animations aren't shared.
+    /// animations aren't shared, and the resin our player was given is
+    /// remembered only while the app runs (HM-43).
     pub game_dir: Option<PathBuf>,
+    /// Host only: how resin is shared (HM-43): every player gets all the
+    /// resin anyone finds (the default), or whoever stores it keeps it.
+    pub resin: ResinMode,
 }
 
 impl Config {
@@ -112,6 +118,7 @@ impl Config {
             hello_timeout: Duration::from_secs(15),
             retry: Duration::from_secs(10),
             game_dir: None,
+            resin: ResinMode::Everyone,
         }
     }
 }
@@ -226,6 +233,16 @@ pub struct App<T: Transport> {
     /// The scripted sequences that pose enemies in the map last read, as
     /// commands for our addon (HM-55).
     seqs: Option<(String, Vec<String>)>,
+    /// HM-43: how much of the campaign's resin our player has been given
+    /// (saved in our game's own save folder), once the campaign is known.
+    ledger: Option<Ledger>,
+    /// Resin our player found before the campaign was known here.
+    own_resin: u32,
+    /// Resin our addon was told to give our player and hasn't confirmed.
+    resin_giving: Option<u32>,
+    /// The resin items our player found, by (map generation, id): a repeat
+    /// of the same find is never counted again.
+    resin_items: BTreeSet<(u32, u32)>,
 }
 
 impl<T: Transport> App<T> {
@@ -281,6 +298,10 @@ impl<T: Transport> App<T> {
             follow_at: None,
             autosave_back: None,
             seqs: None,
+            ledger: None,
+            own_resin: 0,
+            resin_giving: None,
+            resin_items: BTreeSet::new(),
         };
         let addr = app.cfg.console.addr;
         app.say(&format!("waiting for the game's console at {addr}"));
@@ -637,8 +658,11 @@ impl<T: Transport> App<T> {
                 ));
                 self.send_all(&cmds);
                 self.arrive();
+                self.give_resin();
             }
             "SPOT" => self.spot(&t),
+            "WRESIN" => self.resin_found(&t),
+            "RESINADD" => self.resin_given(&t),
             "DOWN" => self.respawn(),
             "RESPAWN" => {
                 let hp = t.get("hp").unwrap_or("-").to_string();
@@ -928,6 +952,9 @@ impl<T: Transport> App<T> {
             self.pending_cp = false;
             self.send("hlamp_spot cp");
         }
+        // HM-43: a give our addon never confirmed died with its script.
+        self.resin_giving = None;
+        self.give_resin();
     }
 
     /// The map's scripted sequences that pose enemies, read from the map's
@@ -962,6 +989,175 @@ impl<T: Transport> App<T> {
         ));
         self.seqs = Some((map.to_string(), cmds.clone()));
         cmds
+    }
+
+    // ---- resin: everyone gets all of it (HM-43) ----
+
+    /// The campaign's resin as this app knows it (the host's own, or the
+    /// host's as last received).
+    fn campaign_resin(&self) -> Option<Resin> {
+        self.world().resin()
+    }
+
+    /// Where our game keeps the ledger: its own save folder
+    /// (`save/hlamp_<slot>`, HM-34). None without the game's folder or a
+    /// slot.
+    fn ledger_path(&self) -> Option<PathBuf> {
+        let dir = self.cfg.game_dir.as_ref()?;
+        let slot = self.slot()?;
+        Some(
+            dir.join("game")
+                .join("hlvr")
+                .join("save")
+                .join(format!("hlamp_{slot}"))
+                .join(resin::LEDGER_FILE),
+        )
+    }
+
+    /// The ledger for campaign `r`, read from our save folder when it is
+    /// that campaign's (a restart or a rejoin), else a new one. Resin our
+    /// player found before the campaign was known counts as given.
+    fn ledger_for(&mut self, r: &Resin) -> &mut Ledger {
+        if self.ledger.map_or(true, |l| l.campaign != r.campaign) {
+            let saved = self
+                .ledger_path()
+                .and_then(|p| std::fs::read_to_string(p).ok())
+                .and_then(|t| Ledger::from_text(&t))
+                .filter(|l| l.campaign == r.campaign);
+            if let Some(l) = saved {
+                let line = format!(
+                    "our game was given {} of this campaign's resin before (from its save folder)",
+                    l.credited
+                );
+                self.say(&line);
+            }
+            let mut l = saved.unwrap_or_else(|| Ledger::new(r.campaign));
+            l.add(std::mem::take(&mut self.own_resin));
+            self.ledger = Some(l);
+        }
+        self.ledger.as_mut().expect("set above")
+    }
+
+    fn save_ledger(&mut self) {
+        let (Some(l), Some(path)) = (self.ledger, self.ledger_path()) else {
+            return;
+        };
+        let res = path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&path, l.to_text()));
+        if let Err(e) = res {
+            self.warn_once(format!(
+                "can't save how much resin our player was given ({}): {e}",
+                path.display()
+            ));
+        }
+    }
+
+    /// Our player gets what they haven't had of the resin found so far,
+    /// once our addon runs in a map (it confirms with `RESINADD`).
+    fn give_resin(&mut self) {
+        if self.resin_giving.is_some() || !matches!(self.state, GameState::Running(_)) {
+            return;
+        }
+        let Some(r) = self.campaign_resin() else {
+            return;
+        };
+        let due = self.ledger_for(&r).due(&r);
+        if due == 0 {
+            return;
+        }
+        self.resin_giving = Some(due);
+        self.send(&format!("hlamp_resin_add {due}"));
+        self.say(&format!(
+            "giving our player {due} resin others found ({} found in all)",
+            r.total
+        ));
+    }
+
+    /// `RESINADD n=<n>`: our addon gave our player that much.
+    fn resin_given(&mut self, t: &protocol::Tagged) {
+        let n: u32 = t.get("n").and_then(|v| v.parse().ok()).unwrap_or(0);
+        self.resin_giving = None;
+        if let Some(l) = self.ledger.as_mut() {
+            l.add(n);
+        }
+        self.save_ledger();
+        let now = t.get("now").unwrap_or("-").to_string();
+        self.say(&format!("our player was given {n} resin (has {now})"));
+        self.give_resin();
+    }
+
+    /// `WRESIN id=<id> n=<n>`: our player stored that resin item in their
+    /// backpack and their game counted `n`. It is theirs already; the
+    /// host counts it once for everyone.
+    fn resin_found(&mut self, t: &protocol::Tagged) {
+        let (Some(id), Some(n)) = (
+            t.get("id").and_then(|v| v.parse::<u32>().ok()),
+            t.get("n").and_then(|v| v.parse::<u32>().ok()),
+        ) else {
+            self.warn_once(format!("unreadable WRESIN line: {:?}", t.fields));
+            return;
+        };
+        if !self.resin_items.insert((self.world().gen(), id)) {
+            self.say(&format!("our player's find of resin item {id} was counted already"));
+            return;
+        }
+        match self.campaign_resin() {
+            Some(r) => self.ledger_for(&r).add(n),
+            None => self.own_resin += n,
+        }
+        self.save_ledger();
+        match &mut self.session {
+            Session::Host(h) => {
+                if self.cfg.resin == ResinMode::First {
+                    self.say(&format!(
+                        "our player found {n} resin (item {id}) and keeps it (resin: first)"
+                    ));
+                    return;
+                }
+                let line = match h.count_resin(id, n) {
+                    Ok(r) => format!(
+                        "our player found {n} resin (item {id}): {} found by everyone so far",
+                        r.total
+                    ),
+                    Err(why) => format!("our player found {n} resin (item {id}), not counted: {why}"),
+                };
+                self.say(&line);
+                self.give_resin();
+            }
+            Session::Client(c) => {
+                c.request(id, Action::Resin(n.min(u16::MAX as u32) as u16));
+                self.say(&format!(
+                    "our player found {n} resin (item {id}); the host counts it for everyone"
+                ));
+            }
+        }
+    }
+
+    /// Host: a client's player found resin (HM-43). Counted once per item,
+    /// and only with resin: everyone; the client's game keeps it either way.
+    fn host_resin(&mut self, slot: u8, id: u32, n: u16, at: Option<[f32; 3]>) {
+        let Session::Host(h) = &mut self.session else {
+            return;
+        };
+        if self.cfg.resin == ResinMode::First {
+            self.say(&format!(
+                "slot {slot} found {n} resin (item {id}) and keeps it (resin: first)"
+            ));
+            return;
+        }
+        let res = crate::world::check_resin(h.world(), id, n, at)
+            .and_then(|()| h.count_resin(id, n as u32));
+        let line = match res {
+            Ok(r) => format!(
+                "slot {slot} found {n} resin (item {id}): {} found by everyone so far",
+                r.total
+            ),
+            Err(why) => format!("slot {slot}'s {n} resin (item {id}) not counted: {why}"),
+        };
+        self.say(&line);
+        self.give_resin();
     }
 
     // ---- level changes, checkpoints and respawn (HM-34) ----
@@ -1202,6 +1398,10 @@ impl<T: Transport> App<T> {
                         .find(|p| p.0 == slot)
                         .and_then(|p| p.2)
                         .map(|p| p.head.pos);
+                    if let Action::Resin(n) = action {
+                        self.host_resin(slot, id, n, at);
+                        return;
+                    }
                     if matches!(
                         action,
                         Action::Claim(_) | Action::Rest(..) | Action::Hold(..)
@@ -1359,6 +1559,13 @@ impl<T: Transport> App<T> {
                 if let Session::Client(c) = &self.session {
                     self.world.motion(c.world(), tick, &list);
                 }
+            }
+            ClientEvent::Resin(r) => {
+                self.say(&format!(
+                    "resin found by everyone so far: {} (the host's count {})",
+                    r.total, r.ver
+                ));
+                self.give_resin();
             }
             ClientEvent::Hurt { id, amount } => {
                 if let Some(cmd) = self.world.hurt(id, amount) {

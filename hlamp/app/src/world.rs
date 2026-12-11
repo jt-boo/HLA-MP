@@ -224,6 +224,9 @@ pub fn action_fits(class: &str, action: &Action) -> Result<(), String> {
         Action::Progress(_) if wl::puzzle_kind(class) != Some("handle") => {
             Err(format!("a {class} is never turned by a player"))
         }
+        Action::Resin(_) if !hlamp_net::resin::is_resin(class) => {
+            Err(format!("a {class} is not resin"))
+        }
         _ => Ok(()),
     }
 }
@@ -236,7 +239,8 @@ pub fn reach(action: &Action) -> f32 {
         // turned (HM-33).
         Action::Event(out) if out == "OnPowerOn" || out == "OnPowerOff" => REACH_PATH,
         Action::Event(_) | Action::Progress(_) => REACH_USE,
-        Action::Remove => REACH_THROW,
+        // Resin (HM-43): stored from where the player could have caught it.
+        Action::Remove | Action::Resin(_) => REACH_THROW,
         Action::Damage(_) | Action::Shot(_) => REACH_SHOT,
         // A claim can be a glove pull from across a room; rests and holds
         // come from the owner, wherever it is (HM-31).
@@ -312,6 +316,37 @@ pub fn check_request(
                     "the shot went away from the {class} ({d:.0} units from the player)"
                 ));
             }
+        }
+    }
+    Ok(())
+}
+
+/// The host's checks on a client's resin found (HM-43): the item is resin
+/// of this map generation, the amount is one an item can be worth, and the
+/// asking player was within reach of where the item last was. Unlike other
+/// requests, the item may already be gone: the same player's removal of it
+/// comes as its own request, often first. Counting it once is
+/// [`World::count_resin`]'s.
+pub fn check_resin(
+    world: &World,
+    id: u32,
+    amount: u16,
+    player: Option<[f32; 3]>,
+) -> Result<(), String> {
+    let class = world
+        .class_of(id)
+        .ok_or_else(|| format!("no entity {id} in this map generation"))?;
+    action_fits(class, &Action::Resin(amount))?;
+    if amount == 0 || amount > hlamp_net::resin::MAX_ITEM {
+        return Err(format!("{amount} resin is not what one item is worth"));
+    }
+    let at = player.ok_or("the asking player's place is not known yet")?;
+    if let Some(p) = world.place_of(id) {
+        let d = ((p[0] - at[0]).powi(2) + (p[1] - at[1]).powi(2) + (p[2] - at[2]).powi(2)).sqrt();
+        if d > REACH_THROW {
+            return Err(format!(
+                "the player is {d:.0} units from the {class} (reach {REACH_THROW:.0})"
+            ));
         }
     }
     Ok(())

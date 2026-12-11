@@ -45,6 +45,8 @@ struct FakeWorld {
     /// What the host last gave, by id: (flags, hp).
     known: BTreeMap<u32, (u16, Option<i32>)>,
     pose_seq: u32,
+    /// Our player's resin count (HM-43).
+    resin: u32,
 }
 
 impl FakeWorld {
@@ -181,6 +183,11 @@ impl FakeGame {
                             }
                             _ => Some(vec![]),
                         }
+                    }
+                    "hlamp_resin_add" => {
+                        let n: u32 = arg(1).parse().ok()?;
+                        s.resin += n;
+                        Some(vec![line(&format!("RESINADD n={n} now={}", s.resin))])
                     }
                     "hlamp_add" | "hlamp_remove" | "hlamp_pose" | "hlamp_wnpc" | "hlamp_whurt" => {
                         Some(vec![])
@@ -355,16 +362,25 @@ fn maps() -> (BTreeMap<u32, Ent>, BTreeMap<u32, Ent>) {
 }
 
 fn start_pair(net: Conditions) -> (FakeGame, FakeGame, Running, Running) {
-    let (hm, cm) = maps();
+    start_pair_with(net, maps(), None)
+}
+
+fn start_pair_with(
+    net: Conditions,
+    (hm, cm): (BTreeMap<u32, Ent>, BTreeMap<u32, Ent>),
+    game_dir: Option<std::path::PathBuf>,
+) -> (FakeGame, FakeGame, Running, Running) {
     let a = FakeGame::start(hm);
     let b = FakeGame::start(cm);
     let transport = LocalHost::bind_with("127.0.0.1:0", net.for_end(0)).unwrap();
     let addr = transport.local_addr();
     let mut cfg = config(&a, "alice");
     cfg.map = Some(MAP.into());
+    cfg.game_dir = game_dir.clone();
     let host = Running::spawn(move |log| App::host(transport, cfg, log));
     let ct = LocalClient::connect_with(addr, net.for_end(1)).unwrap();
-    let ccfg = config(&b, "bob");
+    let mut ccfg = config(&b, "bob");
+    ccfg.game_dir = game_dir;
     let client = Running::spawn(move |log| App::join(ct, ccfg, log));
     wait_until("both worlds ready", || {
         a.ready() && b.ready() && client.stats().ready
@@ -746,4 +762,110 @@ fn enemies_follow_the_host_and_hits_go_both_ways() {
     assert_eq!(a.count(|c| c.starts_with("hlamp_whurt")), 0);
     assert_eq!(host.stats().hurts, 1);
     assert_eq!(client.stats().hurts, 1);
+}
+
+/// HM-43's maps: entities 10, 11 and 12 are resin in both games.
+fn resin_maps() -> (BTreeMap<u32, Ent>, BTreeMap<u32, Ent>) {
+    let (mut hm, mut cm) = maps();
+    for k in [10, 11, 12] {
+        let class = "item_hlvr_crafting_currency_small".to_string();
+        hm.get_mut(&k).unwrap().class = class.clone();
+        cm.get_mut(&(41 - k)).unwrap().class = class;
+    }
+    (hm, cm)
+}
+
+/// HM-43: every player gets all the resin found, over a bad network. A
+/// client's find is counted by the host once (asked twice, once), and the
+/// host's player is given it; the host's player's find goes to the
+/// client's. What a game was given is saved in its own save folder, so a
+/// client that restarts and joins again isn't given it twice, and a player
+/// joining later gets everything found so far.
+#[test]
+fn every_player_gets_all_the_resin_found() {
+    let dir = std::env::temp_dir().join(format!("hlamp-hm43-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let net = Conditions::bad(43);
+    let (hm, cm) = resin_maps();
+    let a = FakeGame::start(hm.clone());
+    let b = FakeGame::start(cm);
+    let transport = LocalHost::bind_with("127.0.0.1:0", net.for_end(0)).unwrap();
+    let addr = transport.local_addr();
+    let mut cfg = config(&a, "alice");
+    cfg.map = Some(MAP.into());
+    cfg.game_dir = Some(dir.clone());
+    let host = Running::spawn(move |log| App::host(transport, cfg, log));
+    let join = |game: &FakeGame, end: u64, name: &str| {
+        let ct = LocalClient::connect_with(addr, net.for_end(end)).unwrap();
+        let mut ccfg = config(game, name);
+        ccfg.game_dir = Some(dir.clone());
+        Running::spawn(move |log| App::join(ct, ccfg, log))
+    };
+    let client = join(&b, 1, "bob");
+    wait_until("both worlds ready", || {
+        a.ready() && b.ready() && client.stats().ready
+    });
+    let resin = |g: &FakeGame| g.state.lock().unwrap().resin;
+    let gives = |g: &FakeGame| g.count(|c| c.starts_with("hlamp_resin_add"));
+
+    // The client's player stores item 10 (its game counts 1), and its game
+    // says so twice: counted once.
+    b.stand_at(400.0);
+    b.state.lock().unwrap().resin += 1;
+    b.change(10, |e| {
+        e.alive = false;
+        "WGONE id=10 by=player".into()
+    });
+    b.fake.print(&line("WRESIN id=10 n=1")).unwrap();
+    b.fake.print(&line("WRESIN id=10 n=1")).unwrap();
+    wait_until("the host's player is given the client's find", || {
+        resin(&a) == 1 && !a.ent(10).unwrap().alive
+    });
+    wait_until("the client's game counts it once", || {
+        client.logged("our player's find of resin item 10 was counted already")
+    });
+
+    // The host's player stores item 11: the client's player is given it.
+    a.state.lock().unwrap().resin += 1;
+    a.change(11, |e| {
+        e.alive = false;
+        "WGONE id=11 by=player".into()
+    });
+    a.fake.print(&line("WRESIN id=11 n=1")).unwrap();
+    wait_until("the client's player is given the host's find", || {
+        resin(&b) == 2 && !b.ent(11).unwrap().alive
+    });
+    thread::sleep(Duration::from_millis(500));
+    assert_eq!((resin(&a), resin(&b)), (2, 2), "both have all of it");
+    assert_eq!((gives(&a), gives(&b)), (1, 1), "each given only the other's find");
+    let saved = std::fs::read_to_string(
+        dir.join("game/hlvr/save/hlamp_1").join(hlamp_net::resin::LEDGER_FILE),
+    )
+    .unwrap();
+    assert!(saved.contains("credited 2"), "{saved:?}");
+
+    // The client's app restarts (its game keeps running) and joins again:
+    // nothing is given twice.
+    drop(client);
+    wait_until("the host sees the client go", || host.logged("slot 1 left"));
+    let again = join(&b, 2, "bob");
+    wait_until("the client is back and read what it was given", || {
+        again.logged("our game was given 2 of this campaign's resin before (from its save folder)")
+    });
+    thread::sleep(Duration::from_millis(1500));
+    assert_eq!(gives(&b), 1, "nothing given twice");
+    assert_eq!(resin(&b), 2);
+
+    // A player who joins now gets everything found so far.
+    let mut cm2 = resin_maps().1;
+    cm2.get_mut(&(41 - 10)).unwrap().alive = true;
+    let c = FakeGame::start(cm2);
+    let late = join(&c, 3, "carol");
+    wait_until("the late joiner is given both finds", || resin(&c) == 2);
+    thread::sleep(Duration::from_millis(500));
+    assert_eq!(gives(&c), 1);
+    drop(late);
+    drop(again);
+    drop(host);
+    let _ = std::fs::remove_dir_all(&dir);
 }

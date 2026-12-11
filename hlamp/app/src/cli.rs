@@ -35,6 +35,10 @@ usage:
                                 127.0.0.1:27100)
              --name NAME        your name (default: your Steam name)
              --map MAP          host: the map (default a1_intro_world)
+             --resin everyone|first
+                                host: everyone gets all the resin anyone
+                                finds (default), or whoever stores it
+                                keeps it
              --novr             start the game without VR (checks); it runs
                                 quietly (no window, sound or focus) unless
                                 --show, or as hlamp-check mode says
@@ -109,6 +113,7 @@ pub fn parse_launch(argv: &[String]) -> Result<LaunchArgs, String> {
     let mut window = true;
     let mut status_log = None;
     let mut plan = Plan::new(Net::Steam, LaunchRole::JoinInvite);
+    let mut resin_set = false;
     let mut it = argv.iter().cloned();
     let set = |role: &mut Option<LaunchRole>, r: LaunchRole| {
         if role.is_some() {
@@ -146,6 +151,12 @@ pub fn parse_launch(argv: &[String]) -> Result<LaunchArgs, String> {
                 }
                 plan.map = Some(m);
             }
+            "--resin" => {
+                let v = value("--resin")?;
+                plan.resin = hlamp_net::resin::Mode::parse(&v)
+                    .ok_or_else(|| format!("--resin takes everyone or first, not {v}"))?;
+                resin_set = true;
+            }
             "--novr" => plan.vr = false,
             "--game-dir" => plan.game_dir = Some(value("--game-dir")?.into()),
             "--addon" => plan.addon_src = Some(value("--addon")?.into()),
@@ -181,6 +192,9 @@ pub fn parse_launch(argv: &[String]) -> Result<LaunchArgs, String> {
     }
     if plan.map.is_some() && !matches!(role, LaunchRole::Host { .. }) {
         return Err("--map is for --host; a player who joins loads the host's map".into());
+    }
+    if resin_set && !matches!(role, LaunchRole::Host { .. }) {
+        return Err("--resin is for --host; the host decides how resin is shared".into());
     }
     if mode.is_some() && plan.vr {
         return Err("--show and --quiet are for --novr; in VR the game shows as usual".into());
@@ -407,5 +421,15 @@ mod tests {
         assert!(l("--host --transport pigeon").is_err());
         assert!(l("--host --secs soon").is_err());
         assert!(l("--host --frobnicate").is_err());
+        assert!(l("--host --resin some").is_err());
+        assert!(l("--join X --resin first").is_err(), "the host decides");
+    }
+
+    #[test]
+    fn launch_resin_setting() {
+        use hlamp_net::resin::Mode as Resin;
+        assert_eq!(l("--host").unwrap().plan.resin, Resin::Everyone);
+        assert_eq!(l("--host --resin first").unwrap().plan.resin, Resin::First);
+        assert_eq!(l("--host --resin everyone").unwrap().plan.resin, Resin::Everyone);
     }
 }

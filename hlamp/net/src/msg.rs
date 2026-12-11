@@ -12,12 +12,13 @@
 use std::fmt;
 
 use crate::world::{
-    Action, Checkpoint, EntState, Hold, Listed, MatchReport, Moving, QTransform, Shot, Spawn,
+    Action, Checkpoint, EntState, Hold, Listed, MatchReport, Moving, QTransform, Resin, Shot,
+    Spawn,
 };
 
 /// Session protocol version. A host refuses a hello carrying any other one.
 /// Bump it whenever the encoding of any message changes.
-pub const PROTOCOL: u16 = 12;
+pub const PROTOCOL: u16 = 13;
 
 /// Slots 0..MAX_PLAYERS. Slot 0 is always the host's own player.
 pub const MAX_PLAYERS: usize = 16;
@@ -48,6 +49,7 @@ const T_WHURT: u8 = 20;
 const T_LEVEL: u8 = 21;
 const T_WDIGEST: u8 = 22;
 const T_WDIGESTREPLY: u8 = 23;
+const T_RESIN: u8 = 24;
 
 /// Most entities in one motion message, so it stays one unreliable packet
 /// under Steam's 1,200-byte limit (32 bytes each: id, epoch, transform,
@@ -227,6 +229,10 @@ pub enum Message {
         buckets: Vec<u8>,
         ids: Vec<u32>,
     },
+    /// Host to everyone (reliable, HM-43): the resin every player has found
+    /// this campaign, versioned. Not tied to a map generation: it carries
+    /// across level changes and goes to a late joiner with the snapshot.
+    Resin(Resin),
 }
 
 /// Why bytes couldn't be read as a message.
@@ -679,6 +685,10 @@ impl Message {
                         w.u16(*e);
                         w.qt(at);
                     }
+                    Action::Resin(n) => {
+                        w.u8(8);
+                        w.u16(*n);
+                    }
                     Action::Hold(e, h) => {
                         w.u8(5);
                         w.u16(*e);
@@ -764,6 +774,12 @@ impl Message {
                 for id in ids {
                     w.u32(*id);
                 }
+            }
+            Message::Resin(r) => {
+                w.u8(T_RESIN);
+                w.0.extend_from_slice(&r.campaign.to_le_bytes());
+                w.u32(r.ver);
+                w.u32(r.total);
             }
         }
         w.0
@@ -888,6 +904,7 @@ impl Message {
                     3 => Action::Claim(r.u16()?),
                     4 => Action::Rest(r.u16()?, r.qt()?),
                     6 => Action::Progress(r.u32()?),
+                    8 => Action::Resin(r.u16()?),
                     7 => {
                         let dmg = r.i32()?;
                         let group = r.u8()?;
@@ -948,6 +965,16 @@ impl Message {
                 ver: r.u32()?,
                 state: r.state()?,
             },
+            T_RESIN => {
+                let b = r.take(8)?;
+                let mut a = [0u8; 8];
+                a.copy_from_slice(b);
+                Message::Resin(Resin {
+                    campaign: u64::from_le_bytes(a),
+                    ver: r.u32()?,
+                    total: r.u32()?,
+                })
+            }
             T_WHURT => Message::Hurt {
                 gen: r.u32()?,
                 id: r.u32()?,
@@ -1200,6 +1227,17 @@ mod tests {
                 ver: 2,
                 action: Action::Progress(500),
             },
+            Message::Request {
+                gen: 3,
+                id: 40,
+                ver: 0,
+                action: Action::Resin(5),
+            },
+            Message::Resin(Resin {
+                campaign: 0xfedc_ba98_7654_3210,
+                ver: 7,
+                total: 23,
+            }),
             Message::Match {
                 gen: 2,
                 report: MatchReport {

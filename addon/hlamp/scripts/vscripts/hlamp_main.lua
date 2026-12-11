@@ -21,7 +21,7 @@
 --   reports what happens to them and takes world commands by id (the
 --   "shared world" section below).
 
-HLAMP_VERSION = "0.8.0"
+HLAMP_VERSION = "0.9.0"
 HLAMP_PROTOCOL = 3
 
 -- Models of an avatar. KCOM used the same ones (docs/research/kcom.md);
@@ -435,6 +435,12 @@ local function think()
         local okL, errL = pcall(S.levelThink, now)
         if not okL then
             emit("ERROR", { { "where", "level" }, { "what", errL } })
+        end
+    end
+    if S.resinThink ~= nil then
+        local okR, errR = pcall(S.resinThink, now)
+        if not okR then
+            emit("ERROR", { { "where", "resin" }, { "what", errR } })
         end
     end
     return 0
@@ -5252,7 +5258,11 @@ local function pollWorld(w)
                 and not has(k.flags, WF_REMOVED) and not has(k.flags, WF_BROKEN) then
                 w.gone[id] = true
                 w.known[id] = { flags = k.flags + WF_REMOVED, hp = k.hp }
-                emit("WGONE", { { "id", id }, { "by", S.causedBy(id) and "player" or "world" } })
+                local byP = S.causedBy(id)
+                emit("WGONE", { { "id", id }, { "by", byP and "player" or "world" } })
+                if byP and S.resinGone ~= nil then
+                    S.resinGone(w, id) -- HM-43: stored in our backpack?
+                end
             end
         else
             local d = w.door[id]
@@ -5286,7 +5296,9 @@ local function scanWorld(w)
     while e ~= nil do
         if not w.seen[e] then
             w.seen[e] = true
-            if listable(e) then
+            -- HM-43: resin our player just took out of the backpack is
+            -- theirs, not a new find for everyone.
+            if listable(e) and not (S.resinFromBackpack ~= nil and S.resinFromBackpack(e)) then
                 w.nextN = w.nextN + 1
                 w.byN[w.nextN] = e
                 local name = e:GetName()
@@ -5535,5 +5547,200 @@ local function levelThink(now)
     S.atLevel = inside
 end
 S.levelThink = levelThink
+
+---------------------------------------------------------------------------
+-- Resin (HM-43; docs/projects/P-1.md, "Every player gets all the resin").
+--
+-- A resin item is shared like any other item (whoever stores it removes it
+-- for everyone), and what it was worth goes to every player: when our
+-- player stores a listed resin item in the backpack, this game says
+-- WRESIN id=<id> n=<what our player's count went up by>, and the app asks
+-- the host to count it once for everyone. The app gives our player what
+-- others found with hlamp_resin_add <n> (the game's hlvr_addresources;
+-- cheats are on, HM-34), confirmed with RESINADD; that rise is never taken
+-- for a find.
+--
+-- Our player's count is the response criterion current_crafting_currency
+-- (read with GatherCriteria; no other script call or command reads it).
+-- An item stored in the backpack is gone from the game while our player
+-- held it lately (WGONE by=player); the count goes up within moments of
+-- that, either side. A rise with no such item (a crafting refund) and such
+-- an item with no rise (thrown away, broken) are each dropped after
+-- S.resin.MATCH seconds. Without VR nobody can store anything, so
+-- hlamp_wresin <id> stands in: it does what storing does (our player's
+-- count up by what the item is worth, the item gone, our player the cause).
+---------------------------------------------------------------------------
+
+-- Fields of one table, not locals: the main chunk may hold at most 200
+-- locals at once, and it is full.
+S.resin = {
+    MATCH = 1.5, -- seconds a gone item and a rise wait for each other
+    POLL = 0.1,
+    SETTLE = 0.3, -- seconds the count stays put before a rise is matched
+    -- What an item adds when hlamp_wresin stands in for storing it. Storing
+    -- in VR adds what the game adds (WRESIN says what it was).
+    WORTH = {
+        item_hlvr_crafting_currency_small = 1,
+        item_hlvr_crafting_currency_large = 5,
+    },
+    last = nil,     -- the count at the last look
+    expect = 0,     -- given by the app, not yet seen
+    expectAt = 0,   -- when the last give was sent (expect lapses after EXPECT)
+    EXPECT = 3.0,
+    rise = 0,       -- seen, not yet matched to an item
+    riseAt = 0,
+    pending = {},   -- {id, at} of our resin items gone, not yet matched
+    outAt = -100,   -- when our player's count last went down
+    acks = {},      -- {n, at} gives to confirm
+    nextLook = 0,
+}
+
+S.resin.isResin = function(class)
+    return class ~= nil and string.sub(class, 1, 27) == "item_hlvr_crafting_currency"
+end
+
+-- Our player's resin count, or nil without a player.
+S.resin.count = function()
+    local p = localPlayer()
+    if p == nil then
+        return nil
+    end
+    local t = {}
+    local ok = pcall(function() p:GatherCriteria(t) end)
+    if not ok then
+        return nil
+    end
+    return tonumber(t.current_crafting_currency)
+end
+
+S.resinGone = function(w, id)
+    if S.resin.isResin(w.classOf[id]) then
+        table.insert(S.resin.pending, { id = id, at = Time() })
+    end
+end
+
+-- Whether e is resin our player took out of the backpack just now (the
+-- count went down within MATCH seconds and e is near our player).
+S.resinFromBackpack = function(e)
+    local R = S.resin
+    if not R.isResin(e:GetClassname()) or Time() - R.outAt > R.MATCH then
+        return false
+    end
+    local p = localPlayer()
+    return p ~= nil and (e:GetAbsOrigin() - p:GetAbsOrigin()):Length() < 128
+end
+
+S.resinThink = function(now)
+    local R = S.resin
+    if now < R.nextLook then
+        return
+    end
+    R.nextLook = now + R.POLL
+    local n = R.count()
+    if n == nil then
+        return
+    end
+    if R.last ~= nil then
+        local d = n - R.last
+        if d > 0 then
+            local mine = math.min(d, R.expect)
+            R.expect = R.expect - mine
+            d = d - mine
+            if d > 0 then
+                R.rise = R.rise + d
+                R.riseAt = now
+            end
+        elseif d < 0 then
+            R.outAt = now -- spent, or taken out of the backpack
+        end
+    end
+    R.last = n
+    if R.expect > 0 and now - R.expectAt > R.EXPECT then
+        R.expect = 0 -- a give seen before our first look, or never landed
+    end
+    local w = S.world
+    -- Matched once the count has stopped rising for SETTLE seconds (a give
+    -- lands a frame or more after its command), so several items stored at
+    -- once share one rise: each gets its share, the first what is left over.
+    if R.rise > 0 and #R.pending > 0 and now - R.riseAt >= R.SETTLE then
+        local k = #R.pending
+        local each = math.floor(R.rise / k)
+        local first = R.rise - each * (k - 1)
+        for i = 1, k do
+            local p = table.remove(R.pending, 1)
+            local n = (i == 1) and first or each
+            if n > 0 and w ~= nil and w.ready then
+                emit("WRESIN", { { "id", p.id }, { "n", n } })
+            end
+        end
+        R.rise = 0
+    end
+    if R.rise > 0 and now - R.riseAt > R.MATCH then
+        R.rise = 0
+    end
+    while #R.pending > 0 and now - R.pending[1].at > R.MATCH do
+        table.remove(R.pending, 1)
+    end
+    local i = 1
+    while i <= #R.acks do
+        local a = R.acks[i]
+        if now >= a.at then
+            table.remove(R.acks, i)
+            emit("RESINADD", { { "n", a.n }, { "now", n } })
+        else
+            i = i + 1
+        end
+    end
+end
+
+-- hlamp_resin_add <n>: the app gives our player n resin others found.
+Convars:RegisterCommand("hlamp_resin_add", function(_, n)
+    n = math.floor(tonumber(n) or 0)
+    if n <= 0 then
+        return
+    end
+    local R = S.resin
+    if R.last == nil then
+        R.last = R.count() -- the count before the give, so its rise is seen
+    end
+    R.expect = R.expect + n
+    R.expectAt = Time()
+    SendToConsole("hlvr_addresources 0 0 0 " .. n)
+    table.insert(S.resin.acks, { n = n, at = Time() + 0.3 })
+end, "HLA-MP: give our player resin others found (HM-43)", 0)
+
+-- hlamp_resinq: answers RESIN n=<our player's count> (checks).
+Convars:RegisterCommand("hlamp_resinq", function()
+    emit("RESIN", { { "n", S.resin.count() or "-" } })
+end, "HLA-MP: print our player's resin (checks)", 0)
+
+-- hlamp_wresin <id>: stands in for our player storing resin item id in the
+-- backpack (no VR, no backpack): our player's count goes up by what the
+-- item is worth and the item is gone, our player its cause.
+Convars:RegisterCommand("hlamp_wresin", function(_, idText)
+    local w = S.world
+    local id = tonumber(idText)
+    local e = w and id and w.byId[id]
+    local class = id and w and w.classOf[id]
+    if not valid(e) or not S.resin.isResin(class) then
+        emit("WRESINSTORE", { { "id", id or "-" }, { "ok", 0 } })
+        return
+    end
+    w.cause[id] = Time()
+    local worth = S.resin.WORTH[class] or 1
+    SendToConsole("hlvr_addresources 0 0 0 " .. worth)
+    UTIL_Remove(e)
+    -- Reported gone here, as the next look would (our player its cause),
+    -- so a slow look can't lose the cause.
+    local k = w.known[id] or { flags = 0 }
+    w.byId[id] = nil
+    w.gone[id] = true
+    if not has(k.flags, WF_REMOVED) then
+        w.known[id] = { flags = k.flags + WF_REMOVED, hp = k.hp }
+    end
+    emit("WGONE", { { "id", id }, { "by", "player" } })
+    S.resinGone(w, id)
+    emit("WRESINSTORE", { { "id", id }, { "ok", 1 }, { "n", worth } })
+end, "HLA-MP: stand in for storing resin in the backpack (checks)", 0)
 
 emit("HELLO", { { "version", HLAMP_VERSION }, { "map", mapName() } })
