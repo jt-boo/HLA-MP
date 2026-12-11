@@ -2005,6 +2005,8 @@ Convars:RegisterCommand("hlamp_winfo", function(_, idText)
         { "fixes", (w.prop and w.prop[id]) and w.prop[id].fixes or "-" },
         { "moving", (w.prop and w.prop[id] and w.prop[id].moving) and 1 or 0 },
         { "held", (w.prop and w.prop[id] and w.prop[id].held) and 1 or 0 },
+        -- HM-44: still held by a constraint (left to this game's physics).
+        { "tied", (w.prop and w.prop[id] and S.stillTied(w.prop[id])) and 1 or 0 },
         -- HM-33: a puzzle's local state, and a model's animation (what a
         -- puzzle opened: a locker, a powered door).
         { "puz", (w.puz and w.puz[id]) and w.puz[id].kind or "-" },
@@ -2046,7 +2048,10 @@ local function obsOf(w, id)
     local pz = w.puz and w.puz[id]
     local pr = w.prop and w.prop[id]
     local at = "none"
-    if pr ~= nil and pr.mode == "host" and not pr.held and not pr.riding then
+    if pr ~= nil and pr.mode == "host" and not pr.held and not pr.riding
+        and not (S.stillTied(pr) and S.tiedNear(e, pr.rest)) then
+        -- (HM-44: a copy still hanging on its constraints near the host's
+        -- rest sways a little; its place isn't compared, so not repaired.)
         at = fmt(transformOf(e))
     end
     return {
@@ -2542,6 +2547,7 @@ local function newProp(w, id, e, mode)
         holdSent = false,
         backs = 0,        -- times put back at this rest after no samples came
         parked = false,   -- kept frozen at its rest (it kept moving by itself)
+        ties = S.tiesOf ~= nil and S.tiesOf(w, e) or nil, -- HM-44: constraints holding it
     }
 end
 S.newProp = newProp
@@ -2683,11 +2689,15 @@ end
 
 local function setupProps(w)
     w.prop = {}
-    local n = 0
+    S.listTies(w)
+    local n, tied = 0, 0
     for id, e in pairs(w.byId) do
         if prefixed(w.classOf[id] or "", MOVING) and valid(e) and not S.parented(e) then
             newProp(w, id, e, w.role == "host" and "mine" or "host")
             n = n + 1
+            if w.prop[id].ties ~= nil then
+                tied = tied + 1
+            end
         end
     end
     for _, h in ipairs(S.propListeners or {}) do
@@ -2708,7 +2718,7 @@ local function setupProps(w)
             table.insert(S.propListeners, h)
         end
     end
-    emit("WPROPS", { { "count", n }, { "events", #S.propListeners } })
+    emit("WPROPS", { { "count", n }, { "events", #S.propListeners }, { "tied", tied } })
 end
 S.setupProps = setupProps
 
@@ -2819,6 +2829,104 @@ local function drifting(p, t, now)
     return math.sqrt((t[1] - r[1]) ^ 2 + (t[2] - r[2]) ^ 2 + (t[3] - r[3]) ^ 2) <= DRIFT_UNITS
 end
 
+-- HM-44: props held by a constraint. a2_pistol's nailed boards hang on
+-- phys_genericconstraints (board to wall, nail to board); a nail or board
+-- frozen, set 0.2 units off and let go breaks them (seen in a plain game),
+-- and their OnBreak outputs drop or break the board in that game only. So
+-- while a prop's constraints hold, no game freezes, sets, parks or puts it
+-- back, the host doesn't report it moving (it only sways), and a client
+-- leaves it to its own physics. Once they are gone (the board fell or was
+-- pulled off) it is an ordinary prop again. A host's rest far from where a
+-- tied copy hangs (the host's board fell) is still set: that breaks the
+-- copy's constraints too, as it should.
+-- (Fields, not locals: the main chunk may hold at most 200 locals.)
+S.TIE_CLASSES = {
+    "phys_genericconstraint", "phys_constraint", "phys_hinge", "phys_ballsocket",
+    "phys_slideconstraint", "phys_lengthconstraint", "phys_pulleyconstraint",
+    "phys_ragdollconstraint", "phys_spring",
+}
+S.TIE_MARGIN = 2 -- units outside a prop's box a constraint may be and still hold it
+S.TIE_SLACK = 4  -- units (S.TIE_TURN degrees) a host's rest may be off a tied copy and not be set
+S.TIE_TURN = 10
+
+-- The constraints of this map, once a map (setupProps).
+S.listTies = function(w)
+    w.tieList = {}
+    for _, class in ipairs(S.TIE_CLASSES) do
+        local ok, found = pcall(function() return Entities:FindAllByClassname(class) end)
+        if ok and found ~= nil then
+            for _, c in ipairs(found) do
+                table.insert(w.tieList, c)
+            end
+        end
+    end
+end
+
+-- The constraints whose place is in or next to e's box (in e's own frame,
+-- so a long board's box fits it however it hangs), or nil.
+S.tiesOf = function(w, e)
+    if w.tieList == nil or #w.tieList == 0 or not valid(e) then
+        return nil
+    end
+    local okB, mins = pcall(function() return e:GetBoundingMins() end)
+    local okR, maxs = pcall(function() return e:GetBoundingMaxs() end)
+    if not (okB and okR) then
+        return nil
+    end
+    local t = transformOf(e)
+    if t == nil then
+        return nil
+    end
+    -- e's axes: forward, left (up x forward) and up.
+    local f, u = axes(t)
+    local lf = { u[2] * f[3] - u[3] * f[2], u[3] * f[1] - u[1] * f[3], u[1] * f[2] - u[2] * f[1] }
+    local m = S.TIE_MARGIN
+    local ties = nil
+    for _, c in ipairs(w.tieList) do
+        if valid(c) then
+            local o = c:GetAbsOrigin()
+            local d = { o.x - t[1], o.y - t[2], o.z - t[3] }
+            local l = {
+                x = d[1] * f[1] + d[2] * f[2] + d[3] * f[3],
+                y = d[1] * lf[1] + d[2] * lf[2] + d[3] * lf[3],
+                z = d[1] * u[1] + d[2] * u[2] + d[3] * u[3],
+            }
+            if l.x >= mins.x - m and l.x <= maxs.x + m
+                and l.y >= mins.y - m and l.y <= maxs.y + m
+                and l.z >= mins.z - m and l.z <= maxs.z + m then
+                ties = ties or {}
+                table.insert(ties, c)
+            end
+        end
+    end
+    return ties
+end
+
+-- Whether prop record p is still held: any of its constraints left (a
+-- broken constraint is removed). Once none is, it never is again.
+S.stillTied = function(p)
+    if p.ties == nil then
+        return false
+    end
+    for _, c in ipairs(p.ties) do
+        if valid(c) then
+            return true
+        end
+    end
+    p.ties = nil
+    return false
+end
+
+-- Whether a host's rest t is where tied copy e already hangs (so it isn't set).
+S.tiedNear = function(e, t)
+    local here = transformOf(e)
+    if here == nil or t == nil then
+        return false
+    end
+    local d = math.sqrt((here[1] - t[1]) ^ 2 + (here[2] - t[2]) ^ 2 + (here[3] - t[3]) ^ 2)
+    return d <= S.TIE_SLACK and turnApart(here, t) <= S.TIE_TURN
+end
+
 -- One look at the props (every PROP_FAST seconds).
 local function propsLook(w, now)
     local moves = {}
@@ -2848,7 +2956,12 @@ local function propsLook(w, now)
             local t = transformOf(e)
             local dt = now - (p.prevT or now)
             local isStill = still(t, p.prev)
-            if p.mode == "mine" then
+            local tied = S.stillTied(p)
+            if tied and not (p.held or p.taken or p.frozen or p.riding) then
+                -- HM-44: held by its constraints; it only sways. Left to
+                -- this game's physics, never reported, set or frozen.
+                p.moving = false
+            elseif p.mode == "mine" then
                 -- Velocity from this look and the one before (never across
                 -- a gap: looks are PROP_FAST apart).
                 if dt > 0 and dt < 0.2 and p.prev ~= nil then
@@ -3005,7 +3118,11 @@ Convars:RegisterCommand("hlamp_wown", function(_, idText, mode, ...)
             p.backs = 0
             p.parked = false
             local here = transformOf(e)
-            if not p.frozen and here ~= nil and not offRest(here, rest) then
+            if not p.frozen and S.stillTied(p) and S.tiedNear(e, rest) then
+                -- HM-44: hanging on its constraints where the host's does:
+                -- setting it even 0.2 units off breaks them. Left as it is.
+                p.enableAt = nil
+            elseif not p.frozen and here ~= nil and not offRest(here, rest) then
                 -- Already there (the owner's own copy): set it exactly but
                 -- leave its motion alone, so it stays asleep. Turning motion
                 -- on again wakes it, and on a slope it slides.
@@ -3068,6 +3185,12 @@ Convars:RegisterCommand("hlamp_wpark", function(_, idText, ...)
     local e = w.byId[id]
     local rest = sixNumbers({ ... }, 1)
     if p == nil or not valid(e) or rest == nil or p.mode == "mine" then
+        return
+    end
+    if not p.frozen and S.stillTied(p) and S.tiedNear(e, rest) then
+        -- HM-44: still hanging on its constraints where the host's rests:
+        -- freezing and setting it would break them. Left as it is.
+        p.rest = rest
         return
     end
     w.replaying = true

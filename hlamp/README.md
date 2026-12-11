@@ -888,9 +888,18 @@ puppet where the host's stands and every dead one gone; the roller door the
 wheel opens must be at the same height; and (HM-55) the leaning zombie's
 puppet must play the host's looping action (past its entry), facing within
 10 degrees of the host's. Classes a client removes at load
-(rule 4: autosaves, makers, templates) are not compared. Entities the
-client's own game removed after it joined (local drift its app logged, not
-the snapshot's doing; HM-44) are listed apart in the PASS line.
+(rule 4: autosaves, makers, templates) are not compared. A prop still held
+by a constraint in both games (a nailed board, a hanging padlock; `tied=1`
+in `WINFO`) may be 8 apart, not 1: each game's own physics holds it
+(HM-44). An entity the client's own game removed after it joined (local
+drift its app logged, not the snapshot's doing) fails the check (HM-44: the
+nailed boards by the train used to fall in the client's game by
+themselves). Then (HM-44) the client's copy of the nailed board `5822` is
+given places 0.2 units off (`hlamp_wown` with a host's rest for its nail,
+`hlamp_wpark` for the board, as a snapshot or the desync repair would):
+board, nails and `5822_relay_removed_board` must still be there 3 s later,
+none of them frozen, since a frozen nail let go can break the board's
+constraints.
 
 **`--desync`** (HM-40; with `--world`, on a map with doors and props such
 as `a2_quarantine_entrance`) checks the desync repair. A prop is knocked to
@@ -1037,6 +1046,22 @@ before the join (HM-44). The first runs found that a client lost the clip a
 zombie carries (removing the zombie to put a sleeping copy in its place
 removed what it held); the addon now hands it to the copy, and lets it go
 when the host's zombie dies.
+
+What it measured (HM-44, release build, quiet): in a plain game of
+`a2_pistol` (no addon), freezing a board's nail for a few seconds and
+letting it go broke all five constraints of boards `5822` and `5824` (each
+fired its `relay_removed_board` and fell; `5825` went with `5824`), while
+the same on six other groups left them hanging: the addon's freezes and
+put-backs were what knocked the boards loose, and only sometimes, which is
+why some runs lost none. With props held by a constraint left alone (40 in
+`a2_pistol`, 13 in `a2_quarantine_entrance`), `pair --late --map a2_pistol`
+passed plain and with `--net bad --bots 2`, nothing removed by the client's
+own game and the board `5822` left hanging, unfrozen, after its places were
+set 0.2 units off; with the addon's old handling of those two commands the
+same step failed (the board frozen). `pair --world --props --map
+a2_quarantine_entrance` passed, and a chapter run had no board, nail or
+board relay missing in any step (7 steps with differences, all known ones:
+HM-48, HM-50 and the next chapter's oil drum and bottle).
 
 What it measured (HM-34, debug build, quiet): `pair --world --levels --map
 a2_quarantine_entrance` passed (90 s), and again with `--net bad --bots 2`

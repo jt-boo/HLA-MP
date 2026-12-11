@@ -705,8 +705,14 @@ impl<T: Transport> App<T> {
             "WPROPS" => {
                 let n = t.get("count").unwrap_or("0").to_string();
                 let ev = t.get("events").unwrap_or("0").to_string();
+                // HM-44: props held by a constraint (nailed boards) are left
+                // to each game's own physics while it holds.
+                let tied = match t.get("tied") {
+                    Some(k) if k != "0" => format!("; {k} held by constraints, left to this game"),
+                    _ => String::new(),
+                };
                 self.say(&format!(
-                    "{n} physics props shared: whoever holds one moves it ({ev} game events watched)"
+                    "{n} physics props shared: whoever holds one moves it ({ev} game events watched{tied})"
                 ));
             }
             "WOBS" => {

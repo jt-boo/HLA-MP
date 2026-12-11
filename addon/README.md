@@ -85,7 +85,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 WCLAIM id=<id>` | Our player took a prop (picked it up, pulled or caught it with the gloves, or pushed it by hand or body): this game simulates it from now on, and the app asks the host (HM-31). |
 | `HLAMP 3 WREST id=<id> at=<t>` | A prop this game simulates has settled (still for 0.5 s, or 5 s after our player let go of it): where it rests (HM-31). |
 | `HLAMP 3 WHOLD id=<id> hand=<0\|1\|-> at=<t\|none>` | Our player holds a prop in a VR hand (0 left, 1 right) with the prop at `t`, or let go of it (`-`); other games draw it riding that hand (HM-31). Never without VR. |
-| `HLAMP 3 WPROPS count=<n> events=<n>` | The props are set up when the addon becomes ready (HM-31): `n` props, and the pickup, glove and (host) break events listened to. |
+| `HLAMP 3 WPROPS count=<n> events=<n> tied=<n>` | The props are set up when the addon becomes ready (HM-31): `n` props, the pickup, glove and (host) break events listened to, and (HM-44) how many are held by a constraint and left to this game's physics. |
 | `HLAMP 3 WPROPSINFO props=<n> mine=<n> frozen=<n> pushed=<n> corrected=<n> lost=<n> taken=<n> pupheld=<n> pupsolid=<1\|0\|auto>` | Answer to `hlamp_wprops`. For checks: props by mode, how many moved here by themselves and were frozen, were put back at their rest while asleep, and were taken by our player while another player had them first. HM-62: how many started moving next to our player and were taken as its push, how many of those had one of the host's enemies' puppets touching them and were frozen instead, and the puppets' collision (`hlamp_wpupsolid`). |
 | `HLAMP 3 WPLACED id=<prop> ok=<0\|1>` | Answer to `hlamp_wplace` (checks, HM-62). |
 | `HLAMP 3 WPUPSOLID mode=<1\|0\|auto>` | Answer to `hlamp_wpupsolid` (checks, HM-62). |
@@ -107,7 +107,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 WOBSEND count=<lines> unknown=<n>` | End of a `hlamp_wobs` pass. |
 | `HLAMP 3 WREVIVED id=<id> ok=<0\|1>` | Answer to `hlamp_wrevive`. |
 | `HLAMP 3 WDESYNC id=<id> what=<what> ok=<0\|1>` | Answer to `hlamp_wdesync` (checks). |
-| `HLAMP 3 WINFO id=<id> valid=<0\|1> known=<flags> hp=<n\|-> class=<class> door=<state\|-> at=<t\|none> count=<n\|-> opens=<n\|-> mode=<m\|-> frozen=<0\|1> rest=<t\|none> fixes=<n\|-> moving=<0\|1> held=<0\|1> puz=<kind\|-> solved=<0\|1> on=<0\|1> prog=<n\|-> stopped=<0\|1> seq=<name\|->` | Answer to `hlamp_winfo`. For checks. `door` is a door's own state as its outputs said (`closed`, `opening`, `open`, `closing`, `+locked` when a player found it locked), `at` where the entity is, `count` the host's presses a button was given (a client) or `0` (the host), `opens` how many times the door started opening; for a prop (HM-31) its `mode` (`mine`, `host`, `player`), whether we froze it, the rest it has, how many times it was put back there, whether this game is sending it as moving and whether our player holds it; for a puzzle (HM-33) its kind (`hack`, `console`, `path`, `handle`), whether this game's puzzle is solved or powered, a handle's turn in thousandths and whether a hacking plug's trigger was taken away here; `seq` the model's animation. |
+| `HLAMP 3 WINFO id=<id> valid=<0\|1> known=<flags> hp=<n\|-> class=<class> door=<state\|-> at=<t\|none> count=<n\|-> opens=<n\|-> mode=<m\|-> frozen=<0\|1> rest=<t\|none> fixes=<n\|-> moving=<0\|1> held=<0\|1> tied=<0\|1> puz=<kind\|-> solved=<0\|1> on=<0\|1> prog=<n\|-> stopped=<0\|1> seq=<name\|->` | Answer to `hlamp_winfo`. For checks. `door` is a door's own state as its outputs said (`closed`, `opening`, `open`, `closing`, `+locked` when a player found it locked), `at` where the entity is, `count` the host's presses a button was given (a client) or `0` (the host), `opens` how many times the door started opening; for a prop (HM-31) its `mode` (`mine`, `host`, `player`), whether we froze it, the rest it has, how many times it was put back there, whether this game is sending it as moving, whether our player holds it and whether a constraint still holds it (HM-44); for a puzzle (HM-33) its kind (`hack`, `console`, `path`, `handle`), whether this game's puzzle is solved or powered, a handle's turn in thousandths and whether a hacking plug's trigger was taken away here; `seq` the model's animation. |
 | `HLAMP 3 WPUZZLES hacks=<n> consoles=<n> paths=<n> handles=<n> per_player=<n>` | HM-33: the puzzles set up when the addon became ready; `per_player` hacking plugs next to a crafting station, left alone. |
 | `HLAMP 3 WPROG id=<id> value=<0-1000> by=<player\|world>` | HM-33: a wheel or handle in this game turned (by at least 10 thousandths), not by a replay. The host: every change. A client: a request when `by=player`. |
 | `HLAMP 3 WNAMED name=<name> valid=<0\|1> at=<t\|none> seq=<name\|->` | Answer to `hlamp_wnamed` (checks, HM-33). |
@@ -173,7 +173,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_winfo <id>` | Prints `WINFO`. For checks. |
 | `hlamp_wobs [all]` | HM-40: prints `WOBS` for each shared entity whose look changed since the last pass (every one with `all`), on a client `WUNKNOWN` for each new entity of a shared class without an id, then `WOBSEND`. |
 | `hlamp_wrevive <id> [x y z pitch yaw roll]` | HM-40: this game lost shared entity `id` that the host's still has: makes it again (the class, model and name it had here; an enemy as a sleeping copy) at that transform, or where it last was, with the id. Prints `WREVIVED`. |
-| `hlamp_wpark <id> <x y z pitch yaw roll>` | HM-40: a prop that is somewhere else here than the host's rest is frozen there (parked) until the host moves it or our player comes near, so a prop the host's game holds up (a nailed board) doesn't fall again here. |
+| `hlamp_wpark <id> <x y z pitch yaw roll>` | HM-40: a prop that is somewhere else here than the host's rest is frozen there (parked) until the host moves it or our player comes near, so a prop the host's game holds up (a nailed board) doesn't fall again here. HM-44: a prop still held by a constraint within 4 units and 10 degrees of that rest is left as it is (freezing it can break the constraint). |
 | `hlamp_wkill <index>` | HM-40: removes an entity this game made that the host's world doesn't have (never one with an id). |
 | `hlamp_wdesync <id> open\|close\|move <dx dy dz>\|remove`, `hlamp_wdesync 0 spawn <class> <model\|-> <x y z>` | For checks (`hlamp-bot pair --desync`): changes a shared entity in this game behind the sync's back (no report, no put-back of the addon's own: a door's look is hidden from its reports, a moved prop is parked where it was moved), or makes an entity without an id. Prints `WDESYNC`. |
 | `hlamp_wturn <id> <0..1> player\|world` | For checks without VR (`hlamp-bot pair --puzzles`, HM-33): turns a wheel or handle as a hand would (`SetCompletionValue`, then its `Position` output with that value, which moves what it drives). |
@@ -307,6 +307,22 @@ addon's part of them.
     and in the same frame the place is lost). For 1 s after, it may settle
     unwatched; for 3 s, a slide of under 16 units nobody caused is only
     settling: put back once still, never a new rest or a claim.
+  - *Held by a constraint (HM-44)*: when the props are set up, a prop with
+    a constraint (`phys_genericconstraint`, `phys_hinge`,
+    `phys_ballsocket`, `phys_lengthconstraint` and the like) whose place is
+    in its box, or within 2 units of it, is tied (`tied=` in `WINFO`; the
+    count in `WPROPS`). `a2_pistol`'s nailed boards hang this way, board to
+    wall and nail to board, and freezing a nail for a few seconds and
+    letting it go broke two of eight board groups in a plain game. Their
+    `OnBreak` outputs then drop or break the board, in that game only. While any of its constraints is
+    left, a tied prop is never frozen, placed, put back or parked by the
+    addon: the host doesn't report it moving (it only sways), a client
+    neither freezes nor claims it when it moves (only a hold, pull or catch
+    takes it), a host's rest or a park within 4 units and 10 degrees of
+    where it hangs is only noted, and `hlamp_wobs` leaves its place out, so
+    the desync repair doesn't park it. A host's rest further off (the
+    host's board fell) is set as usual, which breaks the copy's
+    constraints too. Once its constraints are gone it is an ordinary prop.
   - *Taking a prop*: `item_pickup` (the nearest listed entity of that class
     to a hand or the eyes; `WHOLD` names the hand), `physgun_pickup`,
     `grabbity_glove_pull` and `grabbity_glove_catch` make it ours at once:

@@ -465,6 +465,10 @@ const SCRIPT_IDLE_EYES: f32 = 6.0;
 const SCRIPT_IDLE_SWAY: f32 = 3.0;
 const SCRIPT_MOVING_IDLE_EYES: f32 = 16.0;
 const SCRIPT_ACT_EYES: f32 = 12.0;
+/// HM-44: the nailed board group by the train in `a2_pistol` the late join
+/// tries to knock loose (`<group>_wooden_board`, `_nail_01`, `_nail_02`,
+/// `_relay_removed_board`).
+const LATE_TIED: &str = "5822";
 /// HM-55: the late join's scripted enemy in `a2_pistol`: its sequence (it
 /// loops until cancelled) and its name.
 const LATE_SCRIPTED: (&str, &str) = (
@@ -578,6 +582,11 @@ const CLIENT_REMOVES: &[&str] = &[
 /// in the two games at the end of the late-join step. Props the host's game
 /// moved rest at exactly the host's numbers ([`SAME_REST`]).
 const LATE_SAME: f32 = 1.0;
+/// How far apart a prop still held by a constraint in both games may be
+/// (HM-44): each game's own physics holds it (a hanging padlock, a nailed
+/// board), and setting it there would break the constraint, so it sways a
+/// little differently in each.
+const TIED_SAME: f32 = 8.0;
 /// How far a still enemy's puppet may be from the host's enemy, and a
 /// walking one's (played back 100 ms behind).
 const LATE_NPC_STILL: f32 = 4.0;
@@ -5071,8 +5080,11 @@ impl Rig<'_> {
                 if let (Some(x), Some(y)) = (tr(a), tr(b)) {
                     let d = apart(&x, &y);
                     placed += 1;
+                    let tied = prop && a.get("tied") == Some("1") && b.get("tied") == Some("1");
                     let limit = if Some(*id) == exact {
                         SAME_REST
+                    } else if tied {
+                        TIED_SAME
                     } else {
                         LATE_SAME
                     };
@@ -5248,27 +5260,31 @@ impl Rig<'_> {
                     ),
                 ));
             }
-            let drifted = if drift.is_empty() {
-                String::new()
-            } else {
-                format!(
-                    "; {} removed by the client's own game after it joined (local drift, logged by its app, not from the snapshot): {}",
-                    drift.len(),
-                    drift
-                        .iter()
-                        .map(|(class, name, id)| format!("{class} {name} ({id})"))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                )
-            };
+            // HM-44: nothing may be gone from the client's game by its own
+            // doing (the nailed boards by the train fell there by themselves).
+            if !drift.is_empty() {
+                return Err(fail(
+                    step,
+                    format!(
+                        "{} removed by the client's own game after it joined (local drift, logged by its app, not from the snapshot): {}",
+                        drift.len(),
+                        drift
+                            .iter()
+                            .map(|(class, name, id)| format!("{class} {name} ({id})"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                ));
+            }
+            let tied = self.late_ties(step, opts)?;
             let scripted = self.late_script(step, opts, play)?;
             return Ok(format!(
-                "late join: before the second game started, {}; the joiner matched {} entities ({} of its own and {} of the host's left over), and all {} shared entities are the same in both games ({same} compared, {skipped} removed in a client by design, {placed} doors and props at most {:.2} and {:.2} units apart, {alive} living enemies drawn within {worst_npc:.2} units, {dead} dead in both){roller}{drifted}{scripted}",
+                "late join: before the second game started, {}; the joiner matched {} entities ({} of its own and {} of the host's left over), and all {} shared entities are the same in both games ({same} compared, {skipped} removed in a client by design, {placed} doors and props at most {:.2} and {:.2} units apart, {alive} living enemies drawn within {worst_npc:.2} units, {dead} dead in both){roller}, nothing removed by the client's own game; {tied}{scripted}",
                 play.said.join(", "),
                 m.matched,
                 m.client_left,
                 m.host_left,
-                ids - drift.len(),
+                ids,
                 worst_door,
                 worst_prop,
             ));
@@ -5279,6 +5295,95 @@ impl Rig<'_> {
     /// action when the second game joined: the joiner's puppet plays the
     /// host's action where the host's enemy is in it (past the entry, in
     /// the loop), facing the same way.
+    /// HM-44: a nailed board by the train hangs on constraints that break
+    /// when one of its props is frozen, set a fraction of a unit off and let
+    /// go, and then the board falls in that game only. In the client's game,
+    /// the board group's nail is given a host's rest 0.2 units off (what a
+    /// late joiner's snapshot or a host's settle does) and the board is
+    /// parked 0.2 units off (the desync repair): both must leave it hanging,
+    /// with its board, nails and `relay_removed_board` (which fires, and is
+    /// gone, when it falls) still there after 3 s.
+    fn late_ties(&mut self, step: &'static str, opts: &Options) -> Result<String, Failure> {
+        let group = LATE_TIED;
+        let parts = ["wooden_board", "nail_01", "nail_02"].map(|p| format!("{group}_{p}"));
+        let world = self.players[0].app.world().clone();
+        let mut ids = Vec::new();
+        for name in &parts {
+            let id = world
+                .list()
+                .iter()
+                .find(|l| &l.name == name)
+                .map(|l| l.id)
+                .ok_or_else(|| fail(step, format!("the host's list has no {name}")))?;
+            ids.push(id);
+        }
+        let c = self.winfo_many(1, &ids, step, opts.reply)?;
+        for (name, id) in parts.iter().zip(&ids) {
+            if c[id].get("valid") != Some("1") || c[id].get("tied") != Some("1") {
+                return Err(fail(
+                    step,
+                    format!(
+                        "{name} ({id}) isn't there and held by its constraints in the client's game: valid {:?}, tied {:?}",
+                        c[id].get("valid"),
+                        c[id].get("tied")
+                    ),
+                ));
+            }
+        }
+        let off = |t: &protocol::Tagged| {
+            protocol::parse_transform(t.get("at").unwrap_or("none"))
+                .ok()
+                .flatten()
+                .map(|mut x| {
+                    x.pos[0] += 0.2;
+                    protocol::format_transform(Some(&x)).replace(',', " ")
+                })
+        };
+        let (board, nail) = (ids[0], ids[1]);
+        let (Some(nail_at), Some(board_at)) = (off(&c[&nail]), off(&c[&board])) else {
+            return Err(fail(step, "no place for the nailed board's props in the client's game"));
+        };
+        self.players[1]
+            .app
+            .command(&format!("hlamp_wown {nail} host {nail_at};hlamp_wpark {board} {board_at}"));
+        self.run(step, Duration::from_secs(3))?;
+        let c = self.winfo_many(1, &ids, step, opts.reply)?;
+        let relay = format!("{group}_relay_removed_board");
+        let r = self.named(1, &relay, step, opts.reply)?;
+        let gone: Vec<&String> = parts
+            .iter()
+            .zip(&ids)
+            .filter(|(_, id)| c[id].get("valid") != Some("1"))
+            .map(|(n, _)| n)
+            .collect();
+        // Frozen is what breaks them (not every time: a nail frozen for a
+        // few seconds and let go broke two of eight groups in a plain game),
+        // so neither may be frozen.
+        let frozen: Vec<&String> = parts
+            .iter()
+            .zip(&ids)
+            .filter(|(_, id)| c[id].get("frozen") != Some("0"))
+            .map(|(n, _)| n)
+            .collect();
+        if !gone.is_empty()
+            || !frozen.is_empty()
+            || r.get("valid") != Some("1")
+            || c[&board].get("tied") != Some("1")
+        {
+            return Err(fail(
+                step,
+                format!(
+                    "the nailed board {group} wasn't left hanging in the client's game after its props were given places 0.2 units off: gone {gone:?}, frozen {frozen:?}, {relay} valid {:?}, board tied {:?}",
+                    r.get("valid"),
+                    c[&board].get("tied")
+                ),
+            ));
+        }
+        Ok(format!(
+            "the nailed board {group} (board and two nails held by constraints) still hangs, unfrozen, in the client's game 3 s after its nail was given a host's rest and the board parked 0.2 units off"
+        ))
+    }
+
     fn late_script(
         &mut self,
         step: &'static str,
