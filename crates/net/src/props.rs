@@ -412,6 +412,9 @@ pub struct Shown {
 pub struct Playback {
     samples: VecDeque<(f64, Moving)>,
     shown: Option<(f64, Shown)>,
+    /// HM-99: whether the last [`Playback::sample`] was on the samples'
+    /// path (see [`Playback::on_path`]).
+    on_path: bool,
 }
 
 impl Playback {
@@ -498,8 +501,15 @@ impl Playback {
         let target = self.target(t)?;
         let out = match self.shown {
             Some((tp, prev)) if t > tp => {
-                let dt = ((t - tp) / 1000.0) as f32;
-                let predicted: [f32; 3] = [0, 1, 2].map(|i| prev.at.pos[i] + target.vel[i] * dt);
+                // HM-99: carry the last shown place along the samples' own
+                // path from `tp` to `t` (not on at the newest segment's
+                // velocity), so a beat that spans a change of speed (a
+                // slow or busy machine steps seldom) still lands on the
+                // path. Only what the newest samples changed about the
+                // path is a correction to blend in.
+                let then = self.target(tp).map_or(prev.at.pos, |s| s.at.pos);
+                let predicted: [f32; 3] =
+                    [0, 1, 2].map(|i| prev.at.pos[i] + (target.at.pos[i] - then[i]));
                 if dist(predicted, target.at.pos) > SNAP_UNITS {
                     target
                 } else {
@@ -520,8 +530,18 @@ impl Playback {
             }
             _ => target,
         };
+        self.on_path = self.newest().is_some_and(|n| t <= n) && out.at.pos == target.at.pos;
         self.shown = Some((t, out));
         Some(out)
+    }
+
+    /// HM-99: whether the last place [`Playback::sample`] gave is exactly
+    /// the samples' place at its time: a sample at or after that time had
+    /// come, and no correction was still being blended in. Not on the path:
+    /// carried on past the newest sample (the next one late or lost), or
+    /// easing back onto the path after that.
+    pub fn on_path(&self) -> bool {
+        self.on_path
     }
 }
 
@@ -536,22 +556,41 @@ pub const TRAIL_MS: f64 = 3000.0;
 #[derive(Clone, Debug, Default)]
 pub struct Trail {
     places: VecDeque<(f64, Transform)>,
+    /// HM-99: the times of places a playback showed off the samples' path
+    /// ([`Playback::on_path`]), oldest first.
+    off_path: VecDeque<f64>,
 }
 
 impl Trail {
     /// A place at `t` (host ms); places older than [`TRAIL_MS`] before the
     /// newest are dropped. Out-of-order places are put in order.
     pub fn push(&mut self, t: f64, at: Transform) {
+        self.push_shown(t, at, true);
+    }
+
+    /// A place a playback showed at `t`, and whether it was on the samples'
+    /// path ([`Playback::on_path`]).
+    pub fn push_shown(&mut self, t: f64, at: Transform, on_path: bool) {
         let i = self.places.partition_point(|(u, _)| *u <= t);
         self.places.insert(i, (t, at));
+        if !on_path {
+            let i = self.off_path.partition_point(|u| *u <= t);
+            self.off_path.insert(i, t);
+        }
         let newest = self.places.back().map_or(t, |(u, _)| *u);
-        while self
-            .places
-            .front()
-            .is_some_and(|(u, _)| *u < newest - TRAIL_MS)
-        {
+        let old = |u: f64| u < newest - TRAIL_MS;
+        while self.places.front().is_some_and(|(u, _)| old(*u)) {
             self.places.pop_front();
         }
+        while self.off_path.front().is_some_and(|u| old(*u)) {
+            self.off_path.pop_front();
+        }
+    }
+
+    /// HM-99: whether the place at `t` was shown on the samples' path: not
+    /// carried on past a late sample, nor easing back after one.
+    pub fn on_path(&self, t: f64) -> bool {
+        !self.off_path.contains(&t)
     }
 
     /// The newest place at or before `t`, with its time.
@@ -1073,6 +1112,52 @@ mod tests {
             let got = x_of(&p.sample(t).unwrap());
             assert!((got - want).abs() < 0.3, "at {t}: {got} vs {want}");
         }
+    }
+
+    /// HM-99: beats far apart (a busy machine) that span a change of speed
+    /// still show exactly the samples' place: the playback carries its last
+    /// place along the path, not on at the newest segment's velocity.
+    #[test]
+    fn seldom_beats_across_a_change_of_speed_stay_on_the_path() {
+        let mut p = Playback::new();
+        // Still, then 4 units in 40 ms, then 4 units in 120 ms.
+        p.push(0.0, mv(1, 100.0));
+        p.push(100.0, mv(1, 100.0));
+        p.push(140.0, mv(1, 104.0));
+        p.push(260.0, mv(1, 108.0));
+        for (t, want) in [
+            (50.0, 100.0),
+            (130.0, 103.0),
+            (230.0, 107.0),
+            (260.0, 108.0),
+        ] {
+            let got = x_of(&p.sample(t).unwrap());
+            assert!((got - want).abs() < 0.01, "at {t}: {got} vs {want}");
+        }
+    }
+
+    /// HM-99: a playback says when its place was off the samples' path:
+    /// carried on past a late sample, then easing back once it came; and a
+    /// trail keeps which of its places were.
+    #[test]
+    fn a_playback_says_when_it_is_off_the_samples_path() {
+        let mut p = Playback::new();
+        p.push(0.0, mv(1, 100.0));
+        p.push(40.0, mv(1, 104.0));
+        let mut trail = Trail::default();
+        let mut show = |p: &mut Playback, t: f64| {
+            let s = p.sample(t).unwrap();
+            trail.push_shown(t, s.at, p.on_path());
+            p.on_path()
+        };
+        assert!(show(&mut p, 20.0), "between two samples");
+        assert!(!show(&mut p, 60.0), "past the newest: carried on");
+        p.push(80.0, mv(1, 112.0));
+        assert!(!show(&mut p, 70.0), "the late one came: easing back");
+        let back = (1..20).map(|k| 70.0 + k as f64).find(|t| show(&mut p, *t));
+        assert!(back.is_some(), "back on the path within a few beats");
+        assert!(trail.on_path(20.0) && !trail.on_path(60.0) && !trail.on_path(70.0));
+        assert!(trail.on_path(back.unwrap()));
     }
 
     fn close(a: &Transform, b: &Transform) -> bool {

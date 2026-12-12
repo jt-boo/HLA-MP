@@ -1286,7 +1286,10 @@ impl WorldLink {
                     .is_some_and(|old| apart(old, &sh.at) < 0.01);
                 if !same {
                     self.shown.insert(id, sh.at);
-                    self.trails.entry(id).or_default().push(t, sh.at);
+                    self.trails
+                        .entry(id)
+                        .or_default()
+                        .push_shown(t, sh.at, p.on_path());
                     moves.push((id, sh.at, sh.vel));
                 }
             }

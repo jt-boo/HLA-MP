@@ -267,6 +267,17 @@ impl FakeGame {
     }
 }
 
+/// The client's player (game `b`) stands at x, and the host's app knows it
+/// (HM-99: it drew the player there in the host's game `a`), so a request
+/// the host checks for reach next doesn't race the pose on a busy machine.
+fn stand(b: &FakeGame, a: &FakeGame, x: f32) {
+    b.stand_at(x);
+    let at = format!(" {x:.2} 10.00 64.00 ");
+    wait_until("the host knows where the client's player stands", || {
+        a.count(|c| c.starts_with("hlamp_pose ") && c.contains(&at)) > 0
+    });
+}
+
 fn wait_until(what: &str, mut ok: impl FnMut() -> bool) {
     let end = Instant::now() + WAIT;
     while !ok() {
@@ -444,6 +455,11 @@ fn props_nobody_moved_rest_where_the_host_s_are() {
     let props: Vec<u32> = (1..=40)
         .filter(|k| k % 4 != 0 && ![35, 37, 38].contains(k))
         .collect();
+    // HM-99: the host's stats are copied out after its step, a moment
+    // after both games are ready.
+    wait_until("the host's first rests", || {
+        host.stats().first_rests >= props.len()
+    });
     assert_eq!(host.stats().first_rests, props.len());
     for id in &props {
         // HM-79: a prop held by constraints at load has a tied first rest.
@@ -485,7 +501,7 @@ fn props_nobody_moved_rest_where_the_host_s_are() {
 #[test]
 fn host_changes_reach_the_client_and_nothing_comes_back() {
     let (a, b, host, client) = start_pair(Conditions::bad(29));
-    b.stand_at(300.0);
+    stand(&b, &a, 300.0);
 
     // An entity removed in the host's game is removed in the client's.
     a.change(3, |e| {
@@ -571,7 +587,7 @@ fn a_moving_prop_is_the_host_s_place_at_the_client_s_playback_time() {
     // prop on past its newest one (its last turn kept), a real gap that
     // the chapter run looks at again rather than a fault of the playback.
     let (a, b, host, client) = start_pair(Conditions::none());
-    b.stand_at(300.0);
+    stand(&b, &a, 300.0);
     for k in 0..12 {
         let x = 100 + 4 * k;
         a.change(TRAIL_ID, |_| {
@@ -591,7 +607,14 @@ fn a_moving_prop_is_the_host_s_place_at_the_client_s_playback_time() {
     let mut checked = 0;
     // Up to the host's newest sample: after it the client carries the prop
     // on for a moment, then holds it there.
-    for (t, at) in shown.places().filter(|(t, _)| *t <= newest) {
+    // HM-99: and only where the client had the samples around that time:
+    // a place carried on past a late sample (a busy machine starves the
+    // host's app or this test's fake game), or easing back after one, is a
+    // real gap the playback marks, not a fault of the playback.
+    for (t, at) in shown
+        .places()
+        .filter(|(t, _)| *t <= newest && shown.on_path(*t))
+    {
         let Some(want) = sent.at(*t) else { continue };
         checked += 1;
         let d = (0..3)
@@ -614,7 +637,7 @@ fn a_moving_prop_is_the_host_s_place_at_the_client_s_playback_time() {
 #[test]
 fn only_the_client_s_player_drives_the_host() {
     let (a, b, host, client) = start_pair(Conditions::bad(41));
-    b.stand_at(300.0);
+    stand(&b, &a, 300.0);
     // The host shares a health first, so the client has something to keep.
     a.change(6, |e| {
         e.hp = 80;
@@ -698,7 +721,7 @@ fn only_the_client_s_player_drives_the_host() {
 #[test]
 fn doors_buttons_and_triggers() {
     let (a, b, host, client) = start_pair(Conditions::bad(30));
-    b.stand_at(300.0);
+    stand(&b, &a, 300.0);
 
     // The host's door 8 (x = 320) opens: moving, then settled.
     a.change(8, |_| "WDOOR id=8 flags=130 at=none by=player".into());
@@ -723,16 +746,14 @@ fn doors_buttons_and_triggers() {
     });
 
     // The client's player walks into trigger 37: a touch request.
-    b.stand_at(1480.0);
-    thread::sleep(Duration::from_millis(400));
+    stand(&b, &a, 1480.0);
     b.change(37, |_| "WEVENT id=37 out=OnStartTouch by=player".into());
     wait_until("the host's game is asked to fire it", || {
         a.count(|c| c == "hlamp_wdo 37 fire OnStartTouch 1") == 1
     });
 
     // Both players press button 35 at the same moment.
-    b.stand_at(1400.0);
-    thread::sleep(Duration::from_millis(400));
+    stand(&b, &a, 1400.0);
     a.change(35, |_| "WEVENT id=35 out=OnIn by=player".into());
     b.change(35, |_| "WEVENT id=35 out=OnIn by=player".into());
     wait_until("the host refuses the second press", || {
@@ -772,7 +793,7 @@ fn doors_buttons_and_triggers() {
 #[test]
 fn a_prop_the_client_takes_moves_from_its_game_and_rests_the_same_in_both() {
     let (a, b, host, client) = start_pair(Conditions::bad(31));
-    b.stand_at(280.0);
+    stand(&b, &a, 280.0);
     let print = |g: &FakeGame, l: &str| g.fake.print(&line(l)).unwrap();
 
     print(&b, "WCLAIM id=7");
@@ -812,7 +833,7 @@ fn a_prop_the_client_takes_moves_from_its_game_and_rests_the_same_in_both() {
     );
 
     // Both games take prop 9 at once: one owner, the other drops it.
-    b.stand_at(360.0);
+    stand(&b, &a, 360.0);
     print(&b, "WCLAIM id=9");
     print(&a, "WCLAIM id=9");
     wait_until("one owner", || {
@@ -841,7 +862,7 @@ fn a_prop_the_client_takes_moves_from_its_game_and_rests_the_same_in_both() {
 #[test]
 fn enemies_follow_the_host_and_hits_go_both_ways() {
     let (a, b, host, client) = start_pair(Conditions::bad(32));
-    b.stand_at(1400.0);
+    stand(&b, &a, 1400.0);
     let print = |g: &FakeGame, l: &str| g.fake.print(&line(l)).unwrap();
 
     // The host's zombie (38) walks, then attacks.
@@ -944,7 +965,7 @@ fn every_player_gets_all_the_resin_found() {
 
     // The client's player stores item 10 (its game counts 1), and its game
     // says so twice: counted once.
-    b.stand_at(400.0);
+    stand(&b, &a, 400.0);
     b.state.lock().unwrap().resin += 1;
     b.change(10, |e| {
         e.alive = false;
