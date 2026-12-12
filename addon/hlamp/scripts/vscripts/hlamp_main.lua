@@ -5806,6 +5806,10 @@ Convars:RegisterCommand("hlamp_winfo", function(_, idText)
         -- often it was set back at the host's rest.
         { "swing", (w.prop and w.prop[id] and w.prop[id].swingBy) or "-" },
         { "tfix", (w.prop and w.prop[id] and w.prop[id].tieFixes) or 0 },
+        -- HM-131: a client's tied copy held at the host's rest, motion off,
+        -- and how often a held copy was found off it all the same.
+        { "thold", (w.prop and w.prop[id] and w.prop[id].tieHeld) and 1 or 0 },
+        { "tslip", (w.prop and w.prop[id] and w.prop[id].tieSlips) or 0 },
         -- HM-77: held by an enemy (or its puppet), and parked by this
         -- game (frozen at its rest: it crept off it).
         { "carried", (valid(e) and S.carrier(e) ~= nil) and 1 or 0 },
@@ -6545,6 +6549,11 @@ local function takeProp(w, id, moved)
         if p.riding then
             unride(e, p)
         end
+        if p.tieHeld then
+            -- HM-131: a tied copy held at the host's rest: ours to move now.
+            p.tieHeld = false
+            setMotion(e, true)
+        end
         if p.frozen then
             setMotion(e, true)
             p.frozen = false
@@ -7011,8 +7020,8 @@ end
 --   player's body within reach and no enemy's puppet touching it): asked of
 --   the host (WSWING id=<id> at=<t>), which sets its own there.
 -- - Client, swung by anything else (a puppet's shove, an avatar, a prop):
---   set back at the host's rest, with motion on, at most REST_FIXES times
---   a rest; the desync repair has the rest.
+--   set back at the host's rest every time it settles off it (HM-131: no
+--   REST_FIXES cap), then held there with motion off (S.tieKeep).
 -- Returns where the prop is now. While it moves, p.swingAt is when it last
 -- moved and p.swingBy who moved it ("ours" or "other"), from its first move.
 S.tiedLook = function(w, id, e, p, t, isStill, now)
@@ -7074,7 +7083,9 @@ S.tiedLook = function(w, id, e, p, t, isStill, now)
         w.swings = (w.swings or 0) + 1
         S.stir(w, id, cause, "swing", t)
         emit("WSWING", { { "id", id }, { "at", fmt(t) } })
-    elseif (p.tieFixes or 0) < REST_FIXES then
+    else
+        -- HM-131: every time, no REST_FIXES cap: S.tieKeep then holds it
+        -- there with its motion off, so nothing pulls it off again.
         p.tieFixes = (p.tieFixes or 0) + 1
         S.stir(w, id, cause, "back", t)
         w.replaying = true
@@ -7129,6 +7140,88 @@ S.swingTo = function(w, e, p, r)
     p.rest = r
     p.swingAt, p.swingBy = nil, nil
     p.tieFixes = 0
+end
+
+-- HM-131 (client): a host-owned tied prop at rest is not simulated here
+-- (P-1's ownership rule). Set back at the host's rest and put to sleep, a
+-- copy still sagged on this game's constraint, which pulls it every frame:
+-- 0.1 to 0.7 units or degrees off for a nail, a picture or a fridge door,
+-- and REST_FIXES set-backs a rest ran out. So once it is still, it is held
+-- at the host's rest with its motion off (the constraint can't pull it):
+-- - set there once each new rest (S.swingTo keeps it held and sets it at
+--   the next rest; nothing else moves it);
+-- - motion on again when the host's samples start (S.tieFollow), when our
+--   player takes it (takeProp: a grab, a glove pull, a hit), when our
+--   player's hands come within reach (so a hand can push it, HM-74's
+--   WSWING), when the host says it came loose (hlamp_wloose) or when its
+--   constraints are gone here;
+-- - held again at the rest once it is still and none of those holds.
+-- p.tieHeld says it is held; p.tieSlips counts the times a held copy was
+-- found off its rest all the same (a bug: something turned its motion on)
+-- and set back. Returns where the prop is now.
+S.tieHold = function(w, e, p, r)
+    w.replaying = true
+    pcall(function()
+        setMotion(e, false)
+        setAt(e, r)
+    end)
+    w.replaying = false
+    p.tieHeld = true
+    p.prev = r
+    p.prevT = Time()
+end
+
+S.tieLetGo = function(e, p)
+    if p.tieHeld then
+        p.tieHeld = false
+        setMotion(e, true)
+        fire(e, "Sleep") -- not moving until something moves it
+    end
+end
+
+-- Whether our player's hands are within reach of t (BODY_REACH). Not the
+-- body: a player standing by a picture on a wall doesn't push it.
+S.handsNear = function(t)
+    local player = localPlayer()
+    if player == nil then
+        return false
+    end
+    local okA, avatar = pcall(function() return player:GetHMDAvatar() end)
+    if not okA or not valid(avatar) then
+        return false
+    end
+    local at = Vector(t[1], t[2], t[3])
+    for i = 0, 1 do
+        local okH, hand = pcall(function() return avatar:GetVRHand(i) end)
+        if okH and valid(hand) and (hand:GetAbsOrigin() - at):Length() <= BODY_REACH then
+            return true
+        end
+    end
+    return false
+end
+
+S.tieKeep = function(w, e, p, t, isStill, now)
+    if p.rest == nil then
+        return t
+    end
+    if (p.followT ~= nil and now - p.followT < FOLLOW_WAIT) or S.handsNear(t) then
+        S.tieLetGo(e, p)
+        return t
+    end
+    if not p.tieHeld then
+        if isStill and p.swingAt == nil then
+            S.tieHold(w, e, p, p.rest)
+            return p.rest
+        end
+        return t
+    end
+    if offRest(t, p.rest) then
+        p.tieSlips = (p.tieSlips or 0) + 1
+        S.tieHold(w, e, p, p.rest)
+        w.corrected = w.corrected + 1
+        return p.rest
+    end
+    return t
 end
 
 -- HM-107 (host): a tied prop that keeps moving on its constraints (the
@@ -7193,9 +7286,11 @@ end
 -- physics. The pose is the host's along the same constraints, so they
 -- hold. Its swing isn't ours to report while samples come (S.tiedLook).
 S.tieFollow = function(w, e, p, t)
-    if p.frozen then
+    if p.frozen or p.tieHeld then
+        -- HM-131: a copy held at its rest plays the samples with motion on.
         setMotion(e, true)
         p.frozen = false
+        p.tieHeld = false
     end
     p.parked = false
     p.enableAt = nil
@@ -7433,15 +7528,24 @@ local function propsLook(w, now)
                     emit("WLOOSE", { { "id", id } })
                 end
             end
+            if p.tieHeld and not tied then
+                -- HM-131: its constraints went here (map logic broke them):
+                -- an ordinary prop again, with its motion.
+                S.tieLetGo(e, p)
+            end
             if tied and not (p.held or p.taken or p.frozen or p.riding) then
                 -- HM-44: held by its constraints, never frozen. HM-74:
                 -- where it settles is the host's (S.tiedLook). HM-107:
                 -- and so is its motion while it moves (S.tiedStream); a
                 -- client's copy plays the host's samples (S.tieFollow).
+                -- HM-131: and a client's copy at rest is held at the
+                -- host's rest with its motion off (S.tieKeep).
                 p.moving = false
                 t = S.tiedLook(w, id, e, p, t, isStill, now)
                 if w.role == "host" and p.mode == "mine" then
                     S.tiedStream(p, id, t, dt, isStill, now, moves)
+                elseif w.role == "client" and p.mode ~= "mine" then
+                    t = S.tieKeep(w, e, p, t, isStill, now)
                 end
             elseif p.mode == "mine" then
                 -- HM-77: a prop this game parked (it wouldn't stay at its
@@ -7693,7 +7797,8 @@ Convars:RegisterCommand("hlamp_wown", function(_, idText, mode, ...)
             local followed = p.followT ~= nil
             p.followT = nil
             if w.role == "client" and mode ~= "mine" and not p.frozen and S.stillTied(p)
-                and (followed or here == nil or offRest(here, rest)) then
+                and (followed or here == nil or p.tieHeld or offRest(here, rest)) then
+                -- (HM-131: a held copy is set at each new rest exactly.)
                 -- HM-74: the host's swung on its constraints (a lid
                 -- opened, hostTied): ours is set there too, motion on.
                 -- HM-79: without "tied" too: only the host's LOOSE
@@ -7777,9 +7882,10 @@ Convars:RegisterCommand("hlamp_wpark", function(_, idText, ...)
     if p == nil or not valid(e) or rest == nil or p.mode == "mine" then
         return
     end
-    if not p.frozen and S.stillTied(p) and not offRest(transformOf(e), rest) then
+    if not p.frozen and not p.tieHeld and S.stillTied(p) and not offRest(transformOf(e), rest) then
         -- HM-44: still hanging on its constraints where the host's rests
         -- (HM-104: there, not within a slack of it): left as it is.
+        -- (HM-131: a held copy goes on to S.swingTo, set there exactly.)
         p.rest = rest
         return
     end
@@ -7822,6 +7928,9 @@ Convars:RegisterCommand("hlamp_wloose", function(_, idText)
     local id = tonumber(idText)
     local p = w.prop and id and w.prop[id]
     if w.role == "client" and p ~= nil and S.stillTied(p) then
+        if valid(w.byId[id]) then
+            S.tieLetGo(w.byId[id], p) -- HM-131: loose, it falls as the host's did
+        end
         S.untie(p, id)
     end
 end, "HLA-MP: break our copy of a prop loose (the host's came loose)", 0)

@@ -125,7 +125,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 WREVIVED id=<id> ok=<0\|1>` | Answer to `hlamp_wrevive`. |
 | `HLAMP 3 WLOST id=<id> class=<class> name=<name\|-> bound=<0\|1>` | HM-82, client, during `hlamp_wids`: listed entity `id` went before its id came (this game's own logic removed it). `bound=1`: its own unbound copy of the same class and name within 16 units took the id. `bound=0`: the id keeps the class, model, name and place the listing saw, so every `hlamp_wobs` reports it gone (`ok=0`) and the desync repair makes it again. |
 | `HLAMP 3 WDESYNC id=<id> what=<what> ok=<0\|1>` | Answer to `hlamp_wdesync` (checks). |
-| `HLAMP 3 WINFO id=<id> valid=<0\|1> known=<flags> hp=<n\|-> class=<class> stripped=<0\|1> cues=<n> shattered=<0\|1> shatterby=<by:class\|-> door=<state\|-> at=<t\|none> count=<n\|-> opens=<n\|-> mode=<m\|-> frozen=<0\|1> rest=<t\|none> fixes=<n\|-> moving=<0\|1> held=<0\|1> tied=<0\|1> swing=<ours\|other\|-> tfix=<n> puz=<kind\|-> solved=<0\|1> on=<0\|1> prog=<n\|-> stopped=<0\|1> seq=<name\|->` | Answer to `hlamp_winfo`. For checks. `door` is a door's own state as its outputs said (`closed`, `opening`, `open`, `closing`, `+locked` when a player found it locked), `at` where the entity is, `stripped` whether this game removed it at load (rule 4; HM-63), `shattered` whether this window (`func_shatterglass`) broke in this game (its own `OnBroken` fired; HM-69) and `shatterby` how its break was told (`player` or `world`) and the class `OnBroken` named as its activator (`none` when it named none; HM-70), `count` the host's presses a button was given (a client) or `0` (the host), `opens` how many times the door started opening; for a prop (HM-31) its `mode` (`mine`, `host`, `player`), whether we froze it, the rest it has, how many times it was put back there, whether this game is sending it as moving, whether our player holds it and whether a constraint still holds it (HM-44), and for a tied one (HM-74) who is swinging it now and how many times it was set back at the host's rest; for a puzzle (HM-33) its kind (`hack`, `console`, `path`, `handle`), whether this game's puzzle is solved or powered, a handle's turn in thousandths and whether a hacking plug's trigger was taken away here; `seq` the model's animation. |
+| `HLAMP 3 WINFO id=<id> valid=<0\|1> known=<flags> hp=<n\|-> class=<class> stripped=<0\|1> cues=<n> shattered=<0\|1> shatterby=<by:class\|-> door=<state\|-> at=<t\|none> count=<n\|-> opens=<n\|-> mode=<m\|-> frozen=<0\|1> rest=<t\|none> fixes=<n\|-> moving=<0\|1> held=<0\|1> tied=<0\|1> swing=<ours\|other\|-> tfix=<n> thold=<0\|1> tslip=<n> puz=<kind\|-> solved=<0\|1> on=<0\|1> prog=<n\|-> stopped=<0\|1> seq=<name\|->` | Answer to `hlamp_winfo`. For checks. `door` is a door's own state as its outputs said (`closed`, `opening`, `open`, `closing`, `+locked` when a player found it locked), `at` where the entity is, `stripped` whether this game removed it at load (rule 4; HM-63), `shattered` whether this window (`func_shatterglass`) broke in this game (its own `OnBroken` fired; HM-69) and `shatterby` how its break was told (`player` or `world`) and the class `OnBroken` named as its activator (`none` when it named none; HM-70), `count` the host's presses a button was given (a client) or `0` (the host), `opens` how many times the door started opening; for a prop (HM-31) its `mode` (`mine`, `host`, `player`), whether we froze it, the rest it has, how many times it was put back there, whether this game is sending it as moving, whether our player holds it and whether a constraint still holds it (HM-44), and for a tied one (HM-74) who is swinging it now and how many times it was set back at the host's rest; for a puzzle (HM-33) its kind (`hack`, `console`, `path`, `handle`), whether this game's puzzle is solved or powered, a handle's turn in thousandths and whether a hacking plug's trigger was taken away here; `seq` the model's animation. |
 | `HLAMP 3 WPUZZLES hacks=<n> consoles=<n> paths=<n> handles=<n> fences=<n> per_player=<n>` | HM-33: the puzzles set up when the addon became ready; `per_player` hacking plugs next to a crafting station, left alone; HM-92: `fences` Combine fences. |
 | `HLAMP 3 WPROG id=<id> value=<0-1000> by=<player\|world>` | HM-33: a wheel or handle in this game turned (by at least 10 thousandths), not by a replay. The host: every change. A client: a request when `by=player`. |
 | `HLAMP 3 WNAMED name=<name> valid=<0\|1> at=<t\|none> seq=<name\|->` | Answer to `hlamp_wnamed` (checks, HM-33). |
@@ -426,7 +426,7 @@ addon's part of them.
     letting it go broke two of eight board groups in a plain game. Their
     `OnBreak` outputs then drop or break the board, in that game only. While any of its constraints is
     left, a tied prop is never frozen, placed, put back or parked by the
-    addon: the host doesn't report it moving (it only sways), a client
+    addon (except a client's copy held at the host's rest, HM-131, below): the host doesn't report it moving (it only sways), a client
     neither freezes nor claims it when it moves (only a hold, pull or catch
     takes it), a host's rest or a park where it already hangs (HM-104:
     within 0.1 units and degrees, no slack) is only noted, and `hlamp_wobs`
@@ -448,11 +448,26 @@ addon's part of them.
     on (`hlamp_wown ... tied`). A client's swing by its own player (held,
     hit or thrown lately, or our player's body within reach with no enemy's
     puppet touching it) is asked of the host (`WSWING`), which sets its own
-    there; any other swing is set back at the host's rest once it settles
-    (at most 3 times a rest; after that the desync repair's `hlamp_wpark
-    ... tied` does it). HM-104: a tied copy set at the host's pose this way
-    is put to sleep there, as a sample is, so this game's constraint doesn't
-    let it sag off again.
+    there; any other swing is set back at the host's rest every time it
+    settles (HM-131: no cap of 3 a rest any more). HM-104: a tied copy set
+    at the host's pose this way is put to sleep there, as a sample is.
+  - *A client's tied copy at rest is held (HM-131)*: put to sleep, a copy
+    still sagged on this game's own constraint (a nail, pictures, a fridge
+    door 0.1 to 0.7 units or degrees off the host's rest, with nothing
+    setting it back), since a prop the host owns is still simulated here.
+    So once a client's copy of a host-owned tied prop is still, it is held
+    at the host's rest with its motion off, set there once for each new
+    rest (`hlamp_wown ... tied`, `hlamp_wpark`), and nothing else moves it.
+    Its motion comes back when the host's samples start, when our player
+    takes it (a hold, pull, catch or hit), when our player's hands come
+    within 72 units (so a hand can still push it, and that swing is asked
+    of the host as above), when the host says it came loose, or when its
+    constraints are gone here; once it is still again it is held again.
+    The freezing HM-44 warns of is a copy frozen *off* its place and let
+    go; a held copy is frozen where the host's hangs. `WINFO` gives
+    `thold` (held now) and `tslip` (times a held copy was found off its
+    rest all the same and set back: a bug, something turned its motion
+    on).
   - *Taking a prop*: `item_pickup` (the nearest listed entity of that class
     to a hand or the eyes; `WHOLD` names the hand), `physgun_pickup`,
     `grabbity_glove_pull` and `grabbity_glove_catch` make it ours at once:
