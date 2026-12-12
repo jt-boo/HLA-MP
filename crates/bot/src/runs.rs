@@ -26,6 +26,10 @@ pub const FAILURE_CHARS: usize = 2000;
 pub struct StepDiff {
     pub step: String,
     pub differences: Vec<String>,
+    /// HM-101: the client's game's own moves of props it doesn't own during
+    /// the step, with the cause it decided (`WSTIR`), so one failing run
+    /// names the path that moved a copy.
+    pub client_moves: Vec<String>,
 }
 
 /// The repairs the run needed, summed over its steps.
@@ -318,9 +322,10 @@ impl Record {
                 .iter()
                 .map(|d| {
                     format!(
-                        "    {{\n      \"step\": {},\n      \"differences\": {}\n    }}",
+                        "    {{\n      \"step\": {},\n      \"differences\": {},\n      \"client_moves\": {}\n    }}",
                         s(&d.step),
-                        list(&d.differences, "      ")
+                        list(&d.differences, "      "),
+                        list(&d.client_moves, "      ")
                     )
                 })
                 .collect();
@@ -493,6 +498,7 @@ mod tests {
                     "door 120 \"elev_door\": open 1.00 in the host's game, 0.00 in the client's"
                         .into(),
                 ],
+                client_moves: vec!["prop 320: by=hurt frozen x2".into()],
             }],
             repairs: Repairs {
                 found: 2,
@@ -563,6 +569,7 @@ mod tests {
             "\"steps_differed\": 1",
             "\"step\": \"step 3/3 \\\"the elevator ride\\\" (line 22)\"",
             "door 120 \\\"elev_door\\\": open 1.00",
+            "\"client_moves\": [\n        \"prop 320: by=hurt frozen x2\"\n      ]",
             "\"repaired\": 2",
             "\"prop_physics crate_1\": 2",
             "\"missing\": 1",

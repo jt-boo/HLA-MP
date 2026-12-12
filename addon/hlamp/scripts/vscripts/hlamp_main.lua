@@ -3009,7 +3009,7 @@ local DRIFT_TIME = 3    -- seconds after a rest is set when a small slide is onl
 local DRIFT_UNITS = 16  -- how far such a slide may go before it counts as a real move
 local GRACE = 1.0       -- seconds a prop set at its rest may settle by itself
 local FOLLOW_WAIT = 1.0 -- seconds a frozen copy waits for samples before it goes back to its rest
-local BODY_REACH = 72   -- units: a prop that starts moving this close to our player is its push
+local BODY_REACH = 72   -- units: a prop this game owns and parked gets its motion back with our player this close (HM-101: never a cause)
 local THROW_MAX = 2000  -- units a second: the fastest a prop is ever let go
 -- Outputs that say who hurt or broke an entity (the activator is the
 -- attacker); hooked on a client's entities that have health.
@@ -5793,6 +5793,9 @@ local function putBack(e, p, now)
         return
     end
     setMotion(e, true)
+    -- HM-101: let go asleep, as a rest is set: woken, a copy in a pile
+    -- knocks its neighbours (each then frozen and put back in turn).
+    fire(e, "Sleep")
     p.frozen = false
     p.grace = now + GRACE
 end
@@ -5859,6 +5862,98 @@ S.nearPuppet = function(w, e)
         end
     end
     return false
+end
+
+-- HM-101 (client): whether our player's own body or hands touch prop e:
+-- the prop's box (a cube around its middle, as in S.nearPuppet) grown by
+-- S.TOUCH_ROOM meets our player's hull, or a small box at a VR hand. Only
+-- contact counts; a prop that merely starts moving near our player (once
+-- within 72 units, BODY_REACH) is not taken as its push.
+S.TOUCH_ROOM = 4  -- units between the prop's box and our player's body that still count as touching
+S.HAND_BOX = 4    -- half size of the box at a VR hand
+S.HURT_QUIET = 2  -- seconds after an enemy hit our player in which nothing it touches is its push
+S.touchesUs = function(e)
+    local player = localPlayer()
+    if player == nil or not valid(e) then
+        return false
+    end
+    local okA, c = pcall(function() return e:GetCenter() end)
+    local okB, mins = pcall(function() return e:GetBoundingMins() end)
+    local okR, maxs = pcall(function() return e:GetBoundingMaxs() end)
+    if not (okA and okB and okR) then
+        return false
+    end
+    local r = math.max(math.abs(mins.x), math.abs(mins.y), math.abs(mins.z), math.abs(maxs.x), math.abs(maxs.y),
+        math.abs(maxs.z)) + S.TOUCH_ROOM
+    local boxes = {}
+    local okP, pmin = pcall(function() return player:GetAbsOrigin() + player:GetBoundingMins() end)
+    local okQ, pmax = pcall(function() return player:GetAbsOrigin() + player:GetBoundingMaxs() end)
+    if okP and okQ then
+        table.insert(boxes, { pmin, pmax })
+    end
+    local okV, avatar = pcall(function() return player:GetHMDAvatar() end)
+    if okV and valid(avatar) then
+        local hb = Vector(S.HAND_BOX, S.HAND_BOX, S.HAND_BOX)
+        for i = 0, 1 do
+            local okH, hand = pcall(function() return avatar:GetVRHand(i) end)
+            if okH and valid(hand) then
+                local h = hand:GetAbsOrigin()
+                table.insert(boxes, { h - hb, h + hb })
+            end
+        end
+    end
+    for _, b in ipairs(boxes) do
+        local bmin, bmax = b[1], b[2]
+        if c.x - r <= bmax.x and c.x + r >= bmin.x and c.y - r <= bmax.y and c.y + r >= bmin.y
+            and c.z - r <= bmax.z and c.z + r >= bmin.z then
+            return true
+        end
+    end
+    return false
+end
+
+-- HM-101 (client): what started a resting copy of a host-owned prop moving
+-- here, by explicit causes only. Returns the cause and whether it is our
+-- player's push (to be claimed):
+-- - "player": our player held, pulled, caught, hit or threw it lately
+--   (S.causedBy, from its own input);
+-- - "touch": our player's body or hands touch it (S.touchesUs), while it
+--   is up, not just moved by HLA-MP, not hit by an enemy lately, and no
+--   enemy's puppet touches the prop;
+-- - anything else is this game's own drift: "moved" (our player was just
+--   teleported: a checkpoint, a respawn), "down" (our player is down),
+--   "hurt" (an enemy hit our player lately: the attack, not our push),
+--   "puppet" (an enemy's puppet touches the prop) or "world" (nothing of
+--   ours touches it).
+S.stirCause = function(w, id, e)
+    if S.causedBy(id) then
+        return "player", true
+    end
+    if S.justMoved() then
+        return "moved", false
+    end
+    if S.downAt ~= nil then
+        return "down", false
+    end
+    if S.hurtAt ~= nil and Time() - S.hurtAt < S.HURT_QUIET then
+        return "hurt", false
+    end
+    if S.nearPuppet(w, e) then
+        return "puppet", false
+    end
+    if S.touchesUs(e) then
+        return "touch", true
+    end
+    return "world", false
+end
+
+-- HM-101 (client): logs what this game decided about a local move of a
+-- prop it doesn't own: WSTIR id=<id> by=<cause> did=<claim|frozen|back|
+-- parked|swing> at=<where it was>. Counted per cause in w.stirs.
+S.stir = function(w, id, by, did, t)
+    w.stirs = w.stirs or {}
+    w.stirs[by] = (w.stirs[by] or 0) + 1
+    emit("WSTIR", { { "id", id }, { "by", by }, { "did", did }, { "at", t and fmt(t) or "-" } })
 end
 
 -- A copy set at its rest can wake and slide a little (on a slope it may
@@ -6012,9 +6107,10 @@ S.tiedLook = function(w, id, e, p, t, isStill, now)
         p.swingAt = now
         -- Our player's push counts whenever it comes while the prop moves.
         if p.swingBy ~= "ours" then
-            local ours = S.causedBy(id)
-                or (nearPlayer(t) and not S.justMoved() and not S.nearPuppet(w, e))
+            -- HM-101: by explicit causes only (S.stirCause), never by distance.
+            local by, ours = S.stirCause(w, id, e)
             p.swingBy = ours and "ours" or (p.swingBy or "other")
+            p.swingCause = ours and by or (p.swingCause or by)
         end
         return t
     end
@@ -6022,7 +6118,8 @@ S.tiedLook = function(w, id, e, p, t, isStill, now)
         return t
     end
     local by = p.swingBy
-    p.swingAt, p.swingBy = nil, nil
+    local cause = p.swingCause or "world"
+    p.swingAt, p.swingBy, p.swingCause = nil, nil, nil
     if p.rest == nil or S.tiedNear(e, p.rest) then
         return t
     end
@@ -6038,9 +6135,11 @@ S.tiedLook = function(w, id, e, p, t, isStill, now)
         p.rest = t
         p.tieFixes = 0
         w.swings = (w.swings or 0) + 1
+        S.stir(w, id, cause, "swing", t)
         emit("WSWING", { { "id", id }, { "at", fmt(t) } })
     elseif (p.tieFixes or 0) < REST_FIXES then
         p.tieFixes = (p.tieFixes or 0) + 1
+        S.stir(w, id, cause, "back", t)
         w.replaying = true
         pcall(function() setAt(e, p.rest) end)
         w.replaying = false
@@ -6322,10 +6421,16 @@ local function propsLook(w, now)
             elseif not p.riding then
                 if p.frozen then
                     if p.mode == "host" and not p.parked and now - p.placedAt > FOLLOW_WAIT then
+                        S.stir(w, id, "wait", "back", t) -- HM-101
                         putBack(e, p, now) -- no samples came
                         t = transformOf(e)
-                    elseif p.parked and nearPlayer(t) then
-                        -- Our player may touch it: motion back on.
+                    elseif p.parked and S.touchesUs(e) then
+                        -- Our player touches it: motion back on, so its
+                        -- push moves it (and is claimed). HM-101: only on
+                        -- touch; unparked whenever our player was within 72
+                        -- units, a2_pistol's crafting-room pile was frozen,
+                        -- put back and woken again every second while the
+                        -- players stood by it.
                         p.parked = false
                         p.frozen = false
                         setMotion(e, true)
@@ -6336,27 +6441,36 @@ local function propsLook(w, now)
                 elseif not isStill and drifting(p, t, now) and not S.causedBy(id) then
                     -- settling after its rest was set: put back once still
                 elseif not isStill then
-                    -- HM-62: next to our player, but a puppet touches it:
-                    -- the puppet's shove, frozen like any other.
-                    -- HM-59: knocked as our player landed from a teleport:
-                    -- not ours either.
-                    local near = not S.causedBy(id) and nearPlayer(t) and not S.justMoved()
-                    local pupShove = near and S.nearPuppet(w, e)
-                    if pupShove then
+                    -- HM-101: claimed only for an explicit cause of our
+                    -- player's (its input, or its body or hands touching
+                    -- the prop while it is up); anything else is drift.
+                    -- HM-62: a puppet touching it: the puppet's shove.
+                    -- HM-59: knocked as our player landed from a teleport.
+                    local by, ours = S.stirCause(w, id, e)
+                    if by == "puppet" then
                         w.pupHeld = w.pupHeld + 1
                     end
-                    if S.causedBy(id) or (near and not pupShove) then
-                        if near then
+                    if ours then
+                        if by == "touch" then
                             w.taken = w.taken + 1
                         end
+                        S.stir(w, id, by, "claim", t)
                         takeProp(w, id, true)
                         p.releasedAt = Time()
                     else
-                        -- Not ours to move: frozen until the host says.
+                        -- Not ours to move: frozen at once and put back at
+                        -- its rest on this beat (not at the next digest);
+                        -- the host's samples move it if the host's prop
+                        -- really moved.
+                        S.stir(w, id, by, "frozen", t)
                         setMotion(e, false)
                         p.frozen = true
                         p.placedAt = now
                         w.pushed = w.pushed + 1
+                        if p.rest ~= nil then
+                            setAt(e, p.rest)
+                            t = p.rest
+                        end
                     end
                 elseif p.fixes < REST_FIXES and offRest(t, p.rest) then
                     setMotion(e, false)
@@ -6365,10 +6479,10 @@ local function propsLook(w, now)
                     p.fixes = p.fixes + 1
                     w.corrected = w.corrected + 1
                     t = p.rest
-                elseif offRest(t, p.rest) and not nearPlayer(t) then
+                elseif offRest(t, p.rest) and not S.touchesUs(e) then
                     -- It won't stay at the host's rest in this game: kept
                     -- frozen there (parked) until the host moves it or our
-                    -- player comes near.
+                    -- player touches it (HM-101: not merely near).
                     setMotion(e, false)
                     setAt(e, p.rest)
                     p.frozen = true
@@ -6444,7 +6558,7 @@ Convars:RegisterCommand("hlamp_wown", function(_, idText, mode, ...)
             p.backs = 0
             p.parked = false
             local here = transformOf(e)
-            if creep and not nearPlayer(rest) then
+            if creep and not S.touchesUs(e) then
                 setMotion(e, false)
                 setAt(e, rest)
                 p.enableAt = nil
@@ -6871,9 +6985,16 @@ Convars:RegisterCommand("hlamp_wprops", function()
             frozen = frozen + 1
         end
     end
+    -- HM-101: the client's local moves of props it doesn't own, by cause.
+    local stirs = {}
+    for by, k in pairs(w.stirs or {}) do
+        table.insert(stirs, by .. ":" .. k)
+    end
+    table.sort(stirs)
     emit("WPROPSINFO", { { "props", n }, { "mine", mine }, { "frozen", frozen },
         { "pushed", w.pushed }, { "corrected", w.corrected }, { "lost", w.lost },
-        { "taken", w.taken }, { "pupheld", w.pupHeld }, { "pupsolid", w.pupSolid } })
+        { "taken", w.taken }, { "pupheld", w.pupHeld }, { "pupsolid", w.pupSolid },
+        { "stirs", #stirs > 0 and table.concat(stirs, ",") or "-" } })
 end, "HLA-MP: count the props by mode (checks)", 0)
 
 -- HM-62: hlamp_wplace <id> <x> <y> <z>: sets a prop there, upright and
@@ -8958,6 +9079,7 @@ Convars:RegisterCommand("hlamp_whurt", function(_, amountText, idText)
     local ok, err = pcall(function() player:TakeDamage(info) end)
     DestroyDamageInfo(info)
     w.hurts = w.hurts + 1
+    S.hurtAt = Time() -- HM-101: what our player touches now is the attack's doing
     emit("WHURT", { { "id", idText or "-" }, { "dmg", amount }, { "before", before or "-" },
         { "hp", health(player) or "-" }, { "ok", ok and 1 or 0 } })
     if not ok then

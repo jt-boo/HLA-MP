@@ -836,6 +836,9 @@ struct Rig<'a> {
     cue_done: usize,
     /// HM-51: the client's `WCUEPLAY` and `WSCENE` lines already matched.
     cue_used: std::collections::BTreeSet<usize>,
+    /// HM-101: the client's game's own moves of props it doesn't own
+    /// (`WSTIR`), in the order they came: (id, cause, what it did).
+    stir_log: Vec<(u32, String, String)>,
 }
 
 /// One story cue line of a game (HM-51).
@@ -857,7 +860,7 @@ struct CueLine {
 fn note_chapter(
     opts: &Options,
     done: usize,
-    differ: &[(String, Vec<String>)],
+    differ: &[(String, Vec<String>, Vec<String>)],
     totals: &crate::runs::Repairs,
     repaired: &BTreeMap<String, (String, u32)>,
     cues: &CueCheck,
@@ -867,9 +870,10 @@ fn note_chapter(
     r.steps_done = done;
     r.differed = differ
         .iter()
-        .map(|(step, d)| crate::runs::StepDiff {
+        .map(|(step, d, moves)| crate::runs::StepDiff {
             step: step.clone(),
             differences: d.clone(),
+            client_moves: moves.clone(),
         })
         .collect();
     r.repairs = crate::runs::Repairs {
@@ -1011,6 +1015,7 @@ impl Rig<'_> {
         self.timing.tick(step, self.part, self.scale > 1.0);
         let now = Instant::now();
         let mut cue_lines = Vec::new();
+        let mut stirs = Vec::new();
         for (gi, p) in self.players.iter_mut().enumerate() {
             p.app.step(Duration::from_millis(1));
             let lines = std::mem::take(&mut *p.lines.lock().unwrap());
@@ -1073,11 +1078,19 @@ impl Rig<'_> {
                             ok: t.get("ok") != Some("0"),
                         });
                     }
+                    if gi == 1 && t.is("WSTIR") {
+                        stirs.push((
+                            t.get("id").and_then(|v| v.parse().ok()).unwrap_or(0),
+                            t.get("by").unwrap_or("-").to_string(),
+                            t.get("did").unwrap_or("-").to_string(),
+                        ));
+                    }
                     p.inbox.push(line);
                 }
             }
         }
         self.cue_log.extend(cue_lines);
+        self.stir_log.extend(stirs);
         let mut said = Vec::new();
         for b in &mut self.bots {
             said.extend(b.step(Duration::ZERO, now));
@@ -8363,7 +8376,7 @@ impl Rig<'_> {
         let step = "chapter";
         let t0 = Instant::now();
         let mut map = route.map.clone();
-        let mut differ: Vec<(String, Vec<String>)> = Vec::new();
+        let mut differ: Vec<(String, Vec<String>, Vec<String>)> = Vec::new();
         // Gone in the client's game by its own logic, by class and name:
         // the steps it was first seen in, and how many.
         let mut drift: BTreeMap<String, (String, usize)> = BTreeMap::new();
@@ -8412,6 +8425,7 @@ impl Rig<'_> {
             let mut problems: Vec<String> = Vec::new();
             let mut did: Vec<String> = Vec::new();
             let before = self.players[1].app.world_stats();
+            let stir_at = self.stir_log.len();
             let gen_before = self.players[1].app.world().gen();
             let host_before = self.players[0].app.world_stats();
             // HM-54: the step's doings and settling in game time, sped up;
@@ -8560,7 +8574,8 @@ impl Rig<'_> {
                 }
             }
             if problems.iter().any(|p| p.contains("not running")) {
-                differ.push((label.clone(), problems));
+                let moves = self.stir_summary(stir_at);
+                differ.push((label.clone(), problems, moves));
                 note_chapter(opts, n, &differ, &totals, &repaired, &cue_total);
                 return Err(fail(
                     step,
@@ -8735,11 +8750,20 @@ impl Rig<'_> {
                 ts.elapsed().as_secs_f32()
             );
             self.say(&line);
+            // HM-101: what the client's game decided about its own moves of
+            // props it doesn't own, so a failing step names the path.
+            let moves = self.stir_summary(stir_at);
+            if !moves.is_empty() {
+                self.say(&format!(
+                    "  the client's own prop moves: {}",
+                    moves.join("; ")
+                ));
+            }
             if !problems.is_empty() {
                 for p in problems.iter().take(20) {
                     self.say(&format!("  differs: {p}"));
                 }
-                differ.push((label, problems));
+                differ.push((label, problems, moves));
             }
             note_chapter(opts, n + 1, &differ, &totals, &repaired, &cue_total);
         }
@@ -8793,7 +8817,7 @@ impl Rig<'_> {
             return Ok(summary);
         }
         let mut lines = Vec::new();
-        for (label, p) in &differ {
+        for (label, p, _) in &differ {
             let mut p = p.clone();
             let n = p.len();
             p.truncate(6);
@@ -8803,6 +8827,34 @@ impl Rig<'_> {
             step,
             format!("{summary}. Differences: {}", lines.join(" | ")),
         ))
+    }
+
+    /// HM-101: the client's `WSTIR` lines since `from`, one entry per prop:
+    /// `prop_physics (no name) (320): by=hurt frozen x3, by=wait back x3`.
+    fn stir_summary(&self, from: usize) -> Vec<String> {
+        let mut by_id: BTreeMap<u32, BTreeMap<(String, String), usize>> = BTreeMap::new();
+        for (id, by, did) in self.stir_log.iter().skip(from) {
+            *by_id
+                .entry(*id)
+                .or_default()
+                .entry((by.clone(), did.clone()))
+                .or_insert(0) += 1;
+        }
+        let host_world = self.players[0].app.world();
+        by_id
+            .iter()
+            .map(|(id, m)| {
+                let parts: Vec<String> = m
+                    .iter()
+                    .map(|((by, did), n)| format!("by={by} {did} x{n}"))
+                    .collect();
+                format!(
+                    "{} ({id}): {}",
+                    entity_label(host_world, *id),
+                    parts.join(", ")
+                )
+            })
+            .collect()
     }
 
     /// HM-51 (`near X Y Z R` in a route): both players' feet within `r`
@@ -9212,6 +9264,7 @@ pub fn run<'a>(
         cue_log: Vec::new(),
         cue_done: 0,
         cue_used: Default::default(),
+        stir_log: Vec::new(),
     };
     let r = steps(&mut rig, client, start_client, opts);
     // Back to real time, should a step have failed while sped up.

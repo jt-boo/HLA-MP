@@ -1114,6 +1114,13 @@ headcrab tease debris under `a2_hideout`'s floor in the host's game
 floor so it falls a while: the host's game must put it back where it
 rested (`WFELL` in its log) and both games show it there at the next look
 (seed 507341: every step the same).
+`crates/bot/routes/pistol-zombies.route` (HM-101) starts in `a2_pistol`
+and keeps both players by the zombies at the first train cars and in the
+crafting room for about a minute and a half, so the zombies knock the
+client's player down several times: the client's game must leave every
+copy of a resting prop where the host's rests (P-1, physics rule 4). With
+the old 72-unit rule it failed at seed 201 (a prop 28 units apart on the
+first train car); since HM-101 it passes plain and at seeds 201 and 202.
 Each step prints one line: what it did, how many entities were
 compared and how many differ, the client's repairs during the step (drift
 put back and states restored, HM-41), the desync repair's work (HM-40:
@@ -1122,7 +1129,13 @@ that were removed, with the repaired ones named) and the requests the host
 applied or refused. Entities the client's own game removed (local drift its
 app logged) are listed apart, and at the end every entity the desync repair
 put back and everything the client's game made by itself are grouped by
-class and name too, so a group like HM-44's boards shows up by itself. A
+class and name too, so a group like HM-44's boards shows up by itself.
+After a step's line comes "the client's own prop moves" (HM-101): each
+prop the client's game moved by itself without owning it, with the cause
+it decided and what it did (`by=touch claim`, `by=hurt frozen`,
+`by=wait back`: the addon's `WSTIR` lines, P-1 physics rule 4); a step
+that differed keeps the same list in its results file (`client_moves`), so
+one failing run names the path that moved a copy. A
 difference doesn't stop the run; it ends with a summary and PASS only if no
 step had one. The run still compares the games directly (`hlamp_winfo`)
 rather than trusting the digests, which it checks. Takes `pair`'s `--bots`,

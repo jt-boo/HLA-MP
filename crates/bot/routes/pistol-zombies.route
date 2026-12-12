@@ -1,0 +1,67 @@
+# HM-101: a2_pistol's zombies by the first train cars and the crafting room,
+# with both players kept there long enough for the zombies to knock the
+# client's player down several times. In chapter2.route's --net bad runs the
+# client's copies of resting props there moved in its game only (pushed by
+# the attacks, the deaths and the respawns next to them) and the desync
+# repair put them back again and again; it happened in some runs only,
+# when the zombies killed players there. Here the players stay by the
+# zombies every time, so the client's game must leave every copy where the
+# host's rests: nothing it does there is its player's push.
+# Run: hlamp-bot chapter --route crates/bot/routes/pistol-zombies.route --net bad,seed=201
+# (and seed=202, and plain). The client's own prop moves and the cause its
+# game gave each are printed after every step (WSTIR).
+map a2_pistol
+
+step the first room and the zombie's voice
+go 676 460 404
+go 472 480 412           # trigger_hear_zombie
+go 623 682 393
+
+step the padlock door, opened by the client
+go 760 650 340
+fire client 6372_padlock_door Open
+go 768 731 377
+wait 2
+
+step the zombie corridor
+go 472 661 412
+
+step over the boards and onto the train
+go 196 948 440           # trigger_if_player_navs_over_boards
+go 360 896 564           # trigger_autosave save_top_of_train
+
+step the crafting room
+go 172 1136 436
+go 172 1260 436
+go 190 1278 413
+
+step the first train cars
+go -128 1080 436
+go -228 1210 410
+go -268 1024 413
+go -350 1135 410
+go -468 896 408
+go -480 1044 436
+
+# Kept by the props chapter2.route found knocked (-544 1029 384, -274
+# 1136, -447 1076), with the zombies, while they attack.
+step staying by the first train cars
+go -520 1040 410
+wait 15
+
+step staying by the props on the first train car
+go -447 1060 410
+wait 15
+
+step staying by the props by the second train car
+go -274 1110 410
+wait 15
+
+step back in the crafting room with the zombies
+go 172 1136 436
+go 190 1278 413
+wait 15
+
+step once more by the first train cars
+go -520 1040 410
+wait 15

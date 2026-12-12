@@ -4,3 +4,4 @@
 # and the table in docs/projects/P-2.md can name them.
 elevator.route    101 102
 chapter2.route    201 202
+pistol-zombies.route 201 202
