@@ -220,6 +220,12 @@ pub struct Options {
     /// host's player stores three before the second game starts, and the
     /// joiner's player must be given all three.
     pub resin: bool,
+    /// HM-91 (`--weapons client|host`, with [`Options::world`], on a map
+    /// with a found weapon: `a1_intro_world_2`, `a2_headcrabs_tunnel`):
+    /// that game's player picks it up; it must be gone in both games, both
+    /// players given it, and the host's game must run its pickup outputs
+    /// once.
+    pub weapons: Option<Solver>,
     /// Start the second game early (`--early`, HM-57): right after the
     /// host's, so it waits at its main menu until its app joins and loads
     /// the host's map, as a friend's game often does in real play.
@@ -275,6 +281,52 @@ const PUZZLE_EFFECTS: &[(&str, Effect)] = &[
     ("eye_door_move_linear", Effect::Moves),
 ];
 
+/// HM-91: maps whose found weapon the map's logic makes later, with the
+/// point_template the weapons check fires in the host's game to make it.
+const WEAPON_SPAWNS: &[(&str, &str)] = &[("a1_intro_world_2", "pistol_template")];
+
+/// HM-91: whether a listed class is a weapon found lying in the world (the
+/// addon's `S.WEAPON`): the pistol, the shotgun and the SMG.
+fn is_found_weapon(class: &str) -> bool {
+    matches!(
+        class,
+        "item_hlvr_weapon_energygun" | "item_hlvr_weapon_shotgun" | "item_hlvr_weapon_rapidfire"
+    )
+}
+
+/// HM-91: one found weapon as `hlamp_wweapons` tells it.
+#[derive(Clone, Debug, PartialEq)]
+struct FoundWeapon {
+    id: u32,
+    /// The weapon it gives (energygun, shotgun, rapidfire).
+    weapon: String,
+    /// How this game's player got it: `own` (picked it up), `client` (the
+    /// host, when a client's player did), `host` (a client, from the
+    /// host's state), `-` (not yet).
+    given: String,
+    /// How many times this game ran its pickup outputs.
+    picks: u32,
+}
+
+/// Reads `WWEAPONS list=<id:weapon:given:picks,...>` (`-` for none).
+fn parse_weapons(list: &str) -> Vec<FoundWeapon> {
+    list.split(',')
+        .filter_map(|part| {
+            let mut f = part.split(':');
+            let id = f.next()?.parse().ok()?;
+            let weapon = f.next()?.to_string();
+            let given = f.next()?.to_string();
+            let picks = f.next()?.parse().ok()?;
+            Some(FoundWeapon {
+                id,
+                weapon,
+                given,
+                picks,
+            })
+        })
+        .collect()
+}
+
 /// The winch panel's two right buttons (`a2_hideout`): pressing both solves it.
 const WINCH_SOLUTION: &[&str] = &["8271_winch_buttons_c", "8271_winch_buttons_o"];
 
@@ -306,6 +358,7 @@ impl Default for Options {
             slow_client: None,
             late: false,
             resin: false,
+            weapons: None,
             early: false,
             desync: false,
             chapter: None,
@@ -4075,6 +4128,18 @@ impl Rig<'_> {
     /// Waits until resin item `id` is gone in both games (looked at in each
     /// game with `hlamp_winfo`).
     fn resin_gone(&mut self, id: u32, step: &'static str, opts: &Options) -> Result<(), Failure> {
+        self.item_gone(id, "resin item", step, opts)
+    }
+
+    /// Waits until item `id` (`what`, for the report) is gone in both games
+    /// (looked at in each game with `hlamp_winfo`).
+    fn item_gone(
+        &mut self,
+        id: u32,
+        what: &str,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<(), Failure> {
         for i in 0..2 {
             let until = Instant::now() + opts.reply;
             loop {
@@ -4092,7 +4157,7 @@ impl Rig<'_> {
                 if Instant::now() >= until {
                     return Err(fail(
                         step,
-                        format!("resin item {id} is still in the {}", self.players[i].label),
+                        format!("{what} {id} is still in the {}", self.players[i].label),
                     ));
                 }
                 self.run(step, Duration::from_millis(300))?;
@@ -4186,6 +4251,183 @@ impl Rig<'_> {
             self.put_client(step, at, opts)?;
         }
         Ok(format!("resin: {}", said.join("; ")))
+    }
+
+    // ---- found weapons (HM-91) ----
+
+    /// Found weapons still there in the host's world, by id (a pistol,
+    /// shotgun or SMG lying in the world; not trip mines, which are items
+    /// like grenades).
+    fn weapon_items(&self) -> Vec<u32> {
+        let w = self.players[0].app.world();
+        // Listed at load, or made since (the pistol's template).
+        let ids: BTreeSet<u32> = w
+            .list()
+            .iter()
+            .map(|l| l.id)
+            .chain(w.entries().keys().copied())
+            .collect();
+        ids.into_iter()
+            .filter(|id| w.class_of(*id).is_some_and(is_found_weapon))
+            .filter(|id| !w.state_of(*id).has(flags::REMOVED))
+            .collect()
+    }
+
+    /// What game `i` did with this map's found weapons (`hlamp_wweapons`).
+    fn weapons_of(
+        &mut self,
+        i: usize,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<Vec<FoundWeapon>, Failure> {
+        let t = self.ask(i, "hlamp_wweapons", "WWEAPONS", None, step, opts.reply)?;
+        Ok(parse_weapons(t.get("list").unwrap_or("-")))
+    }
+
+    /// Waits until game `i` says `want` for found weapon `id` (given, as
+    /// `hlamp_wweapons` puts it: own, client, host or `-`).
+    fn weapon_given(
+        &mut self,
+        i: usize,
+        id: u32,
+        want: &str,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<FoundWeapon, Failure> {
+        let until = Instant::now() + opts.reply;
+        loop {
+            let list = self.weapons_of(i, step, opts)?;
+            let got = list.into_iter().find(|f| f.id == id);
+            if let Some(f) = got.as_ref().filter(|f| f.given == want) {
+                return Ok(f.clone());
+            }
+            if Instant::now() >= until {
+                return Err(fail(
+                    step,
+                    format!(
+                        "the {} has found weapon {id} as {:?}, not given `{want}`",
+                        self.players[i].label, got
+                    ),
+                ));
+            }
+            self.run(step, Duration::from_millis(300))?;
+        }
+    }
+
+    /// HM-91 (`--weapons client|host`): that game's player picks up the
+    /// map's found weapon (`hlamp_wtake`, standing in for the hands): it is
+    /// gone in both games, both players are given the weapon (the taker by
+    /// the pickup, the other by HLA-MP), and the host's game runs the
+    /// pickup's outputs (its story) exactly once.
+    fn check_weapons(&mut self, opts: &Options, who: Solver) -> Result<String, Failure> {
+        let step = "weapons";
+        self.until(
+            step,
+            opts.reply,
+            &|_| "the world is not ready in both games".to_string(),
+            &|r| {
+                r.players.iter().all(|p| p.app.world_stats().ready)
+                    && r.players[1].app.world().is_listed()
+            },
+        )?;
+        self.run(step, Duration::from_millis(1500))?;
+        let mut said = Vec::new();
+        if self.weapon_items().is_empty() {
+            if let Some((_, t)) = WEAPON_SPAWNS.iter().find(|(m, _)| *m == opts.map) {
+                // The map's logic makes it later (after the glove training):
+                // the host's game makes it now, as that logic would.
+                self.players[0]
+                    .app
+                    .command(&format!("ent_fire {t} ForceSpawn"));
+                self.until(
+                    step,
+                    opts.reply,
+                    &|_| format!("no found weapon after `ent_fire {t} ForceSpawn`"),
+                    &|r| !r.weapon_items().is_empty(),
+                )?;
+                said.push(format!("the host's game made the weapon ({t})"));
+            }
+        }
+        let id = *self
+            .weapon_items()
+            .first()
+            .ok_or_else(|| fail(step, format!("no found weapon in {}", opts.map)))?;
+        // Both games must have it as a found weapon before anyone takes it.
+        let until = Instant::now() + opts.reply;
+        loop {
+            let h = self.weapons_of(0, step, opts)?;
+            let c = self.weapons_of(1, step, opts)?;
+            let have = |l: &[FoundWeapon]| l.iter().any(|f| f.id == id && f.given == "-");
+            if have(&h) && have(&c) {
+                break;
+            }
+            if Instant::now() >= until {
+                return Err(fail(
+                    step,
+                    format!("found weapon {id} is not in both games (host {h:?}, client {c:?})"),
+                ));
+            }
+            self.run(step, Duration::from_millis(300))?;
+        }
+        let (taker, other, why) = match who {
+            Solver::Client => (1, 0, "client"),
+            Solver::Host => (0, 1, "host"),
+        };
+        // The host takes a client's pickup only within its reach: the
+        // client's player stands by the weapon first, and goes back after.
+        let home = self.players[1].pose.map(|p| {
+            let at = p.pose.head.pos;
+            [at[0], at[1], at[2] - EYE_HEIGHT + LIFT]
+        });
+        if taker == 1 {
+            let at = self.players[0]
+                .app
+                .world()
+                .place_of(id)
+                .ok_or_else(|| fail(step, format!("no place for found weapon {id}")))?;
+            self.put_client_near(step, &at, opts)?;
+        }
+        let t = self.ask(
+            taker,
+            &format!("hlamp_wtake {id}"),
+            "WTAKE",
+            Some(id),
+            step,
+            opts.reply,
+        )?;
+        if t.get("ok") != Some("1") {
+            return Err(fail(
+                step,
+                format!(
+                    "the {} could not pick up found weapon {id}",
+                    self.players[taker].label
+                ),
+            ));
+        }
+        self.item_gone(id, "found weapon", step, opts)?;
+        let mine = self.weapon_given(taker, id, "own", step, opts)?;
+        self.weapon_given(other, id, why, step, opts)?;
+        // Nothing more comes: no second give, no second run of the story.
+        self.run(step, Duration::from_secs(2))?;
+        let host = self.weapon_given(0, id, if taker == 0 { "own" } else { why }, step, opts)?;
+        if host.picks != 1 {
+            return Err(fail(
+                step,
+                format!(
+                    "the host's game ran found weapon {id}'s pickup outputs {} times, not once",
+                    host.picks
+                ),
+            ));
+        }
+        self.weapon_given(other, id, why, step, opts)?;
+        if let (1, Some(at)) = (taker, home) {
+            self.put_client(step, at, opts)?;
+        }
+        said.push(format!(
+            "the {}'s player picked up found weapon {id} ({}): gone in both games, the {}'s player given it too, the host's game ran its pickup outputs once",
+            self.players[taker].label, mine.weapon, self.players[other].label
+        ));
+        Ok(format!("weapons: {}", said.join("; ")))
     }
 
     /// HM-53: the client's player shoots enemy `id`'s puppet at a part
@@ -9497,6 +9739,17 @@ fn steps<'a>(
             None => t,
         });
     }
+    if let Some(who) = opts.weapons {
+        if !opts.world {
+            return Err(fail("weapons", "the weapons check needs --world"));
+        }
+        let t = rig.check_weapons(opts, who)?;
+        rig.say(&t);
+        world = Some(match world {
+            Some(w) => format!("{w}; {t}"),
+            None => t,
+        });
+    }
     if let Some(mode) = opts.shove.as_deref() {
         let t = rig.check_shove(opts, mode)?;
         rig.say(&t);
@@ -9643,6 +9896,49 @@ fn steps<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn found_weapons_are_read_from_wweapons() {
+        assert_eq!(parse_weapons("-"), vec![]);
+        assert_eq!(
+            parse_weapons("1234:energygun:client:1,1000002:shotgun:-:0,bad"),
+            vec![
+                FoundWeapon {
+                    id: 1234,
+                    weapon: "energygun".into(),
+                    given: "client".into(),
+                    picks: 1
+                },
+                FoundWeapon {
+                    id: 1_000_002,
+                    weapon: "shotgun".into(),
+                    given: "-".into(),
+                    picks: 0
+                },
+            ]
+        );
+        assert!(is_found_weapon("item_hlvr_weapon_shotgun"));
+        assert!(!is_found_weapon("item_hlvr_weapon_tripmine"));
+        assert!(!is_found_weapon("item_hlvr_clip_energygun"));
+    }
+
+    #[test]
+    fn found_weapon_classes_match_the_addon() {
+        // The addon's S.WEAPON and is_found_weapon name the same classes.
+        let lua = std::fs::read_to_string(
+            hlamp_check::repo_root().join("addon/hlamp/scripts/vscripts/hlamp_main.lua"),
+        )
+        .unwrap();
+        let start = lua.find("S.WEAPON = {").expect("S.WEAPON in the addon");
+        let block = &lua[start..start + lua[start..].find('}').unwrap()];
+        let classes: Vec<&str> = block
+            .lines()
+            .filter_map(|l| l.trim().split(" = ").next())
+            .filter(|c| c.starts_with("item_"))
+            .collect();
+        assert_eq!(classes.len(), 3, "{block}");
+        assert!(classes.iter().all(|c| is_found_weapon(c)), "{classes:?}");
+    }
 
     #[test]
     fn info_chunks_fill_a_command_and_keep_every_id_once() {

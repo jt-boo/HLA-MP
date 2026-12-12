@@ -291,8 +291,10 @@ first appear in chapter 5 and aren't in `SHARED`.
   later ones, not in `SHARED`, so the run neither compares nor repairs them
   (HM-92).
 - **Weapons found in the world** (`item_hlvr_weapon_energygun` in chapter 1,
-  `_shotgun` in 3, `_rapidfire` in 5; trip mines from 5): shared as items,
-  so the first player to take one takes it from everyone (HM-91).
+  `_shotgun` in 3, `_rapidfire` in 5; trip mines from 5): since HM-91,
+  whoever picks one up, every player is given it and the host's game runs
+  its `OnPlayerPickup` once; `hlamp_wtake <id|name>` stands in for the
+  pickup (trip mines stay items like grenades).
 - Later: electrified water (`func_electrified_volume`, 5), the piano
   (`hlvr_piano`, 5 and 11), distance autosaves (`logic_distance_autosave`,
   7: a client's game doesn't remove them as it does `logic_autosave`), the
@@ -307,10 +309,10 @@ first appear in chapter 5 and aren't in `SHARED`.
 | Ladders, climbs, jumps (`trigger_traversal_modifier`) | every map (`HANDS traversal=`) | `go`/`setpos` past them |
 | Hand poses on handles and wheels (`prop_handpose`, `OnHandPosed`) | every map | the shared entity's own solve or `fire` |
 | Gravity-glove training (`point_training_gravity_gloves`, `OnComplete` gives the pistol) | `a1_intro_world_2` | fire its output (HM-93) |
-| Picking up the pistol (`OnPlayerPickup` stops Russell's nags, enables the equip listener) | `a1_intro_world_2` | fire its output, give each player the weapon (HM-91, HM-93) |
+| Picking up the pistol (`OnPlayerPickup` stops Russell's nags, enables the equip listener) | `a1_intro_world_2` | `cmd host\|client hlamp_wtake <name>` (HM-91: the host runs its output, each player gets the weapon) |
 | Putting on Russell's headset (`prop_russell_headset`, `OnPutOnHeadset`) | `a1_intro_world_2` | fire its output (HM-93) |
 | Hands up (`logic_handsup_listener`) | `a1_intro_world`, `a1_intro_world_2` | `fire` its targets (`logic_hands_up SetValue`), or its output (HM-93) |
-| Picking up the shotgun (`OnPlayerPickup`) | `a2_headcrabs_tunnel` | fire its output, give each player the weapon (HM-91, HM-93) |
+| Picking up the shotgun (`OnPlayerPickup`) | `a2_headcrabs_tunnel` | `cmd host\|client hlamp_wtake <name>` (HM-91: the host runs its output, each player gets the weapon) |
 | Carrying a battery into its slot | `a2_headcrabs_tunnel`, `a2_train_yard` and later | move the battery into the slot's `trigger_lerp_object`, or fire the slot's relay |
 | The shotgun bar that jams the wheel | `a2_headcrabs_tunnel` | `solve` the wheel (P-1's HM-82 shared the bar) |
 | A point-search hack | every crafting station, `a2_train_yard`'s console | `solve` (never start it) |
@@ -448,8 +450,8 @@ batteries; the piano (`a3_hotel_lobby_basement`); electrified water
 trip mines in `a3_hotel_street`. 10 traversal points in
 `a3_hotel_interior_rooftop`. **Not shared yet:** Revivers, the headcrab
 variants, Combine soldiers, manhacks, Xen plants, the piano, electrified
-water, the found weapons for everyone; the unnamed triggers need a stand
-place.
+water; the unnamed triggers need a stand place. (The SMG is a found weapon
+for everyone since HM-91, not yet run.)
 
 ## Chapter 6: Arms Race
 

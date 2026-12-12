@@ -3949,6 +3949,9 @@ S.setupKind = function(w, id, e, feed, n)
         end)
         n.feeds = n.feeds + 1
     end
+    if S.WEAPON[class] ~= nil then
+        S.weaponSetup(w, id, e) -- HM-91
+    end
     if prefixed(class, DOORS) then
         local t = transformOf(e)
         w.door[id] = { base = t, last = t, away = 0, still = DOOR_STILL,
@@ -4638,6 +4641,7 @@ Convars:RegisterCommand("hlamp_wset", function(_, idText, flagsText, hpText, cou
                 S.npcDie(w, id) -- the host's enemy died (HM-32), unless its health did
                 S.moveChildren(e, nil) -- HM-35: it drops what it carried
             end
+            S.weaponFromHost(w, id) -- HM-91: someone took it; ours too
             UTIL_Remove(e)
             return
         end
@@ -4841,7 +4845,9 @@ Convars:RegisterCommand("hlamp_wdo", function(_, idText, what, arg, slotText, a5
         return
     end
     local ok, err = pcall(function()
-        if what == "remove" and w.prop ~= nil and w.prop[id] ~= nil then
+        if what == "remove" and w.role == "host" and S.WEAPON[w.classOf[id] or ""] ~= nil then
+            S.weaponByClient(w, id, e) -- HM-91: a client's player picked it up
+        elseif what == "remove" and w.prop ~= nil and w.prop[id] ~= nil then
             -- A prop a player broke or took (HM-31): broken here too, and
             -- removed if it doesn't break.
             fire(e, "Break")
@@ -9542,7 +9548,8 @@ end
 -- Client: a wiring whose source is our player's own plays here too.
 function S.cueHookOwn(w, line)
     for _, src in ipairs(S.cueSources(line.src)) do
-        if prefixed(src:GetClassname(), S.CUE_OWN) then
+        -- HM-91: a found weapon's pickup is the host's story, not ours.
+        if prefixed(src:GetClassname(), S.CUE_OWN) and S.WEAPON[src:GetClassname()] == nil then
             hookOut(w, src, line.out, function()
                 for _, id in ipairs(S.cueIds(w, line.target)) do
                     local e = w.byId[id]
@@ -9674,10 +9681,15 @@ local function pollWorld(w)
                 and not has(k.flags, WF_REMOVED) and not has(k.flags, WF_BROKEN) then
                 w.gone[id] = true
                 w.known[id] = { flags = k.flags + WF_REMOVED, hp = k.hp }
-                local byP = S.causedBy(id)
+                -- HM-91: a found weapon gone from beside our player was
+                -- picked up by them.
+                local byP = S.causedBy(id) or S.weaponOurs(w, id)
                 emit("WGONE", { { "id", id }, { "by", byP and "player" or "world" } })
                 if byP and S.resinGone ~= nil then
                     S.resinGone(w, id) -- HM-43: stored in our backpack?
+                end
+                if byP then
+                    S.weaponMine(w, id)
                 end
             end
         else
@@ -10189,5 +10201,200 @@ Convars:RegisterCommand("hlamp_wresin", function(_, idText)
     S.resinGone(w, id)
     emit("WRESINSTORE", { { "id", id }, { "ok", 1 }, { "n", worth } })
 end, "HLA-MP: stand in for storing resin in the backpack (checks)", 0)
+
+---------------------------------------------------------------------------
+-- Weapons found in the world (HM-91; docs/guide.md, "What is shared").
+--
+-- A weapon lying in the world (the pistol in a1_intro_world_2, the shotgun
+-- in a2_headcrabs_tunnel, the SMG later) is an item, shared as one: there
+-- is one of it, and whoever picks it up removes it for everyone. Each
+-- player's weapons are their own, so without more the others would never
+-- get that weapon. Instead every player gets it when anyone picks it up,
+-- and the pickup's outputs (OnPlayerPickup: Russell's nags, the shotgun
+-- zombies' scene) run once, in the host's game:
+--
+-- - Our player picks it up (either role): the game gives the weapon and
+--   fires OnPlayerPickup as in single player; it is gone by=player (an
+--   item_pickup, or gone from beside our player: S.weaponOurs).
+-- - Host, a client's player picked it up (hlamp_wdo <id> remove): the host
+--   fires its OnPlayerPickup with its own player as the activator, gives
+--   its own player the weapon, and removes it; its removal goes out as state.
+-- - Client, the host's state says it is gone (hlamp_wset, removed): our
+--   player is given the weapon unless they took it themselves.
+--
+-- A weapon is given with an info_hlvr_equip_player (the entity the game's
+-- maps use; EquipNow, allow_removal off, so nothing is taken away), made
+-- and removed at once, never shared. A client's game never plays the
+-- pickup's story cues by itself (S.cueHookOwn leaves found weapons out);
+-- the host's come as cues. Without VR nobody can pick anything up, so
+-- hlamp_wtake <id|name> stands in for it, and hlamp_wweapons tells checks
+-- what each game did.
+---------------------------------------------------------------------------
+
+-- Found weapon item class -> its info_hlvr_equip_player key.
+S.WEAPON = {
+    item_hlvr_weapon_energygun = "energygun",
+    item_hlvr_weapon_shotgun = "shotgun",
+    item_hlvr_weapon_rapidfire = "rapidfire",
+}
+S.WEAPON_NEAR = 160 -- units from our player's eyes or hands: picked up by them
+
+-- This map's found weapons: id -> {class, given = nil|"own"|"client"|"host", picks}.
+S.weapons = function(w)
+    w.weapon = w.weapon or {}
+    return w.weapon
+end
+
+-- At ready, or when the host's spawn is given its id (S.setupKind).
+S.weaponSetup = function(w, id, e)
+    local list = S.weapons(w)
+    if list[id] ~= nil then
+        return
+    end
+    -- picks: the times this game ran its OnPlayerPickup (counted where it
+    -- is run: hooking the output too would take the place of the story
+    -- cue's hook on it, S.cueHook).
+    list[id] = { class = w.classOf[id], picks = 0, at = valid(e) and e:GetAbsOrigin() or nil }
+end
+
+-- Runs found weapon id's pickup outputs in this game, our player the
+-- activator (the game does this itself when our player picks it up).
+S.weaponPickup = function(w, id, e)
+    local wp = S.weapons(w)[id]
+    wp.picks = wp.picks + 1
+    e:FireOutput("OnPlayerPickup", Entities:GetLocalPlayer(), e, nil, 0)
+end
+
+-- Gives our player the weapon of item class `class` (once per item).
+S.weaponGive = function(w, id, why)
+    local wp = S.weapons(w)[id]
+    if wp == nil or wp.given ~= nil then
+        return
+    end
+    wp.given = why
+    local key = S.WEAPON[wp.class or ""]
+    local ok, err = pcall(function()
+        local kv = { equip_on_mapstart = false, allow_removal = false }
+        kv[key] = true
+        local q = SpawnEntityFromTableSynchronous("info_hlvr_equip_player", kv)
+        w.seen[q] = true -- ours alone, never a shared spawn
+        DoEntFireByInstanceHandle(q, "EquipNow", "", 0, nil, nil)
+        DoEntFireByInstanceHandle(q, "Kill", "", 0.5, nil, nil)
+    end)
+    emit("WWEAPON", { { "id", id }, { "weapon", key or "-" }, { "why", why }, { "ok", ok and 1 or 0 } })
+    if not ok then
+        emit("ERROR", { { "where", "weapon" }, { "what", err } })
+    end
+end
+
+-- Whether found weapon id, just gone, was beside our player (picked up).
+S.weaponOurs = function(w, id)
+    local wp = w.weapon and w.weapon[id]
+    local p = localPlayer()
+    if wp == nil or wp.given ~= nil or p == nil then
+        return false
+    end
+    local pr = w.prop and w.prop[id]
+    local t = pr and (pr.prev or pr.rest)
+    local at = t and Vector(t[1], t[2], t[3]) or wp.at
+    if at == nil then
+        return false
+    end
+    local spots = { p:EyePosition() }
+    local okA, avatar = pcall(function() return p:GetHMDAvatar() end)
+    if okA and valid(avatar) then
+        for i = 0, 1 do
+            local okH, hand = pcall(function() return avatar:GetVRHand(i) end)
+            if okH and valid(hand) then
+                table.insert(spots, hand:GetAbsOrigin())
+            end
+        end
+    end
+    for _, s in ipairs(spots) do
+        if (s - at):Length() <= S.WEAPON_NEAR then
+            return true
+        end
+    end
+    return false
+end
+
+-- Our player picked found weapon id up: the game gave it already.
+S.weaponMine = function(w, id)
+    local wp = w.weapon and w.weapon[id]
+    if wp ~= nil and wp.given == nil then
+        wp.given = "own"
+        wp.picks = wp.picks + 1 -- the game ran its pickup outputs
+        emit("WWEAPON", { { "id", id }, { "weapon", S.WEAPON[wp.class or ""] or "-" }, { "why", "own" },
+            { "ok", 1 } })
+    end
+end
+
+-- Host: a client's player picked found weapon id up.
+S.weaponByClient = function(w, id, e)
+    local wp = S.weapons(w)[id]
+    if wp == nil then
+        S.weaponSetup(w, id, e)
+        wp = S.weapons(w)[id]
+    end
+    if wp.given == nil then
+        S.weaponPickup(w, id, e)
+        S.weaponGive(w, id, "client")
+    end
+    UTIL_Remove(e)
+end
+
+-- Client: the host's state removes found weapon id (someone picked it up).
+S.weaponFromHost = function(w, id)
+    if w.role == "client" and w.weapon ~= nil and w.weapon[id] ~= nil then
+        S.weaponGive(w, id, "host")
+    end
+end
+
+-- hlamp_wtake <id|name>: stands in for our player picking up found weapon
+-- id (no VR, no hands): the game's pickup outputs run in this game, our
+-- player is given the weapon, and the item is gone, our player its cause.
+-- Answers WTAKE id= ok=.
+Convars:RegisterCommand("hlamp_wtake", function(_, what)
+    local w = S.world
+    local id = tonumber(what)
+    if w ~= nil and id == nil and what ~= nil then
+        for i, n in pairs(w.nameOf) do
+            if n == what and w.weapon ~= nil and w.weapon[i] ~= nil and valid(w.byId[i]) then
+                id = i
+            end
+        end
+    end
+    local e = w and id and w.byId[id]
+    local wp = w and id and w.weapon and w.weapon[id]
+    if not valid(e) or wp == nil then
+        emit("WTAKE", { { "id", id or "-" }, { "ok", 0 } })
+        return
+    end
+    w.cause[id] = Time()
+    S.weaponPickup(w, id, e)
+    S.weaponGive(w, id, "own")
+    UTIL_Remove(e)
+    -- Reported gone here, as the next look would (our player its cause).
+    local k = w.known[id] or { flags = 0 }
+    w.byId[id] = nil
+    w.gone[id] = true
+    if not has(k.flags, WF_REMOVED) then
+        w.known[id] = { flags = k.flags + WF_REMOVED, hp = k.hp }
+    end
+    emit("WGONE", { { "id", id }, { "by", "player" } })
+    emit("WTAKE", { { "id", id }, { "ok", 1 } })
+end, "HLA-MP: stand in for our player picking up a found weapon (checks)", 0)
+
+-- hlamp_wweapons: answers WWEAPONS list=<id:class:given:picks,...> (checks).
+Convars:RegisterCommand("hlamp_wweapons", function()
+    local w = S.world
+    local parts = {}
+    for id, wp in pairs((w and w.weapon) or {}) do
+        table.insert(parts, string.format("%d:%s:%s:%d", id, S.WEAPON[wp.class or ""] or "-",
+            wp.given or "-", wp.picks))
+    end
+    table.sort(parts)
+    emit("WWEAPONS", { { "list", #parts > 0 and table.concat(parts, ",") or "-", 400 } })
+end, "HLA-MP: print this map's found weapons (checks)", 0)
 
 emit("HELLO", { { "version", HLAMP_VERSION }, { "map", mapName() } })

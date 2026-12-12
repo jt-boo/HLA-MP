@@ -126,6 +126,12 @@ The host's game decides; everyone else's game follows it.
   The host can turn this off by unticking **Everyone gets all resin found**
   next to **Host a game** (or `--resin first`): then whoever stores a piece
   keeps it, as before.
+- **Weapons you find.** When anyone picks up a weapon lying in the world
+  (the pistol at Russell's lab, the shotgun in the tunnel, and later the
+  SMG), it is gone for everyone and every player gets that weapon in their
+  own game, so nobody has to race for it. What picking it up sets off in
+  the story (Russell stops nagging, the shotgun zombies wake up) happens
+  once, for everyone, as if the host had picked it up.
 - **Checkpoints.** When the host's game autosaves, everyone else is moved
   to where the host stands.
 - **Level changes.** The host leads (see below).
@@ -185,6 +191,9 @@ the game's cheats on, so Steam achievements don't count during a session.
   not line up between players.
 - **The host leaving ends the game for everyone.** Choose a host who will
   stay to the end of the chapter.
+- **A friend who joins after a weapon was found may not get it** (the
+  pistol in particular). Each player keeps their own weapons from map to
+  map, so they would go on without it: join before the weapons are found.
 
 ## If something goes wrong
 

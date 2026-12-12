@@ -153,7 +153,13 @@ problem. Both games are closed and the addon taken out afterwards.
                    the same amount, once, and the item is gone in both
                    games; with --late the host's player stores three before
                    the second game starts, and its player must get all three
-  --early          start the second game right after the host's (HM-57), so
+  --weapons client|host
+                   a weapon found in the world (HM-91; with --world, on
+                   a1_intro_world_2 or a2_headcrabs_tunnel): that game's
+                   player picks it up (hlamp_wtake stands in for the hands);
+                   it must be gone in both games, both players given it, and
+                   the host's game must run its pickup outputs once
+  --early         start the second game right after the host's (HM-57), so
                    it waits at its main menu until its app joins and loads
                    the host's map, as a friend's game often does
   --desync         desync repair (HM-40; with --world, on a map with doors
@@ -682,7 +688,7 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
                 "--moves" | "--map" | "--world" | "--doors" | "--props" | "--enemies"
                 | "--thrown" | "--glass" | "--panes" | "--busy" | "--tied" | "--shove"
                 | "--shots" | "--levels" | "--late" | "--puzzles" | "--desync" | "--resin"
-                | "--slow-client"
+                | "--weapons" | "--slow-client"
                     if chapter =>
                 {
                     return Err(format!("{arg} is for hlamp-bot pair, not chapter"))
@@ -728,6 +734,13 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
                 }
                 "--late" => opts.late = true,
                 "--resin" => opts.resin = true,
+                "--weapons" => {
+                    opts.weapons = Some(match value("--weapons")?.as_str() {
+                        "client" => pair::Solver::Client,
+                        "host" => pair::Solver::Host,
+                        _ => return Err("--weapons takes client or host".into()),
+                    })
+                }
                 "--early" => opts.early = true,
                 "--desync" => opts.desync = true,
                 "--puzzles" => {

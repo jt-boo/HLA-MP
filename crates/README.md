@@ -1392,6 +1392,22 @@ has none (the check says so). `pair --world --map a2_quarantine_entrance`
 fails its authority step with and without this change (a client request
 for entity 186 at version 0), a fault from before HM-43.
 
+What it measured (HM-91, release build, quiet, one run each): `pair --world
+--weapons client --map a1_intro_world_2`, also with `--net bad`: the host's
+game made the pistol (`ent_fire pistol_template ForceSpawn`, as the glove
+training does), the client's player picked it up (the `hlamp_wtake`
+stand-in, standing by it: the host takes a pickup only within reach), and
+it was gone in both games; the host's game ran its `OnPlayerPickup` once
+and gave its own player the pistol (`WWEAPON why=client`). `pair --world
+--weapons host --map a2_headcrabs_tunnel`, also with `--net bad`: the
+host's player picked up the shotgun; the client's game gave its player the
+shotgun (`why=host`) and played the pickup's story cues from the host
+(`WCUEPLAY`), none by itself. `--weapons client` on `a2_headcrabs_tunnel`
+puts the client's player in a filtered kill trigger under the shotgun,
+which the host then fires on its own player and its game ends (HM-110).
+Without VR no weapon can be held, so these runs show what each game did,
+not the weapon in a hand.
+
 What it measured (HM-39, debug build, one quiet run each): `pair --net bad`
 passed, each game drawing the other within 0.00 units after 4 moves and the
 bots within 0.14 units of their patterns, none dropped; `check --net bad`
