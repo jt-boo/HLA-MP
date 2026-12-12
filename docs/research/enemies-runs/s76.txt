@@ -1,0 +1,18 @@
+# HM-97: a citizen's health (the puppet code takes 0 for dead) and one
+# citizen's full state, after the courtyard's citizens are made.
+map a1_intro_world
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+wait 50
+cmd setpos 900 -1811 -338
+wait 5
+cmd hle_class npc_vr_citizen_male
+cmd hle_class npc_vr_citizen_female
+cmd hle_info courtyard_parker
+cmd hle_info patio_guy
+cmd hle_look courtyard_parker
+cmd hle_parentof courtyard_parker
+wait 2

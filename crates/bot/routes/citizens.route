@@ -1,0 +1,54 @@
+# HM-97: chapter 1's citizens (a1_intro_world): after the opening, both
+# players walk the courtyard and the alley, past the triggers that make the
+# citizens and start their scenes (tools/routedraft.py's draft of the map),
+# waiting where the citizens talk. After each step every citizen is
+# compared: alive in the host's game, drawn by a puppet where the host's
+# stands in the client's. Run it at real time (scenes are game time).
+#
+#   hlamp-bot chapter --route crates/bot/routes/citizens.route --real-time
+map a1_intro_world
+
+step the opening
+# The map's own relay puts the player on the refuge's balcony 39 s in
+# (see elevator.route).
+wait 50
+
+step the courtyard's citizens
+go 900 -1811 -338
+wait 6
+
+step the courtyard, near the citizens
+go 889 -1583 -308
+wait 10
+
+step the courtyard, past them
+go 1071 -1655 -338
+wait 8
+
+step into the alley
+go 1080 -1480 -338
+wait 8
+
+step Olga's alley
+go 1352 -1392 -304
+wait 8
+
+step the garden's citizens
+go 1248 -1351 -332
+wait 8
+
+step the alley transport
+go 1219 -1239 -330
+wait 10
+
+step the citizens sitting
+go 1260 -1303 -402
+wait 8
+
+step Olga's window
+go 1440 -1074 -384
+wait 8
+
+step Olga's scene
+go 1444 -917 -384
+wait 15

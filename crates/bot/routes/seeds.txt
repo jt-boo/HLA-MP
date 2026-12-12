@@ -9,3 +9,4 @@ intro-load.route  901 902
 fences.route      921 922
 training.route    931 932
 chapter3.route    301 302
+citizens.route    971 972

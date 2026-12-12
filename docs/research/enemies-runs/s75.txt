@@ -1,0 +1,50 @@
+# HM-97: chapter 1's citizens in one game. Through a1_intro_world's
+# courtyard and alley (the triggers the route draft names), every few
+# seconds: each citizen's place, speed, what its sequence and graph read,
+# its model and the clothing its children wear (hle_cits).
+map a1_intro_world
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+wait 50
+cmd hle_cits
+cmd setpos 900 -1811 -338
+wait 4
+cmd hle_cits
+cmd setpos 889 -1583 -308
+wait 4
+cmd hle_cits
+wait 4
+cmd hle_cits
+cmd setpos 1071 -1655 -338
+wait 4
+cmd hle_cits
+cmd setpos 1080 -1480 -338
+wait 4
+cmd hle_cits
+cmd setpos 1352 -1392 -304
+wait 4
+cmd hle_cits
+cmd setpos 1248 -1351 -332
+wait 4
+cmd hle_cits
+cmd setpos 1219 -1239 -330
+wait 4
+cmd hle_cits
+cmd setpos 1260 -1303 -402
+wait 4
+cmd hle_cits
+cmd setpos 1440 -1074 -384
+wait 4
+cmd hle_cits
+cmd setpos 1444 -917 -384
+wait 4
+cmd hle_cits
+wait 4
+cmd hle_cits
+wait 4
+cmd hle_cits
+wait 4
+cmd hle_cits

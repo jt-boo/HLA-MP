@@ -1375,6 +1375,42 @@ Convars:RegisterCommand("hle_npcs", function(...)
     emit("HLENPCDONE", "t=" .. f2(Time()))
 end, "HM-55: zombies and headcrabs with their poses", 0)
 
+-- HM-97: hle_cits: every citizen: place, angles, speed, what can be read
+-- of its animation (sequence, cycle, a few of the citizens graph's
+-- parameters), its model and its children's models.
+Convars:RegisterCommand("hle_cits", function()
+    local n = 0
+    for _, class in ipairs({ "npc_vr_citizen_male", "npc_vr_citizen_female" }) do
+        for _, e in ipairs(Entities:FindAllByClassname(class)) do
+            n = n + 1
+            local parts = {}
+            for _, p in ipairs({ "bIsBackgroundCharacter", "bChoreo_Courtyard_Window", "bCarryOneHand",
+                "bCarryTwoHand", "bLookAt", "MoveSpeed", "bActionA" }) do
+                local ok, v = try(e, "GetGraphParameter", p)
+                table.insert(parts, p .. "=" .. (ok and tostring(v) or "ERR"))
+            end
+            local kids = {}
+            for _, c in ipairs(e:GetChildren() or {}) do
+                local m = get(c, "GetModelName")
+                if m ~= nil and m ~= "" then
+                    table.insert(kids, (tostring(m):gsub("^models/characters/citizens/", "")))
+                end
+            end
+            local v = get(e, "GetVelocity")
+            emit("HLECIT", "t=" .. f2(Time()) .. " i=" .. e:GetEntityIndex() .. " class=" .. class
+                .. " name=" .. tostring(e:GetName()) .. " pos=" .. v3(e:GetAbsOrigin())
+                .. " yaw=" .. f2(e:GetAnglesAsVector().y)
+                .. " speed=" .. (v and f2(v:Length()) or "-")
+                .. " seq=" .. tostring(get(e, "GetSequence")) .. " cycle=" .. tostring(get(e, "GetCycle"))
+                .. " act=" .. tostring(get(e, "GetActivity"))
+                .. " state=" .. tostring(get(e, "GetNPCState"))
+                .. " model=" .. tostring(get(e, "GetModelName")) .. " " .. table.concat(parts, " ")
+                .. " kids=" .. table.concat(kids, ","))
+        end
+    end
+    emit("HLECITDONE", "t=" .. f2(Time()) .. " n=" .. n)
+end, "HM-97: citizens with what can be read of them", 0)
+
 ---------------------------------------------------------------------------
 -- The frame think
 

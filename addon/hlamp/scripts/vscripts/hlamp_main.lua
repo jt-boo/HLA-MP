@@ -5471,7 +5471,9 @@ Convars:RegisterCommand("hlamp_wset", function(_, idText, flagsText, hpText, cou
             w.gone[id] = true
             w.byId[id] = nil
             if w.npc[id] ~= nil or (w.npcDead ~= nil and w.npcDead[id]) then
-                S.npcDie(w, id) -- the host's enemy died (HM-32), unless its health did
+                -- the host's enemy died (HM-32), unless its health did;
+                -- HM-97: a citizen still alive was removed by the map
+                S.npcDie(w, id, true)
                 S.moveChildren(e, nil) -- HM-35: it drops what it carried
             end
             S.weaponFromHost(w, id) -- HM-91: someone took it; ours too
@@ -8170,6 +8172,23 @@ local KINDS = {
             [A_THREAT] = "combatidle",
         },
     },
+    -- HM-97: citizens (npc_vr_citizen_male and _female, graph `citizens`)
+    -- don't fight: passive, so the host never sends one after a player and
+    -- a client's puppet of one removed by the map (a Kill, not a death)
+    -- leaves no ragdoll. Their graph's sequence and parameters say nothing
+    -- of what they play (probe s75: `idle_subtle` and cycle 0 throughout),
+    -- so their speed says idle, walk or run, and their scripted sequences
+    -- (26 in a1_intro_world) are the host's, as an enemy's (HM-55). Both
+    -- models have these names.
+    {
+        prefix = "npc_vr_citizen", passive = true, head = "eyes", body = "eyes",
+        params = {},
+        anims = {
+            [A_IDLE] = "idle_subtle",
+            [A_WALK] = "walk_n",
+            [A_RUN] = "run_n",
+        },
+    },
     {
         prefix = "npc_zombie", reach = 72, dmg = 10, attack = "b_melee",
         -- HM-53: the attachments that mark its head and body, and the skill
@@ -8477,7 +8496,28 @@ do
         e:SetMaterialGroupMask(m)
     end
 
-    -- The clothing an entity's model attached to it: its prop_dynamic children.
+    -- The folder of an entity's model ("models/characters/citizens/"), or nil.
+    local function folderOf(e)
+        local ok, m = pcall(function() return e:GetModelName() end)
+        if not ok or type(m) ~= "string" then
+            return nil
+        end
+        return string.match(m, "^(.*/)[^/]+$")
+    end
+
+    -- HM-97: whether k, a child of e, is clothing e's model attached: a
+    -- prop_dynamic whose model is in the same folder as e's (a zombie's
+    -- jacket, a citizen's jacket, trousers, shoes and hair), not a prop of
+    -- the map parented to it (a citizen's choreo bread).
+    S.isClothing = function(k, e)
+        if not valid(k) or k:GetClassname() ~= "prop_dynamic" then
+            return false
+        end
+        local dir = folderOf(e)
+        return dir ~= nil and folderOf(k) == dir
+    end
+
+    -- The clothing an entity's model attached to it.
     local function clothesOf(e)
         local out = {}
         local ok, kids = pcall(function() return e:GetChildren() end)
@@ -8485,7 +8525,7 @@ do
             return out
         end
         for _, k in pairs(kids) do
-            if valid(k) and k:GetClassname() == "prop_dynamic" then
+            if S.isClothing(k, e) then
                 local okP, parent = pcall(function() return k:GetMoveParent() end)
                 if not okP or parent == nil or parent == e then
                     table.insert(out, k)
@@ -8513,11 +8553,22 @@ do
                 string.format("%d", math.floor(c.z + 0.5)),
             }
             local s = table.concat(parts, ",")
+            -- HM-97: each clothing model by its name alone (its folder is
+            -- the entity's model's, as clothesOf takes only such, and
+            -- `.vmdl` left out), and a tinted one (a citizen's jacket) with
+            -- its colour as `.rrggbb`: a citizen's four fit.
             for _, k in ipairs(clothesOf(e)) do
                 local m = k:GetModelName()
-                if m ~= nil and m ~= "" and string.find(m, "^[%w_/%.%-]+$")
-                    and #s + 1 + #m <= LOOK_MAX then
-                    s = s .. "," .. m
+                local name = m and string.match(m, "^.*/([%w_%-]+)%.vmdl$")
+                if name ~= nil then
+                    local kc = k:GetRenderColor()
+                    local r, g, b = math.floor(kc.x + 0.5), math.floor(kc.y + 0.5), math.floor(kc.z + 0.5)
+                    if r ~= 255 or g ~= 255 or b ~= 255 then
+                        name = name .. string.format(".%02x%02x%02x", r, g, b)
+                    end
+                    if #s + 1 + #name <= LOOK_MAX then
+                        s = s .. "," .. name
+                    end
                 end
             end
             return s
@@ -8574,12 +8625,29 @@ do
             return
         end
         local p = e:GetAbsOrigin()
-        for _, m in ipairs(look.clothes) do
+        local dir = string.match(e:GetModelName() or "", "^(.*/)[^/]+$") or ""
+        for _, item in ipairs(look.clothes) do
+            -- HM-97: a name alone is a model in this entity's model's folder,
+            -- `.rrggbb` its colour; a full path is taken as it is.
+            local m, tint = item, nil
+            if not string.find(item, "/") then
+                local base, hex = string.match(item, "^([%w_%-]+)%.(%x%x%x%x%x%x)$")
+                if base ~= nil then
+                    m, tint = base, hex
+                end
+                m = dir .. m .. ".vmdl"
+            end
             local ok, c = pcall(SpawnEntityFromTableSynchronous, "prop_dynamic", {
                 model = m,
                 origin = string.format("%.3f %.3f %.3f", p.x, p.y, p.z),
                 solid = "0",
             })
+            if ok and valid(c) and tint ~= nil then
+                pcall(function()
+                    c:SetRenderColor(tonumber(string.sub(tint, 1, 2), 16), tonumber(string.sub(tint, 3, 4), 16),
+                        tonumber(string.sub(tint, 5, 6), 16))
+                end)
+            end
             if ok and valid(c) then
                 pcall(function() c:FollowEntity(e, true) end)
             end
@@ -8765,11 +8833,14 @@ end
 
 -- Client: the host's enemy died. The copy and the puppet go; a ragdoll
 -- falls where the puppet stood (this game's own: ragdolls aren't shared).
-S.npcDie = function(w, id)
+S.npcDie = function(w, id, removed)
     local n = w.npc[id]
     if n == nil then
         return
     end
+    -- HM-97: a passive kind (a citizen) the host's map removed while alive
+    -- (a Kill at the end of its walk) goes without a ragdoll.
+    local quiet = removed and n.kind.passive
     w.npc[id] = nil
     w.npcDead = w.npcDead or {}
     w.npcDead[id] = true
@@ -8780,6 +8851,9 @@ S.npcDie = function(w, id)
         w.deathMs[id] = math.floor((Time() - n.shotAt) * 1000 + 0.5)
     end
     local from = valid(n.puppet) and n.puppet or n.copy
+    if quiet then
+        from = nil
+    end
     if valid(from) and n.kind.pieces ~= nil then
         S.npcPieces(id, n, from) -- HM-95
     elseif valid(from) then
@@ -8986,9 +9060,10 @@ local function chaseLook(w, now)
     end
     for id, n in pairs(w.npc) do
         local e = n.copy
-        if valid(e) and S.scripted ~= nil and S.scripted(e) then
+        if n.kind.passive or (valid(e) and S.scripted ~= nil and S.scripted(e)) then
             -- HM-55: in a scripted sequence (a pose the map holds it in):
             -- it waits for the map's own trigger, as in single player.
+            -- HM-97: a passive kind (a citizen) never goes after anyone.
             stopChase(n)
         elseif valid(e) and (health(e) or 0) > 0 then
             local at = e:GetAbsOrigin()
@@ -10889,7 +10964,13 @@ local function scanWorld(w)
             w.seen[e] = true
             -- HM-43: resin our player just took out of the backpack is
             -- theirs, not a new find for everyone.
-            if listable(e) and not (S.resinFromBackpack ~= nil and S.resinFromBackpack(e)) then
+            -- HM-97: clothing a template's citizen (or enemy) wears is part
+            -- of its look (WLOOK), not a shared spawn: shared, each client
+            -- made it standing alone where the citizen was made.
+            local okP, par = pcall(function() return e:GetMoveParent() end)
+            local clothing = okP and valid(par) and S.kindOf(par:GetClassname()) ~= nil
+                and S.isClothing ~= nil and S.isClothing(e, par)
+            if listable(e) and not clothing and not (S.resinFromBackpack ~= nil and S.resinFromBackpack(e)) then
                 w.nextN = w.nextN + 1
                 w.byN[w.nextN] = e
                 local name = e:GetName()

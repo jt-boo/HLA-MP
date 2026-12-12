@@ -120,10 +120,22 @@ pub fn shot_text(s: &crate::world::Shot) -> (String, String) {
 /// Chapter 2 has zombies and headcrabs (and barnacles, which stay with their
 /// own AI in each game: each grabs only its own game's player); chapter 3
 /// adds manhacks (HM-95) and Combine soldiers (HM-96: the grunt's kind; every
-/// `npc_combine_s` is shared). The addon's `KINDS` has a puppet kind for each.
-const ENEMIES: &[&str] = &["npc_zombie", "npc_headcrab", "npc_manhack", "npc_combine_s"];
+/// `npc_combine_s` is shared). HM-97: chapter 1's citizens
+/// (`npc_vr_citizen_male`, `_female`) are shared the same way though they
+/// don't fight (a passive kind: never sent after a player): a client's own
+/// citizens walked their own scripted sequences and one was removed there by
+/// its sequence's end while the host's still stood. The addon's `KINDS` has
+/// a puppet kind for each.
+const ENEMIES: &[&str] = &[
+    "npc_zombie",
+    "npc_headcrab",
+    "npc_manhack",
+    "npc_combine_s",
+    "npc_vr_citizen",
+];
 
-/// Whether entities of `class` are shared as enemies (HM-32).
+/// Whether entities of `class` are shared as enemies (HM-32): the host's
+/// AI, a puppet in every other game (citizens too, HM-97).
 pub fn is_enemy(class: &str) -> bool {
     ENEMIES.iter().any(|p| class.starts_with(p))
 }
@@ -151,7 +163,9 @@ pub fn shown_anim(code: u16) -> u16 {
 /// material group (`GetMaterialGroupHash`), `mask` the mesh group mask
 /// (`GetMaterialGroupMask`, the body parts), `scale` the model scale in
 /// hundredths, `r,g,b` the render colour, and each `model` one attached
-/// clothing model.
+/// clothing model (HM-97: by its name alone when it is in the entity's
+/// model's folder, as all of them are, without `.vmdl`, and with
+/// `.rrggbb` after it when it is tinted, so a citizen's four fit).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Look {
     pub hash: u32,
@@ -412,6 +426,17 @@ mod tests {
         let bare = Look::parse("0,18446744073709551615,100,1,2,3").unwrap();
         assert!(bare.kids.is_empty());
         assert_eq!(bare.text(), "0,18446744073709551615,100,1,2,3");
+        // HM-97: a citizen's four clothing models, by name in its model's
+        // folder, the tinted jacket with its colour, fit and read back as
+        // sent.
+        let cit = "1977497166,18446744073709551615,100,255,255,255,\
+            citizens_male_upper_jacket_open.617e91,citizens_male_lower_standard,\
+            citizens_male_shoes_standard,citizen_male_comb_baseballcap_curls";
+        assert!(cit.len() <= LOOK_MAX);
+        let l = Look::parse(cit).unwrap();
+        assert_eq!(l.kids.len(), 4);
+        assert_eq!(l.kids[0], "citizens_male_upper_jacket_open.617e91");
+        assert_eq!(l.text(), cit);
     }
 
     #[test]
@@ -452,6 +477,9 @@ mod tests {
         assert!(is_enemy("npc_headcrab_fast"));
         assert!(is_enemy("npc_manhack"));
         assert!(is_enemy("npc_combine_s"));
+        assert!(is_enemy("npc_vr_citizen_male"));
+        assert!(is_enemy("npc_vr_citizen_female"));
+        assert!(!is_enemy("npc_furniture"));
         assert!(!is_enemy("npc_barnacle"));
         assert!(!is_enemy("npc_bullseye"));
         assert!(!is_enemy("prop_physics"));

@@ -1521,3 +1521,101 @@ unnamed `prop_dynamic` gone in the client's game on arrival (HM-114).
   each needs its own names before its chapter's runs.
 - Grunts the map makes in a chapter run with players fighting them: the
   chapter 3 route (HM-88).
+
+## Citizens (HM-97)
+
+Chapter 1 has 34 citizens (`npc_vr_citizen_male` and `_female`: 26 in
+`a1_intro_world`, 8 in `a1_intro_world_2`), most made by templates as the
+players walk in, posed by 26 and 4 scripted sequences and talking in the
+maps' scenes. Until HM-97 they weren't shared: each game's citizens thought
+and ran their own sequences.
+
+### What was measured
+
+Probes s75 and s76 in `docs/research/enemies-runs/` (2026-12-12, one quiet
+game, `a1_intro_world`'s courtyard and alley; new probe command `hle_cits`),
+the models with `tools/modelseqs.py`:
+
+- **What a script reads.** `GetSequence` gives `idle_subtle` and `GetCycle`
+  0 for every citizen, standing, in a scripted idle or in a scene (16 s of
+  samples, 10 citizens), as for zombies: their graph (`citizens`, with a
+  choreo node) plays what they show. So the host can share where a citizen
+  is, how fast it moves and which of the map's scripted sequences it is in,
+  not the frames of a choreographed scene.
+- **Health** 8 of 8 (s76); they never fight.
+- **Models** `models/characters/citizens/citizens_male.vmdl` and
+  `citizens_female.vmdl`, both with `idle_subtle`, `walk_n` and `run_n`
+  (and the scene sequences, `choreo_intro_world_fridge_window_idle` and
+  the rest). Each wears four clothing models from the same folder (upper,
+  lower, shoes, hair or hat), its `prop_dynamic` children; some are tinted
+  (a jacket at 97,126,145). Written in full the four don't fit a look's 255
+  characters.
+- **The chapter run before the change** (`crates/bot/routes/citizens.route`,
+  plain, quiet, real time): where both games had a citizen it stood 0.0 to
+  0.4 units from the host's (yaw the same), 3 to 10 citizens compared at
+  each of the 11 steps; the comparison then looked only at whether each was
+  there, and flagged nothing about where. But at "the citizens sitting" the
+  client's own `citizen_cautious` was gone: its own `ss_citizen_cautious`
+  ended there (`OnEndSequence` -> `Kill`) while the host's citizen still
+  stood waiting, and the desync repair can't make a citizen again, so the
+  run failed on it. A client's game also made each template citizen's
+  clothing itself, and the host's clothing came to it as shared spawns.
+
+### As built
+
+- **An enemy class, a passive kind.** `npc_vr_citizen` is in
+  `hlamp_net::enemies`, so citizens are shared as enemies are (HM-32): the
+  host's AI only; a client's copy sleeps, hidden, under a `prop_dynamic`
+  puppet that follows the host's place and plays `idle_subtle`, `walk_n` or
+  `run_n` by the host's speed; the run compares it where the host's stands.
+  The kind is `passive`: the host never sends one after another player, and
+  a puppet whose citizen the map removes while it is alive (a `Kill`) goes
+  without a ragdoll.
+- **Their scripted sequences are the host's** (HM-55): the app reads the 26
+  that pose citizens from the map and a client's game removes its own
+  copies, so only the host's run (and end, and remove), and the puppet
+  plays the host's named idles and actions.
+- **Clothing is part of the look.** A child counts as clothing when it is a
+  `prop_dynamic` whose model is in the entity's own model's folder (a
+  zombie's jacket, a citizen's four), so a prop of the map parented to a
+  citizen (`choreo_bread`) is not. In a look each is written by its name
+  alone, without the folder and `.vmdl`, with `.rrggbb` after a tinted one,
+  so a citizen's four fit; the host no longer shares clothing that a
+  template's citizen or enemy wears as spawns.
+
+### Results
+
+`hlamp-bot runs --route crates/bot/routes/citizens.route --real-time
+--quiet` (release build, 2026-12-12): plain and with `--net bad` at seeds 971
+and 972, each 11 steps in 4.4 to 4.6 minutes.
+
+| | before | plain | seed 971 | seed 972 |
+| --- | --- | --- | --- | --- |
+| citizens compared at a step | 3 to 10 (by place, as above) | up to 10, as puppets | up to 10 | up to 10 |
+| citizens that differ | `citizen_cautious` gone in the client's game | none | none | none |
+| client's puppets from the host's citizens | - | within 0.02 units | 0.02 | 0.02 |
+| puppets that look like the host's citizen, with its clothing | - | all, up to 9 at once | all | all |
+| client's own scripted sequences on citizens | ran | removed (26 known) | removed | removed |
+
+Every run still failed, on things that aren't citizens, each a ticket:
+`npc_furniture` (scanners, the Combine transport, the strider, the
+bikers' bikes) and `generic_actor` run their own scripted sequences in a
+client's game and some were removed there by their sequence's end (HM-120);
+Lamar's and Linda's `choreo_bread` and `choreo_bottle` go in a client's
+game at "the citizens sitting" and come back only to go again (HM-121, as
+before the change); and the intro train (`movelinear_intro_train`) at the
+opening stood 1.7 to 20 units behind in the client's game, as
+`docs/research/campaign.md` already notes for chapter 1.
+
+### Not checked yet
+
+- **Scenes on a puppet.** A choreographed scene's gestures, face and
+  lip sync aren't shared: the host's citizen plays them through its graph,
+  which a script can't read, so a client's puppet stands (or walks where the
+  host's walks) through them. The client's game still starts the host's
+  scene cues on its sleeping copies (the runs count them); whether their
+  lines are heard from the puppet needs sound, so a headset (P-2's table).
+- How the puppets look in VR, close up (pictures weren't taken here; the
+  look is compared as text, exactly).
+- `a1_intro_world_2`'s 8 citizens and the train yard's one: the chapter 1
+  and 3 routes (HM-86, HM-88).

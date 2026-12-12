@@ -1250,6 +1250,12 @@ client's player down several times: the client's game must leave every
 copy of a resting prop where the host's rests (P-1, physics rule 4). With
 the old 72-unit rule it failed at seed 201 (a prop 28 units apart on the
 first train car); since HM-101 it passes plain and at seeds 201 and 202.
+`crates/bot/routes/citizens.route` (HM-97) walks `a1_intro_world`'s
+courtyard and alley after the opening, past the triggers that make the
+citizens and start their scenes (seeds 971 and 972; run it at real time).
+Citizens are shared as passive puppets since HM-97, so after each step each
+living one is compared as an enemy is: alive in the host's game and drawn by
+a puppet where the host's stands, wearing the host's look.
 Each step prints one line: what it did, how many entities were
 compared and how many differ, the client's repairs during the step (drift
 put back and states restored, HM-41), the desync repair's work (HM-40:
