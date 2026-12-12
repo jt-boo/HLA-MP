@@ -5537,6 +5537,12 @@ Convars:RegisterCommand("hlamp_wmove", function(_, idText, x, y, z, p, yw, r, vx
         return
     end
     if w.role == "client" then
+        -- HM-105: still in the enemy's hand in both games: the host's
+        -- hand's motion. Otherwise the host's enemy let go of it (HM-77).
+        if S.carryFollow(w, id, e, t) then
+            w.pos[id] = t
+            return
+        end
         S.loosenCarried(w, id) -- HM-77: the host's enemy let go of it
     end
     local pr = w.prop and w.prop[id]
@@ -7295,6 +7301,72 @@ S.carriedTick = function(w, now)
     end
 end
 
+-- HM-105 (host): a prop an enemy holds moves with the enemy's hand as it
+-- idles (a2_headcrabs_tunnel's leaning zombie's bottle turned up to 10
+-- degrees), and that motion is the host's like any moving prop's (P-1: the
+-- host's state): sent every PROP_SLOW once it is CARRY_MOVE units or
+-- CARRY_TURN degrees from the last pose sent, and every CARRY_KEEP seconds
+-- even when still, so a client whose ids came later has it too. A
+-- client's copy, in the puppet's hand, is set at each sample as its app
+-- plays them back (hlamp_wmove, S.carryFollow). The steps are well under
+-- the chapter run's 1 unit or degree (LATE_SAME), so a pose between
+-- samples is never further off than that.
+S.CARRY_MOVE = 0.25
+S.CARRY_TURN = 0.25
+S.CARRY_KEEP = 1.0
+S.carriedStream = function(w, now, moves)
+    w.carrySent = w.carrySent or {}
+    for id, s in pairs(w.carrySent) do
+        if w.carried[id] == nil then
+            w.carrySent[id] = nil -- let go: a shared prop now (S.carriedTick)
+        end
+    end
+    for id, e in pairs(w.carried) do
+        local s = w.carrySent[id]
+        if s == nil or now - s.at >= PROP_SLOW - PROP_FAST / 2 then
+            local t = transformOf(e)
+            if t ~= nil and (s == nil or now - s.at >= S.CARRY_KEEP
+                or math.sqrt((t[1] - s.t[1]) ^ 2 + (t[2] - s.t[2]) ^ 2 + (t[3] - s.t[3]) ^ 2) > S.CARRY_MOVE
+                or turnApart(t, s.t) > S.CARRY_TURN) then
+                w.carrySent[id] = { t = t, at = now }
+                table.insert(moves, string.format("%d:%s,0,0,0,0", id, fmt(t)))
+            end
+        end
+    end
+end
+
+-- HM-105 (client): the host's sample of a prop this game still has in an
+-- enemy's puppet's hand: set there (the puppet keeps holding it, so
+-- between samples it stays with the puppet). True when it was; false when
+-- it isn't held here any more (the enemy died), or the sample is further
+-- than CARRY_REACH from where it was handed to the puppet: the host's
+-- enemy let go of it and it is falling (S.loosenCarried then).
+S.CARRY_REACH = 16
+S.carryFollow = function(w, id, e, t)
+    if w.carried == nil or w.carried[id] ~= e or S.carrier(e) == nil then
+        return false
+    end
+    w.carryHome = w.carryHome or {}
+    local home = w.carryHome[id] or transformOf(e)
+    if home == nil then
+        return false
+    end
+    w.carryHome[id] = home
+    if math.sqrt((t[1] - home[1]) ^ 2 + (t[2] - home[2]) ^ 2 + (t[3] - home[3]) ^ 2) > S.CARRY_REACH then
+        return false
+    end
+    w.replaying = true
+    local ok, err = pcall(function()
+        e:SetAbsAngles(t[4], t[5], t[6])
+        e:SetAbsOrigin(Vector(t[1], t[2], t[3]))
+    end)
+    w.replaying = false
+    if not ok then
+        emit("ERROR", { { "where", "carry" }, { "what", err } })
+    end
+    return true
+end
+
 -- HM-77 (client): the host's word on prop id that this game still has in
 -- an enemy's hand (the host's enemy let go of it): ours is let go too and
 -- is a shared prop from now on, the host's.
@@ -7322,6 +7394,7 @@ local function propsLook(w, now)
     local moves = {}
     if w.role == "host" and w.carried ~= nil then
         S.carriedTick(w, now)
+        S.carriedStream(w, now, moves) -- HM-105
     end
     for id, due in pairs(w.placeLater or {}) do
         -- hlamp_wplace (checks): motion back on where it was set.

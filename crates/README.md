@@ -1252,9 +1252,10 @@ and the host now sends its motion), still within the 8 units or degrees
 allowed a tied prop.
 A prop an enemy holds in both games (`carried=1` in `hlamp_winfo`, HM-77:
 the leaning zombie's bottle in `a2_headcrabs_tunnel`) moves with the
-host's enemy's hand as the enemy idles (up to 5 degrees in two runs), and
-in the client's game with the puppet it was handed to at load (not with its
-hand): it may be 10 units or degrees apart.
+host's enemy's hand as the enemy idles; HM-105: the host sends that motion
+like any moving prop's and the client's copy, in the puppet's hand, plays
+it back, so it is compared like any other prop (1 unit or degree, or at the
+client's playback time), with no slack of its own.
 `crates/bot/routes/hideout-water.route` (HM-76) starts in `a2_hideout`,
 knocks the kitchen props into the water in the host's game
 (`hlamp_wpush @x,y,z`, the prop nearest a point) and compares them while

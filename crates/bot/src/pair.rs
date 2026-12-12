@@ -850,13 +850,6 @@ const LATE_SAME: f32 = 1.0;
 /// carousel) plays the host's samples and is compared at the client's
 /// playback time.
 const TIED_SAME: f32 = 8.0;
-/// How far apart (units or degrees) a prop an enemy holds may be in the
-/// two games (HM-77). The host's sways with its enemy's hand as the enemy
-/// idles (the leaning zombie's bottle turned up to 5 degrees and moved
-/// under 1 unit in two `--net bad` chapter runs); a client's is handed to
-/// the enemy's puppet where it was at load and moves with the puppet, not
-/// its hand.
-const CARRIED_SAME: f32 = 10.0;
 /// The upward speed (units a second) the tied check knocks the lid with
 /// (HM-74): enough to swing it open on its hinge.
 const TIED_KICK: f32 = 400.0;
@@ -8133,14 +8126,13 @@ impl Rig<'_> {
                     let mut d = apart(&x, &y);
                     placed += 1;
                     let tied = prop && a.get("tied") == Some("1") && b.get("tied") == Some("1");
-                    let carried =
-                        prop && a.get("carried") == Some("1") && b.get("carried") == Some("1");
+                    // HM-105: a prop an enemy holds (HM-77's bottle) has
+                    // no slack of its own: the host sends its hand's
+                    // motion, so it is compared as any moving prop.
                     let limit = if Some(*id) == exact {
                         SAME_REST
                     } else if tied {
                         TIED_SAME
-                    } else if carried {
-                        CARRIED_SAME
                     } else {
                         LATE_SAME
                     };
@@ -8148,9 +8140,10 @@ impl Rig<'_> {
                     // host's samples is DELAY_MS behind: compared with the
                     // host's place at the client's playback time. HM-107:
                     // a tied one too (a turning carousel plays the host's
-                    // samples), with the same TIED_SAME.
+                    // samples), with the same TIED_SAME. HM-105: and one
+                    // an enemy holds (its hand's motion is the host's).
                     let mut then = None;
-                    if prop && !carried && d > limit && Some(*id) != exact {
+                    if prop && d > limit && Some(*id) != exact {
                         if let Some((dp, want)) = self.at_playback(*id, &y) {
                             followed += 1;
                             worst_followed = worst_followed.max(dp);
