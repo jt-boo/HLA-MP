@@ -1,0 +1,51 @@
+# HM-94: the armored, poison and fast headcrabs on a2_headcrabs_tunnel
+map a2_headcrabs_tunnel
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+cmd hle_spawn ha npc_headcrab_armored -90 50 8 330
+cmd hle_spawn hb npc_headcrab_black -130 75 8 330
+cmd hle_spawn hf npc_headcrab_fast -170 100 8 330
+cmd hle_spawn hc npc_headcrab -210 125 8 330
+wait 3
+cmd hle_info ha
+cmd hle_info hb
+cmd hle_info hf
+cmd hle_info hc
+cmd hle_look ha
+cmd hle_look hb
+cmd hle_look hf
+cmd hle_cvar sk_headcrab_health sk_headcrab_armored_health sk_headcrab_black_health sk_headcrab_poison_health sk_headcrab_fast_health sk_headcrab_runner_health sk_headcrab_melee_dmg sk_headcrab_armored_melee_dmg sk_headcrab_black_melee_dmg sk_headcrab_poison_melee_dmg sk_headcrab_fast_melee_dmg sk_npc_head sk_npc_chest skill sk_dmg_inflict_scale2 sk_plr_dmg_pistol
+cmd hle_pt ha eye
+cmd hle_info hc
+cmd hle_graph hc b_walking b_running
+cmd hle_pt ha eyes
+cmd hle_pt ha chest
+cmd hle_pt hb eyes
+cmd hle_pt hb eye
+cmd hle_pt hb chest
+cmd hle_pt hf eyes
+cmd hle_pt hf eye
+cmd hle_pt hf chest
+cmd hle_graph ha b_walking b_running b_ranged_attack b_hug_player_face b_threat_display b_aiinterrupt_flinch b_flipped b_armored_hc_hiding
+cmd hle_graph hb b_walking b_running b_ranged_attack b_threat_display b_aiinterrupt_flinch b_panicking b_die_simple
+cmd hle_graph hf b_walking b_running b_ranged_attack b_hug_player_face b_threat_display b_aiinterrupt_flinch
+cmd hle_damage ha 5 2
+cmd hle_damage hb 5 2
+cmd hle_damage hf 5 2
+cmd hle_damage hc 5 2
+wait 1
+cmd hle_hp ha
+cmd hle_hp hb
+cmd hle_hp hf
+cmd hle_watchgraph b_walking b_running b_ranged_attack b_hug_player_face b_threat_display b_aiinterrupt_flinch b_panicking b_flipped
+cmd hle_watch 4 ha hb hf hc
+cmd notarget
+wait 15
+cmd hle_watch 1
+cmd hle_hp ha
+cmd hle_hp hb
+cmd hle_hp hf
+wait 1

@@ -1,0 +1,24 @@
+# HM-94: what moves a fast headcrab (scripted schedules 1, 2 and 6, as the map's own rush uses 6)
+map a2_headcrabs_tunnel
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+cmd hle_spawnabs tgt info_target 2425 1752 -135 0
+cmd hle_spawnabs hf1 npc_headcrab_fast 2250 1752 -127 0
+cmd hle_spawnabs hf2 npc_headcrab_fast 2200 1752 -127 0
+cmd hle_spawnabs hf3 npc_headcrab_fast 2150 1752 -127 0
+wait 2
+cmd hle_spawnabs s1 aiscripted_schedule 2250 1752 -127 0 m_iszEntity hf1 goalent tgt schedule 2 forcestate 3 interruptability 2
+cmd hle_spawnabs s2 aiscripted_schedule 2200 1752 -127 0 m_iszEntity hf2 goalent tgt schedule 6 forcestate 0 interruptability 0
+cmd hle_spawnabs s3 aiscripted_schedule 2150 1752 -127 0 m_iszEntity hf3 goalent tgt schedule 1 forcestate 3 interruptability 2
+cmd hle_watchgraph b_walking b_running b_ranged_attack b_crawl b_burrowed b_ceiling_wait
+cmd hle_watch 2 hf1 hf2 hf3
+cmd ent_fire s1 StartSchedule
+cmd ent_fire s2 StartSchedule
+cmd ent_fire s3 StartSchedule
+wait 10
+cmd hle_info hf1
+cmd hle_watch 1
+wait 1

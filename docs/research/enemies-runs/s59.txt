@@ -1,0 +1,12 @@
+# HM-94: floor near a2_headcrabs_tunnel's start, and the headcrab skill values
+map a2_headcrabs_tunnel
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+cmd hle_where
+cmd hle_scan 1900 1550 2450 2100 25 -127
+cmd cvarlist sk_headcrab
+cmd cvarlist headcrab
+wait 2

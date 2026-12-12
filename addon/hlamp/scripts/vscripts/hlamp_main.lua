@@ -8060,6 +8060,58 @@ local KINDS = {
             [A_THREAT] = "zombie_classic_stand_idle_raging",
         },
     },
+    -- HM-94: the fast headcrab wears the older headcrab model
+    -- (models/creatures/headcrab, graph `headcrab`): the classic's
+    -- parameters, its own animation names. Before the classic's entry,
+    -- which would take it by prefix.
+    {
+        prefix = "npc_headcrab_fast", reach = 96, dmg = 5, attack = "b_ranged_attack",
+        params = {
+            { "b_ranged_attack", A_ATTACK2 }, { "b_hug_player_face", A_ATTACK },
+            { "b_aiinterrupt_flinch", A_FLINCH }, { "b_threat_display", A_THREAT },
+            { "b_running", A_RUN }, { "b_walking", A_WALK },
+        },
+        anims = {
+            [A_IDLE] = "headcrab_idle",
+            [A_WALK] = "headcrab_walk",
+            [A_RUN] = "headcrab_run",
+            [A_ATTACK] = "headcrab_jumpattack",
+            [A_ATTACK2] = "headcrab_jumpattack",
+            [A_FLINCH] = "headcrab_impact_onspot",
+            [A_THREAT] = "headcrab_rearup",
+        },
+    },
+    -- HM-94: the poison headcrab (models/creatures/headcrab_black, graph
+    -- `headcrab_black`) has no walking or running parameters (its speed
+    -- says which: it walks at 24 units a second, scurries at 87) and its
+    -- `b_panicking` is set even standing still, so it isn't read. 50
+    -- health; a bite takes what the game's poison adds up to
+    -- (`sk_headcrab_poison_accumulate_dmg_amt`, 25), without the slow
+    -- giving back.
+    {
+        prefix = "npc_headcrab_black", reach = 96, dmg = 25, attack = "b_ranged_attack",
+        params = {
+            { "b_ranged_attack", A_ATTACK2 }, { "b_aiinterrupt_flinch", A_FLINCH },
+            { "b_threat_display", A_THREAT },
+        },
+        anims = {
+            [A_IDLE] = "headcrabblack_idle",
+            [A_WALK] = "walk_n",
+            [A_RUN] = "headcrabblack_scurry",
+            [A_ATTACK] = "headcrabblack_jumpattack",
+            [A_ATTACK2] = "headcrabblack_jumpattack",
+            [A_FLINCH] = "headcrabblack_flinch_small",
+            [A_THREAT] = "headcrabblack_threatdisplay",
+        },
+    },
+    -- HM-94: the armored headcrab: the classic's graph and animations; its
+    -- only attachment is `eye`, so it is hit anywhere, as the classic is.
+    -- Its shell isn't modelled: a client's shot on it counts (see
+    -- docs/research/enemies.md, "Armored, poison and fast headcrabs").
+    {
+        prefix = "npc_headcrab_armored", reach = 96, dmg = 5, attack = "b_ranged_attack",
+        -- params and anims: the classic's, set below.
+    },
     {
         prefix = "npc_headcrab", reach = 96, dmg = 5, attack = "b_ranged_attack",
         params = {
@@ -8078,6 +8130,11 @@ local KINDS = {
         },
     },
 }
+-- HM-94: the armored headcrab's model (models/creatures/headcrab_armored)
+-- runs the classic's graph and has the same animation names. (No new
+-- local for the shared tables: this chunk is at Lua's limit of locals.)
+KINDS[#KINDS - 1].params = KINDS[#KINDS].params
+KINDS[#KINDS - 1].anims = KINDS[#KINDS].anims
 -- Codes that loop (the puppet's default animation); the rest play once and
 -- go back to the loop.
 local LOOPS = { [A_IDLE] = true, [A_WALK] = true, [A_RUN] = true, [A_THREAT] = true }

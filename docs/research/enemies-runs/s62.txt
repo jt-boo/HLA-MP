@@ -1,0 +1,39 @@
+# HM-94: floor heights in the corridor, and each kind walking along y 1752
+map a2_headcrabs_tunnel
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+cmd hle_floor 1925 1690 -100
+cmd hle_floor 1925 1705 -100
+cmd hle_floor 1925 1720 -100
+cmd hle_floor 1925 1735 -100
+cmd hle_floor 1925 1752 -100
+cmd hle_floor 1925 1765 -100
+cmd hle_floor 1925 1780 -100
+cmd hle_floor 2250 1690 -100
+cmd hle_floor 2250 1705 -100
+cmd hle_floor 2250 1720 -100
+cmd hle_floor 2250 1735 -100
+cmd hle_floor 2250 1752 -100
+cmd hle_floor 2250 1765 -100
+cmd hle_floor 2250 1780 -100
+cmd hle_floor 2425 1690 -100
+cmd hle_floor 2425 1705 -100
+cmd hle_floor 2425 1720 -100
+cmd hle_floor 2425 1735 -100
+cmd hle_floor 2425 1752 -100
+cmd hle_floor 2425 1765 -100
+cmd hle_floor 2425 1780 -100
+cmd hle_spawnabs hc npc_headcrab 2250 1752 -125 0
+cmd hle_spawnabs hb npc_headcrab_black 2200 1752 -125 0
+cmd hle_spawnabs hf npc_headcrab_fast 2150 1752 -125 0
+wait 2
+cmd hle_watch 2 hc hb hf
+cmd hle_go hc 2425 1752 -135 run
+cmd hle_go hb 2400 1752 -135 run
+cmd hle_go hf 2375 1752 -135 run
+wait 10
+cmd hle_watch 1
+wait 1

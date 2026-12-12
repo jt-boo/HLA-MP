@@ -31,7 +31,7 @@ and prints, per map, the lines this doc quotes:
 - `UNSHARED`: gameplay classes that the addon's `SHARED` class prefixes
   (`hlamp_main.lua`) don't match, and enemy classes with no puppet kind
   (`KINDS`). `UNTRIED`: enemy classes a puppet kind takes only by its
-  prefix (`npc_headcrab_black` by `npc_headcrab`), which no run has seen.
+  prefix (`npc_headcrab_runner` by `npc_headcrab`), which no run has seen.
 - `NEW`: gameplay classes no chapter 2 map has (chapter 2 is the chapter
   P-1 shared and ran).
 
@@ -256,7 +256,7 @@ gravity-glove training, putting on a headset, hands up): HM-93.
 | --- | --- | --- | --- |
 | Headcrab, zombie | `npc_headcrab`, `npc_zombie` | 2 | yes |
 | Barnacle | `npc_barnacle` | 2 | each game's own (as designed) |
-| Armored, poison and fast headcrabs | `npc_headcrab_armored`, `npc_headcrab_black`, `npc_headcrab_fast` | 3 (`a2_headcrabs_tunnel`) | puppet by prefix only, never run (HM-94) |
+| Armored, poison and fast headcrabs | `npc_headcrab_armored`, `npc_headcrab_black`, `npc_headcrab_fast` | 3 (`a2_headcrabs_tunnel`) | yes, each its own kind (HM-94; the armored one's shell isn't modelled) |
 | Manhack | `npc_manhack` | 3 (`a2_drainage`, 7) | no (HM-95) |
 | Combine soldier (grunt) | `npc_combine_s` (`combine_grunt`) | 3 (`a2_train_yard`, 8) | no (HM-96) |
 | Combine captain, Combine charger | `npc_combine_s` (`combine_captain`, `combine_soldier_heavy`) | 4 | no |
@@ -285,8 +285,9 @@ first appear in chapter 5 and aren't in `SHARED`.
   `item_hlvr_combine_console_tank`), first in `a2_train_yard`; `solve` on the
   console fires `OnCompleted` as in chapter 2.
 - **Battery slots** (`trigger_lerp_object` with an `item_hlvr_prop_battery`):
-  chapter 2 has them too; in `a2_headcrabs_tunnel` an armored headcrab
-  carries the battery.
+  chapter 2 has them too; `a2_headcrabs_tunnel`'s battery is made at load
+  near the armored headcrabs (and again if it falls into the pit), but no
+  headcrab carries it (HM-94).
 - **Combine fences** (`func_combine_barrier`): in chapters 1, 2, 3 and most
   later ones. Since HM-92 each is shared as on or off (the host's state,
   compared by the run and the digest, repaired like a puzzle): VScript
@@ -410,8 +411,8 @@ yet: `hlamp_wshoot` needs the enemy's shared id, which a route doesn't know.
   two `func_door_rotating`).
 - **Puzzles:** `a2_headcrabs_tunnel`: a wire puzzle (10 paths), the crafting
   station (point search), the shotgun-bar wheel, a two-handed lift handle
-  (`twohander`), a battery slot (the battery carried by an armored
-  headcrab). `a2_drainage`: a point-match door hack, 4 crank wheels.
+  (`twohander`), a battery slot (its battery made at load near the armored
+  headcrabs). `a2_drainage`: a point-match door hack, 4 crank wheels.
   `a2_train_yard`: a wire puzzle (15 paths), the console with its tank and
   5 tank lockers (its plug a point-search hack), a locker hack (sphere
   trace), a point-match door hack, an instant plug on a train car, the
@@ -425,8 +426,7 @@ yet: `hlamp_wshoot` needs the enemy's shared id, which a route doesn't know.
   look triggers; one citizen in the train yard.
 - **Combine fences:** 3 and 5.
 
-**Not shared yet:** the armored, poison and fast headcrabs (HM-94), the
-manhacks (HM-95), the Combine soldiers (HM-96), the shotgun for every player
+**Not shared yet:** the manhacks (HM-95), the Combine soldiers (HM-96), the shotgun for every player
 (HM-91). **Route instructions missing:** firing the
 shotgun's pickup (HM-93). The rest is `solve`, `press`, `fire` and `change`
 with the trigger names above.

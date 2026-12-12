@@ -169,6 +169,9 @@ pub struct Options {
     pub props: bool,
     /// Also check enemies (`--enemies`, HM-32; `a2_pistol`).
     pub enemies: bool,
+    /// Also check the armored, poison and fast headcrabs (`--crabs`, HM-94;
+    /// with `--world`, on `a2_headcrabs_tunnel`): see [`Rig::check_crabs`].
+    pub crabs: bool,
     /// Also check thrown objects on enemies (`--thrown`, HM-56; with
     /// `--world`, on `a2_pistol`): see [`Rig::check_thrown`].
     pub thrown: bool,
@@ -346,6 +349,7 @@ impl Default for Options {
             doors: false,
             props: false,
             enemies: false,
+            crabs: false,
             thrown: false,
             glass: false,
             panes: false,
@@ -561,6 +565,65 @@ struct NpcInfo {
     swant: String,
 }
 
+/// HM-94: where the crabs step puts things in `a2_headcrabs_tunnel` (the
+/// corridor south of the player's start; probes s59 and s62 found its floor
+/// and a line along it a headcrab walks, y 1752: nearer the middle, rails
+/// and rubble stop one): the host's player, the headcrab the host's game
+/// makes, and the client's player, nearer to it.
+const CRAB_HOST: [f32; 3] = [1925.0, 1705.0, -136.0];
+const CRAB_AT: [f32; 3] = [2250.0, 1752.0, -127.0];
+const CRAB_CLIENT: [f32; 3] = [2425.0, 1735.0, -139.0];
+/// HM-94: where the client's player waits for a headcrab that doesn't walk:
+/// within its reach (96 units).
+const CRAB_CLIENT_NEAR: [f32; 3] = [2320.0, 1752.0, -135.0];
+/// HM-94: the headcrab kinds the crabs step makes: the class, whether it
+/// walks in one game (the fast headcrab doesn't: given a goal, it sets
+/// `b_walking` and stays where it is, probe s63), and the animations its
+/// puppet may play (the addon's KINDS; the names are its model's own, read
+/// from the model files: a name a model lacks leaves another sequence
+/// playing): walk, run, idle, attack, flinch, threat.
+const CRABS: &[(&str, bool, &[&str])] = &[
+    (
+        "npc_headcrab_armored",
+        true,
+        &[
+            "headcrab_classic_walk",
+            "headcrab_classic_run",
+            "headcrab_classic_idle",
+            "headcrab_classic_jumpattack",
+            "headcrab_classic_flinch_03",
+            "headcrab_classic_threatdisplay",
+        ],
+    ),
+    (
+        "npc_headcrab_black",
+        true,
+        &[
+            "walk_n",
+            "headcrabblack_scurry",
+            "headcrabblack_idle",
+            "headcrabblack_jumpattack",
+            "headcrabblack_flinch_small",
+            "headcrabblack_threatdisplay",
+        ],
+    ),
+    (
+        "npc_headcrab_fast",
+        false,
+        &[
+            "headcrab_walk",
+            "headcrab_run",
+            "headcrab_idle",
+            "headcrab_jumpattack",
+            "headcrab_impact_onspot",
+            "headcrab_rearup",
+        ],
+    ),
+];
+/// HM-94: how near the client's puppet of a headcrab keeps to the host's
+/// path (units): on average, and at worst (a headcrab leaps).
+const CRAB_MEAN: f32 = 12.0;
+const CRAB_WORST: f32 = 48.0;
 /// Where the enemy step puts things in `a2_pistol` (open floor near the
 /// player's start, measured in HM-27's and HM-32's runs): the zombie the
 /// host's game makes, and where the client's player waits for it.
@@ -801,6 +864,46 @@ fn info_chunks(ids: &[u32]) -> Vec<&[u32]> {
         out.push(&ids[from..]);
     }
     out
+}
+
+/// HM-94: how far each of the client's samples of an enemy is from the
+/// host's path over the half second before it (the puppet plays 100 ms
+/// behind, plus the network; between the host's samples its path is a
+/// straight line).
+fn follow_errors(host: &[(Instant, [f32; 3])], client: &[(Instant, [f32; 3])]) -> Vec<f32> {
+    let dist = |a: &[f32; 3], b: &[f32; 3]| {
+        ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+    };
+    let window = Duration::from_millis(500);
+    let mut errs = Vec::new();
+    for (tc, at) in client {
+        let recent: Vec<&(Instant, [f32; 3])> = host
+            .iter()
+            .filter(|(th, _)| *th <= *tc && tc.duration_since(*th) <= window)
+            .collect();
+        if recent.is_empty() {
+            continue;
+        }
+        let mut e = recent
+            .iter()
+            .map(|(_, p)| dist(p, at))
+            .fold(f32::INFINITY, f32::min);
+        for w in recent.windows(2) {
+            let (a, b) = (w[0].1, w[1].1);
+            let ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+            let len2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
+            if len2 > 0.0 {
+                let k =
+                    (((at[0] - a[0]) * ab[0] + (at[1] - a[1]) * ab[1] + (at[2] - a[2]) * ab[2])
+                        / len2)
+                        .clamp(0.0, 1.0);
+                let q = [a[0] + ab[0] * k, a[1] + ab[1] * k, a[2] + ab[2] * k];
+                e = e.min(dist(&q, at));
+            }
+        }
+        errs.push(e);
+    }
+    errs
 }
 
 fn fail(step: &'static str, reason: impl Into<String>) -> Failure {
@@ -4650,9 +4753,21 @@ impl Rig<'_> {
         step: &'static str,
         opts: &Options,
     ) -> Result<u32, Failure> {
+        self.spawn_enemy_at(class, name, ZOMBIE_AT, step, opts)
+    }
+
+    /// As [`Rig::spawn_enemy`], at `at` (HM-94).
+    fn spawn_enemy_at(
+        &mut self,
+        class: &str,
+        name: &str,
+        at: [f32; 3],
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<u32, Failure> {
         self.players[0].app.command(&format!(
             "hlamp_wnpcspawn {class} {} {} {} 0 {name}",
-            ZOMBIE_AT[0], ZOMBIE_AT[1], ZOMBIE_AT[2]
+            at[0], at[1], at[2]
         ));
         let find = |r: &Rig| {
             r.players[0]
@@ -4689,6 +4804,296 @@ impl Rig<'_> {
         }
         self.run(step, Duration::from_millis(500))?;
         Ok(id)
+    }
+
+    /// HM-94: the armored, poison and fast headcrabs, on
+    /// `a2_headcrabs_tunnel` (the map holds them, so their models and
+    /// graphs are loaded: made on `a2_pistol` they neither animate nor
+    /// move). For each kind the host's game makes one at [`CRAB_AT`], the
+    /// host's player farther from it than the client's:
+    /// 1. the client's game draws it alike (puppet and copy);
+    /// 2. it goes after the client's avatar, and the client's puppet follows
+    ///    its path and plays only that kind's animations ([`CRABS`]),
+    ///    walking or running among them;
+    /// 3. its hit hurts the client's player;
+    /// 4. the client's shots kill it in as many as one game's values give
+    ///    (its health over a shot's damage), each applied once; a ragdoll in
+    ///    both games, looking alike.
+    ///
+    /// Then the battery the map makes at load (`item_hlvr_prop_battery`,
+    /// the power unit's) is in both games.
+    fn check_crabs(&mut self, opts: &Options) -> Result<String, Failure> {
+        let step = "crabs";
+        if opts.map != "a2_headcrabs_tunnel" {
+            return Err(fail(step, "the crabs check runs on a2_headcrabs_tunnel"));
+        }
+        self.until(
+            step,
+            opts.reply,
+            &|_| "the world is not ready in both games".to_string(),
+            &|r| {
+                r.players.iter().all(|p| p.app.world_stats().ready)
+                    && r.players[1].app.world().is_listed()
+            },
+        )?;
+        self.run(step, Duration::from_millis(1500))?;
+        let dist = |a: &[f32; 3], b: &[f32; 3]| {
+            ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+        };
+        if dist(&CRAB_HOST, &CRAB_AT) < dist(&CRAB_CLIENT, &CRAB_AT) + 64.0 {
+            return Err(fail(
+                step,
+                "the client's player must be the nearest to the headcrab",
+            ));
+        }
+        let mut said = Vec::new();
+        let mut god = false;
+        let hits0 = self.players[1].app.world_stats().hits;
+        let mut total_shots = 0u64;
+        for (k, (class, walks, anims)) in CRABS.iter().enumerate() {
+            if god {
+                self.players[1].app.command("sv_cheats 1;god");
+                god = false;
+            }
+            self.players[0].app.command(&format!(
+                "{} {:.2} {:.2} {:.2}",
+                opts.setpos,
+                CRAB_HOST[0],
+                CRAB_HOST[1],
+                CRAB_HOST[2] + LIFT
+            ));
+            let wait_at = if *walks {
+                CRAB_CLIENT
+            } else {
+                CRAB_CLIENT_NEAR
+            };
+            self.put_client(step, [wait_at[0], wait_at[1], wait_at[2] + LIFT], opts)?;
+            let name = format!("check_crab{k}");
+            let id = self.spawn_enemy_at(class, &name, CRAB_AT, step, opts)?;
+            // 1. Drawn alike.
+            self.looks_match(&[id], step, opts)?;
+            let first = self.npc_info(0, id, step, opts)?;
+            let full = first.hp.unwrap_or(0);
+            let host_look = first.look.clone();
+            // 2. and 3. After the client's avatar, followed; its hit.
+            let (hp0, hurts0) = self.player_health(1, step, opts)?;
+            let t0 = Instant::now();
+            let mut host_samples: Vec<(Instant, [f32; 3])> = Vec::new();
+            let mut client_samples: Vec<(Instant, [f32; 3])> = Vec::new();
+            let mut seqs: BTreeSet<String> = BTreeSet::new();
+            let mut codes: BTreeSet<u16> = BTreeSet::new();
+            let mut hurt = None;
+            let mut hits = 0;
+            let mut last_host = None;
+            let mut next_health = Instant::now();
+            let mut hurt_seen: Option<Instant> = None;
+            while t0.elapsed() < Duration::from_secs(30) {
+                let h = self.npc_info(0, id, step, opts)?;
+                let c = self.npc_info(1, id, step, opts)?;
+                let now = Instant::now();
+                if let Some(a) = h.at {
+                    host_samples.push((now, a.pos));
+                }
+                if let Some(a) = c.pupat {
+                    client_samples.push((now, a.pos));
+                }
+                if c.pup && c.seq != "-" {
+                    seqs.insert(c.seq.clone());
+                }
+                if let Some(code) = c.anim {
+                    codes.insert(code);
+                }
+                hits = h.hits;
+                last_host = Some(h);
+                if now >= next_health {
+                    next_health = now + Duration::from_millis(500);
+                    let (hp, hurts) = self.player_health(1, step, opts)?;
+                    if hurts > hurts0 {
+                        hurt = Some((hp, hurts - hurts0));
+                    }
+                }
+                // The puppet's attack may show after the hurt (the host
+                // sends both; under a bad network the animation's sample
+                // can come later): up to 2 s more to see it.
+                if hurt.is_some() && hits > 0 {
+                    let since = *hurt_seen.get_or_insert(now);
+                    if seqs.contains(anims[3])
+                        || now.duration_since(since) >= Duration::from_secs(2)
+                    {
+                        break;
+                    }
+                }
+                self.run(step, Duration::from_millis(100))?;
+            }
+            // The hits are proven: the client's player is kept alive while
+            // it shoots.
+            if hurt.is_some() {
+                self.players[1].app.command("sv_cheats 1;god");
+                god = true;
+            }
+            let walked = match (host_samples.first(), host_samples.last()) {
+                (Some(a), Some(b)) => dist(&a.1, &b.1),
+                _ => 0.0,
+            };
+            if *walks && walked < 64.0 {
+                return Err(fail(
+                    step,
+                    format!(
+                        "the host's {class} moved only {walked:.0} units in {:.0} s with the client's avatar the nearest player (the host's game: {last_host:?})",
+                        t0.elapsed().as_secs_f32()
+                    ),
+                ));
+            }
+            let errs = follow_errors(&host_samples, &client_samples);
+            if errs.is_empty() {
+                return Err(fail(
+                    step,
+                    format!("no samples of the {class} from both games"),
+                ));
+            }
+            let worst = errs.iter().copied().fold(0.0f32, f32::max);
+            let mean = errs.iter().sum::<f32>() / errs.len() as f32;
+            if worst > CRAB_WORST || mean > CRAB_MEAN {
+                return Err(fail(
+                    step,
+                    format!(
+                        "the client's puppet followed the host's {class} within {mean:.1} units on average, {worst:.1} at worst ({} samples)",
+                        errs.len()
+                    ),
+                ));
+            }
+            let strange: Vec<&String> = seqs
+                .iter()
+                .filter(|s| !anims.contains(&s.as_str()))
+                .collect();
+            if !strange.is_empty() {
+                return Err(fail(
+                    step,
+                    format!(
+                        "the client's puppet of the {class} played {strange:?}, not its own animations {anims:?} (codes {codes:?})"
+                    ),
+                ));
+            }
+            if *walks && !seqs.contains(anims[0]) && !seqs.contains(anims[1]) {
+                return Err(fail(
+                    step,
+                    format!(
+                        "the client's puppet of the {class} never walked or ran ({} or {}): it played {seqs:?} (codes {codes:?})",
+                        anims[0], anims[1]
+                    ),
+                ));
+            }
+            if !seqs.contains(anims[3]) {
+                return Err(fail(
+                    step,
+                    format!(
+                        "the client's puppet of the {class} never played its attack ({}): it played {seqs:?} (codes {codes:?})",
+                        anims[3]
+                    ),
+                ));
+            }
+            let line = format!(
+                "{class} {id} ({full} health): went {walked:.0} units after the client's avatar, the client's puppet within {mean:.1} units of its path on average ({worst:.1} at worst, {} samples), playing {seqs:?}",
+                errs.len()
+            );
+            self.say(&format!("crabs: {line}"));
+            said.push(line);
+            let Some((hp1, n_hurt)) = hurt else {
+                return Err(fail(
+                    step,
+                    format!(
+                        "the host's {class} never hurt the client's player ({hits} hits reported by the host's game; last: {last_host:?})"
+                    ),
+                ));
+            };
+            if hits == 0 || !matches!((hp0, hp1), (Some(a), Some(b)) if b < a) {
+                return Err(fail(
+                    step,
+                    format!(
+                        "the client's player's health went {hp0:?} -> {hp1:?} after {n_hurt} hit(s) of the {class}; the host's game reported {hits}"
+                    ),
+                ));
+            }
+            said.push(format!(
+                "its hit hurt the client's player ({} -> {})",
+                hp0.unwrap_or(0),
+                hp1.unwrap_or(0)
+            ));
+            // 4. Killed by the client's shots.
+            self.run(step, Duration::from_millis(500))?;
+            let kill = self.kill_by_shots(id, "center", 0, SHOT_DMG as f32, step, opts)?;
+            let want = (full as f32 / SHOT_DMG as f32).ceil() as u32;
+            if kill.shots != want {
+                return Err(fail(
+                    step,
+                    format!(
+                        "the {class} took {} shots to die ({:?}); one game's values ({full} health, {SHOT_DMG} a shot) give {want}",
+                        kill.shots, kill.hp
+                    ),
+                ));
+            }
+            let c = self.npc_info(1, id, step, opts)?;
+            if c.raglook != host_look {
+                return Err(fail(
+                    step,
+                    format!(
+                        "the client's ragdoll of the {class} looks like {:?}, the host's like {host_look:?}",
+                        c.raglook
+                    ),
+                ));
+            }
+            total_shots += kill.shots as u64;
+            said.push(format!(
+                "it died to {} shots, as one game's values give ({:?}); both games show the ragdoll, alike; death shown {} ms after the killing shot",
+                kill.shots, kill.hp, kill.death_ms
+            ));
+        }
+        if god {
+            self.players[1].app.command("sv_cheats 1;god");
+        }
+        let sent = self.players[1].app.world_stats().hits - hits0;
+        if sent != total_shots {
+            return Err(fail(
+                step,
+                format!("{total_shots} shots became {sent} request(s)"),
+            ));
+        }
+        // The power unit's battery, made by the map at load in the host's
+        // game, is in the client's too.
+        let bats: Vec<u32> = self.players[0]
+            .app
+            .world()
+            .list()
+            .iter()
+            .filter(|l| l.class == "item_hlvr_prop_battery")
+            .map(|l| l.id)
+            .collect();
+        if bats.is_empty() {
+            return Err(fail(
+                step,
+                "the host's world lists no item_hlvr_prop_battery",
+            ));
+        }
+        for b in &bats {
+            let (hv, _) = self.winfo(0, *b, step, opts.reply)?;
+            let (cv, _) = self.winfo(1, *b, step, opts.reply)?;
+            if !(hv && cv) {
+                return Err(fail(
+                    step,
+                    format!(
+                        "the battery {b} exists in the host's game: {hv}, in the client's: {cv}"
+                    ),
+                ));
+            }
+        }
+        said.push(format!(
+            "every shot was one request ({total_shots}); the battery ({}) is in both games",
+            bats.iter()
+                .map(|b| b.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+        Ok(format!("crabs: {}", said.join("; ")))
     }
 
     /// HM-52 (`--shots`): pictures of up to three of the host's living
@@ -9862,6 +10267,17 @@ fn steps<'a>(
         world = Some(match world {
             Some(w) => format!("{w}; {e}"),
             None => e,
+        });
+    }
+    if opts.crabs {
+        if !opts.world {
+            return Err(fail("crabs", "the crabs check needs --world"));
+        }
+        let c = rig.check_crabs(opts)?;
+        rig.say(&c);
+        world = Some(match world {
+            Some(w) => format!("{w}; {c}"),
+            None => c,
         });
     }
     if opts.thrown {

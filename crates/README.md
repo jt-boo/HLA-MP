@@ -929,6 +929,32 @@ host's loop within 1 s, and its eyes are compared with the host's zombie's
 (`@actbusy_zombies Deactivate`): the puppet must play the host's exit and
 go back to the animation codes when the host's ends.
 
+**`--crabs`** (HM-94; with `--world`, `--map a2_headcrabs_tunnel`) checks
+the armored, poison and fast headcrabs (`npc_headcrab_armored`,
+`npc_headcrab_black`, `npc_headcrab_fast`). It runs on the map that holds
+them, because made in `a2_pistol` they neither move nor animate (their
+models and animgraphs aren't loaded there). For each kind in turn the
+host's player stands at 1925,1705,-136 and the client's at 2425,1735,-139,
+and the host's game makes one at 2250,1752,-127 (a line along the
+corridor a headcrab walks; nearer its middle, rails and rubble stop one).
+Then:
+1. the client's game must draw it alike (puppet and copy, as `--enemies`);
+2. it must go after the client's avatar (64 units at least), with the
+   client's puppet within 12 units of the host's path on average and 48 at
+   worst, playing only that kind's own animations, walking or running among
+   them, and its attack (watched up to 2 s after the hit). The puppet's
+   sequence is read back from the client's game, and a name the model
+   lacks would leave another sequence playing. The fast headcrab doesn't
+   walk in this game, so the client's player waits within its reach
+   (2320,1752,-135) and it isn't asked to move;
+3. its hit must hurt the client's player;
+4. the client's shots (8 each, at its middle) must kill it in as many as
+   its health over 8 gives, each shot one request, with a ragdoll in both
+   games that looks alike.
+
+Last, the battery the map makes at load (`item_hlvr_prop_battery`) must
+be in both games.
+
 **`--thrown`** (HM-56; with `--world`, `--map a2_pistol`) checks thrown
 objects on enemies. The host's game makes a zombie (`check_thrown` at
 450,650,336). The client's player takes the nearest unbreakable prop both

@@ -1207,3 +1207,91 @@ the puppet's doing.
   props (these were six props of the map's own, mostly drums and crates).
 - In VR: a hand right next to a puppet, where the 12-unit touch test
   decides between our push and the puppet's.
+
+## Armored, poison and fast headcrabs (HM-94)
+
+Chapter 3's first map, `a2_headcrabs_tunnel`, adds three headcrab kinds
+beside the classic one: `npc_headcrab_armored` (5 in the map),
+`npc_headcrab_black` (the poison headcrab, 6) and `npc_headcrab_fast` (2).
+Until HM-94 the addon's `npc_headcrab` kind took them by prefix, so their
+puppets were told to play the classic headcrab's animations.
+
+### What each kind is
+
+The models were read from the game's `pak01` VPK with `tools/modelseqs.py`
+(sequences, attachments, animgraph), the animgraph parameters with its
+`--graph`, and health, skill values and movement in one game (probes s57
+to s63 in `docs/research/enemies-runs/`, run on 2026-12-12):
+
+| Kind | Model | Graph | Animations the puppet plays | Health |
+| --- | --- | --- | --- | --- |
+| armored | `headcrab_armored` | `headcrab_classic` (the classic's parameters) | the classic's own names (`headcrab_classic_idle`, `_walk`, `_run`, `_jumpattack`, `_flinch_03`, `_threatdisplay`): the model has them all | 20 |
+| poison | `headcrab_black` | `headcrab_black`: `b_ranged_attack`, `b_aiinterrupt_flinch`, `b_threat_display`, `b_panicking`, no walking or running parameters | `headcrabblack_idle`, `walk_n`, `headcrabblack_scurry`, `headcrabblack_jumpattack`, `headcrabblack_flinch_small`, `headcrabblack_threatdisplay` | 50 (`sk_headcrab_poison_health`) |
+| fast | `headcrab` (an older headcrab model) | `headcrab` (the classic's parameters) | `headcrab_idle`, `_walk`, `_run`, `_jumpattack`, `_impact_onspot`, `_rearup` | 20 (not `sk_headcrab_fast_health`, 10) |
+
+- **None has `eyes` or `chest` attachments** (the armored one has only
+  `eye`), so like the classic headcrab each is hit anywhere and every shot
+  counts the same.
+- **The poison headcrab's `b_panicking` is set even while it stands still**
+  (s58, s60), so the addon doesn't read it; its speed says walk (24 units a
+  second in its model) or scurry (87).
+- **Made in `a2_pistol` they don't work** (s57): the models load, but
+  without their animgraphs every parameter reads `nil`, they have no
+  attachments and they never move. In `a2_headcrabs_tunnel`, which holds
+  them, they do. So the check runs there.
+- **The fast headcrab doesn't walk** in this game (s63): given a goal by a
+  scripted schedule (run, walk, or "set enemy and run" as the map's own
+  rush uses) or by `NpcForceGoPosition`, it sets `b_walking` and stays where
+  it is. It attacks what comes within reach.
+- **Damage to the player**: the game's own headcrabs never attacked a
+  player without a headset (s60), so a hit is the addon's (`WNPCHIT`, as for
+  the other enemies): 5 for the armored and fast headcrabs (as the
+  classic), and 25 for the poison one, what its poison adds up to in the
+  game (`sk_headcrab_poison_accumulate_dmg_amt`). In the game the poison is
+  given back slowly; here it isn't.
+- **The battery.** `a2_headcrabs_tunnel`'s battery for the power unit is
+  the map's own `item_hlvr_prop_battery`
+  (`9658_armored_hc_battery_failsafe`), made at load by a template near the
+  armored headcrabs and made again if it falls into the pit below. The map's
+  entities tie it to no headcrab, so it is shared like any other item.
+
+### As built
+
+The addon's `KINDS` has an entry for each: the fast and poison headcrabs
+with their own animation names and parameters, the armored one with the
+classic's tables (each before `npc_headcrab`, which would take it by
+prefix). So `tools/campaign.py` no longer lists them as `UNTRIED`.
+
+### Results
+
+`pair --world --crabs --map a2_headcrabs_tunnel` (`crates/README.md`), quiet,
+release build, one run plain and one with `--net bad`; both passed. For
+each kind the host's game made one and the client's player stood nearest
+(plain, then `--net bad` where it differs):
+
+| | armored | poison | fast |
+| --- | --- | --- | --- |
+| went after the client's avatar | 91 units | 93 (101) units | doesn't walk; the client stood within reach |
+| client's puppet from the host's path | 0.3 on average, 3.3 at worst (0.5, 6.4) | 0.4, 2.5 (0.4, 4.2) | stood still, as the host's |
+| the puppet played | `headcrab_classic_walk`, `_run`, `_idle`, `_jumpattack` | `walk_n`, `headcrabblack_scurry`, `headcrabblack_idle`, `headcrabblack_jumpattack` | `headcrab_walk` (walking on the spot, as the host's), `headcrab_jumpattack` |
+| its hit on the client's player | 5 | 25 | 5 |
+| client's shots to kill (8 each) | 3 (12, 4, 0), as in one game | 7 (42 ... 2, 0) | 3 (12, 4, 0) |
+| death shown after the killing shot | 211 (500) ms | 56 (278) ms | 167 ms |
+
+Each puppet looked like the host's headcrab, every shot was one request
+(13), both games showed the ragdolls alike, and the battery was in both
+games. The first `--net bad` run failed: the check stopped watching when
+the hit landed, before the puppet's attack animation (sent with it) had
+shown. It now watches up to 2 s more for the attack.
+
+### Not checked yet
+
+- **The armored headcrab's shell.** In the game a bullet on its shell does
+  nothing; only its belly (the model's stomach hitbox, group 3, under a
+  shell of group 10) can be hurt. The host applies a client's shot as
+  `TakeDamage`, which skips that test (s57, s58: 5 taken at its middle), and a
+  script can neither fire a real bullet nor learn which hitbox a trace met.
+  So on a client's shots an armored headcrab dies like a classic one. Left
+  open for the gate (HM-89) to judge in VR.
+- The poison's slow giving back, the fast headcrab's leap, and how the three
+  look in VR.

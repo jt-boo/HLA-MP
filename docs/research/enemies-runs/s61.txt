@@ -1,0 +1,25 @@
+# HM-94: can each kind walk in a2_headcrabs_tunnel's corridor south of the start?
+map a2_headcrabs_tunnel
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+cmd hle_spawnabs hc npc_headcrab 2250 1712 -120 0
+cmd hle_spawnabs ha npc_headcrab_armored 2250 1752 -120 0
+cmd hle_spawnabs hb npc_headcrab_black 2250 1680 -120 0
+cmd hle_spawnabs hf npc_headcrab_fast 2000 1712 -120 0
+wait 2
+cmd hle_watch 2 hc ha hb hf
+cmd hle_go hc 2425 1712 -127 run
+cmd hle_go ha 2425 1752 -127 run
+cmd hle_go hb 2425 1680 -127 run
+cmd hle_go hf 2300 1712 -127 run
+wait 8
+cmd hle_spawnabs hc2 npc_headcrab 2190 1990 -120 270
+wait 1
+cmd hle_watch 2 hc ha hb hf hc2
+cmd hle_go hc2 2190 1870 -127 run
+wait 6
+cmd hle_watch 1
+wait 1

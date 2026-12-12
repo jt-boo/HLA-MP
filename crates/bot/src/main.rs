@@ -86,7 +86,14 @@ problem. Both games are closed and the addon taken out afterwards.
                    five quick hits by the client's player killing it once;
                    HM-52: each puppet, copy and ragdoll looking like the
                    host's enemy (body parts, material group, clothing)
-  --thrown         thrown objects on enemies (HM-56; with --world, on
+  --crabs          the armored, poison and fast headcrabs (HM-94; with
+                   --world, on a2_headcrabs_tunnel): each made by the
+                   host's game is drawn alike in the client's, its puppet
+                   plays only its own model's animations while it goes
+                   after the client's avatar, its hit hurts the client's
+                   player, and the client's shots kill it in as many as one
+                   game's values give; the map's battery is in both games
+  --thrown        thrown objects on enemies (HM-56; with --world, on
                    a2_pistol): the client's player throws a prop at a
                    zombie's puppet, slowly then fast; the host's zombie
                    loses what one game deals at the speed it struck, once
@@ -686,9 +693,9 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
             let mut value = |name: &str| it.next().ok_or(format!("{name} needs a value"));
             match arg.as_str() {
                 "--moves" | "--map" | "--world" | "--doors" | "--props" | "--enemies"
-                | "--thrown" | "--glass" | "--panes" | "--busy" | "--tied" | "--shove"
-                | "--shots" | "--levels" | "--late" | "--puzzles" | "--desync" | "--resin"
-                | "--weapons" | "--slow-client"
+                | "--crabs" | "--thrown" | "--glass" | "--panes" | "--busy" | "--tied"
+                | "--shove" | "--shots" | "--levels" | "--late" | "--puzzles" | "--desync"
+                | "--resin" | "--weapons" | "--slow-client"
                     if chapter =>
                 {
                     return Err(format!("{arg} is for hlamp-bot pair, not chapter"))
@@ -710,6 +717,7 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
                 "--doors" => opts.doors = true,
                 "--props" => opts.props = true,
                 "--enemies" => opts.enemies = true,
+                "--crabs" => opts.crabs = true,
                 "--thrown" => opts.thrown = true,
                 "--glass" => opts.glass = true,
                 "--panes" => opts.panes = true,

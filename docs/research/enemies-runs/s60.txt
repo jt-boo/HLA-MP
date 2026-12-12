@@ -1,0 +1,30 @@
+# HM-94: each kind attacks the player in one game: its graph and the player's health
+map a2_headcrabs_tunnel
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_info 1
+cmd hle_watchgraph b_walking b_running b_ranged_attack b_hug_player_face b_threat_display b_aiinterrupt_flinch b_panicking b_flipped
+cmd hle_spawnabs ha npc_headcrab_armored 2190 1990 -120 270
+wait 1
+cmd hle_watch 5 ha 1
+wait 12
+cmd hle_watch 1
+cmd ent_fire ha kill
+cmd hle_try 1 SetHealth 100
+wait 1
+cmd hle_spawnabs hb npc_headcrab_black 2190 1990 -120 270
+wait 1
+cmd hle_watch 5 hb 1
+wait 15
+cmd hle_watch 1
+cmd ent_fire hb kill
+cmd hle_try 1 SetHealth 100
+wait 1
+cmd hle_spawnabs hf npc_headcrab_fast 2190 1990 -120 270
+wait 1
+cmd hle_watch 5 hf 1
+wait 12
+cmd hle_watch 1
+cmd ent_fire hf kill
+wait 1
