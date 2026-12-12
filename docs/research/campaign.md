@@ -257,7 +257,7 @@ gravity-glove training, putting on a headset, hands up): HM-93.
 | Headcrab, zombie | `npc_headcrab`, `npc_zombie` | 2 | yes |
 | Barnacle | `npc_barnacle` | 2 | each game's own (as designed) |
 | Armored, poison and fast headcrabs | `npc_headcrab_armored`, `npc_headcrab_black`, `npc_headcrab_fast` | 3 (`a2_headcrabs_tunnel`) | yes, each its own kind (HM-94; the armored one's shell isn't modelled) |
-| Manhack | `npc_manhack` | 3 (`a2_drainage`, 7) | no (HM-95) |
+| Manhack | `npc_manhack` | 3 (`a2_drainage`, 7) | yes, flying, broken into each game's own pieces (HM-95) |
 | Combine soldier (grunt) | `npc_combine_s` (`combine_grunt`) | 3 (`a2_train_yard`, 8) | no (HM-96) |
 | Combine captain, Combine charger | `npc_combine_s` (`combine_captain`, `combine_soldier_heavy`) | 4 | no |
 | Runner headcrab | `npc_headcrab_runner` | 5 | puppet by prefix only |
@@ -426,7 +426,7 @@ yet: `hlamp_wshoot` needs the enemy's shared id, which a route doesn't know.
   look triggers; one citizen in the train yard.
 - **Combine fences:** 3 and 5.
 
-**Not shared yet:** the manhacks (HM-95), the Combine soldiers (HM-96), the shotgun for every player
+**Not shared yet:** the Combine soldiers (HM-96), the shotgun for every player
 (HM-91). **Route instructions missing:** firing the
 shotgun's pickup (HM-93). The rest is `solve`, `press`, `fire` and `change`
 with the trigger names above.

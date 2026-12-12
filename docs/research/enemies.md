@@ -1295,3 +1295,100 @@ shown. It now watches up to 2 s more for the attack.
   open for the gate (HM-89) to judge in VR.
 - The poison's slow giving back, the fast headcrab's leap, and how the three
   look in VR.
+
+## Manhacks (HM-95)
+
+Chapter 3's `a2_drainage` makes 7 manhacks (`npc_manhack`), each from a
+template when the player gets near; they come back in chapters 4, 5, 6
+and 10. Until HM-95 they had no puppet kind, so a client's own manhacks
+kept thinking and each game flew and fought its own.
+
+### What a manhack is
+
+Probes s64 to s68 in `docs/research/enemies-runs/` (run on 2026-12-12 in
+`a2_drainage`; s67 and s68 took pictures in a quiet game with
+`HLAMP_QUIET_WINDOW=1`, kept out of the repo), the model with
+`tools/modelseqs.py`:
+
+- **Model** `models/creatures/manhack/manhack.vmdl`, graph `manhack`
+  (`b_fly`, `b_idle`, `b_packup`, `b_unpack`, `b_unpack_instant`,
+  `b_unpack_rapid`, `b_die_simple`, `b_die_ragdoll`, `f_velocity`,
+  `f_Panel1`). **Every one of its parameters reads `false`** whatever it
+  does, flying or still (s64, s65), and `GetSequence` always says
+  `manhack_packup_idle`, so only its speed says what it does.
+- **It flies.** Made in the air it hovers, bobbing some 50 units up and
+  down every few seconds (s65); a scripted schedule (run to a goal entity)
+  sends it there in about a second. Made where there is nothing under it
+  for a long way it sank (s64).
+- **15 health** (`sk_manhack_health`): an 8 damage shot leaves 7, a second
+  kills it (s64).
+- **Its hit on a player without a headset** took 3, 3 and 4 health, about 5
+  s apart: it darts in and out (s66; `sk_manhack_melee_dmg` is 15).
+- **Its death** breaks it into eight gibs (`prop_physics`:
+  `manhack_body_gib_1`, `manhack_blades_gib`, `manhack_wings_gib_0`, `_1`,
+  `_2` twice, `_4`, `_5`) and a camera ragdoll (`prop_ragdoll`,
+  `manhack_camera_ragdol`), thrown about (s66). Break pieces and ragdolls
+  are each game's own (HM-45), so the host's aren't shared.
+- **As a puppet** (`prop_dynamic` with its model): only `manhack_blade_spin`
+  spins the blades (the `Spinners` attachment turns; under
+  `flight_idle_deployed`, `flight_moving_deployed` and `flight_animations`
+  it stands still, s66). In the pictures (s68) the puppet playing it looks
+  like the flying manhack, blades a blurred disc; `flight_idle_deployed`
+  shows it folded. The flying manhack's eye glows red; the puppet's is
+  cyan.
+- A `prop_ragdoll` of the manhack's own model works (s66); a `prop_physics`
+  of it doesn't spawn.
+
+### As built
+
+The addon's `KINDS` has a manhack kind (`npc_manhack`, and in
+`hlamp_net::enemies` it is an enemy class):
+
+- **No parameters**: its animation code comes from its speed, and while
+  the addon has it attack another player's avatar it sends the attack
+  code (a kind with no attack parameter). Its puppet plays
+  `manhack_blade_spin` for every code, and no flinch.
+- **Flying chase.** When another player's avatar is the nearest player,
+  the host's addon sends it at the avatar's chest (48 units above its
+  feet: `flyAt`), with a target of its own, so a zombie chasing the same
+  avatar still goes to its feet. Within 48 units (flat) it attacks; the
+  hit (3) lands if the avatar is still within reach, then it rests 5 s
+  (`rest`), as the game's own darts in and out.
+- **Height.** A puppet is placed at the host's sampled position, height
+  included (as for every enemy), so nothing more was needed for flight.
+- **Its death on a client**: no ragdoll of its model; the client's game
+  breaks its puppet into the same pieces where it was (`hlamp_gib_<id>`
+  props pushed outwards, and the camera ragdoll as `hlamp_rag_<id>`), as the
+  host's game breaks its own. `hlamp_wnpcinfo` reports `pieces`, the
+  props and ragdolls of a breaking kind's models in that game.
+
+### Results
+
+`pair --world --manhacks --map a2_drainage` (`crates/README.md`), quiet,
+release build, plain and with `--net bad`; both passed (the last runs; the
+`--net bad` numbers in brackets):
+
+| | |
+| --- | --- |
+| flew after the client's avatar | 218 (280) units from where it was made, at heights 142 to 204 (150 to 191) |
+| client's puppet from the host's path, height included | 0.5 on average, 8.5 at worst, 46 samples (0.1, 1.6, 44) |
+| the puppet played | `manhack_blade_spin` only |
+| its hits on the client's player | 100 to 94 (100 to 97) |
+| client's shots to kill (8 each) | 2 (7, 0), as in one game, each one request |
+| puppet gone after the killing shot | 122 (211) ms |
+| pieces | 9 in each game |
+
+Earlier runs failed on the check itself, each fixed there: the manhack had
+reached the avatar before the first sample (the distance flown is now
+from where it was made); it swoops low, so flying is judged on its average
+height; and once it saw the host's player its own AI flew at it, however
+far, so the step hides the host's player from enemies (`notarget`).
+
+### Not checked yet
+
+- The red eye glow and the blades' buzz: the puppet is a model, so its eye
+  shows cyan and it makes no sound. For the gate (HM-89) to judge in VR.
+- Manhacks the map makes (its templates, and `ai_ss_*` schedules setting
+  the player as enemy) in a chapter run: the chapter 3 route (HM-88).
+- A manhack caught by the gravity gloves or grabbed in the air (a player
+  can grab one in VR).

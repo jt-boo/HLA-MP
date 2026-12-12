@@ -93,6 +93,13 @@ problem. Both games are closed and the addon taken out afterwards.
                    after the client's avatar, its hit hurts the client's
                    player, and the client's shots kill it in as many as one
                    game's values give; the map's battery is in both games
+  --manhacks       manhacks (HM-95; with --world, on a2_drainage): one made
+                   by the host's game is drawn in the client's, its puppet
+                   follows it in the air (height too) spinning its blades
+                   while it goes after the client's avatar, its hit hurts
+                   the client's player, and the client's shots kill it in
+                   as many as one game's values give; the pieces it breaks
+                   into are in both games
   --thrown        thrown objects on enemies (HM-56; with --world, on
                    a2_pistol): the client's player throws a prop at a
                    zombie's puppet, slowly then fast; the host's zombie
@@ -693,9 +700,9 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
             let mut value = |name: &str| it.next().ok_or(format!("{name} needs a value"));
             match arg.as_str() {
                 "--moves" | "--map" | "--world" | "--doors" | "--props" | "--enemies"
-                | "--crabs" | "--thrown" | "--glass" | "--panes" | "--busy" | "--tied"
-                | "--shove" | "--shots" | "--levels" | "--late" | "--puzzles" | "--desync"
-                | "--resin" | "--weapons" | "--slow-client"
+                | "--crabs" | "--manhacks" | "--thrown" | "--glass" | "--panes" | "--busy"
+                | "--tied" | "--shove" | "--shots" | "--levels" | "--late" | "--puzzles"
+                | "--desync" | "--resin" | "--weapons" | "--slow-client"
                     if chapter =>
                 {
                     return Err(format!("{arg} is for hlamp-bot pair, not chapter"))
@@ -718,6 +725,7 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
                 "--props" => opts.props = true,
                 "--enemies" => opts.enemies = true,
                 "--crabs" => opts.crabs = true,
+                "--manhacks" => opts.manhacks = true,
                 "--thrown" => opts.thrown = true,
                 "--glass" => opts.glass = true,
                 "--panes" => opts.panes = true,

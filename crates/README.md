@@ -955,6 +955,27 @@ Then:
 Last, the battery the map makes at load (`item_hlvr_prop_battery`) must
 be in both games.
 
+**`--manhacks`** (HM-95; with `--world`, `--map a2_drainage`) checks a
+manhack (`npc_manhack`), on the low floor (z 114) where the map's first one
+comes. The host's player stands at 3500,-3800,114 and is hidden from enemies
+(`notarget`) for the step, since a manhack's own AI flies at a player it
+sees however far; the client's player stands at 3700,-3600,114, and the
+host's game makes a manhack in the air at 3800,-3480,170. Then:
+1. the client's game must draw it (its copy asleep and bone merged onto
+   the puppet) alike;
+2. it must fly after the client's avatar (64 units at least from where it
+   was made, on average 32 units or more above the floor), with the
+   client's puppet within 12 units of the host's path on average and 48 at
+   worst, height included, over at least 8 s, playing only
+   `manhack_blade_spin`, and with the attack code once it reaches the
+   avatar;
+3. its hit must hurt the client's player;
+4. the client's shots (8 each) must kill it in as many as its health over 8
+   gives (15: two), each shot one request; the client's puppet goes, and
+   the client's game must break it into as many pieces (gibs and the camera
+   ragdoll, counted by `hlamp_wnpcinfo`'s `pieces`) as the host's game
+   broke its manhack into.
+
 **`--thrown`** (HM-56; with `--world`, `--map a2_pistol`) checks thrown
 objects on enemies. The host's game makes a zombie (`check_thrown` at
 450,650,336). The client's player takes the nearest unbreakable prop both

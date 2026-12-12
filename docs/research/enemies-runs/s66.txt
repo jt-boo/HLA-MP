@@ -1,0 +1,54 @@
+# HM-95: a manhack's death (what is left), a manhack ragdoll and broken prop, which puppet sequences spin the blades, its hit on the player
+map a2_drainage
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd notarget
+cmd setpos 3990 -3150 180
+cmd hle_spawnabs mh1 npc_manhack 3800 -3480 170 225
+wait 3
+cmd hle_damage mh1 100 2
+wait 0.3
+cmd hle_near 3800 -3480 150 250
+wait 3
+cmd hle_near 3800 -3480 150 250
+cmd hle_spawnabs rag prop_ragdoll 3760 -3520 170 0 model models/creatures/manhack/manhack.vmdl
+cmd hle_spawnabs brk prop_physics 3740 -3540 170 0 model models/creatures/manhack/manhack.vmdl
+wait 1
+cmd hle_info rag
+cmd hle_info brk
+cmd hle_fire brk Break
+wait 1
+cmd hle_near 3740 -3540 150 60
+cmd hle_spawnabs pup prop_dynamic 3700 -3600 170 0 model models/creatures/manhack/manhack.vmdl DefaultAnim flight_idle_deployed
+wait 1
+cmd hle_att pup Eye rear_exhaust Light Spinners
+cmd hle_try pup GetAttachmentAngles 4
+wait 0.13
+cmd hle_try pup GetAttachmentAngles 4
+cmd hle_fire pup SetAnimation flight_moving_deployed
+wait 0.5
+cmd hle_try pup GetAttachmentAngles 4
+wait 0.13
+cmd hle_try pup GetAttachmentAngles 4
+cmd hle_fire pup SetAnimation flight_animations
+wait 0.5
+cmd hle_try pup GetAttachmentAngles 4
+wait 0.13
+cmd hle_try pup GetAttachmentAngles 4
+cmd hle_fire pup SetAnimation manhack_blade_spin
+wait 0.5
+cmd hle_try pup GetAttachmentAngles 4
+wait 0.13
+cmd hle_try pup GetAttachmentAngles 4
+cmd hle_try pup GetSequence
+cmd hle_spawnabs mh2 npc_manhack 3940 -3200 200 225
+wait 2
+cmd hle_hp 1
+cmd notarget
+cmd hle_watch 2 mh2 1
+wait 12
+cmd hle_hp 1
+cmd hle_info mh2
+cmd hle_watch 1
+wait 1

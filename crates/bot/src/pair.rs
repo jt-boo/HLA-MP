@@ -172,6 +172,9 @@ pub struct Options {
     /// Also check the armored, poison and fast headcrabs (`--crabs`, HM-94;
     /// with `--world`, on `a2_headcrabs_tunnel`): see [`Rig::check_crabs`].
     pub crabs: bool,
+    /// Also check manhacks (`--manhacks`, HM-95; with `--world`, on
+    /// `a2_drainage`): see [`Rig::check_manhacks`].
+    pub manhacks: bool,
     /// Also check thrown objects on enemies (`--thrown`, HM-56; with
     /// `--world`, on `a2_pistol`): see [`Rig::check_thrown`].
     pub thrown: bool,
@@ -350,6 +353,7 @@ impl Default for Options {
             props: false,
             enemies: false,
             crabs: false,
+            manhacks: false,
             thrown: false,
             glass: false,
             panes: false,
@@ -546,6 +550,9 @@ struct NpcInfo {
     /// Once it died: milliseconds from the client game's last shot at it
     /// to its ragdoll, timed by that game.
     deathms: Option<u128>,
+    /// HM-95: pieces of its kind this game has (props and ragdolls with a
+    /// model of its kind's pieces), for kinds that break.
+    pieces: Option<u32>,
     #[allow(dead_code)]
     chase: String,
     #[allow(dead_code)]
@@ -624,6 +631,22 @@ const CRABS: &[(&str, bool, &[&str])] = &[
 /// path (units): on average, and at worst (a headcrab leaps).
 const CRAB_MEAN: f32 = 12.0;
 const CRAB_WORST: f32 = 48.0;
+/// HM-95: where the manhacks step puts things in `a2_drainage` (the low
+/// floor, z 114, south-west of the player's start, where the map's first
+/// manhack comes; probes s65 and a floor probe): the host's player, the
+/// manhack the host's game makes (in the air: one made there hovered and
+/// flew to a goal 156 units off, s65), and the client's player, nearer.
+const MANHACK_HOST: [f32; 3] = [3500.0, -3800.0, 114.0];
+const MANHACK_AT: [f32; 3] = [3800.0, -3480.0, 170.0];
+const MANHACK_CLIENT: [f32; 3] = [3700.0, -3600.0, 114.0];
+/// HM-95: the only sequence a manhack's puppet plays (the addon's KINDS: of
+/// its model's sequences only this one spins the blades on a prop_dynamic,
+/// s66 and s68).
+const MANHACK_SEQ: &str = "manhack_blade_spin";
+/// HM-95: how near the client's puppet of a manhack keeps to the host's
+/// path (units): on average, and at worst (it darts and bobs).
+const MANHACK_MEAN: f32 = 12.0;
+const MANHACK_WORST: f32 = 48.0;
 /// Where the enemy step puts things in `a2_pistol` (open floor near the
 /// player's start, measured in HM-27's and HM-32's runs): the zombie the
 /// host's game makes, and where the client's player waits for it.
@@ -1648,6 +1671,7 @@ impl Rig<'_> {
             merged: t.get("merged") == Some("1"),
             pdbg: t.get("pdbg").unwrap_or("-").to_string(),
             deathms: t.get("deathms").and_then(|v| v.parse().ok()),
+            pieces: t.get("pieces").and_then(|v| v.parse().ok()),
             chase: t.get("chase").unwrap_or("-").to_string(),
             script: t.get("script").unwrap_or("-").to_string(),
             slag: t.get("slag").and_then(|v| v.parse().ok()),
@@ -5094,6 +5118,320 @@ impl Rig<'_> {
                 .join(", ")
         ));
         Ok(format!("crabs: {}", said.join("; ")))
+    }
+
+    /// HM-95: a manhack, on `a2_drainage` (chapter 3's first manhacks). The
+    /// host's game makes one at [`MANHACK_AT`], the host's player farther
+    /// from it than the client's:
+    /// 1. the client's game draws it (a puppet; its own copy asleep, bone
+    ///    merged onto the puppet), looking alike;
+    /// 2. it flies after the client's avatar, and the client's puppet
+    ///    follows its path in the air, height too, playing only
+    ///    [`MANHACK_SEQ`];
+    /// 3. its hit hurts the client's player;
+    /// 4. the client's shots kill it in as many as one game's values give,
+    ///    each applied once; the client's puppet goes and its game makes no
+    ///    ragdoll of its own: the pieces the host's manhack breaks into
+    ///    (gibs and a ragdoll, shared props) are in both games.
+    fn check_manhacks(&mut self, opts: &Options) -> Result<String, Failure> {
+        let step = "manhacks";
+        if opts.map != "a2_drainage" {
+            return Err(fail(step, "the manhacks check runs on a2_drainage"));
+        }
+        self.until(
+            step,
+            opts.reply,
+            &|_| "the world is not ready in both games".to_string(),
+            &|r| {
+                r.players.iter().all(|p| p.app.world_stats().ready)
+                    && r.players[1].app.world().is_listed()
+            },
+        )?;
+        self.run(step, Duration::from_millis(1500))?;
+        let dist = |a: &[f32; 3], b: &[f32; 3]| {
+            ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+        };
+        if dist(&MANHACK_HOST, &MANHACK_AT) < dist(&MANHACK_CLIENT, &MANHACK_AT) + 64.0 {
+            return Err(fail(
+                step,
+                "the client's player must be the nearest to the manhack",
+            ));
+        }
+        let mut said = Vec::new();
+        let hits0 = self.players[1].app.world_stats().hits;
+        self.players[0].app.command(&format!(
+            "{} {:.2} {:.2} {:.2}",
+            opts.setpos,
+            MANHACK_HOST[0],
+            MANHACK_HOST[1],
+            MANHACK_HOST[2] + LIFT
+        ));
+        self.put_client(
+            step,
+            [
+                MANHACK_CLIENT[0],
+                MANHACK_CLIENT[1],
+                MANHACK_CLIENT[2] + LIFT,
+            ],
+            opts,
+        )?;
+        // The host's player is hidden from enemies (notarget) for the
+        // step: a manhack's own AI flies at the player its game knows when
+        // it sees it, however far, so whether the addon sends it after the
+        // client's avatar would be left to chance.
+        self.players[0].app.command("sv_cheats 1;notarget");
+        let class = "npc_manhack";
+        let id = self.spawn_enemy_at(class, "check_manhack", MANHACK_AT, step, opts)?;
+        // 1. Drawn alike.
+        self.looks_match(&[id], step, opts)?;
+        let first = self.npc_info(0, id, step, opts)?;
+        let full = first.hp.unwrap_or(0);
+        // 2. and 3. After the client's avatar, followed in the air; its hit.
+        let (hp0, hurts0) = self.player_health(1, step, opts)?;
+        let t0 = Instant::now();
+        let mut host_samples: Vec<(Instant, [f32; 3])> = Vec::new();
+        let mut client_samples: Vec<(Instant, [f32; 3])> = Vec::new();
+        let mut seqs: BTreeSet<String> = BTreeSet::new();
+        let mut codes: BTreeSet<u16> = BTreeSet::new();
+        let mut hurt = None;
+        let mut hits = 0;
+        let mut last_host = None;
+        let mut next_health = Instant::now();
+        while t0.elapsed() < Duration::from_secs(30) {
+            let h = self.npc_info(0, id, step, opts)?;
+            let c = self.npc_info(1, id, step, opts)?;
+            let now = Instant::now();
+            if let Some(a) = h.at {
+                host_samples.push((now, a.pos));
+            }
+            if let Some(a) = c.pupat {
+                client_samples.push((now, a.pos));
+            }
+            if c.pup && c.seq != "-" {
+                seqs.insert(c.seq.clone());
+            }
+            if let Some(code) = c.anim {
+                codes.insert(code);
+            }
+            hits = h.hits;
+            last_host = Some(h);
+            if now >= next_health {
+                next_health = now + Duration::from_millis(500);
+                let (hp, hurts) = self.player_health(1, step, opts)?;
+                if hurts > hurts0 {
+                    hurt = Some((hp, hurts - hurts0));
+                }
+            }
+            // The puppet's attack code may show after the hurt (the host
+            // sends both): a little longer to see it. At least 8 s of its
+            // flight are compared (it reaches the avatar in a second or two).
+            if hurt.is_some()
+                && hits > 0
+                && t0.elapsed() >= Duration::from_secs(8)
+                && (codes.contains(&hlamp_net::enemies::anim::ATTACK)
+                    || t0.elapsed() >= Duration::from_secs(25))
+            {
+                break;
+            }
+            self.run(step, Duration::from_millis(100))?;
+        }
+        // The hit is proven: the client's player is kept alive while it
+        // shoots.
+        if hurt.is_some() {
+            self.players[1].app.command("sv_cheats 1;god");
+        }
+        // From where it was made: it is quick, and may have reached the
+        // avatar before the first sample.
+        let flew = host_samples
+            .iter()
+            .map(|s| dist(&MANHACK_AT, &s.1))
+            .fold(0.0f32, f32::max);
+        if flew < 64.0 {
+            return Err(fail(
+                step,
+                format!(
+                    "the host's manhack moved only {flew:.0} units in {:.0} s with the client's avatar the nearest player (the host's game: {last_host:?})",
+                    t0.elapsed().as_secs_f32()
+                ),
+            ));
+        }
+        let span = |s: &[(Instant, [f32; 3])]| {
+            let lo = s.iter().map(|x| x.1[2]).fold(f32::INFINITY, f32::min);
+            let hi = s.iter().map(|x| x.1[2]).fold(f32::NEG_INFINITY, f32::max);
+            (lo, hi)
+        };
+        let (hlo, hhi) = span(&host_samples);
+        let (clo, chi) = span(&client_samples);
+        // It flies: on average well above the floor it was sent along
+        // (z 114), where a walker would be (it swoops lower at times).
+        let hmean =
+            host_samples.iter().map(|x| x.1[2]).sum::<f32>() / host_samples.len().max(1) as f32;
+        if hmean < MANHACK_CLIENT[2] + 32.0 {
+            return Err(fail(
+                step,
+                format!("the host's manhack was at z {hmean:.0} on average ({hlo:.0} to {hhi:.0}), near the floor's height (z {}): it isn't flying", MANHACK_CLIENT[2]),
+            ));
+        }
+        let errs = follow_errors(&host_samples, &client_samples);
+        if errs.is_empty() {
+            return Err(fail(step, "no samples of the manhack from both games"));
+        }
+        let worst = errs.iter().copied().fold(0.0f32, f32::max);
+        let mean = errs.iter().sum::<f32>() / errs.len() as f32;
+        if worst > MANHACK_WORST || mean > MANHACK_MEAN {
+            return Err(fail(
+                step,
+                format!(
+                    "the client's puppet followed the host's manhack within {mean:.1} units on average, {worst:.1} at worst ({} samples)",
+                    errs.len()
+                ),
+            ));
+        }
+        if seqs.iter().any(|s| s != MANHACK_SEQ) || seqs.is_empty() {
+            return Err(fail(
+                step,
+                format!(
+                    "the client's puppet of the manhack played {seqs:?}, not only {MANHACK_SEQ} (codes {codes:?})"
+                ),
+            ));
+        }
+        said.push(format!(
+            "{class} {id} ({full} health): flew {flew:.0} units after the client's avatar at heights {hlo:.0} to {hhi:.0}, {hmean:.0} on average (the client's puppet {clo:.0} to {chi:.0}), the puppet within {mean:.1} units of its path on average ({worst:.1} at worst, {} samples), playing {seqs:?} (codes {codes:?})",
+            errs.len()
+        ));
+        self.say(&format!("manhacks: {}", said[0]));
+        let Some((hp1, n_hurt)) = hurt else {
+            return Err(fail(
+                step,
+                format!(
+                    "the host's manhack never hurt the client's player ({hits} hits reported by the host's game; last: {last_host:?})"
+                ),
+            ));
+        };
+        if hits == 0 || !matches!((hp0, hp1), (Some(a), Some(b)) if b < a) {
+            return Err(fail(
+                step,
+                format!(
+                    "the client's player's health went {hp0:?} -> {hp1:?} after {n_hurt} hit(s) of the manhack; the host's game reported {hits}"
+                ),
+            ));
+        }
+        if !codes.contains(&hlamp_net::enemies::anim::ATTACK) {
+            return Err(fail(
+                step,
+                format!("the client's puppet of the manhack never had the attack code: {codes:?}"),
+            ));
+        }
+        said.push(format!(
+            "its hit hurt the client's player ({} -> {})",
+            hp0.unwrap_or(0),
+            hp1.unwrap_or(0)
+        ));
+        // 4. Killed by the client's shots; its pieces in both games.
+        self.run(step, Duration::from_millis(500))?;
+        // Pieces of a manhack in each game before (the map lays some about).
+        let host_before = self.npc_info(0, id, step, opts)?.pieces.unwrap_or(0);
+        let client_before = self.npc_info(1, id, step, opts)?.pieces.unwrap_or(0);
+        let mut hp = self.npc_info(0, id, step, opts)?.hp;
+        let mut shots = 0u32;
+        let mut hps = Vec::new();
+        let mut misses = 0;
+        let mut died_at = None;
+        let mut shot_at = Instant::now();
+        while shots < 20 {
+            let Some(_) = self.shoot(id, "center", step, opts)? else {
+                misses += 1;
+                if misses >= 30 {
+                    let c = self.npc_info(1, id, step, opts)?;
+                    return Err(fail(
+                        step,
+                        format!(
+                            "the client's shots at the manhack keep missing its puppet (the ray met: {}; {c:?})",
+                            self.last_miss
+                        ),
+                    ));
+                }
+                self.run(step, Duration::from_millis(300))?;
+                continue;
+            };
+            shot_at = Instant::now();
+            shots += 1;
+            let (took, h) = self.shot_applied(id, hp, step, opts)?;
+            let dead = !h.valid
+                || h.hp.is_some_and(|x| x <= 0)
+                || self.players[0].app.world().state_of(id).has(flags::REMOVED);
+            hps.push(if dead { 0 } else { h.hp.unwrap_or(0) });
+            if dead {
+                died_at = h.at.map(|a| a.pos).or(host_samples.last().map(|s| s.1));
+                break;
+            }
+            if (took - SHOT_DMG as f32).abs() > 0.5 {
+                return Err(fail(
+                    step,
+                    format!(
+                        "a shot took {took} health in the host's game, not {SHOT_DMG} ({hps:?})"
+                    ),
+                ));
+            }
+            hp = h.hp;
+            self.run(step, Duration::from_millis(250))?;
+        }
+        let want = (full as f32 / SHOT_DMG as f32).ceil() as u32;
+        if died_at.is_none() || shots != want {
+            return Err(fail(
+                step,
+                format!(
+                    "the manhack took {shots} shots ({hps:?}, dead: {}); one game's values ({full} health, {SHOT_DMG} a shot) give {want}",
+                    died_at.is_some()
+                ),
+            ));
+        }
+        let until = Instant::now() + opts.reply;
+        loop {
+            let c = self.npc_info(1, id, step, opts)?;
+            if !c.pup {
+                break;
+            }
+            if Instant::now() >= until {
+                return Err(fail(
+                    step,
+                    format!("the manhack died in the host's game but the client's still shows it: {c:?}"),
+                ));
+            }
+            self.run(step, Duration::from_millis(20))?;
+        }
+        let shown = shot_at.elapsed().as_millis();
+        // The pieces: break pieces are each game's own (HM-45); the
+        // client's game breaks its puppet into the pieces the host's game
+        // broke its manhack into.
+        self.run(step, Duration::from_secs(1))?;
+        let h = self.npc_info(0, id, step, opts)?;
+        let c = self.npc_info(1, id, step, opts)?;
+        let host_pieces = h.pieces.unwrap_or(0).saturating_sub(host_before);
+        let client_pieces = c.pieces.unwrap_or(0).saturating_sub(client_before);
+        if host_pieces == 0 || client_pieces != host_pieces || !c.rag {
+            return Err(fail(
+                step,
+                format!(
+                    "the dead manhack broke into {host_pieces} pieces in the host's game and {client_pieces} in the client's (its ragdoll there: {})",
+                    c.rag
+                ),
+            ));
+        }
+        self.players[1].app.command("sv_cheats 1;god");
+        self.players[0].app.command("sv_cheats 1;notarget");
+        let sent = self.players[1].app.world_stats().hits - hits0;
+        if sent != shots as u64 {
+            return Err(fail(
+                step,
+                format!("{shots} shots became {sent} request(s)"),
+            ));
+        }
+        said.push(format!(
+            "it died to {shots} shots, as one game's values give ({hps:?}), each one request; the client's puppet went {} ms after the killing shot ({shown} ms seen); it broke into {host_pieces} pieces in each game",
+            c.deathms.unwrap_or(shown),
+        ));
+        Ok(format!("manhacks: {}", said.join("; ")))
     }
 
     /// HM-52 (`--shots`): pictures of up to three of the host's living
@@ -10278,6 +10616,17 @@ fn steps<'a>(
         world = Some(match world {
             Some(w) => format!("{w}; {c}"),
             None => c,
+        });
+    }
+    if opts.manhacks {
+        if !opts.world {
+            return Err(fail("manhacks", "the manhacks check needs --world"));
+        }
+        let m = rig.check_manhacks(opts)?;
+        rig.say(&m);
+        world = Some(match world {
+            Some(w) => format!("{w}; {m}"),
+            None => m,
         });
     }
     if opts.thrown {

@@ -1,0 +1,31 @@
+# HM-95: a manhack unpacked (Unpack input), sent by a scripted schedule, then let at the player (its hit)
+map a2_drainage
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd notarget
+cmd setpos 3990 -3150 180
+cmd hle_spawnabs tgt info_target 3700 -3600 170 0
+cmd hle_spawnabs mh1 npc_manhack 3800 -3480 170 225
+cmd hle_spawnabs mh2 npc_manhack 3780 -3500 170 225
+wait 1
+cmd hle_watchgraph b_fly b_idle b_packup b_unpack b_unpack_instant b_unpack_rapid f_velocity
+cmd hle_watch 2 mh1 mh2
+cmd ent_fire mh1 Unpack
+cmd hle_fire mh2 Unpack
+wait 5
+cmd hle_info mh1
+cmd hle_info mh2
+cmd hle_spawnabs s1 aiscripted_schedule 3800 -3480 170 0 m_iszEntity mh1 goalent tgt schedule 2 forcestate 3 interruptability 2
+cmd ent_fire s1 StartSchedule
+wait 8
+cmd hle_info mh1
+cmd hle_hp 1
+cmd notarget
+cmd hle_watch 2 mh1 mh2 1
+wait 15
+cmd hle_hp 1
+cmd hle_info mh1
+cmd hle_info mh2
+cmd hle_watch 1
+wait 1

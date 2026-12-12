@@ -1,0 +1,26 @@
+# HM-95: pictures (HLAMP_QUIET_WINDOW=1) at the player's start, eye high: a flying manhack (left) beside prop_dynamic puppets playing manhack_blade_spin, manhack_idle_deployed, flight_idle_deployed
+map a2_drainage
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+wait 1
+cmd setang 0 135 0
+cmd hle_spawn mh npc_manhack -106 21 60 135
+cmd hle_spawn pb prop_dynamic -78 49 60 135 models/creatures/manhack/manhack.vmdl
+cmd hle_spawn pd prop_dynamic -50 78 60 135 models/creatures/manhack/manhack.vmdl
+cmd hle_spawn pi prop_dynamic -21 106 60 135 models/creatures/manhack/manhack.vmdl
+wait 0.5
+cmd hle_fire pb SetAnimation manhack_blade_spin
+cmd hle_fire pd SetAnimation manhack_idle_deployed
+cmd hle_fire pi SetAnimation flight_idle_deployed
+cmd ent_fire mh Unpack
+wait 3
+cmd hle_info mh
+cmd hle_info pb
+cmd jpeg_screenshot hm95_s68_all
+wait 2
+cmd hle_info mh
+cmd jpeg_screenshot hm95_s68_all2
+wait 3

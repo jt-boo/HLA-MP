@@ -1,0 +1,42 @@
+# HM-95: pictures (HLAMP_QUIET_WINDOW=1) of a manhack and of prop_dynamic puppets playing its flight and blade sequences
+map a2_drainage
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+cmd hle_spawnabs pb prop_dynamic 3760 -3480 175 90 model models/creatures/manhack/manhack.vmdl solid 0 DefaultAnim manhack_blade_spin
+cmd hle_spawnabs pi prop_dynamic 3800 -3480 175 90 model models/creatures/manhack/manhack.vmdl solid 0 DefaultAnim flight_idle_deployed
+cmd hle_spawnabs pm prop_dynamic 3840 -3480 175 90 model models/creatures/manhack/manhack.vmdl solid 0 DefaultAnim flight_moving_deployed
+cmd hle_spawnabs pf prop_dynamic 3880 -3480 175 90 model models/creatures/manhack/manhack.vmdl solid 0 DefaultAnim flight_animations
+cmd hle_spawnabs mh npc_manhack 3720 -3480 175 90
+wait 1
+cmd ent_fire mh Unpack
+cmd setpos 3800 -3380 114
+cmd setang 15 270 0
+wait 3
+cmd jpeg_screenshot hm95_s67_all
+wait 1
+cmd setpos 3760 -3440 114
+cmd setang 20 270 0
+wait 2
+cmd jpeg_screenshot hm95_s67_pb
+wait 1
+cmd setpos 3800 -3440 114
+wait 2
+cmd jpeg_screenshot hm95_s67_pi
+wait 1
+cmd setpos 3840 -3440 114
+wait 2
+cmd jpeg_screenshot hm95_s67_pm
+wait 1
+cmd setpos 3880 -3440 114
+wait 2
+cmd jpeg_screenshot hm95_s67_pf
+wait 1
+cmd hle_info mh
+cmd setpos 3720 -3420 114
+cmd setang 10 270 0
+wait 2
+cmd jpeg_screenshot hm95_s67_mh
+wait 3

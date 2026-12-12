@@ -8040,6 +8040,34 @@ local FLOOR_MASK = 33570827
 -- code, the parameter that makes it attack, its reach and a hit's damage.
 -- Names are the models' own (docs/research/enemies.md).
 local KINDS = {
+    -- HM-95: the manhack flies. Its graph parameters read false whatever it
+    -- does (probes s64, s65), so its speed says what it does, and its
+    -- attack (it has no attack parameter) is sent while the addon has it
+    -- attack another player's avatar. A prop_dynamic of its model spins its
+    -- blades only playing manhack_blade_spin (s66, s68), so the puppet plays
+    -- that throughout. It is sent at an avatar's chest (flyAt units above
+    -- its feet); its hit on a player without a headset took 3 or 4 health,
+    -- about every 5 s (s66). Its death breaks it into eight gibs and a
+    -- camera ragdoll (s66): break pieces are each game's own (HM-45), so a
+    -- client's game makes the same pieces where its puppet was (pieces,
+    -- ragdoll) instead of a ragdoll of its model. pieceDir: where the
+    -- models of its pieces are (hlamp_wnpcinfo counts them).
+    {
+        prefix = "npc_manhack", reach = 48, dmg = 3, rest = 5.0, flyAt = 48,
+        ragdoll = "models/creatures/manhack/manhack_camera_ragdol.vmdl",
+        pieceDir = "models/creatures/manhack/",
+        pieces = {
+            "manhack_body_gib_1", "manhack_blades_gib", "manhack_wings_gib_0", "manhack_wings_gib_1",
+            "manhack_wings_gib_2", "manhack_wings_gib_2", "manhack_wings_gib_4", "manhack_wings_gib_5",
+        },
+        params = {},
+        anims = {
+            [A_IDLE] = "manhack_blade_spin",
+            [A_WALK] = "manhack_blade_spin",
+            [A_RUN] = "manhack_blade_spin",
+            [A_ATTACK] = "manhack_blade_spin",
+        },
+    },
     {
         prefix = "npc_zombie", reach = 72, dmg = 10, attack = "b_melee",
         -- HM-53: the attachments that mark its head and body, and the skill
@@ -8650,7 +8678,9 @@ S.npcDie = function(w, id)
         w.deathMs[id] = math.floor((Time() - n.shotAt) * 1000 + 0.5)
     end
     local from = valid(n.puppet) and n.puppet or n.copy
-    if valid(from) then
+    if valid(from) and n.kind.pieces ~= nil then
+        S.npcPieces(id, n, from) -- HM-95
+    elseif valid(from) then
         local p = from:GetAbsOrigin()
         local a = from:GetAnglesAsVector()
         local ok, rag = pcall(SpawnEntityFromTableSynchronous, "prop_ragdoll", {
@@ -8676,9 +8706,64 @@ S.npcDie = function(w, id)
     end
 end
 
+-- HM-95 (client): enemy n broke where `from` is, into its kind's pieces
+-- (props named hlamp_gib_<id>, each pushed outwards) and its ragdoll
+-- (hlamp_rag_<id>), as the host's game breaks its own.
+S.npcPieces = function(id, n, from)
+    local w = S.world
+    local c = from:GetCenter()
+    local a = from:GetAnglesAsVector()
+    local ok, rag = pcall(SpawnEntityFromTableSynchronous, "prop_ragdoll", {
+        targetname = "hlamp_rag_" .. id,
+        model = n.kind.ragdoll,
+        origin = string.format("%.3f %.3f %.3f", c.x, c.y, c.z),
+        angles = string.format("%.3f %.3f %.3f", a.x, a.y, a.z),
+    })
+    w.npcRagdolls = w.npcRagdolls + ((ok and valid(rag)) and 1 or 0)
+    for k, m in ipairs(n.kind.pieces) do
+        local turn = k * 2 * math.pi / #n.kind.pieces
+        local out = Vector(math.cos(turn), math.sin(turn), 0.5)
+        local p = c + out * 6
+        local okG, g = pcall(SpawnEntityFromTableSynchronous, "prop_physics", {
+            targetname = "hlamp_gib_" .. id,
+            model = n.kind.pieceDir .. m .. ".vmdl",
+            origin = string.format("%.3f %.3f %.3f", p.x, p.y, p.z),
+            angles = string.format("%.3f %.3f %.3f", a.x, a.y + k * 45, a.z),
+        })
+        if okG and valid(g) then
+            pcall(function() g:ApplyAbsVelocityImpulse(out * 120) end)
+        end
+    end
+end
+
+-- HM-95 (checks): how many pieces of enemy id's kind (props and ragdolls
+-- with a model in its kind's pieceDir) this game has.
+S.npcPieceCount = function(w, id)
+    local kind = kindOf(w.classOf[id])
+    if kind == nil or kind.pieceDir == nil then
+        return "-"
+    end
+    local count = 0
+    for _, class in ipairs({ "prop_physics", "prop_ragdoll" }) do
+        local okL, list = pcall(Entities.FindAllByClassname, Entities, class)
+        for _, e in ipairs(okL and list or {}) do
+            local m = valid(e) and e:GetModelName() or ""
+            if string.sub(m, 1, #kind.pieceDir) == kind.pieceDir then
+                count = count + 1
+            end
+        end
+    end
+    return count
+end
+
 -- What a host enemy is doing: its animgraph parameters first, then its
 -- speed.
 local function animOf(n, e, speed)
+    -- HM-95: a kind with no attack parameter (the manhack) attacks while
+    -- the addon has it attack an avatar.
+    if n.kind.attack == nil and n.chase ~= nil and n.chase.attacking then
+        return A_ATTACK
+    end
     for _, pc in ipairs(n.kind.params) do
         if graphBool(e, pc[1]) then
             return pc[2]
@@ -8692,15 +8777,17 @@ local function animOf(n, e, speed)
     return A_IDLE
 end
 
--- Host: the target entity an enemy chasing slot's avatar is sent to.
-local function chaseTarget(w, slot)
-    local t = w.targets[slot]
+-- Host: the target entity an enemy chasing slot's avatar is sent to. HM-95:
+-- flying enemies have their own, at the avatar's chest (key "<slot>f").
+local function chaseTarget(w, slot, fly)
+    local key = fly and (slot .. "f") or slot
+    local t = w.targets[key]
     if not valid(t) then
         local ok, e = pcall(SpawnEntityFromTableSynchronous, "info_target", {
-            targetname = "hlamp_tgt_" .. slot, origin = "16128 16128 16128",
+            targetname = "hlamp_tgt_" .. key, origin = "16128 16128 16128",
         })
         t = (ok and valid(e)) and e or nil
-        w.targets[slot] = t
+        w.targets[key] = t
     end
     return t
 end
@@ -8733,7 +8820,7 @@ local function stopChase(n)
     if valid(c.sched) then
         UTIL_Remove(c.sched)
     end
-    if valid(n.copy) and c.attacking then
+    if valid(n.copy) and c.attacking and n.kind.attack ~= nil then
         setGraph(n.copy, n.kind.attack, false)
     end
 end
@@ -8805,26 +8892,29 @@ local function chaseLook(w, now)
                     n.chase = { slot = best, next = 0 }
                 end
                 local c = n.chase
-                local t = chaseTarget(w, best)
+                local t = chaseTarget(w, best, n.kind.flyAt ~= nil)
                 if t ~= nil then
-                    t:SetAbsOrigin(feet[best])
+                    local goal = feet[best] + Vector(0, 0, n.kind.flyAt or 0)
+                    t:SetAbsOrigin(goal)
                     c.dist = flatDist(feet[best], at)
                     if c.dist > n.kind.reach then
                         local stuck = now >= c.next and (n.speed or 0) < NPC_WALK
                         if c.sentAt == nil or stuck
-                            or (feet[best] - c.sentAt):Length() > CHASE_AGAIN then
+                            or (goal - c.sentAt):Length() > CHASE_AGAIN then
                             sendAfter(w, id, n, best, t, now)
                         end
                     elseif not c.attacking and now >= (c.rest or 0) then
                         -- Within reach: face it and attack.
                         local dir = feet[best] - at
                         e:SetAngles(0, math.deg(math.atan2(dir.y, dir.x)), 0)
-                        setGraph(e, n.kind.attack, true)
+                        if n.kind.attack ~= nil then
+                            setGraph(e, n.kind.attack, true)
+                        end
                         c.attacking = true
                         n.attacks = (n.attacks or 0) + 1
                         c.hitAt = now + ATTACK_HIT
                         c.endAt = now + ATTACK_END
-                        c.rest = now + ATTACK_REST
+                        c.rest = now + (n.kind.rest or ATTACK_REST)
                     end
                 end
             end
@@ -8850,7 +8940,9 @@ local function attackTick(w, id, n, now)
     if c.endAt ~= nil and now >= c.endAt then
         c.endAt = nil
         c.attacking = false
-        setGraph(n.copy, n.kind.attack, false)
+        if n.kind.attack ~= nil then
+            setGraph(n.copy, n.kind.attack, false)
+        end
     end
 end
 
@@ -10224,6 +10316,8 @@ Convars:RegisterCommand("hlamp_wnpcinfo", function(_, idText)
         -- Once it died: milliseconds from this game's last shot at it to
         -- its ragdoll.
         { "deathms", (w.deathMs or {})[id] or "-" },
+        -- HM-95: pieces of its kind in this game (props and ragdolls).
+        { "pieces", S.npcPieceCount(w, id) },
         -- HM-55: the scripted animation (host: the script it sent; client:
         -- the name its puppet plays for the host's script, and how many ms
         -- after the host's enemy began its action the puppet began it),
