@@ -412,9 +412,26 @@ pub struct Shown {
 pub struct Playback {
     samples: VecDeque<(f64, Moving)>,
     shown: Option<(f64, Shown)>,
-    /// HM-99: whether the last [`Playback::sample`] was on the samples'
-    /// path (see [`Playback::on_path`]).
-    on_path: bool,
+    /// HM-100: how the last [`Playback::sample`] placed the prop (see
+    /// [`Playback::mode`]).
+    mode: Mode,
+}
+
+/// HM-100: how a playback placed a prop at a moment, decided by the branch
+/// it took (never by comparing places afterwards).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Mode {
+    /// Exactly the samples' place: a sample at or after that time had come,
+    /// and no correction was still being blended in.
+    #[default]
+    OnPath,
+    /// Past the newest sample (the next one late or lost): carried on from
+    /// the newest sample, taken at `from` (host ms), at `speed` (units a
+    /// second, already clamped) for at most [`EXTRAPOLATE_MS`], then held.
+    Carried { from: f64, speed: f32 },
+    /// The samples had come, but a correction (after a carry, or a path the
+    /// newest samples changed) was still being blended in.
+    Easing,
 }
 
 impl Playback {
@@ -499,6 +516,8 @@ impl Playback {
     /// and a large one taken at once.
     pub fn sample(&mut self, t: f64) -> Option<Shown> {
         let target = self.target(t)?;
+        // Whether the place given is the target itself, by the branch taken.
+        let mut exact = true;
         let out = match self.shown {
             Some((tp, prev)) if t > tp => {
                 // HM-99: carry the last shown place along the samples' own
@@ -519,6 +538,8 @@ impl Playback {
                         // Within one quantum: take the target exactly.
                         if (at.pos[i] - target.at.pos[i]).abs() < 0.5 / POS_SCALE {
                             at.pos[i] = target.at.pos[i];
+                        } else {
+                            exact = false;
                         }
                     }
                     Shown {
@@ -530,18 +551,32 @@ impl Playback {
             }
             _ => target,
         };
-        self.on_path = self.newest().is_some_and(|n| t <= n) && out.at.pos == target.at.pos;
+        self.mode = match self.samples.back() {
+            Some((n, last)) if t > *n => Mode::Carried {
+                from: *n,
+                speed: {
+                    let v = clamp_speed(last.vel.map(|v| v as f32));
+                    (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
+                },
+            },
+            _ if exact => Mode::OnPath,
+            _ => Mode::Easing,
+        };
         self.shown = Some((t, out));
         Some(out)
     }
 
+    /// HM-100: how the last place [`Playback::sample`] gave was placed.
+    pub fn mode(&self) -> Mode {
+        self.mode
+    }
+
     /// HM-99: whether the last place [`Playback::sample`] gave is exactly
-    /// the samples' place at its time: a sample at or after that time had
-    /// come, and no correction was still being blended in. Not on the path:
+    /// the samples' place at its time ([`Mode::OnPath`]). Not on the path:
     /// carried on past the newest sample (the next one late or lost), or
     /// easing back onto the path after that.
     pub fn on_path(&self) -> bool {
-        self.on_path
+        self.mode == Mode::OnPath
     }
 }
 
@@ -556,33 +591,33 @@ pub const TRAIL_MS: f64 = 3000.0;
 #[derive(Clone, Debug, Default)]
 pub struct Trail {
     places: VecDeque<(f64, Transform)>,
-    /// HM-99: the times of places a playback showed off the samples' path
-    /// ([`Playback::on_path`]), oldest first.
-    off_path: VecDeque<f64>,
+    /// HM-99: the times of places a playback showed off the samples' path,
+    /// and how ([`Playback::mode`]), oldest first.
+    off_path: VecDeque<(f64, Mode)>,
 }
 
 impl Trail {
     /// A place at `t` (host ms); places older than [`TRAIL_MS`] before the
     /// newest are dropped. Out-of-order places are put in order.
     pub fn push(&mut self, t: f64, at: Transform) {
-        self.push_shown(t, at, true);
+        self.push_shown(t, at, Mode::OnPath);
     }
 
-    /// A place a playback showed at `t`, and whether it was on the samples'
-    /// path ([`Playback::on_path`]).
-    pub fn push_shown(&mut self, t: f64, at: Transform, on_path: bool) {
+    /// A place a playback showed at `t`, and how it placed it
+    /// ([`Playback::mode`]).
+    pub fn push_shown(&mut self, t: f64, at: Transform, mode: Mode) {
         let i = self.places.partition_point(|(u, _)| *u <= t);
         self.places.insert(i, (t, at));
-        if !on_path {
-            let i = self.off_path.partition_point(|u| *u <= t);
-            self.off_path.insert(i, t);
+        if mode != Mode::OnPath {
+            let i = self.off_path.partition_point(|(u, _)| *u <= t);
+            self.off_path.insert(i, (t, mode));
         }
         let newest = self.places.back().map_or(t, |(u, _)| *u);
         let old = |u: f64| u < newest - TRAIL_MS;
         while self.places.front().is_some_and(|(u, _)| old(*u)) {
             self.places.pop_front();
         }
-        while self.off_path.front().is_some_and(|u| old(*u)) {
+        while self.off_path.front().is_some_and(|(u, _)| old(*u)) {
             self.off_path.pop_front();
         }
     }
@@ -590,7 +625,16 @@ impl Trail {
     /// HM-99: whether the place at `t` was shown on the samples' path: not
     /// carried on past a late sample, nor easing back after one.
     pub fn on_path(&self, t: f64) -> bool {
-        !self.off_path.contains(&t)
+        self.mode(t) == Mode::OnPath
+    }
+
+    /// HM-100: how the place at `t` was shown ([`Mode::OnPath`] for a place
+    /// pushed with [`Trail::push`]).
+    pub fn mode(&self, t: f64) -> Mode {
+        self.off_path
+            .iter()
+            .find(|(u, _)| *u == t)
+            .map_or(Mode::OnPath, |(_, m)| *m)
     }
 
     /// The newest place at or before `t`, with its time.
@@ -632,6 +676,157 @@ impl Trail {
     pub fn places(&self) -> impl Iterator<Item = &(f64, Transform)> {
         self.places.iter()
     }
+}
+
+/// HM-100: how far (units, on any axis) and how much turned (degrees) a
+/// place shown on the samples' path may be from the host's at that time.
+/// Never widen it.
+pub const SHOWN_LIMIT: f32 = 0.5;
+/// The least share of compared places that must be on the samples' path.
+pub const MIN_ON_PATH: f32 = 0.8;
+/// After a correction, the place shown this many beats into easing back
+/// (counted from 0), and every one after, is within [`SHOWN_LIMIT`] of the
+/// host's. Beats, not time: a busy machine steps seldom, and the playback
+/// takes [`BLEND`] of the correction each beat, so 7 beats leave at most
+/// 1/256 of a correction under [`SNAP_UNITS`].
+pub const EASE_BEATS: usize = 7;
+
+/// What [`check_shown`] compared.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Checked {
+    /// Places compared with the host's.
+    pub compared: usize,
+    /// Of those, the ones shown on the samples' path.
+    pub on_path: usize,
+}
+
+impl Checked {
+    /// The share of compared places on the samples' path.
+    pub fn share(&self) -> f32 {
+        self.on_path as f32 / self.compared.max(1) as f32
+    }
+}
+
+/// The host's path length over `t0..t1` (its trail's places in between).
+fn travel(sent: &Trail, t0: f64, t1: f64) -> f32 {
+    let mut pts: Vec<[f32; 3]> = sent.at(t0).into_iter().map(|a| a.pos).collect();
+    pts.extend(
+        sent.places()
+            .filter(|(u, _)| *u > t0 && *u < t1)
+            .map(|(_, a)| a.pos),
+    );
+    pts.extend(sent.at(t1).map(|a| a.pos));
+    pts.windows(2).map(|w| dist(w[0], w[1])).sum()
+}
+
+/// HM-100: every place a client showed for a moving prop (`shown`, with
+/// how its playback placed each one) against the host's samples (`sent`),
+/// up to `upto` (host ms). Every place is bounded, none left out:
+/// - **on the path:** within [`SHOWN_LIMIT`] of the host's place then, on
+///   every axis and angle;
+/// - **carried on** past the newest sample: no further from that sample's
+///   place than its speed times how long it was carried (at most
+///   [`EXTRAPOLATE_MS`]), plus the share of a correction still being
+///   blended in when the carry began, plus [`SHOWN_LIMIT`];
+/// - **easing back:** within [`SHOWN_LIMIT`] of the host's place from the
+///   [`EASE_BEATS`]th beat of easing on;
+/// - **every beat:** it moved no more than the host's path did in that
+///   time, plus the carry's own step, plus [`BLEND`] of how far off it was
+///   (a snap takes all of it at once), plus [`SHOWN_LIMIT`];
+/// - at least [`MIN_ON_PATH`] of the places compared are on the path.
+pub fn check_shown(sent: &Trail, shown: &Trail, upto: f64) -> Result<Checked, String> {
+    let secs = |ms: f64| (ms.clamp(0.0, EXTRAPOLATE_MS) / 1000.0) as f32;
+    let off = |t: f64, at: &Transform| sent.at(t).map_or(0.0, |w| dist(at.pos, w.pos));
+    let mut c = Checked {
+        compared: 0,
+        on_path: 0,
+    };
+    let mut prev: Option<(f64, Transform)> = None;
+    // The carry under way: the newest sample's time, and how far off the
+    // place before it was.
+    let mut carry: Option<(f64, f32)> = None;
+    let mut easing = 0usize;
+    for (t, at) in shown.places().filter(|(t, _)| *t <= upto) {
+        let (t, at) = (*t, *at);
+        let Some(want) = sent.at(t) else { continue };
+        c.compared += 1;
+        let mode = shown.mode(t);
+        let fail = |what: String| Err(format!("at {t} ({mode:?}): {what}"));
+        match mode {
+            Mode::OnPath => {
+                c.on_path += 1;
+                let d = (0..3)
+                    .map(|i| (at.pos[i] - want.pos[i]).abs())
+                    .fold(0.0, f32::max);
+                let turn = (0..3)
+                    .map(|i| wrap(at.ang[i] - want.ang[i]).abs())
+                    .fold(0.0, f32::max);
+                if !(d < SHOWN_LIMIT && turn < SHOWN_LIMIT) {
+                    return fail(format!("shown {at:?}, the host's then {want:?}"));
+                }
+            }
+            Mode::Carried { from, speed } => {
+                if carry.map_or(true, |(f, _)| f != from) {
+                    carry = Some((from, prev.map_or(0.0, |(u, p)| off(u, &p))));
+                }
+                let entry = carry.map_or(0.0, |(_, e)| e);
+                let Some(newest) = sent.at(from) else {
+                    return fail(format!("the host sent nothing by {from}"));
+                };
+                let d = dist(at.pos, newest.pos);
+                let most = speed * secs(t - from) + BLEND * entry + SHOWN_LIMIT;
+                if !(d <= most) {
+                    return fail(format!(
+                        "carried {d} from the sample at {from} ({:?}), at most {most}",
+                        newest.pos
+                    ));
+                }
+            }
+            Mode::Easing => {
+                let d = dist(at.pos, want.pos);
+                if easing >= EASE_BEATS && !(d < SHOWN_LIMIT) {
+                    return fail(format!(
+                        "still {d} off the host's place {:?} after {easing} beats easing back",
+                        want.pos
+                    ));
+                }
+            }
+        }
+        if !matches!(mode, Mode::Carried { .. }) {
+            carry = None;
+        }
+        easing = if mode == Mode::Easing { easing + 1 } else { 0 };
+        if let Some((t0, p0)) = prev {
+            let (step, ahead) = match mode {
+                Mode::Carried { from, speed } => (
+                    speed * (secs(t - from) - secs(t0 - from)),
+                    speed * secs(t0 - from),
+                ),
+                _ => (0.0, 0.0),
+            };
+            let jump = dist(at.pos, p0.pos);
+            let most = travel(sent, t0, t) + step + BLEND * (off(t0, &p0) + ahead) + SHOWN_LIMIT;
+            if !(jump <= most) {
+                return fail(format!(
+                    "jumped {jump} in one beat from {t0}, at most {most}"
+                ));
+            }
+        }
+        prev = Some((t, at));
+    }
+    if c.compared == 0 {
+        return Err("no places compared".into());
+    }
+    if c.share() < MIN_ON_PATH {
+        return Err(format!(
+            "only {} of {} places ({:.0}%) on the samples' path, at least {:.0}% wanted",
+            c.on_path,
+            c.compared,
+            c.share() * 100.0,
+            MIN_ON_PATH * 100.0
+        ));
+    }
+    Ok(c)
 }
 
 /// A transform composed with another (`parent` then `local`), and the
@@ -1147,7 +1342,7 @@ mod tests {
         let mut trail = Trail::default();
         let mut show = |p: &mut Playback, t: f64| {
             let s = p.sample(t).unwrap();
-            trail.push_shown(t, s.at, p.on_path());
+            trail.push_shown(t, s.at, p.mode());
             p.on_path()
         };
         assert!(show(&mut p, 20.0), "between two samples");
@@ -1158,6 +1353,135 @@ mod tests {
         assert!(back.is_some(), "back on the path within a few beats");
         assert!(trail.on_path(20.0) && !trail.on_path(60.0) && !trail.on_path(70.0));
         assert!(trail.on_path(back.unwrap()));
+    }
+
+    /// HM-100: a scripted late sample. The host's prop moves at 100 units a
+    /// second until 900 ms, then stays; samples go 30 a second. The ones
+    /// from 880 ms on reach the client only at 1350 ms (a stall), so its
+    /// playback carries the prop on past the sample at 867 ms, then eases
+    /// back. The host's trail, and every sample with when it arrives.
+    fn late_sample_script() -> (Trail, Vec<(f64, f64, Moving)>) {
+        let mut sent = Trail::default();
+        let mut samples = Vec::new();
+        for i in 0..88 {
+            let tick = i as f64 * 1000.0 / 30.0;
+            let mut m = mv(1, (tick.min(900.0) / 10.0) as f32);
+            m.vel = [if tick < 900.0 { 100 } else { 0 }, 0, 0];
+            let arrives = if tick < 880.0 {
+                tick + 10.0
+            } else {
+                (tick + 10.0).max(1350.0)
+            };
+            sent.push(tick, m.at.to_transform());
+            samples.push((arrives, tick, m));
+        }
+        (sent, samples)
+    }
+
+    /// The client's beats (90 a second) and its playback time at each, with
+    /// the samples that had arrived by then.
+    fn late_sample_beats() -> impl Iterator<Item = (f64, f64)> {
+        (0..270)
+            .map(|k| k as f64 * 1000.0 / 90.0)
+            .map(|tau| (tau, tau - DELAY_MS))
+    }
+
+    /// A made-up playback for the checker to catch: carried on for at most
+    /// `carry_ms`, taking `blend` of a correction each beat; `drift` added
+    /// to every place on the path; `mark` marks those places as easing.
+    fn faulty(carry_ms: f64, blend: f32, drift: f32, mark: bool) -> (Trail, Trail) {
+        let (sent, samples) = late_sample_script();
+        let mut shown = Trail::default();
+        // The last place shown, by how far off the host's it was.
+        let mut off: Option<f32> = None;
+        for (tau, t) in late_sample_beats() {
+            let Some(&(_, from, newest)) = samples
+                .iter()
+                .filter(|(a, _, _)| *a <= tau)
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+            else {
+                continue;
+            };
+            if t < 0.0 {
+                continue;
+            }
+            let host = sent.at(t).unwrap().pos[0];
+            let (nx, mode) = if t > from {
+                let v = newest.vel[0] as f32;
+                let ahead = ((t - from).min(carry_ms) / 1000.0) as f32;
+                let nx = newest.at.to_transform().pos[0] + v * ahead;
+                (nx, Mode::Carried { from, speed: v })
+            } else {
+                match off {
+                    Some(e) if (e * (1.0 - blend)).abs() > 0.5 / POS_SCALE => {
+                        (host + e * (1.0 - blend), Mode::Easing)
+                    }
+                    _ if mark => (host, Mode::Easing),
+                    _ => (host + drift, Mode::OnPath),
+                }
+            };
+            off = Some(nx - host);
+            shown.push_shown(t, tr(nx, 0.0), mode);
+        }
+        (sent, shown)
+    }
+
+    /// HM-100: the moving-prop check bounds every place a playback shows,
+    /// the ones off the samples' path too: the real playback passes a late
+    /// sample, and a playback that carries on 1 s, snaps back, eases back
+    /// slowly, drifts off the path, or marks almost every place is caught.
+    #[test]
+    fn every_shown_place_is_bounded_through_a_late_sample() {
+        let (sent, samples) = late_sample_script();
+        let upto = sent.places().last().unwrap().0;
+        let mut p = Playback::new();
+        let mut shown = Trail::default();
+        let mut modes = Vec::new();
+        for (tau, t) in late_sample_beats() {
+            // (Repeats are dropped, so every sample come by now is pushed.)
+            for (_, tick, m) in samples.iter().filter(|(a, _, _)| *a <= tau) {
+                p.push(*tick, *m);
+            }
+            if t < 0.0 {
+                continue;
+            }
+            let Some(s) = p.sample(t) else { continue };
+            shown.push_shown(t, s.at, p.mode());
+            modes.push(p.mode());
+        }
+        let c = check_shown(&sent, &shown, upto).unwrap_or_else(|e| panic!("{e}"));
+        assert!(c.share() >= MIN_ON_PATH && c.compared > 200, "{c:?}");
+        // The script does make it carry on, then ease back.
+        assert!(modes.iter().any(|m| matches!(m, Mode::Carried { .. })));
+        assert!(modes.contains(&Mode::Easing));
+
+        // The made-up playback, done right, passes too...
+        let (sent, ok) = faulty(EXTRAPOLATE_MS, BLEND, 0.0, false);
+        check_shown(&sent, &ok, upto).unwrap();
+        // ...and each fault is caught, for the reason it is wrong.
+        for (what, (carry, blend, drift, mark), want) in [
+            ("carries on 1 s", (1000.0, BLEND, 0.0, false), "carried"),
+            ("snaps back", (EXTRAPOLATE_MS, 1.0, 0.0, false), "jumped"),
+            (
+                "eases back slowly",
+                (EXTRAPOLATE_MS, 0.1, 0.0, false),
+                "easing back",
+            ),
+            (
+                "drifts off the path",
+                (EXTRAPOLATE_MS, BLEND, 0.6, false),
+                "the host's then",
+            ),
+            (
+                "marks almost every place",
+                (EXTRAPOLATE_MS, BLEND, 0.0, true),
+                "on the samples' path",
+            ),
+        ] {
+            let (sent, bad) = faulty(carry, blend, drift, mark);
+            let e = check_shown(&sent, &bad, upto).expect_err(what);
+            assert!(e.contains(want), "{what}: {e}");
+        }
     }
 
     fn close(a: &Transform, b: &Transform) -> bool {

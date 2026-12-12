@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use fake_console::FakeConsole;
 use hlamp_app::{App, Config, WorldStats};
 use hlamp_net::local::{LocalClient, LocalHost};
-use hlamp_net::props::Trail;
+use hlamp_net::props::{self, Trail};
 use hlamp_net::{Conditions, Transport};
 
 const MAP: &str = "a2_quarantine_entrance";
@@ -588,45 +588,38 @@ fn a_moving_prop_is_the_host_s_place_at_the_client_s_playback_time() {
     // the chapter run looks at again rather than a fault of the playback.
     let (a, b, host, client) = start_pair(Conditions::none());
     stand(&b, &a, 300.0);
-    for k in 0..12 {
+    // HM-100: about a second of motion, so one late sample on a busy
+    // machine is a small share of the places compared.
+    for k in 0..24 {
         let x = 100 + 4 * k;
         a.change(TRAIL_ID, |_| {
             format!(
                 "WMOVE list={TRAIL_ID}:{x}.00,20.00,30.00,0.00,{}.00,0.00",
-                10 * k
+                5 * k
             )
         });
         thread::sleep(Duration::from_millis(40));
     }
     wait_until("the client played it to the end", || {
         b.ent(TRAIL_ID).unwrap().moved_to.as_deref()
-            == Some("144.00 20.00 30.00 0.00 110.00 0.00 0 0 0")
+            == Some("192.00 20.00 30.00 0.00 115.00 0.00 0 0 0")
     });
     let (sent, shown) = (host.trail().unwrap(), client.trail().unwrap());
     let newest = sent.places().last().unwrap().0;
-    let mut checked = 0;
     // Up to the host's newest sample: after it the client carries the prop
-    // on for a moment, then holds it there.
-    // HM-99: and only where the client had the samples around that time:
-    // a place carried on past a late sample (a busy machine starves the
-    // host's app or this test's fake game), or easing back after one, is a
-    // real gap the playback marks, not a fault of the playback.
-    for (t, at) in shown
-        .places()
-        .filter(|(t, _)| *t <= newest && shown.on_path(*t))
-    {
-        let Some(want) = sent.at(*t) else { continue };
-        checked += 1;
-        let d = (0..3)
-            .map(|i| (at.pos[i] - want.pos[i]).abs())
-            .fold(0.0, f32::max);
-        let turn = (at.ang[1] - want.ang[1]).abs();
-        assert!(
-            d < 0.5 && turn < 0.5,
-            "at {t}: shown {at:?}, the host's then {want:?}"
-        );
-    }
-    assert!(checked >= 3, "only {checked} places compared");
+    // on for a moment, then holds it there. HM-100: every place, the ones
+    // the playback marks off the samples' path too (carried on past a late
+    // sample, or easing back after one: a busy machine starves the host's
+    // app or this test's fake game), each held to its own limit, and most
+    // of them on the path (props::check_shown).
+    let c = props::check_shown(&sent, &shown, newest).unwrap_or_else(|e| panic!("{e}"));
+    eprintln!(
+        "moving prop: {} places compared, {} on the path ({:.0}%)",
+        c.compared,
+        c.on_path,
+        c.share() * 100.0
+    );
+    assert!(c.compared >= 3, "only {} places compared", c.compared);
 }
 
 /// HM-41: only what the client's own player did becomes a request, and the

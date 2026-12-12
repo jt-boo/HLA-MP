@@ -1289,7 +1289,7 @@ impl WorldLink {
                     self.trails
                         .entry(id)
                         .or_default()
-                        .push_shown(t, sh.at, p.on_path());
+                        .push_shown(t, sh.at, p.mode());
                     moves.push((id, sh.at, sh.vel));
                 }
             }
