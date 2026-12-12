@@ -666,8 +666,10 @@ const CLIENT_REMOVES: &[&str] = &[
 const LATE_SAME: f32 = 1.0;
 /// How far apart a prop still held by a constraint in both games may be
 /// (HM-44): each game's own physics holds it (a hanging padlock, a nailed
-/// board), and setting it there would break the constraint, so it sways a
-/// little differently in each.
+/// board), and freezing it there would break the constraint, so it sways a
+/// little differently in each. HM-107: one that moves further (a turning
+/// carousel) plays the host's samples and is compared at the client's
+/// playback time.
 const TIED_SAME: f32 = 8.0;
 /// How far apart (units or degrees) a prop an enemy holds may be in the
 /// two games (HM-77). The host's sways with its enemy's hand as the enemy
@@ -6643,9 +6645,11 @@ impl Rig<'_> {
                     };
                     // HM-76: a prop the client's game plays back from the
                     // host's samples is DELAY_MS behind: compared with the
-                    // host's place at the client's playback time.
+                    // host's place at the client's playback time. HM-107:
+                    // a tied one too (a turning carousel plays the host's
+                    // samples), with the same TIED_SAME.
                     let mut then = None;
-                    if prop && !tied && !carried && d > limit && Some(*id) != exact {
+                    if prop && !carried && d > limit && Some(*id) != exact {
                         if let Some((dp, want)) = self.at_playback(*id, &y) {
                             followed += 1;
                             worst_followed = worst_followed.max(dp);

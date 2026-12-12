@@ -4705,13 +4705,20 @@ Convars:RegisterCommand("hlamp_wmove", function(_, idText, x, y, z, p, yw, r, vx
         return -- ours to move, or riding a hand
     end
     if pr ~= nil and w.role == "client" and S.stillTied(pr) then
-        -- HM-79: a client's copy still held by its constraints plays no
-        -- samples. The host sends none for a prop that hangs; these are of
-        -- one that came loose there (its LOOSE, hlamp_wloose, unties ours
-        -- first) or that a player carries. Frozen and dragged along them,
-        -- a nail still locked to its hanging board fought the board's
-        -- constraints and flung itself and the nails around it hundreds of
-        -- units in that game only.
+        -- HM-79: a client's copy still held by its constraints is never
+        -- frozen and dragged (a nail locked to its hanging board fought
+        -- the board's constraints and flung itself away). HM-107: it plays
+        -- the host's samples with motion on (a carousel turning, a sign
+        -- swinging), set at each and put to sleep there (S.tieFollow).
+        -- A sample further off than its constraints let it go is of a prop
+        -- that came loose in the host's game before its LOOSE reached us
+        -- (S.tieReach): left until hlamp_wloose unties ours.
+        if S.tieReach(e, pr, t) then
+            w.replaying = true
+            S.tieFollow(w, e, pr, t)
+            w.replaying = false
+            w.pos[id] = t
+        end
         return
     end
     w.replaying = true
@@ -5971,9 +5978,10 @@ end
 -- phys_genericconstraints (board to wall, nail to board); a nail or board
 -- frozen, set 0.2 units off and let go breaks them (seen in a plain game),
 -- and their OnBreak outputs drop or break the board in that game only. So
--- while a prop's constraints hold, no game freezes, sets, parks or puts it
--- back, the host doesn't report it moving (it only sways), and a client
--- leaves it to its own physics. Once they are gone (the board fell or was
+-- while a prop's constraints hold, no game freezes, parks or puts it back
+-- frozen. HM-107: its motion is still the host's: the host sends it while
+-- it moves (S.tiedStream) and a client's copy is set at each sample with
+-- motion on (S.tieFollow), then at the rest. Once they are gone (the board fell or was
 -- pulled off) it is an ordinary prop again. HM-79: a client's copy is
 -- broken loose only when the host says its prop came loose (LOOSE in its
 -- state, hlamp_wloose); a host's rest far from where a tied copy hangs
@@ -6103,6 +6111,11 @@ end
 -- Returns where the prop is now. While it moves, p.swingAt is when it last
 -- moved and p.swingBy who moved it ("ours" or "other"), from its first move.
 S.tiedLook = function(w, id, e, p, t, isStill, now)
+    if w.role == "client" and p.followT ~= nil and now - p.followT < FOLLOW_WAIT then
+        -- HM-107: moved by the host's samples (S.tieFollow), not swung here.
+        p.swingAt, p.swingBy, p.swingCause = nil, nil, nil
+        return t
+    end
     if not isStill then
         p.swingAt = now
         -- Our player's push counts whenever it comes while the prop moves.
@@ -6120,6 +6133,17 @@ S.tiedLook = function(w, id, e, p, t, isStill, now)
     local by = p.swingBy
     local cause = p.swingCause or "world"
     p.swingAt, p.swingBy, p.swingCause = nil, nil, nil
+    if w.role ~= "client" and p.tieSent ~= nil then
+        -- HM-107: its motion went out (S.tiedStream): where it settled is
+        -- the rest whenever it isn't exactly the last one, for everyone.
+        p.tieSent = nil
+        if p.mode == "mine" and (p.rest == nil or fmt(t) ~= fmt(p.rest)) then
+            p.rest = t
+            p.fixes = 0
+            emit("WREST", { { "id", id }, { "at", fmt(t) }, { "tied", 1 } })
+        end
+        return t
+    end
     if p.rest == nil or S.tiedNear(e, p.rest) then
         return t
     end
@@ -6185,6 +6209,89 @@ S.swingTo = function(w, e, p, r)
     p.rest = r
     p.swingAt, p.swingBy = nil, nil
     p.tieFixes = 0
+end
+
+-- HM-107 (host): a tied prop that keeps moving on its constraints (the
+-- playground carousel a phys_thruster turns, a swinging sign, a lid mid
+-- swing) is the host's motion like any moving prop's: sent every
+-- PROP_SLOW once it is a step (MOVE_STEP, TURN_STEP) from the last pose
+-- sent, or from its rest, and every KEEP_SENT while it keeps moving. A
+-- sway within a step of its rest sends nothing. p.tieSent is the last
+-- pose sent until it settles (S.tiedLook, or no step for FOLLOW_WAIT);
+-- then where it settled is the rest whenever it isn't exactly the last.
+S.tiedStream = function(p, id, t, dt, isStill, now, moves)
+    if dt > 0 and dt < 0.2 and p.prev ~= nil then
+        p.vel = { (t[1] - p.prev[1]) / dt, (t[2] - p.prev[2]) / dt, (t[3] - p.prev[3]) / dt }
+    else
+        p.vel = { 0, 0, 0 }
+    end
+    if p.tieSent ~= nil and isStill and now - p.sentT >= FOLLOW_WAIT then
+        -- No step for FOLLOW_WAIT: settled. S.tiedLook does this for a
+        -- swing; this is for a slow creep (under 6 degrees a second each
+        -- look is still, so it never counted as a swing): a1_intro_world_2's
+        -- carousel, slowing down, crept 30 degrees past its rest and
+        -- stayed there with no new rest sent.
+        p.tieSent = nil
+        if p.rest == nil or fmt(t) ~= fmt(p.rest) then
+            p.rest = t
+            p.fixes = 0
+            emit("WREST", { { "id", id }, { "at", fmt(t) }, { "tied", 1 } })
+        end
+        return
+    end
+    if now - p.sentT < PROP_SLOW - PROP_FAST / 2 then
+        return
+    end
+    if moved(t, p.tieSent or p.rest)
+        or (p.tieSent ~= nil and not isStill and now - p.sentT >= S.KEEP_SENT) then
+        p.tieSent = t
+        p.sentT = now
+        table.insert(moves, string.format("%d:%s,%.0f,%.0f,%.0f,0", id, fmt(t),
+            p.vel[1], p.vel[2], p.vel[3]))
+    end
+end
+
+-- HM-107 (client): the host's sample of a prop our game still holds on its
+-- constraints. Set there with motion on, never frozen (frozen and dragged,
+-- a nail locked to its hanging board fought the board's constraints and
+-- flung itself away, HM-79), and put to sleep there so its own speed
+-- doesn't carry it on: the host's samples move it, not this game's
+-- physics. The pose is the host's along the same constraints, so they
+-- hold. Its swing isn't ours to report while samples come (S.tiedLook).
+S.tieFollow = function(w, e, p, t)
+    if p.frozen then
+        setMotion(e, true)
+        p.frozen = false
+    end
+    p.parked = false
+    p.enableAt = nil
+    pcall(function() setAt(e, t) end)
+    fire(e, "Sleep")
+    local now = Time()
+    p.followT = now
+    p.swingAt, p.swingBy, p.swingCause = nil, nil, nil
+    p.prev = t
+    p.prevT = now
+end
+
+-- HM-107: whether the host's sample t is where tied copy e could be on its
+-- constraints: within the prop's own size (its box's diagonal, plus
+-- S.TIE_MARGIN each way) of its rest, as its constraints are in or next to
+-- its box. A carousel turns in place and a lid swings within its size; a
+-- nail that fell off its board is soon further.
+S.tieReach = function(e, p, t)
+    if p.rest == nil then
+        return true
+    end
+    if p.tieSize == nil then
+        local ok, size = pcall(function()
+            local a, b = e:GetBoundingMins(), e:GetBoundingMaxs()
+            return math.sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2 + (b.z - a.z) ^ 2)
+        end)
+        p.tieSize = (ok and size or 0) + 2 * S.TIE_MARGIN
+    end
+    local r = p.rest
+    return math.sqrt((t[1] - r[1]) ^ 2 + (t[2] - r[2]) ^ 2 + (t[3] - r[3]) ^ 2) <= p.tieSize
 end
 
 -- HM-76: seconds after which a moving prop is sent again even if it moved
@@ -6326,11 +6433,15 @@ local function propsLook(w, now)
                 end
             end
             if tied and not (p.held or p.taken or p.frozen or p.riding) then
-                -- HM-44: held by its constraints; it only sways. Left to
-                -- this game's physics, never frozen. HM-74: but where it
-                -- settles is the host's (S.tiedLook).
+                -- HM-44: held by its constraints, never frozen. HM-74:
+                -- where it settles is the host's (S.tiedLook). HM-107:
+                -- and so is its motion while it moves (S.tiedStream); a
+                -- client's copy plays the host's samples (S.tieFollow).
                 p.moving = false
                 t = S.tiedLook(w, id, e, p, t, isStill, now)
+                if w.role == "host" and p.mode == "mine" then
+                    S.tiedStream(p, id, t, dt, isStill, now, moves)
+                end
             elseif p.mode == "mine" then
                 -- HM-77: a prop this game parked (it wouldn't stay at its
                 -- rest) gets its motion back when our player comes near or
@@ -6576,8 +6687,12 @@ Convars:RegisterCommand("hlamp_wown", function(_, idText, mode, ...)
                 return
             end
             local swung = false
+            -- HM-107: a copy that played the host's samples is set at the
+            -- rest they ended in exactly, never left a step off it.
+            local followed = p.followT ~= nil
+            p.followT = nil
             if w.role == "client" and mode ~= "mine" and not p.frozen and S.stillTied(p)
-                and not S.tiedNear(e, rest) then
+                and (followed or not S.tiedNear(e, rest)) then
                 -- HM-74: the host's swung on its constraints (a lid
                 -- opened, hostTied): ours is set there too, motion on.
                 -- HM-79: without "tied" too: only the host's LOOSE

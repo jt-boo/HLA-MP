@@ -1112,6 +1112,10 @@ client's app the places it wrote into its game (by playback time), and the
 client's game shows the last place written before it was asked. A copy that
 shows no such place (its own physics moved it) is compared as at rest. The
 step line counts these ("N moving props at the client's playback time").
+A prop held by a constraint is compared the same way when it is moving in
+the host's game (HM-107: `a1_intro_world_2`'s carousel turns for minutes,
+and the host now sends its motion), still within the 8 units or degrees
+allowed a tied prop.
 A prop an enemy holds in both games (`carried=1` in `hlamp_winfo`, HM-77:
 the leaning zombie's bottle in `a2_headcrabs_tunnel`) moves with the
 host's enemy's hand as the enemy idles (up to 5 degrees in two runs), and
