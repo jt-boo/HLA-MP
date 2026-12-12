@@ -3257,6 +3257,26 @@ mod tests {
             &mut states,
         );
         assert_eq!(states[&2].flags, 0);
+        // HM-92: a Combine fence goes off and on again, as the host's map
+        // logic turns it.
+        report(
+            &mut link,
+            Report::Event(5, "OnFenceOff".into(), Cause::World),
+            &mut states,
+        );
+        assert_eq!(states.get(&5).map(|s| s.flags).unwrap_or(0), 0);
+        report(
+            &mut link,
+            Report::Event(5, "OnFenceOn".into(), Cause::World),
+            &mut states,
+        );
+        assert_eq!(states[&5].flags, flags::ON);
+        report(
+            &mut link,
+            Report::Event(5, "OnFenceOff".into(), Cause::World),
+            &mut states,
+        );
+        assert_eq!(states[&5].flags, 0);
         // A wheel's turn is its count, at most the whole turn; done is solved.
         report(
             &mut link,

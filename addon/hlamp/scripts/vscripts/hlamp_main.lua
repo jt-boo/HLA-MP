@@ -746,15 +746,16 @@ local WF_ON = 64
 local WF_MOVING = 128
 
 -- Classes HLA-MP shares (by prefix): props, doors, buttons, breakables,
--- triggers and logic, NPCs and their makers, items, puzzle entities. Only
--- these are listed and matched (fewer entries, fewer ties).
+-- triggers and logic, NPCs and their makers, items, puzzle entities,
+-- Combine fences (HM-92). Only these are listed and matched (fewer
+-- entries, fewer ties).
 local SHARED = {
     "prop_physics", "prop_door_rotating", "prop_dynamic", "prop_ragdoll",
     "prop_animinteractable", "prop_hlvr_", "func_door", "func_button",
     "func_physical_button", "func_physbox", "func_breakable",
     "func_shatterglass", "func_tracktrain", "func_movelinear", "func_rotating",
     "trigger_", "logic_", "math_", "npc_", "point_template",
-    "env_entity_maker", "item_", "info_hlvr_",
+    "env_entity_maker", "item_", "info_hlvr_", "func_combine_barrier",
 }
 
 -- What a client's game must not run by itself (rule 4): triggers that move
@@ -1126,6 +1127,11 @@ end
 -- refuses a client's touch of it), or "model act out,input,param,delay ..."
 -- for its outputs aimed at !activator (sent to the touching client's game,
 -- S.fireFor).
+-- HM-92: S.MAP_KEYS.fences: each Combine fence (func_combine_barrier; an
+-- unnamed one by its place), "name|@x,y,z on|off feed ...", a feed being
+-- "source,output,on|off|toggle,delay": VScript can't read whether a fence
+-- is on or see its inputs, so each game keeps it from its start and these
+-- outputs (S.setupFence).
 -- Generated from the maps' entity lumps by
 -- `python tools/mapkeys.py "<game>/game/hlvr/maps" --lua`
 -- (docs/research/chapter.md, "Looks, crates and the cardboard cage").
@@ -3380,6 +3386,64 @@ triggers = {
             updownapt_exitdoor_bottom_killtriggers_3405_4463 no
         ]],
 },
+fences = {
+    a1_intro_world = [[
+            273_4332_cfence_barrier_brush off 273_4332_cfence_relay_disable,OnTrigger,off,0 273_4332_cfence_relay_enable,OnTrigger,on,0
+            273_4333_cfence_barrier_brush off 273_4333_cfence_relay_disable,OnTrigger,off,0 273_4333_cfence_relay_enable,OnTrigger,on,0
+            273_4334_cfence_barrier_brush off 273_4334_cfence_relay_disable,OnTrigger,off,0 273_4334_cfence_relay_enable,OnTrigger,on,0
+            594_1065_cfence_barrier_brush on 594_1065_cfence_relay_disable,OnTrigger,off,0 594_1065_cfence_relay_enable,OnTrigger,on,0
+        ]],
+    a2_headcrabs_tunnel = [[
+            8999_1355_cfence_barrier_brush on 8999_1355_cfence_relay_disable,OnTrigger,off,0 8999_1355_cfence_relay_enable,OnTrigger,on,0
+            8999_1357_cfence_barrier_brush off 8999_1357_cfence_relay_disable,OnTrigger,off,0 8999_1357_cfence_relay_enable,OnTrigger,on,0
+            8999_1359_cfence_barrier_brush off 8999_1359_cfence_relay_disable,OnTrigger,off,0 8999_1359_cfence_relay_enable,OnTrigger,on,0
+        ]],
+    a2_hideout = [[
+            burn_fx on -
+        ]],
+    a2_train_yard = [[
+            5325_4712_cfence_barrier_brush on 5325_4712_cfence_relay_disable,OnTrigger,off,0 5325_4712_cfence_relay_enable,OnTrigger,on,0
+            7336_cfence_barrier_brush on 7336_cfence_relay_disable,OnTrigger,off,0 7336_cfence_relay_enable,OnTrigger,on,0
+            @-808,218,60 on -
+            @-808,4315,60 on -
+            @1662,294,54 on -
+        ]],
+    a3_c17_processing_plant = [[
+            254_8344_cfence_barrier_brush on 254_8344_cfence_relay_disable,OnTrigger,off,0 254_8344_cfence_relay_enable,OnTrigger,on,0
+        ]],
+    a3_distillery = [[
+            11478_6596_brush_barrier on 11478_6596_fencefield_disable_relay,OnTrigger,off,0 11478_6596_fencefield_enable_combine_relay,OnTrigger,on,0 11478_6596_fencefield_enable_human_relay,OnTrigger,off,0
+            11478_6596_brush_barrier_human off 11478_6596_fencefield_disable_relay,OnTrigger,off,0 11478_6596_fencefield_enable_combine_relay,OnTrigger,off,0 11478_6596_fencefield_enable_human_relay,OnTrigger,on,0
+            11553_2513_brush_barrier on 11553_2513_fencefield_disable_relay,OnTrigger,off,0 11553_2513_fencefield_enable_combine_relay,OnTrigger,on,0 11553_2513_fencefield_enable_human_relay,OnTrigger,off,0
+            11553_2513_brush_barrier_human off 11553_2513_fencefield_disable_relay,OnTrigger,off,0 11553_2513_fencefield_enable_combine_relay,OnTrigger,off,0 11553_2513_fencefield_enable_human_relay,OnTrigger,on,0
+            11632_308_157_brush_barrier on 11632_308_157_fencefield_disable_relay,OnTrigger,off,0 11632_308_157_fencefield_enable_combine_relay,OnTrigger,on,0 11632_308_157_fencefield_enable_human_relay,OnTrigger,off,0
+            11632_308_157_brush_barrier_human off 11632_308_157_fencefield_disable_relay,OnTrigger,off,0 11632_308_157_fencefield_enable_combine_relay,OnTrigger,off,0 11632_308_157_fencefield_enable_human_relay,OnTrigger,on,0
+            12416_964_brush_barrier on 12416_964_fencefield_disable_relay,OnTrigger,off,0 12416_964_fencefield_enable_combine_relay,OnTrigger,on,0 12416_964_fencefield_enable_human_relay,OnTrigger,off,0
+            12416_964_brush_barrier_human off 12416_964_fencefield_disable_relay,OnTrigger,off,0 12416_964_fencefield_enable_combine_relay,OnTrigger,off,0 12416_964_fencefield_enable_human_relay,OnTrigger,on,0
+            5628_5816_brush_barrier on 5628_5816_fencefield_disable_relay,OnTrigger,off,0 5628_5816_fencefield_enable_combine_relay,OnTrigger,on,0 5628_5816_fencefield_enable_human_relay,OnTrigger,off,0
+            5628_5816_brush_barrier_human off 5628_5816_fencefield_disable_relay,OnTrigger,off,0 5628_5816_fencefield_enable_combine_relay,OnTrigger,off,0 5628_5816_fencefield_enable_human_relay,OnTrigger,on,0
+        ]],
+    a3_hotel_interior_rooftop = [[
+            351_14301_cfence_barrier_brush on 351_14301_cfence_relay_disable,OnTrigger,off,0 351_14301_cfence_relay_enable,OnTrigger,on,0
+        ]],
+    a3_hotel_street = [[
+            167_22509_cfence_barrier_brush on 167_22509_cfence_relay_disable,OnTrigger,off,0 167_22509_cfence_relay_enable,OnTrigger,on,0
+        ]],
+    a3_station_street = [[
+            2_11145_cfence_barrier_brush on 2_11145_cfence_relay_disable,OnTrigger,off,0 2_11145_cfence_relay_enable,OnTrigger,on,0
+        ]],
+    a4_c17_tanker_yard = [[
+            3_8731_950_440_cfence_barrier_brush on 3_8731_950_440_cfence_relay_disable,OnTrigger,off,0 3_8731_950_440_cfence_relay_enable,OnTrigger,on,0
+        ]],
+    a4_c17_water_tower = [[
+            11570_1076_cfence_barrier_brush on 11570_1076_cfence_relay_disable,OnTrigger,off,0 11570_1076_cfence_relay_enable,OnTrigger,on,0
+            11570_1100_cfence_barrier_brush on 11570_1100_cfence_relay_disable,OnTrigger,off,0 11570_1100_cfence_relay_enable,OnTrigger,on,0
+            11571_1331_cfence_barrier_brush on 11571_1331_cfence_relay_disable,OnTrigger,off,0 11571_1331_cfence_relay_enable,OnTrigger,on,0
+        ]],
+    a4_c17_zoo = [[
+            589_6941_cfence_barrier_brush on 589_6941_cfence_relay_disable,OnTrigger,off,0 589_6941_cfence_relay_enable,OnTrigger,on,0
+        ]],
+},
 }
 
 -- The lines of an S.MAP_KEYS entry, by their first word.
@@ -3655,6 +3719,56 @@ S.damageRows = function()
 end
 
 S.DAMAGE_PLACE = 16 -- units an unnamed listed prop may have settled from its map place
+
+-- HM-92: the S.MAP_KEYS.fences rows of this map: by name, and the unnamed
+-- ones by place. A row: on (how the fence starts), feeds ({ src, out,
+-- mode = on|off|toggle, delay }).
+S.fenceRows = function()
+    local map = mapName()
+    if S.fenRows ~= nil and S.fenRows.map == map then
+        return S.fenRows
+    end
+    local rows = { map = map, named = {}, placed = {} }
+    for line in string.gmatch(S.MAP_KEYS.fences[map] or "", "[^\n]+") do
+        local key, start, rest = string.match(line, "^%s*(%S+)%s+(%S+)%s*(.*)$")
+        if key ~= nil then
+            local row = { on = start == "on", feeds = {} }
+            for feed in string.gmatch(rest or "", "%S+") do
+                local src, out, mode, delay = string.match(feed, "^([^,]+),([^,]+),([^,]+),([^,]+)$")
+                if src ~= nil then
+                    table.insert(row.feeds, { src = src, out = out, mode = mode, delay = tonumber(delay) or 0 })
+                end
+            end
+            local x, y, z = string.match(key, "^@(%-?%d+),(%-?%d+),(%-?%d+)$")
+            if x ~= nil then
+                row.at = Vector(tonumber(x), tonumber(y), tonumber(z))
+                table.insert(rows.placed, row)
+            else
+                rows.named[key] = row
+            end
+        end
+    end
+    S.fenRows = rows
+    return rows
+end
+
+-- e's S.MAP_KEYS.fences row, or nil.
+S.fenceRow = function(e)
+    local rows = S.fenceRows()
+    local name = e:GetName()
+    if name ~= nil and name ~= "" then
+        return rows.named[name]
+    end
+    local at = e:GetAbsOrigin()
+    local best, bestD = nil, S.DAMAGE_PLACE
+    for _, row in ipairs(rows.placed) do
+        local d = (row.at - at):Length()
+        if d <= bestD then
+            best, bestD = row, d
+        end
+    end
+    return best
+end
 
 -- e's S.MAP_KEYS.damage row, or nil.
 S.damageRow = function(e)
@@ -4837,6 +4951,7 @@ local PUZZLES = {
     item_combine_console = { kind = "console", outs = { "OnCompleted" } },
     info_hlvr_toner_path = { kind = "path", outs = { "OnPowerOn", "OnPowerOff" } },
     prop_animinteractable = { kind = "handle", outs = { "OnCompletionA" } },
+    func_combine_barrier = { kind = "fence", outs = {} }, -- HM-92
 }
 local SOLVED_OUT = { hack = "OnHackSuccess", console = "OnCompleted", handle = "OnCompletionA" }
 local CRAFTING_NEAR = 256 -- units: a hacking plug this close to a crafting station is the station's (per player)
@@ -4846,6 +4961,7 @@ local PROG_STEP = 0.01    -- a handle's turn must change this much (0 to 1) to b
 local PROG_GRACE = 0.5    -- seconds a replayed turn may take before our own look counts again
 local HANDLE_MAX = 0.999 -- the furthest a handle is set: at 1 its cycle wraps to 0
 local PROG_WAIT = 3.0     -- seconds a client keeps its player's turn while the host's state catches up
+S.FENCE_GRACE = 2.0 -- seconds a client's own fence change waits for the host's same change
 
 -- A handle's turn, 0 to 1. The cycle wraps to 0 at the end (1 reads 0).
 local function handleProg(e, puz)
@@ -4952,6 +5068,106 @@ S.craftingStations = function(w)
     return stations
 end
 
+-- Combine fences (HM-92). A fence is on or off: STATE the host owns (ON),
+-- like a wire path. VScript can't read whether a fence is on, nor see the
+-- inputs it gets, so each game keeps its fences' state itself: how the map
+-- starts each one, then every output wired to it (S.MAP_KEYS.fences: a
+-- relay's OnTrigger in every campaign map) as it fires in this game, and
+-- every input this addon sends it. The host reports each change (WEVENT
+-- OnFenceOn / OnFenceOff, by=world: the map's logic did it); a client's
+-- game turns its fence the host's way (Enable / Disable). A client's own
+-- logic (its copy of the relay) may change its fence first: if the host's
+-- same change hasn't come within FENCE_GRACE seconds it is reported as
+-- local drift, which the app puts back.
+
+-- A fence's state changed in this game (`on`), by its map's logic.
+S.fenceSet = function(w, id, p, on)
+    if p.on == on then
+        return
+    end
+    p.on = on
+    if w.replaying then
+        return -- the host's state, replayed: its logic runs here too
+    end
+    if w.role == "host" then
+        p.sent = on
+        emit("WEVENT", { { "id", id }, { "out", on and "OnFenceOn" or "OnFenceOff" }, { "by", "world" } })
+        return
+    end
+    local known = w.known[id] or { flags = 0 }
+    p.drift = (has(known.flags, WF_ON) ~= on) and (Time() + S.FENCE_GRACE) or nil
+end
+
+-- One of the fence's feeds fired in this game: on, off or over, now or
+-- after its delay.
+S.fenceFeed = function(w, id, mode, delay)
+    local p = w.puz and w.puz[id]
+    if p == nil or p.kind ~= "fence" then
+        return
+    end
+    if delay > 0 then
+        table.insert(p.due, { at = Time() + delay, mode = mode, replaying = w.replaying })
+        return
+    end
+    local on = (mode == "on") or (mode == "toggle" and not p.on)
+    S.fenceSet(w, id, p, on)
+end
+
+-- Sets up a fence: its start, and a hook on each output wired to it.
+S.setupFence = function(w, id, e, p)
+    local row = S.fenceRow(e)
+    p.on = (row == nil) or row.on -- a fence no row names: on, as maps start them
+    p.row = row ~= nil
+    p.due = {}
+    w.fenceHooks = w.fenceHooks or {}
+    for _, f in ipairs(row and row.feeds or {}) do
+        local srcs = Entities:FindAllByName(f.src) or {}
+        for _, src in ipairs(srcs) do
+            -- Once per fence, source and output: a fence set up again (a
+            -- template's, HM-47) must not count a toggle twice.
+            local key = id .. " " .. src:GetEntityIndex() .. " " .. f.out .. " " .. f.mode
+            if not w.fenceHooks[key] then
+                w.fenceHooks[key] = true
+                local mode, delay = f.mode, f.delay
+                hookOut(w, src, f.out, function() S.fenceFeed(w, id, mode, delay) end)
+            end
+        end
+    end
+end
+
+-- One look at a fence: a feed's delay run out; the host's first report of
+-- it (how the map started it); a client's own change the host never made.
+S.fenceLook = function(w, id, e, p)
+    if #p.due > 0 then
+        local keep = {}
+        for _, d in ipairs(p.due) do
+            if Time() >= d.at then
+                local was = w.replaying
+                w.replaying = d.replaying
+                S.fenceSet(w, id, p, (d.mode == "on") or (d.mode == "toggle" and not p.on))
+                w.replaying = was
+            else
+                table.insert(keep, d)
+            end
+        end
+        p.due = keep
+    end
+    if w.role == "host" then
+        if p.sent ~= p.on then
+            p.sent = p.on
+            emit("WEVENT", { { "id", id }, { "out", p.on and "OnFenceOn" or "OnFenceOff" }, { "by", "world" } })
+        end
+        return
+    end
+    if p.drift ~= nil and Time() >= p.drift then
+        p.drift = nil
+        local known = w.known[id] or { flags = 0 }
+        if has(known.flags, WF_ON) ~= p.on then
+            emit("WEVENT", { { "id", id }, { "out", p.on and "OnFenceOn" or "OnFenceOff" }, { "by", "world" } })
+        end
+    end
+end
+
 -- Sets up one shared entity as a puzzle, if it is one (at ready, and
 -- HM-47: for one given its id later). Adds to counts.
 S.setupPuzzle = function(w, id, e, stations, counts)
@@ -4979,6 +5195,9 @@ S.setupPuzzle = function(w, id, e, stations, counts)
     for _, out in ipairs(spec.outs) do
         hookOut(w, e, out, function(params) puzzleOutput(w, id, out, params) end)
     end
+    if spec.kind == "fence" then
+        S.setupFence(w, id, e, p)
+    end
     counts[spec.kind] = counts[spec.kind] + 1
 end
 
@@ -4986,12 +5205,13 @@ end
 local function setupPuzzles(w)
     w.puz = {}
     local stations = S.craftingStations(w)
-    local counts = { hack = 0, console = 0, path = 0, handle = 0, own = 0 }
+    local counts = { hack = 0, console = 0, path = 0, handle = 0, fence = 0, own = 0 }
     for id, e in pairs(w.byId) do
         S.setupPuzzle(w, id, e, stations, counts)
     end
     emit("WPUZZLES", { { "hacks", counts.hack }, { "consoles", counts.console },
-        { "paths", counts.path }, { "handles", counts.handle }, { "per_player", counts.own } })
+        { "paths", counts.path }, { "handles", counts.handle }, { "fences", counts.fence },
+        { "per_player", counts.own } })
 end
 S.setupPuzzles = setupPuzzles
 
@@ -5009,7 +5229,7 @@ S.setupLate = function(w, id, e)
     w.setUp[e] = true
     local n = { doors = 0, buttons = 0, triggers = 0, feeds = 0 }
     S.setupKind(w, id, e, S.feedOutputs(w), n)
-    local counts = { hack = 0, console = 0, path = 0, handle = 0, own = 0 }
+    local counts = { hack = 0, console = 0, path = 0, handle = 0, fence = 0, own = 0 }
     if w.puz ~= nil then
         w.puz[id] = nil
         S.setupPuzzle(w, id, e, S.craftingStations(w), counts)
@@ -5049,6 +5269,13 @@ local function applyPuzzle(w, id, e, flags, count, force)
             p.stopped = stopPlug(e)
         end
     end
+    if p.kind == "fence" and (force or has(flags, WF_ON) ~= p.on) then
+        -- HM-92: the host's fence state; the input that gives it from
+        -- either state.
+        p.on = has(flags, WF_ON)
+        p.drift = nil
+        fire(e, p.on and "Enable" or "Disable")
+    end
     if p.kind == "path" and has(flags, WF_ON) ~= p.on then
         p.on = has(flags, WF_ON)
         e:FireOutput(p.on and "OnPowerOn" or "OnPowerOff", nil, e, nil, 0)
@@ -5079,6 +5306,10 @@ S.applyPuzzle = applyPuzzle
 -- One look at a handle: its turn, reported when our game turned it (the
 -- host: every change; a client: a change it didn't replay).
 local function puzzleLook(w, id, e, p)
+    if p.kind == "fence" then
+        S.fenceLook(w, id, e, p)
+        return
+    end
     if p.kind ~= "handle" or p.solved then
         return
     end
@@ -5672,7 +5903,9 @@ end, "HLA-MP: remove an entity the host's world doesn't have", 0)
 -- hlamp_wdesync <id> open | close | move <dx dy dz> | remove: changes a
 -- shared entity in this game behind the sync's back, for HM-40's check:
 -- the addon keeps quiet about it (no report, no put-back of its own), so
--- only the desync repair can bring it back. hlamp_wdesync 0 spawn <class>
+-- only the desync repair can bring it back. HM-92: <id|name> on | off
+-- turns a Combine fence so (and the addon's own record of it, which is all
+-- VScript can know of a fence). hlamp_wdesync 0 spawn <class>
 -- <model> <x y z>: makes an entity of a shared class without an id.
 Convars:RegisterCommand("hlamp_wdesync", function(_, idText, what, a, b, c, d, f)
     local w = W()
@@ -5686,6 +5919,7 @@ Convars:RegisterCommand("hlamp_wdesync", function(_, idText, what, a, b, c, d, f
             { "i", (ok and valid(e)) and e:GetEntityIndex() or "-" } })
         return
     end
+    id = id or S.idOrName(w, idText)
     local e = w.byId[id]
     if not valid(e) then
         emit("WDESYNC", { { "id", id or "-" }, { "what", what or "-" }, { "ok", 0 } })
@@ -5708,6 +5942,12 @@ Convars:RegisterCommand("hlamp_wdesync", function(_, idText, what, a, b, c, d, f
         e:SetAbsOrigin(Vector(t[1], t[2], t[3]))
         e:SetAngles(t[4], t[5], t[6])
         w.pos[id] = t
+    elseif (what == "on" or what == "off") and w.puz and w.puz[id] and w.puz[id].kind == "fence" then
+        local p = w.puz[id]
+        fire(e, what == "on" and "Enable" or "Disable")
+        p.on = what == "on"
+        p.sent = p.on -- the host: not reported
+        p.drift = nil -- a client: not reported as drift
     elseif what == "remove" then
         w.gone[id] = true -- not reported: lost without a word
         w.byId[id] = nil

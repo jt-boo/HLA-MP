@@ -1,0 +1,40 @@
+# HM-92: Combine fences (func_combine_barrier) shared as on/off state.
+# VScript can't read whether a fence is on, so each game keeps it from the
+# map's start and the relays wired to it (S.MAP_KEYS.fences); the host's
+# state is what every game shows. a2_train_yard's two named fences start
+# on; each has a relay that turns it off and one that turns it on.
+#
+#   hlamp-bot chapter --route crates/bot/routes/fences.route
+map a2_train_yard
+
+step arrival
+wait 10
+on 7336_cfence_barrier_brush 1
+on 5325_4712_cfence_barrier_brush 1
+
+step the map turns a fence off in both games
+# The same logic in both games: the client's change matches the host's
+# state and is never reported.
+fire host 7336_cfence_relay_disable Trigger
+fire client 7336_cfence_relay_disable Trigger
+wait 3
+on 7336_cfence_barrier_brush 0
+
+step the host's map alone turns it on again
+# Only the host's game runs it: the client's fence follows the state.
+fire host 7336_cfence_relay_enable Trigger
+wait 3
+on 7336_cfence_barrier_brush 1
+
+step the client's own logic turns a fence off
+# The host's game never does: after the grace the client's change is local
+# drift and is put back on.
+fire client 5325_4712_cfence_relay_disable Trigger
+wait 6
+on 5325_4712_cfence_barrier_brush 1
+
+step a fence turned behind the sync's back
+# Nothing reports it: the desync repair (HM-40) finds it and puts it back.
+cmd client hlamp_wdesync 5325_4712_cfence_barrier_brush off
+wait 15
+on 5325_4712_cfence_barrier_brush 1

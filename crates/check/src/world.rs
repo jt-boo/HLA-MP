@@ -906,6 +906,10 @@ pub fn output_flags(out: &str) -> (u16, u16) {
         // A wire puzzle's path (HM-33): power comes and goes as junctions turn.
         "OnPowerOn" => (flags::ON, 0),
         "OnPowerOff" => (0, flags::ON),
+        // A Combine fence (HM-92): the addon names its own change, since a
+        // fence has no output of its own for it.
+        "OnFenceOn" => (flags::ON, 0),
+        "OnFenceOff" => (0, flags::ON),
         "OnTrigger" | "OnStartTouch" | "OnUser1" => (flags::FIRED, 0),
         _ => (0, 0),
     }
@@ -1178,6 +1182,11 @@ mod tests {
         assert_eq!(output_flags("OnIn"), (0, 0));
         assert_eq!(output_flags("OnPowerOn"), (flags::ON, 0));
         assert_eq!(output_flags("OnPowerOff"), (0, flags::ON));
+        assert_eq!(output_flags("OnFenceOn"), (flags::ON, 0));
+        assert_eq!(output_flags("OnFenceOff"), (0, flags::ON));
+        assert!(!is_action("OnFenceOn"));
+        // A fence is not a puzzle the puzzles step solves.
+        assert_eq!(puzzle_kind("func_combine_barrier"), None);
         assert_eq!(output_flags("OnCompletionA"), (flags::SOLVED, 0));
         assert_eq!(puzzle_kind("info_hlvr_holo_hacking_plug"), Some("hack"));
         assert_eq!(puzzle_kind("prop_physics"), None);
@@ -1249,6 +1258,32 @@ mod tests {
                 want.trim()
             );
         }
+    }
+
+    /// HM-92: the addon shares Combine fences and names their changes with
+    /// the outputs [`output_flags`] turns into the ON flag.
+    #[test]
+    fn fences_match_lua() {
+        let lua = std::fs::read_to_string(
+            crate::repo_addon_dir().join("scripts/vscripts/hlamp_main.lua"),
+        )
+        .unwrap()
+        .replace("\r\n", "\n");
+        let shared = lua
+            .split("local SHARED = {")
+            .nth(1)
+            .and_then(|s| s.split("\n}").next())
+            .expect("hlamp_main.lua has its SHARED list");
+        assert!(shared.contains("\"func_combine_barrier\""));
+        for out in ["OnFenceOn", "OnFenceOff"] {
+            assert!(
+                lua.contains(&format!("\"{out}\"")),
+                "the addon reports {out}"
+            );
+            assert_ne!(output_flags(out), (0, 0));
+        }
+        assert!(lua.contains("func_combine_barrier = { kind = \"fence\""));
+        assert!(lua.contains("fences = {\n"), "S.MAP_KEYS has its fences");
     }
 
     #[test]

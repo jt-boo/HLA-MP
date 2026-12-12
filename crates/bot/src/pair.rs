@@ -8814,7 +8814,7 @@ impl Rig<'_> {
                         ));
                     }
                     // HM-51: checked once the step is compared.
-                    Action::Near(..) | Action::Same(_) => {}
+                    Action::Near(..) | Action::Same(_) | Action::On(..) => {}
                 }
             }
 
@@ -8901,6 +8901,11 @@ impl Rig<'_> {
                     }
                     Action::Same(name) => {
                         let (line, bad) = self.route_same(name, opts)?;
+                        did.push(line);
+                        problems.extend(bad);
+                    }
+                    Action::On(name, on) => {
+                        let (line, bad) = self.route_on(name, *on, opts)?;
                         did.push(line);
                         problems.extend(bad);
                     }
@@ -9198,6 +9203,49 @@ impl Rig<'_> {
             }
         }
         Ok((format!("{name} at the same place within {worst:.1}"), bad))
+    }
+
+    /// HM-92 (`on NAME 0|1` in a route): the shared entities of that name
+    /// on (or off) in both games, as each game's addon keeps them.
+    fn route_on(
+        &mut self,
+        name: &str,
+        on: bool,
+        opts: &Options,
+    ) -> Result<(String, Vec<String>), Failure> {
+        let step = "chapter";
+        let ids: Vec<u32> = self.players[0]
+            .app
+            .world()
+            .list()
+            .iter()
+            .filter(|l| l.name == name)
+            .map(|l| l.id)
+            .collect();
+        if ids.is_empty() {
+            return Ok((
+                format!("{name}: none shared"),
+                vec![format!("the host's world lists no {name}")],
+            ));
+        }
+        let want = if on { "1" } else { "0" };
+        let mut bad = Vec::new();
+        for id in &ids {
+            for i in 0..2 {
+                let t = self.winfo_all(i, *id, step, opts.reply)?;
+                let got = t.get("on").unwrap_or("?").to_string();
+                if got != want {
+                    bad.push(format!(
+                        "{name} ({id}) is on={got} in the {}'s game, not {want}",
+                        self.players[i].label
+                    ));
+                }
+            }
+        }
+        Ok((
+            format!("{name} {} in both games", if on { "on" } else { "off" }),
+            bad,
+        ))
     }
 
     /// HM-51: the story cues the host's game started since the last look

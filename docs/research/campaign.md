@@ -288,8 +288,15 @@ first appear in chapter 5 and aren't in `SHARED`.
   chapter 2 has them too; in `a2_headcrabs_tunnel` an armored headcrab
   carries the battery.
 - **Combine fences** (`func_combine_barrier`): in chapters 1, 2, 3 and most
-  later ones, not in `SHARED`, so the run neither compares nor repairs them
-  (HM-92).
+  later ones. Since HM-92 each is shared as on or off (the host's state,
+  compared by the run and the digest, repaired like a puzzle): VScript
+  can't read a fence's state, so each game keeps it from the map's start
+  and the relays wired to it (`MAP_KEYS.fences`, `tools/mapkeys.py`). In
+  every campaign map a fence is turned only by relays' `OnTrigger`
+  (`Enable`, `Disable`; `a3_distillery`'s ten also get `SetBarrierState`,
+  not shared); 3 of `a2_train_yard`'s 5 have no name and nothing turns
+  them. A route checks one with `on NAME 0|1`; firing a fence's relay turns
+  it as the map would (`fences.route`).
 - **Weapons found in the world** (`item_hlvr_weapon_energygun` in chapter 1,
   `_shotgun` in 3, `_rapidfire` in 5; trip mines from 5): since HM-91,
   whoever picks one up, every player is given it and the host's game runs
@@ -350,7 +357,7 @@ block, the Combine stop), `a1_intro_world_2` (Russell's lab, the train).
 - **Combine fences:** 4 in `a1_intro_world`.
 
 **Not shared yet:** citizens (a client's own citizens think and walk their
-own scenes; HM-97), Combine fences (HM-92), the pistol for every player
+own scenes; HM-97), the pistol for every player
 (HM-91). **Route instructions missing:** firing a pickup's, the
 training's, the headset's and the hands-up listener's outputs (HM-93).
 **Found by HM-90's runs** (every run): in `a1_intro_world_2`, the
@@ -368,7 +375,8 @@ template) and 9 barnacles in `a2_pistol`; 1 zombie and 1 headcrab in
 `a2_hideout`. Puzzles: the locker hack (sphere trace), the console (instant
 plug), the wire puzzle (7 paths), the crafting station (point search), two
 crank wheels, the winch panel (16 buttons). One Combine fence in
-`a2_hideout` (HM-92). Its level changes all have the landmark inside the
+`a2_hideout` (the boiling water's `burn_fx`, never turned; shared since
+HM-92). Its level changes all have the landmark inside the
 trigger. The route walked past every enemy until HM-87 added fights: the
 host's player kills `5928_npc_zombie_spawning_a` (the further train cars),
 `zombie_act_busy_door_pushthrough` (the headcrab room) and `room_headcrab`
@@ -419,7 +427,7 @@ yet: `hlamp_wshoot` needs the enemy's shared id, which a route doesn't know.
 
 **Not shared yet:** the armored, poison and fast headcrabs (HM-94), the
 manhacks (HM-95), the Combine soldiers (HM-96), the shotgun for every player
-(HM-91), Combine fences (HM-92). **Route instructions missing:** firing the
+(HM-91). **Route instructions missing:** firing the
 shotgun's pickup (HM-93). The rest is `solve`, `press`, `fire` and `change`
 with the trigger names above.
 
@@ -431,8 +439,8 @@ doors; a wire puzzle (7 paths), 3 sphere-trace hacks, an instant plug, the
 crafting station, 4 physical buttons. **Enemies:** 5 grunts, 2 captains, 5
 chargers, 2 manhacks, 7 zombies, 2 headcrabs, 2 armored and 1 poison
 headcrab, 12 barnacles. 43 scenes (42 scripted), a train, 5 explosions, a
-Combine fence. **Not shared yet:** Combine soldiers of three kinds,
-manhacks, the headcrab variants, the fence.
+Combine fence (shared since HM-92). **Not shared yet:** Combine soldiers
+of three kinds, manhacks, the headcrab variants.
 
 ## Chapter 5: The Northern Star
 
@@ -517,7 +525,7 @@ ending.
 | --- | --- | --- |
 | HM-90 | `a1_intro_world`'s `map` load: a route instruction, and the session following it | HM-86 |
 | HM-91 | Weapons found in the world for every player (the pistol, the shotgun) | HM-86, HM-88 |
-| HM-92 | Combine fences shared and compared | HM-86, HM-88 |
+| HM-92 | Combine fences shared and compared (since HM-92: `fences.route`) | HM-86, HM-88 |
 | HM-93 | A route instruction that fires an entity's output as a player | HM-86, HM-88 |
 | HM-94 | Armored, poison and fast headcrabs | HM-88 |
 | HM-95 | Manhacks | HM-88 |

@@ -126,7 +126,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 WLOST id=<id> class=<class> name=<name\|-> bound=<0\|1>` | HM-82, client, during `hlamp_wids`: listed entity `id` went before its id came (this game's own logic removed it). `bound=1`: its own unbound copy of the same class and name within 16 units took the id. `bound=0`: the id keeps the class, model, name and place the listing saw, so every `hlamp_wobs` reports it gone (`ok=0`) and the desync repair makes it again. |
 | `HLAMP 3 WDESYNC id=<id> what=<what> ok=<0\|1>` | Answer to `hlamp_wdesync` (checks). |
 | `HLAMP 3 WINFO id=<id> valid=<0\|1> known=<flags> hp=<n\|-> class=<class> stripped=<0\|1> cues=<n> shattered=<0\|1> shatterby=<by:class\|-> door=<state\|-> at=<t\|none> count=<n\|-> opens=<n\|-> mode=<m\|-> frozen=<0\|1> rest=<t\|none> fixes=<n\|-> moving=<0\|1> held=<0\|1> tied=<0\|1> swing=<ours\|other\|-> tfix=<n> puz=<kind\|-> solved=<0\|1> on=<0\|1> prog=<n\|-> stopped=<0\|1> seq=<name\|->` | Answer to `hlamp_winfo`. For checks. `door` is a door's own state as its outputs said (`closed`, `opening`, `open`, `closing`, `+locked` when a player found it locked), `at` where the entity is, `stripped` whether this game removed it at load (rule 4; HM-63), `shattered` whether this window (`func_shatterglass`) broke in this game (its own `OnBroken` fired; HM-69) and `shatterby` how its break was told (`player` or `world`) and the class `OnBroken` named as its activator (`none` when it named none; HM-70), `count` the host's presses a button was given (a client) or `0` (the host), `opens` how many times the door started opening; for a prop (HM-31) its `mode` (`mine`, `host`, `player`), whether we froze it, the rest it has, how many times it was put back there, whether this game is sending it as moving, whether our player holds it and whether a constraint still holds it (HM-44), and for a tied one (HM-74) who is swinging it now and how many times it was set back at the host's rest; for a puzzle (HM-33) its kind (`hack`, `console`, `path`, `handle`), whether this game's puzzle is solved or powered, a handle's turn in thousandths and whether a hacking plug's trigger was taken away here; `seq` the model's animation. |
-| `HLAMP 3 WPUZZLES hacks=<n> consoles=<n> paths=<n> handles=<n> per_player=<n>` | HM-33: the puzzles set up when the addon became ready; `per_player` hacking plugs next to a crafting station, left alone. |
+| `HLAMP 3 WPUZZLES hacks=<n> consoles=<n> paths=<n> handles=<n> fences=<n> per_player=<n>` | HM-33: the puzzles set up when the addon became ready; `per_player` hacking plugs next to a crafting station, left alone; HM-92: `fences` Combine fences. |
 | `HLAMP 3 WPROG id=<id> value=<0-1000> by=<player\|world>` | HM-33: a wheel or handle in this game turned (by at least 10 thousandths), not by a replay. The host: every change. A client: a request when `by=player`. |
 | `HLAMP 3 WNAMED name=<name> valid=<0\|1> at=<t\|none> seq=<name\|->` | Answer to `hlamp_wnamed` (checks, HM-33). |
 | `HLAMP 3 WKINDS doors=<n> buttons=<n> triggers=<n> feeds=<n>` | HM-30: the addon set up this many doors, buttons and touch triggers once ready; HM-63: and (a client) this many outputs of props that make a random picker pick, reported when its player did it. |
@@ -209,7 +209,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_wpark <id> <x y z pitch yaw roll> [tied]` | HM-40: a prop that is somewhere else here than the host's rest is frozen there (parked) until the host moves it or our player comes near, so a prop the host's game holds up (a nailed board) doesn't fall again here. HM-44: a prop still held by a constraint within 4 units and 10 degrees of that rest is left as it is (freezing it can break the constraint). HM-74: with `tied` (the host's still hangs there), a tied copy further off is set there with motion on, never frozen or broken loose. HM-79: without `tied` too (a tied copy knocked off its place here is put back on its constraints; a frozen one gets motion back); only `hlamp_wloose`, sent first when the host's is `LOOSE`, breaks it loose. |
 | `hlamp_wloose <id>` | HM-79, client: the host's prop came loose from its constraints (`LOOSE` in its state): our copy, if still tied, has its constraints broken (`WUNTIE`, their wiring runs as in the host's game). Sent once a prop, before the prop is set anywhere, and again before a desync repair parks it. The only thing that unties a client's copy. |
 | `hlamp_wkill <index>` | HM-40: removes an entity this game made that the host's world doesn't have (never one with an id). |
-| `hlamp_wdesync <id> open\|close\|move <dx dy dz>\|remove`, `hlamp_wdesync 0 spawn <class> <model\|-> <x y z>` | For checks (`hlamp-bot pair --desync`): changes a shared entity in this game behind the sync's back (no report, no put-back of the addon's own: a door's look is hidden from its reports, a moved prop is parked where it was moved), or makes an entity without an id. Prints `WDESYNC`. |
+| `hlamp_wdesync <id> open\|close\|move <dx dy dz>\|remove`, `hlamp_wdesync <id\|name> on\|off`, `hlamp_wdesync 0 spawn <class> <model\|-> <x y z>` | For checks (`hlamp-bot pair --desync`, routes): changes a shared entity in this game behind the sync's back (no report, no put-back of the addon's own: a door's look is hidden from its reports, a moved prop is parked where it was moved; HM-92: a Combine fence is turned on or off, and the addon's record of it with it), or makes an entity without an id. Prints `WDESYNC`. |
 | `hlamp_wturn <id> <0..1> player\|world` | For checks without VR (`hlamp-bot pair --puzzles`, HM-33): turns a wheel or handle as a hand would (`SetCompletionValue`, then its `Position` output with that value, which moves what it drives). |
 | `hlamp_wnamed <name>` | Prints `WNAMED` for the first entity of that name, listed or not (what a puzzle opened). For checks. |
 | `hlamp_entdump` | A developer command: prints an `ENT` line for every entity in the map, then `ENTDONE`. Used by the `entdump` research tool (`cargo run -p hlamp-check --example entdump`) and `tools/entcompare.py` to find entity ids every game agrees on (`docs/research/chapter.md`). A map has 1,000 to 1,400 entities, so the answer is long. |
@@ -242,7 +242,8 @@ addon's part of them.
 
 - **Ids.** After each map load the app sends `hlamp_wlist`. Only classes
   HLA-MP shares are listed (props, doors, buttons, breakables, triggers,
-  logic, NPCs and makers, items, puzzle entities; `SHARED` in the script),
+  logic, NPCs and makers, items, puzzle entities, Combine fences; `SHARED`
+  in the script),
   never our own `hlamp*` entities; HM-51: a story cue entity (a target in
   this map's `hlamp_storycues.lua`) is listed whatever its class. The host's ids are its walk order; a
   client's app matches its list to the host's (class and name, nearest place
@@ -482,6 +483,23 @@ addon's part of them.
   (in a client, or on the host for a client's solve) has its trigger
   (`<plug>_trigger`) disabled and removed, so it can't be hacked again. A
   plug within 256 units of a crafting station is per player: not hooked.
+- **Combine fences (HM-92).** A `func_combine_barrier` (the energy fences,
+  and `a2_hideout`'s boiling water) is on or off: state the host owns (flag
+  64, as a wire path), set up with the puzzles (`puz=fence` in `WINFO`).
+  VScript can't read whether a fence is on (no method, trace or entity
+  around it changes; probed in HM-92) and can't see the inputs it gets, so
+  each game keeps the state itself: how the map starts each fence, then
+  every output wired to it as it fires in that game, from the maps' own
+  list (`MAP_KEYS.fences`, `tools/mapkeys.py --lua`: in every campaign map
+  a relay's `OnTrigger` sends `Enable` or `Disable`; `a3_distillery`'s
+  `SetBarrierState`, which picks whom a fence stops, isn't shared), and
+  every input the addon sends it. The host reports each change as `WEVENT
+  out=OnFenceOn` or `OnFenceOff`, `by=world` (and at its first look, how
+  the map started it); a client's game gets the host's state with `Enable`
+  or `Disable`. A client's own copy of the logic may turn its fence first:
+  if the host's same change hasn't come within 2 s, it is reported as local
+  drift and put back. A fence turned by console (`ent_fire`) goes unseen by
+  the addon in that game; routes fire the fence's relay instead.
 - **The desync repair (HM-40).** When the host's digest comes (every 2 s),
   a client's app asks `hlamp_wobs`: the addon reads every shared entity
   back from the game and prints the ones whose look changed, and reports

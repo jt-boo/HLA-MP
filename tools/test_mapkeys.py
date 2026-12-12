@@ -72,5 +72,28 @@ class TriggerRows(unittest.TestCase):
         self.assertEqual(r, {})
 
 
+class FenceRows(unittest.TestCase):
+    """HM-92: each Combine fence's start and the outputs that turn it."""
+
+    def test_a_fence_s_relays_and_start(self):
+        feeds = [('relay_off', 'OnTrigger', 'fence', 'Disable', 0),
+                 ('relay_on', 'OnTrigger', 'fence', 'Enable', 0.5),
+                 ('relay_on', 'OnTrigger', 'other', 'Enable', 0),
+                 ('flip', 'OnUser1', 'fence', 'Toggle', 0),
+                 ('mode', 'OnTrigger', 'fence', 'SetBarrierState', 0),
+                 ('', 'OnTrigger', 'fence', 'Enable', 0)]
+        r = mapkeys.fence_rows([('fence', 'fence', False)], feeds)
+        self.assertEqual(r, {'fence': 'off flip,OnUser1,toggle,0 relay_off,OnTrigger,off,0 '
+                                      'relay_on,OnTrigger,on,0.5'})
+
+    def test_an_unnamed_fence_is_kept_by_place_with_no_feeds(self):
+        r = mapkeys.fence_rows([('', '@1,2,3', True)], [('x', 'OnTrigger', '', 'Enable', 0)])
+        self.assertEqual(r, {'@1,2,3': 'on -'})
+
+    def test_two_fences_at_one_place_that_differ_are_left_out(self):
+        r = mapkeys.fence_rows([('', '@1,2,3', True), ('', '@1,2,3', False)], [])
+        self.assertEqual(r, {})
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -1084,6 +1084,15 @@ host's player into a level change; both games must load the map and share
 its world again), and `load MAP` (HM-90: a map the host's own map logic
 loads with a `map` command, set off earlier in the step, say by a `fire`;
 the run waits for both games as for `change`).
+`on NAME 0|1` (HM-92) checks, once the step settles, that the shared
+entities of that name are on or off in both games (`on` in
+`hlamp_winfo`: a Combine fence, a wire path).
+`crates/bot/routes/fences.route` (HM-92) turns `a2_train_yard`'s Combine
+fences by their relays: off in both games, back on in the host's game
+only (the client's follows the host's state), off by the client's own
+logic only (put back on), and off behind the sync's back with
+`hlamp_wdesync NAME off` (the desync repair puts it back); every fence the
+same in both games after each step, and on or off as `on` says.
 `crates/bot/routes/intro-load.route` (HM-90) is chapter 1's first map's end:
 `fire host relay_stun_player Trigger` and `load a1_intro_world_2`. Chapter 2's route has 42 steps: the paths through
 `a2_quarantine_entrance`, `a2_pistol` and `a2_hideout`, mostly the maps' own

@@ -49,6 +49,10 @@
 //! same @traincar_movelinear       HM-51: once the step settles, the shared
 //!                                 entities of that name stand at the same
 //!                                 place in both games (a scene's moving part)
+//! on 7336_cfence_barrier_brush 0  HM-92: once the step settles, the shared
+//!                                 entities of that name are on (1) or off
+//!                                 (0) in both games (a Combine fence, a
+//!                                 wire path)
 //! ```
 
 use std::fmt;
@@ -110,6 +114,9 @@ pub enum Action {
     /// HM-51: when the step is compared, the shared entities of this name
     /// must stand at the same place in both games (a scene's moving part).
     Same(String),
+    /// HM-92: when the step is compared, the shared entities of this name
+    /// must be on (true) or off in both games (`on` in `hlamp_winfo`).
+    On(String, bool),
 }
 
 /// A named step: its actions, then the worlds are compared.
@@ -265,6 +272,12 @@ impl Route {
                         Action::Same(name.to_string())
                     }
                     _ => return Err(err("`same` takes an entity NAME")),
+                },
+                "on" => match rest {
+                    [name, v] if is_map_name(name) && (*v == "0" || *v == "1") => {
+                        Action::On(name.to_string(), *v == "1")
+                    }
+                    _ => return Err(err("`on` takes an entity NAME and 0 or 1")),
                 },
                 _ => return Err(err("unknown instruction")),
             };
@@ -443,6 +456,24 @@ mod tests {
                 Action::Same("@traincar_movelinear".into()),
             ]
         );
+    }
+
+    #[test]
+    fn reads_whether_things_are_on() {
+        let r =
+            Route::parse("map a\nstep s\non 7336_cfence_barrier_brush 0\non path_1 1\n").unwrap();
+        assert_eq!(
+            r.steps[0].actions,
+            vec![
+                Action::On("7336_cfence_barrier_brush".into(), false),
+                Action::On("path_1".into(), true),
+            ]
+        );
+        assert!(Route::parse("map a\nstep s\non fence yes\n").is_err());
+        assert!(Route::parse("map a\nstep s\non fence\n").is_err());
+        let dir = default_route_path().parent().unwrap().to_path_buf();
+        let text = std::fs::read_to_string(dir.join("fences.route")).unwrap();
+        assert_eq!(Route::parse(&text).unwrap().map, "a2_train_yard");
     }
 
     #[test]

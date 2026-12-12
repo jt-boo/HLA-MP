@@ -39,14 +39,21 @@ tools/entlump.py does) and kept in the addon as tables:
   which take only the shotgun's cable and `!activator Kill` it), and an
   output aimed at !activator is sent to that client's game, for its own
   player.
+- fences (HM-92): every func_combine_barrier (an unnamed one by its place,
+  @x,y,z): whether it starts on (not StartDisabled), and every output of a
+  named entity that turns it on, off or over (Enable, Disable, Toggle),
+  with its delay. VScript can't read whether a fence is on, nor see an
+  input it gets, so the addon keeps each fence's state from these: the
+  start, then each of these outputs as it fires (hooked on its source, a
+  logic_relay in every campaign map).
 
     python tools/mapkeys.py "<game>/game/hlvr/maps" [map ...]
     python tools/mapkeys.py "<game>/game/hlvr/maps" --lua
     python tools/mapkeys.py "<game>/game/hlvr/maps" --damage
 
 --lua prints them as the addon keeps them (S.MAP_KEYS.looks,
-S.MAP_KEYS.crates, S.MAP_KEYS.damage, S.MAP_KEYS.ties and
-S.MAP_KEYS.triggers in
+S.MAP_KEYS.crates, S.MAP_KEYS.damage, S.MAP_KEYS.ties,
+S.MAP_KEYS.triggers and S.MAP_KEYS.fences in
 hlamp_main.lua). --damage prints, map by map, how many entities' damage or
 break outputs drive map logic, and how a client treats each kind
 (docs/research/chapter.md, "Damage and constraint breaks"). Only
@@ -63,7 +70,7 @@ for k in ('fieldofview', 'looktime', 'timeout', 'test_occlusion', 'itemclass',
           'attach1', 'attach2', 'linear_motion_x', 'linear_motion_y', 'linear_motion_z',
           'angular_motion_x', 'angular_motion_y', 'angular_motion_z',
           'filterclass', 'negated', 'filter_type', 'filter1', 'filter2', 'filter3',
-          'filter4', 'filter5'):
+          'filter4', 'filter5', 'startdisabled'):
     entlump.HASHES[entlump.murmur2(k.encode())] = k
 
 LOOK_ONCE = 128  # trigger_look's "Fire Once" spawnflag
@@ -71,6 +78,9 @@ LOOK_ONCE = 128  # trigger_look's "Fire Once" spawnflag
 PLAYER_FLAGS = 1 | 64
 TRIGGERS = ('trigger_once', 'trigger_multiple', 'trigger_look')
 HAND = 'hl_prop_vr_hand'
+FENCE = 'func_combine_barrier'
+# HM-92: a fence's inputs that turn it on or off, as the addon names them.
+FENCE_INPUTS = {'Enable': 'on', 'Disable': 'off', 'Toggle': 'toggle'}
 
 # HM-72: outputs that a hit or a break fires.
 DAMAGE_OUTS = ('OnTakeDamage', 'OnDamaged', 'OnHealthChanged', 'OnBreak', 'OnHitByPlayer')
@@ -178,6 +188,29 @@ def trigger_rows(found, names):
     return {m: r for m, r in rows.items() if r}
 
 
+def place(p):
+    """An unnamed entity's key: where it stands, @x,y,z."""
+    return '@' + ','.join('%d' % round(float(v)) for v in str(p.get('origin') or '0 0 0').split())
+
+
+def fence_rows(fences, feeds):
+    """HM-92: key -> 'on|off feed ...' for each fence. fences: (name, key,
+    starts on); feeds: (source, output, target, input, delay) of every
+    connection in the map. A feed is 'source,output,on|off|toggle,delay'
+    ('-' when none); a feed from an unnamed source can't be hooked and is
+    left out. A key two fences share with different rows is left out."""
+    rows = {}
+    for name, key, on in fences:
+        got = []
+        if name:
+            for src, out, target, inp, delay in feeds:
+                if target == name and inp in FENCE_INPUTS and src:
+                    got.append('%s,%s,%s,%s' % (src, out, FENCE_INPUTS[inp], fmt(num(delay, 0))))
+        row = '%s %s' % ('on' if on else 'off', ' '.join(sorted(set(got))) or '-')
+        rows[key] = row if rows.get(key, row) == row else None
+    return {k: r for k, r in rows.items() if r}
+
+
 def scan(path):
     entries, data_start = entlump.read_dir(path)
     looks, crates, skipped = [], {}, 0
@@ -187,6 +220,8 @@ def scan(path):
     # HM-110: (model, spawnflags, filter, connections) of each trigger, and
     # every named entity's key values (its filter may come after it).
     found, names = [], {}
+    # HM-92: (name, key, starts on) of each fence; every connection.
+    fences, feeds = [], []
     with open(path, 'rb') as f:
         for name, arch, off, ln, pre in entries:
             if arch != 0x7fff or not name.endswith('.vents_c'):
@@ -203,6 +238,11 @@ def scan(path):
                 n = clean(p.get('targetname'))
                 if n:
                     names.setdefault(n, p)
+                for cn in ent.get('m_connections') or []:
+                    feeds.append((n, cn.get('m_outputName'), clean(cn.get('m_targetName')),
+                                  cn.get('m_inputName'), cn.get('m_flDelay')))
+                if cls == FENCE:
+                    fences.append((n, n or place(p), not truthy(p.get('startdisabled'))))
                 if cls in TRIGGERS:
                     model = os.path.basename(str(p.get('model') or '').replace('\\', '/'))
                     if model.endswith('.vmdl'):
@@ -222,8 +262,7 @@ def scan(path):
                 if outs:
                     if cls.startswith('prop_') or cls.startswith('func_'):
                         # An unnamed one by where it stands: @x,y,z.
-                        key = n or '@' + ','.join(
-                            '%d' % round(float(v)) for v in str(p.get('origin') or '0 0 0').split())
+                        key = n or place(p)
                         old = damage.get(key, (set(), False, cls))
                         damage[key] = (old[0] | outs, old[1] or bool(clean(p.get('damagefilter'))), cls)
                     else:
@@ -260,7 +299,11 @@ def scan(path):
         else:
             other['phys_* (one name, two holds)'] = other.get('phys_* (one name, two holds)', 0) + len(lines)
     return (sorted(set(looks)), {n: k for n, k in crates.items() if k}, skipped,
-            damage, held, other, trigger_rows(found, names))
+            damage, held, other, trigger_rows(found, names), fence_rows(fences, feeds))
+
+
+def truthy(v):
+    return v is True or str(v or '').strip().lower() in ('1', 'true')
 
 
 def fmt(x):
@@ -298,22 +341,27 @@ def main():
                     '%s %s %d %d %d' % ((n,) + crates[n]) for n in sorted(crates))))
         print('},')
         print('damage = {')
-        for m, _, _, _, damage, _, _, _ in rows:
+        for m, _, _, _, damage, *_ in rows:
             if damage:
                 print('    %s = %s,' % (m, block(
                     '%s %s %d %s' % (n, ','.join(sorted(damage[n][0])), damage[n][1], damage[n][2])
                     for n in sorted(damage))))
         print('},')
         print('ties = {')
-        for m, _, _, _, _, held, _, _ in rows:
+        for m, _, _, _, _, held, *_ in rows:
             if held:
                 print('    %s = %s,' % (m, block(
                     '%s %s %s %s %s' % ((n,) + held[n]) for n in sorted(held))))
         print('},')
         print('triggers = {')
-        for m, *_, trig in rows:
+        for m, *_, trig, _ in rows:
             if trig:
                 print('    %s = %s,' % (m, block('%s %s' % (k, trig[k]) for k in sorted(trig))))
+        print('},')
+        print('fences = {')
+        for m, *_, fen in rows:
+            if fen:
+                print('    %s = %s,' % (m, block('%s %s' % (k, fen[k]) for k in sorted(fen))))
         print('},')
         print('}')
         return
@@ -321,7 +369,7 @@ def main():
         print('| Map | Props and breakables (own filter) | Constraints held | Not treated |')
         print('| --- | --- | --- | --- |')
         tot = [0, 0, 0, 0]
-        for m, _, _, _, damage, held, other, _ in rows:
+        for m, _, _, _, damage, held, other, *_ in rows:
             if not (damage or held or other):
                 continue
             own = sum(1 for v in damage.values() if v[1])
