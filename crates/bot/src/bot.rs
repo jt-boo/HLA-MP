@@ -213,6 +213,7 @@ impl<T: Transport> Bot<T> {
                 | ClientEvent::Motion { .. }
                 | ClientEvent::Checkpoint(_)
                 | ClientEvent::Hurt { .. }
+                | ClientEvent::Act { .. }
                 | ClientEvent::Resin(_)
                 | ClientEvent::LevelChange { .. }
                 | ClientEvent::LevelWait { .. } => {}

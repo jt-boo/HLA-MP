@@ -1404,7 +1404,9 @@ host's player picked up the shotgun; the client's game gave its player the
 shotgun (`why=host`) and played the pickup's story cues from the host
 (`WCUEPLAY`), none by itself. `--weapons client` on `a2_headcrabs_tunnel`
 puts the client's player in a filtered kill trigger under the shotgun,
-which the host then fires on its own player and its game ends (HM-110).
+which the host then fired on its own player, and its game ended; since
+HM-110 the host refuses that trigger (`WTOUCH ok=0 why=filter`, a player
+never sets it off) and the run passes.
 Without VR no weapon can be held, so these runs show what each game did,
 not the weapon in a hand.
 

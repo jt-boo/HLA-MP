@@ -374,11 +374,38 @@ fire hardly any wired outputs (`coup_gate`'s `_OnOpen`, once).
   and asks the host when the player walks in (and out of a
   `trigger_multiple`). The host's addon checks that player's avatar is
   inside (16 units to spare), then `TouchTest`: only if its own trigger is
-  enabled does it fire `OnStartTouch` and `OnTrigger` (with its own player
-  as the activator) and, for a `trigger_once`, remove it. The trigger's
+  enabled does it fire `OnStartTouch` and `OnTrigger` and, for a
+  `trigger_once`, remove it. The trigger's
   outputs run only in the host's game; what they change in shared entities
   comes to everyone as state, and a fired `trigger_once` is gone from every
   game.
+- **HM-110: whose touch it is.** `TouchTest` says only whether a trigger is
+  enabled, and firing its outputs from a script skips its spawnflags and
+  its filter. So the host first refuses a trigger a player can never set
+  off (`WTOUCH ok=0 why=filter`): its spawnflags take neither clients (1)
+  nor everything (64), or its filter refuses a player (a class, name, model
+  or grenade filter, or a `filter_multi` of them). Scripts can't read
+  spawnflags or filters, so `tools/mapkeys.py` lists these triggers from the
+  maps (`S.MAP_KEYS.triggers`, by brush model): 353 in the campaign, such as
+  `a2_headcrabs_tunnel`'s triggers under the shotgun, which take only
+  physics objects through `12712_filter_shotgun_cable_jam` and send them
+  `!activator Kill`. Fired for a client's player before, they removed the
+  host's own player and ended the session. A trigger whose filter takes a VR
+  hand (`hl_prop_vr_hand`) still fires for a client's body, as before, and
+  a filter the tool can't judge is left to fire.
+- **HM-110: the activator.** Everything the host's game fires for a
+  client's player (a touch, a look, a press, a puzzle, a found weapon's
+  pickup, any other output it asks for) has that player's stand-in as its
+  activator: an invisible `info_target` per client slot
+  (`hlamp_standin_<slot>`) at its avatar's head, made when first needed and
+  again if map logic removes it. An output aimed at `!activator` lands on
+  the stand-in, never on the host's player. A trigger's outputs aimed at
+  `!activator` (an elevator's `SetAnchorParent` and `ClearAnchorParent`, a
+  room's `SetDamageFilter`; listed by the same tool) are also sent to that
+  client's game alone (`WACT`, the `Act` message, `hlamp_wact`), which
+  applies them to its own player; `Kill` is never sent. Map logic that
+  tests its activator further on now sees the stand-in, not a player, and
+  the host reports these outputs `by=world`.
 
 **Which outputs are shared how.**
 

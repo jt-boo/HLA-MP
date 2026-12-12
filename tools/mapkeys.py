@@ -28,19 +28,31 @@ tools/entlump.py does) and kept in the addon as tables:
   F free). A client holds what it holds with an unbreakable stand-in and
   turns the map's own off, so only a Break input (the host's state, its
   player's own doing) runs that logic there.
+- triggers (HM-110): every trigger_once, trigger_multiple and trigger_look,
+  by its brush model as looks are, that a player can never set off (its
+  spawnflags take neither clients nor everything, or its filter refuses a
+  player: a class, name, model or grenade filter, or a filter_multi of
+  them), marked `no`; and every one a player does set off whose outputs
+  are aimed at !activator, with those outputs. A client's player is inside
+  a trigger only in its own game, so the host's game fires the trigger for
+  it; a `no` trigger it refuses (a2_headcrabs_tunnel's shotgun triggers,
+  which take only the shotgun's cable and `!activator Kill` it), and an
+  output aimed at !activator is sent to that client's game, for its own
+  player.
 
     python tools/mapkeys.py "<game>/game/hlvr/maps" [map ...]
     python tools/mapkeys.py "<game>/game/hlvr/maps" --lua
     python tools/mapkeys.py "<game>/game/hlvr/maps" --damage
 
 --lua prints them as the addon keeps them (S.MAP_KEYS.looks,
-S.MAP_KEYS.crates, S.MAP_KEYS.damage and S.MAP_KEYS.ties in
+S.MAP_KEYS.crates, S.MAP_KEYS.damage, S.MAP_KEYS.ties and
+S.MAP_KEYS.triggers in
 hlamp_main.lua). --damage prints, map by map, how many entities' damage or
 break outputs drive map logic, and how a client treats each kind
 (docs/research/chapter.md, "Damage and constraint breaks"). Only
 entity names, model names and numbers are printed, never game files.
 """
-import os, re, sys
+import fnmatch, os, re, sys, urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import entlump  # noqa: E402
@@ -49,10 +61,16 @@ from randomlogic import clean, maps  # noqa: E402
 for k in ('fieldofview', 'looktime', 'timeout', 'test_occlusion', 'itemclass',
           'itemcount', 'crateappearance', 'ammobalancing_removable', 'damagefilter',
           'attach1', 'attach2', 'linear_motion_x', 'linear_motion_y', 'linear_motion_z',
-          'angular_motion_x', 'angular_motion_y', 'angular_motion_z'):
+          'angular_motion_x', 'angular_motion_y', 'angular_motion_z',
+          'filterclass', 'negated', 'filter_type', 'filter1', 'filter2', 'filter3',
+          'filter4', 'filter5'):
     entlump.HASHES[entlump.murmur2(k.encode())] = k
 
 LOOK_ONCE = 128  # trigger_look's "Fire Once" spawnflag
+# HM-110: the trigger spawnflags a player sets off: Clients, Everything.
+PLAYER_FLAGS = 1 | 64
+TRIGGERS = ('trigger_once', 'trigger_multiple', 'trigger_look')
+HAND = 'hl_prop_vr_hand'
 
 # HM-72: outputs that a hit or a break fires.
 DAMAGE_OUTS = ('OnTakeDamage', 'OnDamaged', 'OnHealthChanged', 'OnBreak', 'OnHitByPlayer')
@@ -97,12 +115,78 @@ def num(v, default):
         return default
 
 
+def negated(f):
+    return str(f.get('negated') or '0').strip().lower() in ('1', 'true')
+
+
+def passes_player(fname, names, depth=0):
+    """Whether filter fname lets a player in: True, False, 'hand' (it
+    takes a VR hand, which a client's body touch stands in for), or None
+    when this can't tell (left to the game, as before)."""
+    f = names.get(fname)
+    if f is None or depth > 4:
+        return None
+    cls = f.get('classname')
+    if cls == 'filter_activator_class':
+        pat = str(f.get('filterclass') or '').lower()
+        if pat == HAND and not negated(f):
+            return 'hand'
+        ok = fnmatch.fnmatchcase('player', pat)
+    elif cls == 'filter_activator_name':
+        ok = clean(f.get('filtername')) in ('!player', '*')
+    elif cls in ('filter_activator_model', 'filter_vr_grenade'):
+        ok = False
+    elif cls == 'filter_multi':
+        parts = [passes_player(clean(f.get(k)), names, depth + 1)
+                 for k in ('filter1', 'filter2', 'filter3', 'filter4', 'filter5') if clean(f.get(k))]
+        if not parts or any(p is None or p == 'hand' for p in parts):
+            return None
+        either = str(f.get('filter_type') or '0').strip() in ('1', 'OR', 'or')
+        ok = any(parts) if either else all(parts)
+    else:
+        return None
+    return ok != negated(f)
+
+
+def trigger_rows(found, names):
+    """HM-110: model -> 'no', or the outputs aimed at !activator
+    ('out,input,param,delay' each) of a trigger a player sets off. A model
+    two triggers share with different rows is left out."""
+    rows = {}
+    for model, sf, fname, conns in found:
+        verdict = passes_player(fname, names) if fname else True
+        if not sf & PLAYER_FLAGS or verdict is False:
+            row = 'no'
+        else:
+            acts = []
+            if verdict != 'hand':
+                for cn in conns:
+                    if clean(cn.get('m_targetName')) != '!activator':
+                        continue
+                    param = urllib.parse.quote(clean(str(cn.get('m_overrideParam') or '')).strip(),
+                                               safe='._-@!') or '-'
+                    acts.append('%s,%s,%s,%s' % (cn.get('m_outputName'), cn.get('m_inputName'),
+                                                 param, fmt(num(cn.get('m_flDelay'), 0))))
+            if not acts:
+                row = None
+            else:
+                row = 'act ' + ' '.join(acts)
+        if model in rows and rows[model] != row:
+            rows[model] = None
+        else:
+            rows[model] = row
+    return {m: r for m, r in rows.items() if r}
+
+
 def scan(path):
     entries, data_start = entlump.read_dir(path)
     looks, crates, skipped = [], {}, 0
     # HM-72: name -> (outputs, own filter); name -> set of tie lines; and
     # what isn't treated, by kind.
     damage, ties, other = {}, {}, {}
+    # HM-110: (model, spawnflags, filter, connections) of each trigger, and
+    # every named entity's key values (its filter may come after it).
+    found, names = [], {}
     with open(path, 'rb') as f:
         for name, arch, off, ln, pre in entries:
             if arch != 0x7fff or not name.endswith('.vents_c'):
@@ -117,6 +201,13 @@ def scan(path):
                     continue
                 cls = p.get('classname')
                 n = clean(p.get('targetname'))
+                if n:
+                    names.setdefault(n, p)
+                if cls in TRIGGERS:
+                    model = os.path.basename(str(p.get('model') or '').replace('\\', '/'))
+                    if model.endswith('.vmdl'):
+                        found.append((model[:-5], flags(p.get('spawnflags')),
+                                      clean(p.get('filtername')), ent.get('m_connections') or []))
                 if cls.startswith('phys_'):
                     outs = logic_outputs(n, ent.get('m_connections') or [], ('OnBreak',))
                     if outs:
@@ -169,7 +260,7 @@ def scan(path):
         else:
             other['phys_* (one name, two holds)'] = other.get('phys_* (one name, two holds)', 0) + len(lines)
     return (sorted(set(looks)), {n: k for n, k in crates.items() if k}, skipped,
-            damage, held, other)
+            damage, held, other, trigger_rows(found, names))
 
 
 def fmt(x):
@@ -207,17 +298,22 @@ def main():
                     '%s %s %d %d %d' % ((n,) + crates[n]) for n in sorted(crates))))
         print('},')
         print('damage = {')
-        for m, _, _, _, damage, _, _ in rows:
+        for m, _, _, _, damage, _, _, _ in rows:
             if damage:
                 print('    %s = %s,' % (m, block(
                     '%s %s %d %s' % (n, ','.join(sorted(damage[n][0])), damage[n][1], damage[n][2])
                     for n in sorted(damage))))
         print('},')
         print('ties = {')
-        for m, _, _, _, _, held, _ in rows:
+        for m, _, _, _, _, held, _, _ in rows:
             if held:
                 print('    %s = %s,' % (m, block(
                     '%s %s %s %s %s' % ((n,) + held[n]) for n in sorted(held))))
+        print('},')
+        print('triggers = {')
+        for m, *_, trig in rows:
+            if trig:
+                print('    %s = %s,' % (m, block('%s %s' % (k, trig[k]) for k in sorted(trig))))
         print('},')
         print('}')
         return
@@ -225,7 +321,7 @@ def main():
         print('| Map | Props and breakables (own filter) | Constraints held | Not treated |')
         print('| --- | --- | --- | --- |')
         tot = [0, 0, 0, 0]
-        for m, _, _, _, damage, held, other in rows:
+        for m, _, _, _, damage, held, other, _ in rows:
             if not (damage or held or other):
                 continue
             own = sum(1 for v in damage.values() if v[1])

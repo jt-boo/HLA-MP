@@ -106,7 +106,12 @@ The host's game decides; everyone else's game follows it.
 
 - **Doors, buttons and triggers.** A door one player opens opens for
   everyone. A trigger (a place that starts something when you walk in)
-  works for any player.
+  works for any player, but only if it would have worked for a player in
+  single player: a trigger meant only for objects, such as the ones under
+  the hanging shotgun in chapter 3, does nothing when a player walks into
+  it. What a trigger does to the player who walked in (an elevator
+  carrying you, a room changing what can hurt you) happens to that player
+  only.
 - **Physics objects.** Whoever picks up, pulls or throws an object moves
   it for everyone until it lands; then it rests in the same place in every
   game. Glass and other breakables break for everyone.

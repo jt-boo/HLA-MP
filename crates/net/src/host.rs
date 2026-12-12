@@ -434,6 +434,29 @@ impl<T: Transport> Host<T> {
         true
     }
 
+    /// The host's game fired a trigger for the player in `slot`, and one of
+    /// its outputs is aimed at !activator (HM-110): that player's game alone
+    /// is told (reliable), to apply it to its own player. Returns false when
+    /// no client has that slot.
+    pub fn act(&mut self, slot: u8, input: &str, param: &str, delay_ms: u32) -> bool {
+        let Some(peer) = self
+            .peers
+            .iter()
+            .find(|(_, s)| **s == slot)
+            .map(|(p, _)| *p)
+        else {
+            return false;
+        };
+        let msg = Message::Act {
+            gen: self.world.gen(),
+            input: input.to_string(),
+            param: param.to_string(),
+            delay_ms,
+        };
+        self.send(peer, &msg, Reliability::Reliable);
+        true
+    }
+
     /// Everything a newcomer needs to know about the world (HM-35): the
     /// host's [`Snapshot`] as ordinary world messages, in order: the list,
     /// every state, the checkpoint and the newest motion. With `only`, just

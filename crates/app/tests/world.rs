@@ -204,7 +204,8 @@ impl FakeGame {
                         s.resin += n;
                         Some(vec![line(&format!("RESINADD n={n} now={}", s.resin))])
                     }
-                    "hlamp_add" | "hlamp_remove" | "hlamp_pose" | "hlamp_wnpc" | "hlamp_whurt" => {
+                    "hlamp_add" | "hlamp_remove" | "hlamp_pose" | "hlamp_wnpc" | "hlamp_whurt"
+                    | "hlamp_wact" => {
                         Some(vec![])
                     }
                     _ => None,
@@ -910,6 +911,34 @@ fn enemies_follow_the_host_and_hits_go_both_ways() {
     assert_eq!(a.count(|c| c.starts_with("hlamp_whurt")), 0);
     assert_eq!(host.stats().hurts, 1);
     assert_eq!(client.stats().hurts, 1);
+}
+
+/// HM-110: the host's game fired a trigger for the client's player (slot 1)
+/// with that player's stand-in as the activator; the trigger's outputs aimed
+/// at !activator reach that player's game alone, and a Kill never does.
+#[test]
+fn a_trigger_s_output_aimed_at_the_activator_reaches_only_that_player_s_game() {
+    let (a, b, _host, _client) = start_pair(Conditions::bad(33));
+    let print = |g: &FakeGame, l: &str| g.fake.print(&line(l)).unwrap();
+    print(&a, "WACT slot=1 in=Kill p=- d=0 ok=0");
+    print(
+        &a,
+        "WACT slot=1 in=SetAnchorParent p=elev_base_ent d=0 ok=1",
+    );
+    print(
+        &a,
+        "WACT slot=1 in=SetDamageFilter p=damage_filter_grenade d=250 ok=1",
+    );
+    wait_until("the client's game gets both outputs", || {
+        b.count(|c| c == "hlamp_wact SetAnchorParent elev_base_ent 0") == 1
+            && b.count(|c| c == "hlamp_wact SetDamageFilter damage_filter_grenade 250") == 1
+    });
+    // A slot nobody has is told to nobody.
+    print(&a, "WACT slot=5 in=SetHealth p=1 d=0 ok=1");
+    thread::sleep(Duration::from_millis(500));
+    assert_eq!(b.count(|c| c.starts_with("hlamp_wact")), 2);
+    assert_eq!(b.count(|c| c.contains("Kill")), 0);
+    assert_eq!(a.count(|c| c.starts_with("hlamp_wact")), 0);
 }
 
 /// HM-43's maps: entities 10, 11 and 12 are resin in both games.

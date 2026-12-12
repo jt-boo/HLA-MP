@@ -1121,6 +1121,11 @@ end
 -- outputs drive map logic, "name|@x,y,z outputs ownfilter class" (S.guard,
 -- S.damageFeeds); S.MAP_KEYS.ties: each constraint whose OnBreak drives
 -- map logic, "name class attach1 attach2 axes" (S.holdTies).
+-- HM-110: S.MAP_KEYS.triggers: each trigger by its brush model, "model no"
+-- when a player never sets it off (its spawnflags or its filter: the host
+-- refuses a client's touch of it), or "model act out,input,param,delay ..."
+-- for its outputs aimed at !activator (sent to the touching client's game,
+-- S.fireFor).
 -- Generated from the maps' entity lumps by
 -- `python tools/mapkeys.py "<game>/game/hlvr/maps" --lua`
 -- (docs/research/chapter.md, "Looks, crates and the cardboard cage").
@@ -2968,6 +2973,413 @@ ties = {
             constraint_zombie_syringe_01 phys_ballsocket hanging_zombie_syringe_anchor zombie_syringe_01 -
         ]],
 },
+triggers = {
+    a1_intro_world = [[
+            205_2653_elevator_physics_door2_trigger_205_2653_78 no
+            205_2653_elevator_physics_door_trigger_205_2653_76 no
+            273_3358_elevator_physics_door2_trigger_273_3358_78 no
+            273_3358_elevator_physics_door_trigger_273_3358_76 no
+            273_3620_trigger_pigeon_beer_garden_c_phys_273_3620_33 no
+            51_trigger_kill_pigeons_3_51_5324 act OnTrigger,Kill,-,0
+            563_vent_door_trigger_563_1079 no
+            citizen_trigger_273_4072_764 no
+            metrocop_trigger_273_4072_759 no
+            trigger_cantouch_205_4012_95 no
+            unnamed_205_2605 no
+            unnamed_205_8072 no
+            unnamed_273_3632 act OnTrigger,kill,-,0
+        ]],
+    a1_intro_world_2 = [[
+            10550_slide_bottom_trigger_10550_4 no
+            10550_slide_middle_trigger_10550_5 no
+            10550_slide_top_trigger_10550_7 no
+            ammo_clip_trigger_621_2249_545 no
+            ammo_clip_trigger_621_2249_722 no
+            car_clip_trigger_621_2249_610 no
+            clip_detection_trigger_3482 no
+            figure_trigger_621_2249_528 no
+            garage_car_clip_trigger_13875 no
+            locker_prop_trigger_621_6515 no
+            pistol_clip_backup_trigger_621_2249_733 no
+            trigger_carousel_stop_3616_470 no
+            trigger_map_achievement_621_2249_539 no
+            trigger_map_figure_621_2249_226 no
+            trigger_open_gate_3616_263 no
+            trigger_open_gate_a_3616_267 no
+            trigger_russell_geiger_621_2249_581 no
+            trigger_russell_physics_621_2249_488 no
+            unnamed_13948_111 no
+            unnamed_621_2249_505 no
+            van_street_trigger_11228_273 no
+        ]],
+    a2_drainage = [[
+            trigger_socket_3338_2774_4 no
+            trigger_socket_wheel2_2678_6013 no
+            tutorial_wheel2_side_trigger_a_2678_6021 no
+            tutorial_wheel2_side_trigger_b_2678_6018 no
+            tutorial_wheel2_side_trigger_c_2678_6023 no
+            tutorial_wheel2_side_trigger_d_2678_6025 no
+            tutorial_wheel_side_trigger_a_3338_2774_22 no
+            tutorial_wheel_side_trigger_b_3338_2774_11 no
+            tutorial_wheel_side_trigger_c_3338_2774_24 no
+            tutorial_wheel_side_trigger_d_3338_2774_26 no
+            unnamed_2678_5038 no
+            unnamed_2678_5409 no
+            unnamed_2678_5976 no
+            unnamed_2678_5977 no
+            unnamed_2678_5978 no
+        ]],
+    a2_headcrabs_tunnel = [[
+            12712_trigger_vort_wheel_inserted_12712_1431 no
+            12712_trigger_vort_wheel_removed_12712_1428 no
+            12712_upper_shotgun_ammo_trigger_12712_1728 no
+            9658_118_powerunit_trigger_reviver_9658_118_63 no
+            unnamed_12712_1711 no
+            unnamed_12712_1712 no
+            unnamed_12712_1714 no
+            unnamed_12712_1726 no
+            unnamed_12712_1730 no
+            unnamed_12712_293_34 no
+            unnamed_12712_301_34 no
+            unnamed_12712_330_34 no
+            unnamed_15210 no
+            unnamed_9658_925 no
+        ]],
+    a2_hideout = [[
+            2861_1542_938_trigger_eat_gland_2861_1542_938_4 no
+            2861_1542_945_trigger_eat_gland_2861_1542_945_4 no
+            2861_1542_946_trigger_eat_gland_2861_1542_946_4 no
+            2861_1542_947_trigger_eat_gland_2861_1542_947_4 no
+            2861_1542_948_trigger_eat_gland_2861_1542_948_4 no
+            trigger_coop_door_10731 no
+            trigger_eat_gland_2861_3819 no
+            trigger_phys_flinch_2861_1542_885 no
+            unnamed_2861_1542_974 no
+        ]],
+    a2_pistol = [[
+            bsp_stair_animgraph_trigger_7604 no
+            unnamed_5751_220 no
+        ]],
+    a2_quarantine_entrance = [[
+            unnamed_18828 no
+            unnamed_19417 no
+            unnamed_27950 no
+            unnamed_28452 no
+            unnamed_28454 no
+            unnamed_28456 no
+            unnamed_28458 no
+            unnamed_28486 no
+            unnamed_3744 no
+        ]],
+    a2_train_yard = [[
+            console_battery_respawn_trigger_5325_6475 no
+            console_open_battery_trigger_5325_6122 no
+            console_tank_respawn_trigger_5325_6473 no
+            console_tank_trigger_5325_6016 no
+            headcrab_kill_trigger_5325_5999 no
+            train_track_physics_trigger_16073 no
+            unnamed_2350 no
+            unnamed_2353 no
+            unnamed_2355 no
+            unnamed_7414 no
+        ]],
+    a3_c17_processing_plant = [[
+            1517_197_supp_intro_trigger_combine_arrived_1517_197_99 no
+            1517_197_supp_intro_trigger_combine_remove_1517_197_101 no
+            1517_3301_lift_logic_height_trigger_extended_1517_3301_34 no
+            1517_3301_lift_logic_height_trigger_retracted_1517_3301_32 no
+            1517_3301_lift_trigger_player_inside_1517_3301_11 act OnStartTouch,SetAnchorParent,1517_3301_lift_trigger_player_inside,0 OnEndTouch,ClearAnchorParent,-,0
+            254_2183_1621_powerunit_trigger_reviver_254_2183_1621_63 no
+            bsp_stair_animgraph_trigger_600_4682 no
+            lift_button_box_trigger_release_1517_7681 no
+            officer_intro_trigger_phys_1517_5440_20 no
+            officer_intro_trigger_remove_npc_1517_5440_24 no
+            pallet_trigger_extended_254_2183_2472 no
+            pallet_trigger_retracted_254_2183_2229 no
+            ragdoll_dangler_zombie_trigger_1519_2730 no
+            resupply_battery_trigger_invalid_254_16839 no
+            resupply_battery_trigger_invalid_vertical_254_16864 no
+            scanner_return_door_clear_trigger_254_2183_3268 no
+            scanner_return_door_clear_trigger_254_2183_3270 no
+            unnamed_254_16963_103 no
+            unnamed_600_2293 no
+            unnamed_600_2755 no
+            unnamed_600_4583 no
+            vent_door_trigger_traversal_isOpen_1517_7591 no
+        ]],
+    a3_distillery = [[
+            11478_6233_tutorial_wheel_side_trigger_a_11478_6233_445 no
+            11478_6233_tutorial_wheel_side_trigger_a_11478_6233_446 no
+            11479_trigger_bz_approaching_elevator_11479_1975 no
+            11479_trigger_elevator_door_corpse_11479_2204 no
+            11578_2131_powerunit_trigger_reviver_11578_2131_63 no
+            11578_2132_powerunit_trigger_reviver_11578_2132_63 no
+            11578_2133_powerunit_trigger_reviver_11578_2133_63 no
+            11578_2547_barricade_bz_inside_trigger_11578_2547_166 no
+            11578_2547_trigger_bz_door_fling_11578_2547_326 no
+            11950_trigger_bz_approaching_elevator_11950_1975 no
+            11950_trigger_elevator_door_corpse_11950_2204 no
+            5628_2901_barricade_bz_inside_trigger_5628_2901_166 no
+            5628_2901_trigger_bz_door_fling_5628_2901_326 no
+            @trigger_barnacle_battery_respawn_11478_9664_149 no
+            @trigger_barnacle_battery_respawn_11478_9664_221 no
+            @trigger_barnacle_battery_respawn_11478_9664_461 no
+            @trigger_barnacle_battery_respawn_11478_9664_469 no
+            @trigger_barnacle_battery_respawn_11478_9664_477 no
+            @trigger_barnacle_battery_respawn_11478_9664_485 no
+            @trigger_barnacle_battery_respawn_11478_9664_493 no
+            @trigger_clam_battery_respawn_11478_9664_101 no
+            @trigger_clam_battery_respawn_11478_9664_217 no
+            @trigger_clam_battery_respawn_11478_9664_457 no
+            @trigger_clam_battery_respawn_11478_9664_465 no
+            @trigger_clam_battery_respawn_11478_9664_473 no
+            @trigger_clam_battery_respawn_11478_9664_481 no
+            @trigger_clam_battery_respawn_11478_9664_489 no
+            @trigger_crank_battery_respawn_11478_9664_177 no
+            @trigger_crank_battery_respawn_11478_9664_219 no
+            @trigger_crank_battery_respawn_11478_9664_459 no
+            @trigger_crank_battery_respawn_11478_9664_467 no
+            @trigger_crank_battery_respawn_11478_9664_475 no
+            @trigger_crank_battery_respawn_11478_9664_483 no
+            @trigger_crank_battery_respawn_11478_9664_491 no
+            @trigger_crank_respawn_11478_9664_215 no
+            @trigger_crank_respawn_11478_9664_455 no
+            @trigger_crank_respawn_11478_9664_463 no
+            @trigger_crank_respawn_11478_9664_471 no
+            @trigger_crank_respawn_11478_9664_479 no
+            @trigger_crank_respawn_11478_9664_487 no
+            barricade_bz_inside_trigger_11460_2962_166 no
+            compactor_bz_inside_trigger_11578_2635_166 no
+            glass_shard_collection_trigger_11554_345_36 no
+            glass_shard_collection_trigger_11554_345_39 no
+            intro_bz_cheat_trigger_5628_3327 no
+            snd_music_bz_walkin_trigger_6606_167 no
+            snd_music_pit_opvar_enable_6606_212 no
+            trigger_bz_door_bz_blocking_11578_2635_326 no
+            trigger_bz_door_fling_11460_2962_326 no
+            trigger_bz_headed_to_console_11578_6928 no
+            trigger_bz_jostles_elevator_corpse_11553_4843 no
+            trigger_compactor_destroy_prop_physics_11578_2635_584 no
+            trigger_hazmat_crate_lid_11578_6683 no
+            unnamed_11460_5078 no
+            unnamed_11478_6233_208 no
+            unnamed_11478_6233_265 no
+            unnamed_11553_2944 no
+            unnamed_11553_2946 no
+            unnamed_11553_3060 no
+            unnamed_11553_3079 no
+            unnamed_11553_3146 no
+            unnamed_11553_3356 no
+            unnamed_11553_4170 no
+            unnamed_11553_4867 no
+        ]],
+    a3_hotel_interior_rooftop = [[
+            2_5851_powerunit_trigger_reviver_2_5851_63 no
+            2_5859_powerunit_trigger_reviver_2_5859_63 no
+            2_5861_powerunit_trigger_reviver_2_5861_63 no
+            2_590_rev_arena_remove_npc_1_trigger_2_590_143 no
+            2_590_rev_arena_remove_npc_2_trigger_2_590_140 no
+            blackcrabarea_crabinbasement_trigger_351_683 no
+            blackcrabarea_killall_trigger_351_16729 no
+            blackcrabarea_killall_trigger_351_16731 no
+            blackcrabarea_killall_trigger_351_16733 no
+            blackcrabarea_killall_trigger_351_16735 no
+            hcr_heart_invalid_pos_trigger_2_12872 no
+            hcr_heart_invalid_pos_trigger_prevent_2_13050 no
+            rapidfire_crate_ammogone_trigger_351_16813 no
+            unnamed_1308_242 no
+            unnamed_2_11745_35 no
+            unnamed_2_11745_44 no
+            unnamed_2_11745_52 no
+            unnamed_2_11745_68 no
+            unnamed_2_11745_70 no
+            unnamed_2_11745_72 no
+            unnamed_2_11745_74 no
+            unnamed_2_11745_76 no
+            unnamed_2_11745_78 no
+            unnamed_2_11745_80 no
+            unnamed_351_12 no
+            unnamed_351_2741 no
+            unnamed_351_2746 no
+            unnamed_351_3927 no
+            zombieparty_window_state_trigger_1308_3180 no
+        ]],
+    a3_hotel_lobby_basement = [[
+            12_3451_powerunit_trigger_reviver_12_3451_63 no
+            417_149_powerunit_trigger_reviver_417_149_63 no
+            hcr_heart_invalid_pos_trigger_12_8102 no
+            hcr_heart_invalid_pos_trigger_exit_12_8368 no
+            hcr_heart_invalid_pos_trigger_exit_12_8370 no
+            lobby_bar_combine_battery_replace_trigger_417_1768 no
+            unnamed_12_4223 no
+            unnamed_12_4227 no
+            unnamed_12_7047 no
+            unnamed_12_7656 no
+            unnamed_12_7659 no
+            unnamed_12_8193 no
+            unnamed_12_8195 no
+        ]],
+    a3_hotel_street = [[
+            167_18945_bridge_squad_trigger_remove_npcs_167_18945_2032 no
+            2_7473_bsp_stair_animgraph_trigger_a_2_7473_555 no
+            2_7473_bsp_stair_animgraph_trigger_b_2_7473_553 no
+            bsp_stair_animgraph_trigger_c_2_12418 no
+            console_selector_indicator_trigger_1_3315_16 no
+            console_selector_indicator_trigger_2_3315_22 no
+            console_selector_indicator_trigger_3_3315_24 no
+            console_selector_indicator_trigger_4_3315_26 no
+            console_selector_indicator_trigger_5_3315_28 no
+            trap_phys_trigger_418_373 no
+            trigger_player_on_elev_2_827_55 act OnStartTouch,SetAnchorParent,elev_base_ent,0 OnEndTouch,ClearAnchorParent,-,0
+        ]],
+    a3_hotel_underground_pit = [[
+            1530_7473_bsp_stair_animgraph_trigger_a_1530_7473_555 no
+            1530_7473_bsp_stair_animgraph_trigger_b_1530_7473_553 no
+            2_203_elev_trigger_player_inside_2_203_66 act OnStartTouch,SetAnchorParent,2_203_elev_base_ent,0 OnEndTouch,ClearAnchorParent,-,0
+            2_518_powerunit_trigger_reviver_2_518_63 no
+            basement_trigger_cleanup_2_299 no
+            bsp_stair_animgraph_trigger_2_8291 no
+            bsp_stair_animgraph_trigger_c_1530_12418 no
+            hcr_heart_invalid_pos_trigger_2_8674 no
+        ]],
+    a3_station_street = [[
+            12_7473_bsp_stair_animgraph_trigger_a_12_7473_555 no
+            12_7473_bsp_stair_animgraph_trigger_b_12_7473_553 no
+            2860_window_sliding_trigger_2860_12 no
+            2_8127_elev_trigger_player_inside_2_8127_58 act OnStartTouch,SetAnchorParent,2_8127_elev_base_ent,0 OnEndTouch,ClearAnchorParent,-,0
+            bsp_stair_animgraph_trigger_c_12_12418 no
+            control_door_1_key_trigger_illegal_pos_2_13068 no
+            control_door_1_key_trigger_illegal_pos_2_13070 no
+            control_door_1_key_trigger_illegal_pos_2_13072 no
+            control_door_1_lock_trigger_2_8026 no
+            control_door_1_lock_trigger_incorrect_2_8356 no
+            control_door_2_lock_trigger_2_8033 no
+            grenade_drop_trigger_vo_2_12370 no
+            gvent_throw_trigger_miss_2_12371 no
+            gvent_throw_trigger_miss_disable_2_12378 no
+            gvent_throw_trigger_success_2_12536 no
+            locker_grenade_trigger_2_7381 no
+            monitor_remove_npcs_trigger_2_11294 no
+            remove_zombies_2_14230 no
+            unnamed_891_200 no
+        ]],
+    a4_c17_parking_garage = [[
+            18918_1978_trigger_once_combine_in_runpath_18918_1978_94 no
+            18918_1978_trigger_once_exit_b_18918_1978_106 no
+            18918_1978_trigger_once_short_exit_b_18918_1978_105 no
+            stairwell_objects_kill_triggers_14675_2432_64 no
+            stairwell_objects_kill_triggers_14675_2432_66 no
+            trigger_cabinet_hinge_friction_18918_6853 no
+            trigger_cabinet_pipe_18918_6855 no
+            trigger_detect_grenades_exam_combine_18918_1896_34 no
+            trigger_parent_player_to_elevator_14675_2432_208 act OnStartTouch,SetAnchorParent,mover_ufo_beam,0 OnEndTouch,ClearAnchorParent,-,0
+            trigger_parent_player_to_elevator_18918_1207 act OnStartTouch,SetAnchorParent,@elev_base_ent,0 OnEndTouch,ClearAnchorParent,-,0
+            trigger_winch_collapse_18918_123 no
+            unnamed_14675_2432_231 no
+            unnamed_14675_2432_235 no
+            unnamed_18918_1131_103 no
+            unnamed_18918_871 no
+            vault_pit_objects_kill_triggers_14675_2432_228 no
+        ]],
+    a4_c17_tanker_yard = [[
+            19_6993_powerunit_trigger_reviver_19_6993_63 no
+            combine_depot_01_enter_sched_trigger_1489_3758 no
+            combine_depot_01_fallback_sched_trigger_1489_3803 no
+            combine_depot_01_killtrigger_1489_3773 no
+            combine_depot_02_enter_sched_trigger_1489_3759 no
+            combine_depot_02_fallback_sched_trigger_1489_3813 no
+            elev_trigger_player_inside_19_6248_37 act OnStartTouch,SetAnchorParent,@elevator_train,0
+            elev_trigger_player_inside_outer_trigger_19_6248_240 act OnEndTouch,ClearAnchorParent,-,0
+            elev_trigger_portaloo_door_19_6248_116 no
+            trigger_barnacle_large_objects_19_7765 no
+            trigger_burrow_3_6093 no
+            trigger_debug_kill_antlions_3_8731_1520 no
+            trigger_filter_blast_damage_19_6213 act OnStartTouch,SetDamageFilter,damage_filter_tripmine_room,0 OnEndTouch,SetDamageFilter,-,0
+            trigger_filter_grenade_damage_3_8731_950_1183 act OnStartTouch,SetDamageFilter,damage_filter_grenade,0 OnEndTouch,SetDamageFilter,-,0
+            trigger_patrol_end_3_8731_950_981 no
+            trigger_patrol_middle_3_8731_950_1002 no
+            trigger_patrol_starts_3_8731_950_996 no
+            trigger_rat_crawl_3_8731_950_978 no
+            trigger_scanner_spawn_3_8731_950_2352 no
+            unnamed_19_7374 no
+            unnamed_19_7379 no
+            unnamed_3_8731_950_479 no
+            unnamed_3_9146_103 no
+        ]],
+    a4_c17_water_tower = [[
+            lift_button_box_trigger_release_2679_6944 no
+            unnamed_11571_1324_103 no
+            unnamed_11571_320_103 no
+            unnamed_2679_6468 no
+            unnamed_2679_6495 no
+            unnamed_2679_6572 no
+        ]],
+    a4_c17_zoo = [[
+            295_469_powerunit_trigger_reviver_295_469_63 no
+            trigger_barnacle_tiles_1345_2726 no
+            trigger_barnacle_tiles_1345_2728 no
+            trigger_barnacle_tiles_1345_2730 no
+            trigger_barnacle_tiles_1345_2732 no
+            trigger_barnacle_tiles_1345_2734 no
+            trigger_barnacle_tiles_1345_2736 no
+            trigger_barnacle_tiles_1345_2738 no
+            trigger_burrow_567_6033 no
+            unnamed_14_8349 no
+            unnamed_1564 no
+            unnamed_295_2453 no
+            unnamed_295_2455 no
+            unnamed_295_2457 no
+            unnamed_295_2459 no
+            unnamed_295_2461 no
+            unnamed_295_2463 no
+            unnamed_589_13775 no
+            unnamed_589_13782 no
+            unnamed_589_13784 no
+            unnamed_589_13786 no
+            unnamed_589_13788 no
+            unnamed_589_13790 no
+        ]],
+    a5_vault = [[
+            apartment_killthings_trigger_3739_932 no
+            closet_trigger_3739_581 no
+            corridor2_killthings_trigger_3340_1658 no
+            corridorfight_firstarea_killragdolls_trigger_5_3742 no
+            corridorfight_killragdolls_trigger_5_6836 no
+            corridorfight_soldiers_alldead_trigger_5_6954 no
+            firstroom_killthings_trigger_7335 no
+            grenade_magnet_volume_5_3141 no
+            group3_4_soldiers_throughdoor_trigger_5_6948 no
+            lobby_killthings_trigger_877_2734 no
+            peeled_corridor_killphysobjects_trigger_3337_2116 no
+            snd_music_sideways_room_trigger_3745_142 no
+            soldier_suppressor_standaside_trigger_5_6966 no
+            stairwell_objects_kill_triggers_3656_153 no
+            stairwell_objects_kill_triggers_3656_164 no
+            supplyroom_killthings_trigger_3432_580 no
+            unnamed_1238 no
+            unnamed_3405_1724 no
+            unnamed_3405_4476 no
+            unnamed_3432_544 no
+            unnamed_4303 no
+            unnamed_4332 no
+            unnamed_4334 no
+            unnamed_5132 no
+            unnamed_5134 no
+            unnamed_5136 no
+            unnamed_5_2118 no
+            unnamed_5_2124 no
+            unnamed_5_2130 no
+            unnamed_5_2140 no
+            unnamed_877_2224 no
+            unnamed_877_2234 no
+            unnamed_877_2709 no
+            updownapt_evac_break_trigger_3405_1768 no
+            updownapt_evac_killtrigger1_3405_3881 no
+            updownapt_evac_killtrigger2_3405_3732 no
+            updownapt_exitdoor_bottom_killtriggers_3405_4461 no
+            updownapt_exitdoor_bottom_killtriggers_3405_4463 no
+        ]],
+},
 }
 
 -- The lines of an S.MAP_KEYS entry, by their first word.
@@ -3874,8 +4286,117 @@ local function pressed(w, id, out, params)
     emit("WEVENT", { { "id", id }, { "out", out }, { "by", who } })
 end
 
+-- HM-110: map logic the host's game runs for a client's player (a touch, a
+-- look, a press, a puzzle, a pickup, any other output it asks for) has
+-- that player's stand-in as its activator, never the host's own player: an
+-- invisible info_target per client slot, at its avatar's head, made when
+-- first needed and again if map logic removed it (an output aimed at
+-- !activator lands on it: `!activator Kill` removes the stand-in, not the
+-- host's player). Never shared (info_target isn't a shared class). A
+-- trigger's outputs aimed at !activator are also sent to that client's
+-- game (WACT slot= in= p= d=; the host's app sends them to that player
+-- alone, whose addon applies them to its own player, hlamp_wact): what the
+-- trigger would have done to the player it touched (an elevator's
+-- SetAnchorParent, a room's SetDamageFilter). Kill is never sent: a player
+-- is never removed.
+S.STANDIN_PREFIX = "hlamp_standin_"
+S.ACT_NEVER = { kill = true, killhierarchy = true }
+
+S.standIn = function(slot)
+    S.standIns = S.standIns or {}
+    local key = slot or "any"
+    local e = S.standIns[key]
+    if not valid(e) then
+        local ok, made = pcall(SpawnEntityFromTableSynchronous, "info_target",
+            { targetname = S.STANDIN_PREFIX .. tostring(key) })
+        e = ok and made or nil
+        S.standIns[key] = e
+        if e ~= nil and S.world ~= nil then
+            S.world.seen[e] = true -- ours alone, never a shared spawn
+        end
+    end
+    local av = slot and S.slots[slot]
+    if e ~= nil and av ~= nil and valid(av.head) then
+        e:SetAbsOrigin(av.head:GetAbsOrigin())
+    end
+    return e
+end
+
+-- The slot of the client avatar nearest entity e (within `room` units), or
+-- nil: who a request without a slot was for (HM-91's pickups).
+S.nearestSlot = function(e, room)
+    local okC, at = pcall(function() return e:GetAbsOrigin() end)
+    if not okC or at == nil then
+        return nil
+    end
+    local best, bestD = nil, room or 400
+    for slot, av in pairs(S.slots) do
+        if valid(av.head) then
+            local d = (av.head:GetAbsOrigin() - at):Length()
+            if d < bestD then
+                best, bestD = slot, d
+            end
+        end
+    end
+    return best
+end
+
+-- What S.MAP_KEYS.triggers says of trigger e (by its brush model, as
+-- S.lookTrigger): "no" (a player never sets it off: its spawnflags or its
+-- filter), a list of {out, input, param, delay} (its outputs aimed at
+-- !activator), or nil (nothing to do).
+S.triggerRow = function(e)
+    local ok, model = pcall(function() return e:GetModelName() end)
+    if not ok or model == nil then
+        return nil
+    end
+    local base = string.match(string.gsub(model, "\\", "/"), "([^/]+)%.vmdl$")
+    local map = mapName()
+    if S.trigRows == nil or S.trigRows.map ~= map then
+        S.trigRows = { map = map, rows = S.keyLines(S.MAP_KEYS.triggers[map]) }
+    end
+    local r = base and S.trigRows.rows[base]
+    if r == nil then
+        return nil
+    end
+    if r[2] == "no" then
+        return "no"
+    end
+    local acts = {}
+    for i = 3, #r do
+        local o, input, param, delay = string.match(r[i], "^([^,]+),([^,]+),([^,]+),([^,]+)$")
+        if o ~= nil then
+            table.insert(acts, { out = o, input = input, param = param, delay = tonumber(delay) or 0 })
+        end
+    end
+    return acts
+end
+
+-- Host: fires output `out` of e for the client's player in `slot`, its
+-- stand-in the activator; a trigger's outputs aimed at !activator go to
+-- that client's game too (WACT).
+S.fireFor = function(w, e, out, slot)
+    e:FireOutput(out, S.standIn(slot), e, nil, 0)
+    local row = TOUCH[e:GetClassname()] and S.triggerRow(e)
+    if type(row) ~= "table" then
+        return
+    end
+    for _, a in ipairs(row) do
+        if a.out == out then
+            if slot == nil or S.ACT_NEVER[string.lower(a.input)] then
+                emit("WACT", { { "slot", slot or "-" }, { "in", a.input }, { "p", a.param, 200 },
+                    { "d", math.floor(a.delay * 1000 + 0.5) }, { "ok", 0 } })
+            else
+                emit("WACT", { { "slot", slot }, { "in", a.input }, { "p", a.param, 200 },
+                    { "d", math.floor(a.delay * 1000 + 0.5) }, { "ok", 1 } })
+            end
+        end
+    end
+end
+
 -- Host: its trigger answered TouchTest, so it is enabled: fire the touch a
--- client's player asked for, as the trigger would have.
+-- client's player asked for, as the trigger would have (HM-110: for that
+-- player's stand-in, S.fireFor).
 local function touchAnswered(w, id)
     local wait = w.touchWait[id]
     local e = w.byId[id]
@@ -3883,28 +4404,28 @@ local function touchAnswered(w, id)
         return
     end
     w.touchWait[id] = nil
-    local me = Entities:GetLocalPlayer()
+    local slot = wait.slot
     if w.classOf[id] == "trigger_look" then
         -- HM-48: a client's player looked (OnTrigger) or stood in it long
         -- enough (OnTimeout), as this trigger would have fired for ours.
         if wait.out == "OnTrigger" then
-            e:FireOutput("OnStartLook", me, e, nil, 0)
+            S.fireFor(w, e, "OnStartLook", slot)
         end
-        e:FireOutput(wait.out, me, e, nil, 0)
+        S.fireFor(w, e, wait.out, slot)
         local look = S.lookTrigger(e)
         if look == nil or look.once then
             DoEntFireByInstanceHandle(e, "Kill", "", 0.1, nil, nil)
         end
     elseif wait.out == "OnStartTouch" then
-        e:FireOutput("OnStartTouch", me, e, nil, 0)
-        e:FireOutput("OnTrigger", me, e, nil, 0)
+        S.fireFor(w, e, "OnStartTouch", slot)
+        S.fireFor(w, e, "OnTrigger", slot)
         if w.classOf[id] == "trigger_once" then
             -- A trigger_once removes itself once it fired; the outputs
             -- queued above still run.
             DoEntFireByInstanceHandle(e, "Kill", "", 0.1, nil, nil)
         end
     else
-        e:FireOutput("OnEndTouch", me, e, nil, 0)
+        S.fireFor(w, e, "OnEndTouch", slot)
     end
     emit("WTOUCH", { { "id", id }, { "out", wait.out }, { "ok", 1 } })
 end
@@ -4270,6 +4791,12 @@ end
 -- OnNotTouching, a disabled one nothing; docs/research/chapter.md), and
 -- touchAnswered fires it.
 local function touchRequest(w, id, e, out, slot)
+    if S.triggerRow(e) == "no" then
+        -- HM-110: a player never sets this trigger off (its spawnflags
+        -- take no clients, or its filter refuses a player).
+        emit("WTOUCH", { { "id", id }, { "out", out }, { "ok", 0 }, { "why", "filter" } })
+        return
+    end
     if out == "OnStartTouch" or out == "OnTrigger" or out == "OnTimeout" then
         local av = slot and S.slots[slot]
         local head = av and valid(av.head) and av.head:GetAbsOrigin()
@@ -4278,7 +4805,7 @@ local function touchRequest(w, id, e, out, slot)
             return
         end
     end
-    w.touchWait[id] = { out = out, untilT = Time() + TOUCH_WAIT }
+    w.touchWait[id] = { out = out, untilT = Time() + TOUCH_WAIT, slot = slot }
     fire(e, "TouchTest")
 end
 
@@ -4573,15 +5100,16 @@ S.puzzleLook = puzzleLook
 
 -- Host: a client's request on a puzzle, done in our game as the player
 -- would: a solve fires the output (and stops a plug, whose own hack never
--- ran here); a turn turns the handle.
-local function puzzleRequest(w, id, e, what, arg)
+-- ran here); a turn turns the handle. HM-110: that player's stand-in is
+-- the activator.
+local function puzzleRequest(w, id, e, what, arg, slot)
     local p = w.puz[id]
     if what == "progress" then
         local v = math.max(0, math.min(1000, tonumber(arg) or 0)) / 1000
-        turnHandle(e, v, Entities:GetLocalPlayer())
+        turnHandle(e, v, S.standIn(slot))
         return
     end
-    e:FireOutput(arg, Entities:GetLocalPlayer(), e, nil, 0)
+    S.fireFor(w, e, arg, slot)
     if p.kind == "hack" and arg == "OnHackSuccess" then
         p.stopped = stopPlug(e)
     end
@@ -4836,7 +5364,7 @@ end, "HLA-MP: make an entity the host's game made", 0)
 -- reported as usual, and goes to everyone. A door's OnOpen or OnClose is
 -- done with its Open or Close input (a locked door stays shut); a touch on
 -- a trigger is checked first (touchRequest); anything else fires the output
--- with the host's player as its activator (HM-30).
+-- with the asking player's stand-in as its activator (HM-30, HM-110).
 Convars:RegisterCommand("hlamp_wdo", function(_, idText, what, arg, slotText, a5, a6)
     local w = W()
     local id = tonumber(idText)
@@ -4871,12 +5399,13 @@ Convars:RegisterCommand("hlamp_wdo", function(_, idText, what, arg, slotText, a5
             -- A client's press waits a moment: if the host's button is
             -- pressed meanwhile (or just was), it is the same press, done
             -- once (two players pressing at once).
-            w.pressWait[id] = { out = arg, asked = Time(), due = Time() + PRESS_MERGE }
+            w.pressWait[id] = { out = arg, asked = Time(), due = Time() + PRESS_MERGE,
+                slot = tonumber(slotText) }
         elseif (what == "fire" or what == "progress") and arg ~= nil
             and w.puz ~= nil and w.puz[id] ~= nil then
-            S.puzzleRequest(w, id, e, what, arg) -- HM-33
+            S.puzzleRequest(w, id, e, what, arg, tonumber(slotText)) -- HM-33
         elseif what == "fire" and arg ~= nil then
-            e:FireOutput(arg, Entities:GetLocalPlayer(), e, nil, 0)
+            S.fireFor(w, e, arg, tonumber(slotText)) -- HM-110: its stand-in the activator
         elseif what == "damage" and w.npc[id] ~= nil then
             S.npcDamage(w, id, e, tonumber(arg) or 0) -- HM-32, HM-56
         elseif what == "swing" and arg ~= nil and w.prop ~= nil and w.prop[id] ~= nil then
@@ -9672,6 +10201,22 @@ Convars:RegisterCommand("hlamp_wcue", function(_, idText, input, param, delayTex
     emit("WCUEPLAY", { { "id", id }, { "in", input }, { "d", math.floor(d * 1000 + 0.5) }, { "ok", 1 } })
 end, "HLA-MP: play the host's story cue", 0)
 
+-- hlamp_wact <input> <param> <delay-ms> (HM-110): the host's game fired a
+-- trigger for our player, and one of its outputs is aimed at !activator
+-- (S.fireFor): it is applied to our player, as the trigger would have in
+-- single player. The param is percent-encoded, "-" for none. Kill is never
+-- applied. Answers WACTED in= ok=.
+Convars:RegisterCommand("hlamp_wact", function(_, input, param, delayText)
+    local p = Entities:GetLocalPlayer()
+    if not valid(p) or input == nil or S.ACT_NEVER[string.lower(input)] then
+        emit("WACTED", { { "in", input or "-" }, { "ok", 0 } })
+        return
+    end
+    local d = (tonumber(delayText) or 0) / 1000
+    local ok = pcall(DoEntFireByInstanceHandle, p, input, S.cueParam(param), d, p, p)
+    emit("WACTED", { { "in", input }, { "p", param or "-", 200 }, { "ok", ok and 1 or 0 } })
+end, "HLA-MP: apply a trigger's output to our player", 0)
+
 local function pollWorld(w)
     for id, e in pairs(w.byId) do
         local k = w.known[id] or { flags = 0 }
@@ -9798,7 +10343,7 @@ local function worldThink(now)
             if last ~= nil and last >= wait.asked - PRESS_MERGE then
                 emit("WPRESS", { { "id", id }, { "ok", 0 }, { "why", "same_press" } })
             elseif valid(e) then
-                e:FireOutput(wait.out, Entities:GetLocalPlayer(), e, nil, 0)
+                S.fireFor(w, e, wait.out, wait.slot) -- HM-110: its stand-in the activator
                 emit("WPRESS", { { "id", id }, { "ok", 1 } })
             end
         end
@@ -10217,7 +10762,8 @@ end, "HLA-MP: stand in for storing resin in the backpack (checks)", 0)
 --   fires OnPlayerPickup as in single player; it is gone by=player (an
 --   item_pickup, or gone from beside our player: S.weaponOurs).
 -- - Host, a client's player picked it up (hlamp_wdo <id> remove): the host
---   fires its OnPlayerPickup with its own player as the activator, gives
+--   fires its OnPlayerPickup with that player's stand-in as the activator
+--   (HM-110: the client avatar nearest it), gives
 --   its own player the weapon, and removes it; its removal goes out as state.
 -- - Client, the host's state says it is gone (hlamp_wset, removed): our
 --   player is given the weapon unless they took it themselves.
@@ -10258,11 +10804,12 @@ S.weaponSetup = function(w, id, e)
 end
 
 -- Runs found weapon id's pickup outputs in this game, our player the
--- activator (the game does this itself when our player picks it up).
-S.weaponPickup = function(w, id, e)
+-- activator (the game does this itself when our player picks it up), or
+-- `act` (HM-110: the stand-in of the client's player who picked it up).
+S.weaponPickup = function(w, id, e, act)
     local wp = S.weapons(w)[id]
     wp.picks = wp.picks + 1
-    e:FireOutput("OnPlayerPickup", Entities:GetLocalPlayer(), e, nil, 0)
+    e:FireOutput("OnPlayerPickup", act or Entities:GetLocalPlayer(), e, nil, 0)
 end
 
 -- Gives our player the weapon of item class `class` (once per item).
@@ -10337,7 +10884,9 @@ S.weaponByClient = function(w, id, e)
         wp = S.weapons(w)[id]
     end
     if wp.given == nil then
-        S.weaponPickup(w, id, e)
+        -- HM-110: the activator is the stand-in of the client's player
+        -- nearest the weapon (a removal names no slot).
+        S.weaponPickup(w, id, e, S.standIn(S.nearestSlot(e)))
         S.weaponGive(w, id, "client")
     end
     UTIL_Remove(e)

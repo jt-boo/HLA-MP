@@ -996,8 +996,26 @@ impl<T: Transport> App<T> {
                     self.say(&line);
                 }
             }
+            // HM-110: an output of the host's trigger aimed at !activator,
+            // for the client's player it fired for: that player's game alone.
+            (
+                Report::Act {
+                    slot,
+                    input,
+                    param,
+                    delay_ms,
+                },
+                Session::Host(h),
+            ) => {
+                if slot == 0 || !h.act(slot, &input, &param, delay_ms) {
+                    self.warn_once(format!(
+                        "a trigger's {input} for slot {slot}, which has no game to tell"
+                    ));
+                }
+            }
             (
                 Report::Npc(_)
+                | Report::Act { .. }
                 | Report::Attack { .. }
                 | Report::Hit(..)
                 | Report::Script(..)
@@ -1967,6 +1985,14 @@ impl<T: Transport> App<T> {
                     self.send(&cmd);
                 }
             }
+            ClientEvent::Act {
+                input,
+                param,
+                delay_ms,
+            } => match hlamp_check::world::act_command(&input, &param, delay_ms) {
+                Some(cmd) => self.send(&cmd),
+                None => self.warn_once(format!("the host's trigger sent {input:?}, not applied")),
+            },
             ClientEvent::Checkpoint(cp) => {
                 if self.in_host_map() {
                     self.say(&format!(

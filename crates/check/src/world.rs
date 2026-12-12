@@ -254,6 +254,17 @@ pub enum Report {
     /// `WNPCHIT slot=<slot> id=<id> dmg=<n>` (HM-32, host): the host's
     /// enemy hit the avatar of the player in `slot`.
     Attack { slot: u8, id: u32, dmg: i32 },
+    /// `WACT slot=<slot> in=<input> p=<param> d=<delay-ms> ok=1` (HM-110,
+    /// host): the host's game fired a trigger for the player in `slot`, and
+    /// one of its outputs is aimed at !activator: that player's game applies
+    /// it to its own player. `param` is percent-encoded (`-` for none). A
+    /// line with `ok=0` (an input never sent, such as Kill) is no report.
+    Act {
+        slot: u8,
+        input: String,
+        param: String,
+        delay_ms: u32,
+    },
     /// `WSPAWN n=<n> i=<index> class=<c> name=<name|-> model=<m|-> at=<t>`:
     /// the host's game made a shared entity after the map loaded.
     Spawn {
@@ -367,6 +378,13 @@ impl Report {
                 };
                 Report::Hit(num(t, "id")?, dmg, Cause::from_tagged(t), shot)
             }
+            "WACT" if t.get("ok") != Some("1") => return Ok(None),
+            "WACT" => Report::Act {
+                slot: num(t, "slot")?,
+                input: field(t, "in")?.to_string(),
+                param: field(t, "p")?.to_string(),
+                delay_ms: num(t, "d")?,
+            },
             "WNPCHIT" => Report::Attack {
                 slot: num(t, "slot")?,
                 id: num(t, "id")?,
@@ -729,6 +747,19 @@ pub fn npc_commands(list: &[(u32, Transform, u16)]) -> Vec<String> {
 /// player; our game applies it to our player's health.
 pub fn hurt_command(id: u32, amount: i32) -> String {
     format!("hlamp_whurt {amount} {id}")
+}
+
+/// `hlamp_wact <input> <param> <delay-ms>` (HM-110): a client's game applies
+/// to its own player an output the host's trigger aimed at !activator for
+/// it. `None` when the input or param isn't one safe word (they travel as
+/// console arguments).
+pub fn act_command(input: &str, param: &str, delay_ms: u32) -> Option<String> {
+    let one = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_graphic() && !matches!(c, ';' | '"' | '\''))
+    };
+    (one(input) && one(param)).then(|| format!("hlamp_wact {input} {param} {delay_ms}"))
 }
 
 /// Who simulates a prop, as one game sees it (HM-31).
@@ -1322,6 +1353,28 @@ mod tests {
         );
         ss.play = "x;quit".into();
         assert_eq!(ss_command(&ss), None);
+
+        let t = crate::protocol::parse(
+            "HLAMP 3 WACT slot=1 in=SetAnchorParent p=elev_base_ent d=250 ok=1",
+        )
+        .unwrap();
+        assert_eq!(
+            Report::from_tagged(&t),
+            Ok(Some(Report::Act {
+                slot: 1,
+                input: "SetAnchorParent".into(),
+                param: "elev_base_ent".into(),
+                delay_ms: 250
+            }))
+        );
+        // An input the host never sends (Kill) is no report.
+        let t = crate::protocol::parse("HLAMP 3 WACT slot=1 in=Kill p=- d=0 ok=0").unwrap();
+        assert_eq!(Report::from_tagged(&t), Ok(None));
+        assert_eq!(
+            act_command("SetDamageFilter", "damage_filter_grenade", 0).as_deref(),
+            Some("hlamp_wact SetDamageFilter damage_filter_grenade 0")
+        );
+        assert_eq!(act_command("SetHealth", "1;quit", 0), None);
 
         let t = crate::protocol::parse("HLAMP 3 WNPCHIT slot=2 id=12 dmg=10").unwrap();
         assert_eq!(

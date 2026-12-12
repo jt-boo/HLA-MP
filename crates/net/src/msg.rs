@@ -51,6 +51,7 @@ const T_WDIGESTREPLY: u8 = 23;
 const T_RESIN: u8 = 24;
 const T_LOADED: u8 = 25;
 const T_LEVELWAIT: u8 = 26;
+const T_WACT: u8 = 27;
 
 /// Most entities in one motion message, so it stays one unreliable packet
 /// under Steam's 1,200-byte limit (32 bytes each: id, epoch, transform,
@@ -204,6 +205,17 @@ pub enum Message {
     /// client's player for `amount` (HM-32). Each player's game owns its
     /// player's health, so the client's game applies it.
     Hurt { gen: u32, id: u32, amount: i32 },
+    /// Host to one client (reliable, HM-110): the host's game fired a
+    /// trigger for that client's player, and one of its outputs is aimed at
+    /// !activator (an elevator's SetAnchorParent, a room's SetDamageFilter):
+    /// the client's game applies `input` with `param` (percent-encoded, `-`
+    /// for none) to its own player after `delay_ms`.
+    Act {
+        gen: u32,
+        input: String,
+        param: String,
+        delay_ms: u32,
+    },
     /// Host to everyone (reliable, HM-34): the host's game is changing level
     /// from map generation `gen` to `map` at `landmark`, its player's feet at
     /// `at` (where the game says it was when the change began). `Map` with
@@ -783,6 +795,18 @@ impl Message {
                 w.u32(*id);
                 w.i32(*amount);
             }
+            Message::Act {
+                gen,
+                input,
+                param,
+                delay_ms,
+            } => {
+                w.u8(T_WACT);
+                w.u32(*gen);
+                w.str(input);
+                w.str(param);
+                w.u32(*delay_ms);
+            }
             Message::Digest { gen, buckets } => {
                 w.u8(T_WDIGEST);
                 w.u32(*gen);
@@ -1025,6 +1049,12 @@ impl Message {
                 gen: r.u32()?,
                 id: r.u32()?,
                 amount: r.i32()?,
+            },
+            T_WACT => Message::Act {
+                gen: r.u32()?,
+                input: r.str()?,
+                param: r.str()?,
+                delay_ms: r.u32()?,
             },
             T_LOADED => Message::Loaded { gen: r.u32()? },
             T_LEVELWAIT => {
@@ -1345,6 +1375,12 @@ mod tests {
                 gen: 2,
                 id: 77,
                 amount: -5,
+            },
+            Message::Act {
+                gen: 2,
+                input: "SetAnchorParent".into(),
+                param: "elev_base_ent".into(),
+                delay_ms: 250,
             },
             Message::Digest {
                 gen: 2,

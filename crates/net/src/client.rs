@@ -76,6 +76,14 @@ pub enum ClientEvent {
         id: u32,
         amount: i32,
     },
+    /// The host's game fired a trigger for our player, and one of its
+    /// outputs is aimed at !activator (HM-110): our game applies it to our
+    /// player (`param` percent-encoded, `-` for none).
+    Act {
+        input: String,
+        param: String,
+        delay_ms: u32,
+    },
     /// The host's game is changing level (HM-34): to `map` at `landmark`,
     /// its player's feet at `at`. [`Client::map`] is `map` from now on.
     LevelChange {
@@ -430,6 +438,22 @@ impl<T: Transport> Client<T> {
             Message::Hurt { gen, id, amount } => {
                 if gen == self.world.gen() {
                     out.push(ClientEvent::Hurt { id, amount });
+                } else {
+                    self.counted(Applied::WrongGen);
+                }
+            }
+            Message::Act {
+                gen,
+                input,
+                param,
+                delay_ms,
+            } => {
+                if gen == self.world.gen() {
+                    out.push(ClientEvent::Act {
+                        input,
+                        param,
+                        delay_ms,
+                    });
                 } else {
                     self.counted(Applied::WrongGen);
                 }

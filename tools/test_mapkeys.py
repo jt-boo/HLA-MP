@@ -1,0 +1,76 @@
+"""Tests for tools/mapkeys.py's trigger rows on made-up entities (HM-110).
+
+    python tools/test_mapkeys.py
+"""
+import os, sys, unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mapkeys  # noqa: E402
+
+
+def conn(out, target, inp, param='', delay=0):
+    return dict(m_outputName=out, m_targetName=target, m_inputName=inp,
+                m_overrideParam=param, m_flDelay=delay)
+
+
+NAMES = {
+    'f_cable': dict(classname='filter_activator_model', targetname='f_cable'),
+    'f_ammo': dict(classname='filter_activator_class', filterclass='item_hlvr_clip_shotgun_multiple'),
+    'f_player': dict(classname='filter_activator_class', filterclass='player'),
+    'f_not_player': dict(classname='filter_activator_class', filterclass='player', negated='1'),
+    'f_hand': dict(classname='filter_activator_class', filterclass='hl_prop_vr_hand'),
+    'f_crow': dict(classname='filter_activator_name', filtername='[PR#]crow'),
+    'f_or': dict(classname='filter_multi', filter_type='1', filter1='f_cable', filter2='f_player'),
+    'f_and': dict(classname='filter_multi', filter_type='0', filter1='f_cable', filter2='f_player'),
+    'f_odd': dict(classname='filter_damage_type'),
+}
+
+KILL = [conn('OnTrigger', '!activator', 'Kill')]
+
+
+class TriggerRows(unittest.TestCase):
+    def rows(self, *found):
+        return mapkeys.trigger_rows(list(found), NAMES)
+
+    def test_a2_headcrabs_tunnel_shotgun_triggers_are_refused(self):
+        # Physics objects only (8), filtered to the shotgun's cable: a
+        # player never sets them off, so the host never fires them for one.
+        r = self.rows(('unnamed_1', 8, 'f_cable', KILL), ('unnamed_2', 8, 'f_ammo', KILL))
+        self.assertEqual(r, {'unnamed_1': 'no', 'unnamed_2': 'no'})
+
+    def test_spawnflags_without_clients_are_refused(self):
+        self.assertEqual(self.rows(('npc_only', 4098, '', KILL)), {'npc_only': 'no'})
+
+    def test_a_filter_that_refuses_a_player_is_refused(self):
+        r = self.rows(('a', 64, 'f_cable', KILL), ('b', 4097, 'f_crow', KILL),
+                      ('c', 1, 'f_not_player', KILL), ('d', 1, 'f_and', KILL))
+        self.assertEqual(set(r.values()), {'no'})
+
+    def test_a_player_trigger_s_activator_outputs_are_listed(self):
+        r = self.rows(('elev', 4097, '', [
+            conn('OnStartTouch', '!activator', 'SetAnchorParent', '[PR#]elev base', 0.25),
+            conn('OnStartTouch', 'relay', 'Trigger'),
+            conn('OnEndTouch', '!activator', 'ClearAnchorParent')]))
+        self.assertEqual(r, {'elev': 'act OnStartTouch,SetAnchorParent,elev%20base,0.25 '
+                                     'OnEndTouch,ClearAnchorParent,-,0'})
+
+    def test_a_player_trigger_with_nothing_for_the_activator_is_left_out(self):
+        r = self.rows(('plain', 1, '', [conn('OnTrigger', 'relay', 'Trigger')]),
+                      ('player_filter', 1, 'f_player', []), ('either', 1, 'f_or', []))
+        self.assertEqual(r, {})
+
+    def test_hand_and_unknown_filters_are_left_to_the_game(self):
+        # A hand trigger: the client's body stands in, as before; its
+        # outputs aimed at the hand aren't sent to the player.
+        r = self.rows(('hand', 4105, 'f_hand', [conn('OnTrigger', '!activator', 'SetBrightness', '0')]),
+                      ('odd', 1, 'f_odd', []), ('missing', 1, 'f_gone', []))
+        self.assertEqual(r, {})
+
+    def test_two_triggers_sharing_a_model_with_different_rows_are_left_out(self):
+        r = self.rows(('shared', 8, '', KILL), ('shared', 1, '', [
+            conn('OnTrigger', '!activator', 'SetHealth', '1')]))
+        self.assertEqual(r, {})
+
+
+if __name__ == '__main__':
+    unittest.main()

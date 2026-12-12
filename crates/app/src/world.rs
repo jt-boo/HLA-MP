@@ -1719,6 +1719,7 @@ impl WorldLink {
             | Report::Hit(..)
             | Report::Script(..)
             | Report::Cue { .. }
+            | Report::Act { .. }
             | Report::Attack { .. } => {}
             Report::Spawn {
                 n,
@@ -2186,6 +2187,7 @@ impl WorldLink {
             | Report::Hold(..)
             | Report::Npc(_)
             | Report::Hit(..)
+            | Report::Act { .. }
             | Report::Attack { .. } => None,
         };
         let Some((id, action, what, by)) = differs else {
