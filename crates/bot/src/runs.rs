@@ -79,6 +79,11 @@ pub struct Record {
     /// Steps the run got through (all of them unless it stopped early).
     pub steps_done: usize,
     pub differed: Vec<StepDiff>,
+    /// HM-119: every entity stuck in the client's game (the repair gave up
+    /// on it, or the game could not make it again), as
+    /// `step: ERROR line`, at the step it first appeared in. Each is also a
+    /// difference of that step, so the run fails.
+    pub stuck: Vec<String>,
     pub repairs: Repairs,
     pub cues: Cues,
     /// Wall time of the whole run, games started and closed included.
@@ -345,7 +350,7 @@ impl Record {
         let r = &self.repairs;
         let c = &self.cues;
         format!(
-            "{{\n  \"route\": {},\n  \"maps\": {},\n  \"run\": {},\n  \"net\": {},\n  \"seed\": {},\n  \"result\": {},\n  \"failure\": {},\n  \"steps\": {},\n  \"steps_done\": {},\n  \"steps_differed\": {},\n  \"differed\": {differed},\n  \"repairs\": {{\n    \"found\": {},\n    \"repaired\": {},\n    \"made_again\": {},\n    \"unknown_removed\": {},\n    \"drift_put_back\": {},\n    \"restored\": {},\n    \"requests\": {},\n    \"by_name\": {by_name}\n  }},\n  \"cues\": {{\n    \"needed\": {},\n    \"played\": {},\n    \"missing\": {},\n    \"worst_late_ms\": {},\n    \"missed\": {}\n  }},\n  \"seconds\": {},\n  \"finished\": {}\n}}\n",
+            "{{\n  \"route\": {},\n  \"maps\": {},\n  \"run\": {},\n  \"net\": {},\n  \"seed\": {},\n  \"result\": {},\n  \"failure\": {},\n  \"steps\": {},\n  \"steps_done\": {},\n  \"steps_differed\": {},\n  \"differed\": {differed},\n  \"stuck\": {},\n  \"repairs\": {{\n    \"found\": {},\n    \"repaired\": {},\n    \"made_again\": {},\n    \"unknown_removed\": {},\n    \"drift_put_back\": {},\n    \"restored\": {},\n    \"requests\": {},\n    \"by_name\": {by_name}\n  }},\n  \"cues\": {{\n    \"needed\": {},\n    \"played\": {},\n    \"missing\": {},\n    \"worst_late_ms\": {},\n    \"missed\": {}\n  }},\n  \"seconds\": {},\n  \"finished\": {}\n}}\n",
             s(&self.route),
             list(&self.maps, "  "),
             s(&self.run),
@@ -358,6 +363,7 @@ impl Record {
             self.steps,
             self.steps_done,
             self.differed.len(),
+            list(&self.stuck, "  "),
             r.found,
             r.repaired,
             r.made_again,
@@ -393,13 +399,14 @@ impl Record {
             }
         }
         format!(
-            "{} {}{seed}: {}{why} ({}/{} steps, {} differed, {} repaired, {} cue(s) missed, {}s) -> {file}",
+            "{} {}{seed}: {}{why} ({}/{} steps, {} differed, {} stuck, {} repaired, {} cue(s) missed, {}s) -> {file}",
             self.route,
             self.run,
             self.verdict(),
             self.steps_done,
             self.steps,
             self.differed.len(),
+            self.stuck.len(),
             self.repairs.repaired,
             self.cues.needed.saturating_sub(self.cues.played),
             self.seconds,
@@ -500,6 +507,9 @@ mod tests {
                 ],
                 client_moves: vec!["prop 320: by=hurt frozen x2".into()],
             }],
+            stuck: vec![
+                "step 3/3 \"the elevator ride\" (line 22): ERROR desync: entity 120 (prop_door_rotating elev_door) is stuck: door host's open, ours shut; tried: still differs after 3 repairs".into(),
+            ],
             repairs: Repairs {
                 found: 2,
                 repaired: 2,
@@ -570,6 +580,7 @@ mod tests {
             "\"step\": \"step 3/3 \\\"the elevator ride\\\" (line 22)\"",
             "door 120 \\\"elev_door\\\": open 1.00",
             "\"client_moves\": [\n        \"prop 320: by=hurt frozen x2\"\n      ]",
+            "\"stuck\": [\n    \"step 3/3 \\\"the elevator ride\\\" (line 22): ERROR desync: entity 120 (prop_door_rotating elev_door) is stuck",
             "\"repaired\": 2",
             "\"prop_physics crate_1\": 2",
             "\"missing\": 1",
@@ -621,6 +632,7 @@ mod tests {
             passed: true,
             failure: None,
             differed: vec![],
+            stuck: vec![],
             seconds: 80,
             ..sample()
         };
@@ -635,11 +647,11 @@ mod tests {
         };
         assert_eq!(
             a.summary_line("target/chapter-runs/elevator-plain.json"),
-            "elevator.route plain: PASS (3/3 steps, 0 differed, 2 repaired, 1 cue(s) missed, 80s) -> target/chapter-runs/elevator-plain.json"
+            "elevator.route plain: PASS (3/3 steps, 0 differed, 0 stuck, 2 repaired, 1 cue(s) missed, 80s) -> target/chapter-runs/elevator-plain.json"
         );
-        assert!(b
-            .summary_line("f")
-            .starts_with("elevator.route bad (seed A) seed 101: FAIL (3/3 steps, 1 differed"));
+        assert!(b.summary_line("f").starts_with(
+            "elevator.route bad (seed A) seed 101: FAIL (3/3 steps, 1 differed, 1 stuck"
+        ));
         assert!(c
             .summary_line("f")
             .contains("FAIL: setup: the game is already running"));

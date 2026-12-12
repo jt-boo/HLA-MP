@@ -872,10 +872,22 @@ impl<T: Transport> App<T> {
                 }
             }
             "WREVIVED" if t.get("ok") == Some("0") => {
-                let id = t.get("id").unwrap_or("?").to_string();
-                self.say(&format!(
-                    "desync: could not make entity {id} again in our game"
-                ));
+                // HM-119: stuck, once per map, with an ERROR line; the
+                // chapter run and `pair --world` count it as a difference.
+                match t.get("id").and_then(|i| i.parse::<u32>().ok()) {
+                    Some(id) => {
+                        let Session::Client(c) = &self.session else {
+                            return;
+                        };
+                        if let Some(line) = self.world.revive_failed(c.world(), id) {
+                            self.say(&line);
+                        }
+                    }
+                    None => self.warn_once(format!(
+                        "desync: could not make entity {} again in our game",
+                        t.get("id").unwrap_or("?")
+                    )),
+                }
             }
             "WSPAWNED" if t.get("ok") == Some("0") => {
                 let id = t.get("id").unwrap_or("?").to_string();

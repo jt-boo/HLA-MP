@@ -4988,6 +4988,31 @@ local function handleProg(e, puz)
 end
 S.handleProg = handleProg
 
+-- HM-119: the turn WINFO gives, in thousandths: a handle's as its game
+-- shows it now (HM-118), another puzzle's last recorded one, and the cycle
+-- of every prop_animinteractable the addon keeps no puzzle for, so the
+-- chapter run compares every shared handle's turn, not only known ones.
+function S.winfoProg(w, id, e)
+    local p = w.puz and w.puz[id]
+    if p then
+        local v = (p.kind == "handle" and valid(e)) and handleProg(e, p) or nil
+        if type(v) ~= "number" then
+            v = p.prog or 0
+        end
+        return math.floor(v * 1000 + 0.5)
+    end
+    if valid(e) then
+        local ok, class = pcall(function() return e:GetClassname() end)
+        if ok and class == "prop_animinteractable" then
+            local v = handleProg(e, {})
+            if type(v) == "number" then
+                return math.floor(v * 1000 + 0.5)
+            end
+        end
+    end
+    return "-"
+end
+
 -- HM-118: a client's copy of a handle holds what it is set to. With its
 -- return to completion on (a wheel that springs back, the two-handed lift
 -- that settles where its own outputs say), the client's copy would run
@@ -5785,8 +5810,8 @@ Convars:RegisterCommand("hlamp_winfo", function(_, idText)
         -- HM-118: a handle's turn as its game shows it now, not the last
         -- one recorded (a done handle recorded 1 in both games while one
         -- had run back, so the chapter run's compare never saw it).
-        { "prog", (w.puz and w.puz[id]) and math.floor(((w.puz[id].kind == "handle" and valid(e))
-            and S.handleProg(e, w.puz[id]) or (w.puz[id].prog or 0)) * 1000 + 0.5) or "-" },
+        -- HM-119: and every prop_animinteractable's, puzzle or not.
+        { "prog", S.winfoProg(w, id, e) },
         { "stopped", (w.puz and w.puz[id] and w.puz[id].stopped) and 1 or 0 },
         { "turns", (w.puz and w.puz[id]) and ((w.puz[id].turns or 0) .. "," .. (w.puz[id].lastTurn or "-")) or "-" },
         { "seq", valid(e) and (function()

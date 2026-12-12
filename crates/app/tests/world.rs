@@ -48,6 +48,12 @@ struct FakeWorld {
     pose_seq: u32,
     /// Our player's resin count (HM-43).
     resin: u32,
+    /// HM-119: what this game's addon answers to a look pass
+    /// (`hlamp_wobs`), `WOBS` lines without the prefix; none: no answer.
+    obs: Vec<String>,
+    /// HM-119: whether this game can make a lost entity again
+    /// (`hlamp_wrevive` answers `WREVIVED ok=1` or `ok=0`).
+    revive_fails: bool,
 }
 
 impl FakeWorld {
@@ -198,6 +204,17 @@ impl FakeGame {
                             }
                             _ => Some(vec![]),
                         }
+                    }
+                    // HM-119: a game that shows what it shows, whatever it
+                    // is told (a repair changes nothing here).
+                    "hlamp_wobs" if !s.obs.is_empty() => {
+                        let mut out: Vec<String> = s.obs.iter().map(|o| line(o)).collect();
+                        out.push(line("WOBSEND"));
+                        Some(out)
+                    }
+                    "hlamp_wrevive" => {
+                        let ok = if s.revive_fails { 0 } else { 1 };
+                        Some(vec![line(&format!("WREVIVED id={} ok={ok}", arg(1)))])
                     }
                     "hlamp_resin_add" => {
                         let n: u32 = arg(1).parse().ok()?;
@@ -1050,4 +1067,62 @@ fn every_player_gets_all_the_resin_found() {
     drop(again);
     drop(host);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// HM-119: the client's game refuses the repair: door 4 stays open while
+/// the host's is shut, and prop 5 is gone and can't be made again. Neither
+/// is given up silently: each becomes stuck once, with one ERROR line
+/// naming it (id, class, both values, what was tried), kept in
+/// `stuck_log` for the chapter run and `pair --world` to fail on, and it
+/// is still reported (looked at and asked for again) at the slower rate.
+#[test]
+fn a_repair_the_client_s_game_refuses_is_stuck_and_named() {
+    let (_a, b, _host, client) = start_pair(Conditions::none());
+    {
+        let mut s = b.state.lock().unwrap();
+        s.obs = vec!["WOBS id=4 ok=1 door=1".into(), "WOBS id=5 ok=0".into()];
+        s.revive_fails = true;
+    }
+    let end = Instant::now() + Duration::from_secs(90);
+    loop {
+        let st = client.stats();
+        if st.stuck.contains_key(&4) && st.stuck.contains_key(&5) {
+            break;
+        }
+        assert!(
+            Instant::now() < end,
+            "never stuck: {:?}\n{}",
+            st.stuck,
+            client.log.lock().unwrap().join("\n")
+        );
+        thread::sleep(Duration::from_millis(50));
+    }
+    let st = client.stats();
+    assert_eq!(st.stuck_log.len(), 2, "{:?}", st.stuck_log);
+    let door = &st.stuck[&4];
+    assert!(
+        door.starts_with("ERROR desync: entity 4 (prop_door_rotating"),
+        "{door}"
+    );
+    assert!(door.contains("door host's shut, ours open"), "{door}");
+    assert!(door.contains("still differs after 3 repairs"), "{door}");
+    let prop = &st.stuck[&5];
+    assert!(
+        prop.starts_with("ERROR desync: entity 5 (prop_physics"),
+        "{prop}"
+    );
+    assert!(prop.contains("could not make it again"), "{prop}");
+    // Each ERROR line once, however long it stays stuck.
+    thread::sleep(Duration::from_secs(5));
+    let log = client.log.lock().unwrap().clone();
+    for id in [4, 5] {
+        let head = format!("ERROR desync: entity {id} ");
+        assert_eq!(
+            log.iter().filter(|l| l.starts_with(&head)).count(),
+            1,
+            "{}",
+            log.join("\n")
+        );
+    }
+    assert_eq!(client.stats().stuck_log.len(), 2);
 }

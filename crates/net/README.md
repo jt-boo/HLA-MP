@@ -266,7 +266,16 @@ in the client's copy, so the copies stay equal.
 made by itself (with no id) are removed there: enemies and physics objects,
 except break pieces and gibs; ragdolls, items, the player's own things and
 other classes stay. `digest::REPAIR_TRIES` (3) is the most repairs of one
-entity in a map. What the client's app compares and how it repairs is in
+entity in a map. An entity still different after them, one gone that can't
+be made again here (a door, logic), or one the client's game could not make
+again (`WREVIVED ok=0`) is never given up silently (HM-119): it becomes
+stuck for the map, the client's app logs one `ERROR desync: entity N (class
+name) is stuck: ...` line with both values and what was tried, keeps the
+line in `WorldStats::stuck_log` (across maps), and still reports it in its
+digest reply (its bucket, and asks for it again when it can be put back)
+once in `STUCK_EVERY` (15) look passes, about every 30 s. The chapter run
+and `pair --world` count each stuck line as a difference, so the run fails.
+What the client's app compares and how it repairs is in
 `app/src/desync.rs` and `app/src/world.rs`.
 
 ## Resin (protocol 13, HM-43)

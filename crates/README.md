@@ -544,8 +544,12 @@ What it does, over and over:
   ...`, `repaired entity ...`), and counted in the app's world stats
   (`desyncs`, `repaired`, `revived`, `unknown_removed`, `unrepaired`; on the
   host `repair_asks`, `repair_sent`). One entity is repaired at most 3 times
-  a map; one its game can't make again (logic, a door) is logged once and
-  left. HM-82: an id its game has no entity for is repaired too: one its
+  a map. HM-119: none is given up silently. One still different after
+  that, one its game can't make again (logic, a door), and one its game
+  could not make again (`WREVIVED ok=0`) is stuck for the map: one
+  `ERROR desync: entity N (class name) is stuck: ...` line with both values
+  and what was tried, kept in `stuck_log`, and still reported in the digest
+  reply (and asked for again) about every 30 s. HM-82: an id its game has no entity for is repaired too: one its
   game lost before the id came (`our game's ... went before it had its
   id`), and the host's matching leftovers that can be made again; a look
   pass that doesn't report such an id counts it gone.
@@ -1262,7 +1266,11 @@ it decided and what it did (`by=touch claim`, `by=hurt frozen`,
 that differed keeps the same list in its results file (`client_moves`), so
 one failing run names the path that moved a copy. A
 difference doesn't stop the run; it ends with a summary and PASS only if no
-step had one. The run still compares the games directly (`hlamp_winfo`)
+step had one. HM-119: every entity stuck in the client's game (its ERROR
+line) is a difference of the step it first appears in, and `pair --world`
+fails the check it appears in; each shared `prop_animinteractable`'s turn
+(`prog` in `WINFO`) is compared, more than 10 thousandths apart or one game
+giving none is a difference. The run still compares the games directly (`hlamp_winfo`)
 rather than trusting the digests, which it checks. Takes `pair`'s `--bots`,
 `--setpos`, `--game-dir`, `--addon`, `--port`, `--show`, `--quiet`,
 `--keep-addon`, `--net`, `--fast`, `--real-time` (HM-54: at the default
@@ -1371,7 +1379,10 @@ its own games started and closed as `chapter` does:
   the run (`plain`, `bad (seed A)`, `bad (seed B)`), the network setting in
   full with its seed, PASS or FAIL and why, the steps done and every step
   that differed with what differed in it (entity, field, both games'
-  values), the repairs (the desync repair's counts and what it put back by
+  values), `stuck`: every entity stuck in the client's game (HM-119: the
+  desync repair gave up on it, or its game could not make it again), as
+  `step: ERROR line` at the step it first appeared in (each is also a
+  difference of that step, so the run fails), the repairs (the desync repair's counts and what it put back by
   name, the client's own changes put back), the story cues needed, played
   and missed, the run's time and when it finished (UTC). They come from the
   run's own data, not its console text, and the home folder, user name and

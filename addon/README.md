@@ -491,7 +491,9 @@ addon's part of them.
   game reports a handle the map starts part way (its first look after
   `WREADY`), so the host's state has that turn, not 0; and `prog`
   in `WOBS` and `WINFO` is the turn the handle shows now, not the last one
-  recorded. A hacking plug whose solve was replayed
+  recorded. HM-119: `WINFO` gives `prog` for every `prop_animinteractable`,
+  also one the addon keeps no puzzle for (its cycle), so the chapter run
+  compares every shared handle's turn. A hacking plug whose solve was replayed
   (in a client, or on the host for a client's solve) has its trigger
   (`<plug>_trigger`) disabled and removed, so it can't be hacked again. A
   plug within 256 units of a crafting station is per player: not hooked.

@@ -1056,6 +1056,9 @@ struct Rig<'a> {
     /// HM-101: the client's game's own moves of props it doesn't own
     /// (`WSTIR`), in the order they came: (id, cause, what it did).
     stir_log: Vec<(u32, String, String)>,
+    /// HM-119: how many of the client's stuck lines
+    /// ([`WorldStats::stuck_log`]) [`Rig::no_stuck`] has already seen.
+    stuck_seen: usize,
 }
 
 /// One story cue line of a game (HM-51).
@@ -1072,12 +1075,21 @@ struct CueLine {
     ok: bool,
 }
 
+/// HM-119: the client's stuck lines ([`WorldStats::stuck_log`]) not yet
+/// counted (`seen` of them were), and `seen` moved past them.
+fn stuck_since(log: &[String], seen: &mut usize) -> Vec<String> {
+    let new = log.iter().skip(*seen).cloned().collect();
+    *seen = (*seen).max(log.len());
+    new
+}
+
 /// HM-85: what the chapter run has seen so far, into [`Options::record`]
 /// (steps done, the steps that differed, repairs and story cues).
 fn note_chapter(
     opts: &Options,
     done: usize,
     differ: &[(String, Vec<String>, Vec<String>)],
+    stuck: &[String],
     totals: &crate::runs::Repairs,
     repaired: &BTreeMap<String, (String, u32)>,
     cues: &CueCheck,
@@ -1093,6 +1105,7 @@ fn note_chapter(
             client_moves: moves.clone(),
         })
         .collect();
+    r.stuck = stuck.to_vec();
     r.repairs = crate::runs::Repairs {
         by_name: repaired.iter().map(|(k, (_, n))| (k.clone(), *n)).collect(),
         ..totals.clone()
@@ -1221,6 +1234,28 @@ impl Timing {
 }
 
 impl Rig<'_> {
+    /// HM-119 (`pair --world`): an entity stuck in the client's game since
+    /// the last look (the repair gave up on it, or the game could not make
+    /// it again) fails `step`, naming each one.
+    fn no_stuck(&mut self, step: &'static str) -> Result<(), Failure> {
+        let Some(p) = self.players.get(1) else {
+            return Ok(());
+        };
+        let log = p.app.world_stats().stuck_log;
+        let new = stuck_since(&log, &mut self.stuck_seen);
+        if new.is_empty() {
+            return Ok(());
+        }
+        Err(fail(
+            step,
+            format!(
+                "{} entities stuck in the client's game: {}",
+                new.len(),
+                new.join(" | ")
+            ),
+        ))
+    }
+
     fn say(&mut self, text: &str) {
         (self.progress)(text)
     }
@@ -8053,12 +8088,25 @@ impl Rig<'_> {
                     ));
                 }
             }
-            if a.get("puz") != Some("-") {
+            // HM-119: every shared prop_animinteractable's turn, whether
+            // or not either addon keeps a puzzle for it; a turn one game
+            // can't give is a difference too.
+            let handle = class == "prop_animinteractable";
+            if handle || a.get("puz") != Some("-") {
                 let prog = |t: &protocol::Tagged| t.get("prog").and_then(|p| p.parse::<u32>().ok());
-                if let (Some(x), Some(y)) = (prog(a), prog(b)) {
-                    if x.abs_diff(y) > 10 {
+                match (prog(a), prog(b)) {
+                    (Some(x), Some(y)) if x.abs_diff(y) > 10 => {
                         diff.push(format!("turned {x} (host) / {y} (client)"));
                     }
+                    (Some(_), Some(_)) => {}
+                    _ if handle && a.get("valid") == Some("1") && b.get("valid") == Some("1") => {
+                        diff.push(format!(
+                            "turned {} (host) / {} (client)",
+                            a.get("prog").unwrap_or("?"),
+                            b.get("prog").unwrap_or("?")
+                        ));
+                    }
+                    _ => {}
                 }
             }
             // Something the host made and lost before the client came
@@ -9938,6 +9986,11 @@ impl Rig<'_> {
         let mut cue_total = CueCheck::default();
         // HM-85: the repairs of the whole run, for the results file.
         let mut totals = crate::runs::Repairs::default();
+        // HM-119: entities stuck in the client's game (the repair gave up,
+        // or its game could not make them again), `step: line`, and how
+        // many of the client's stuck lines were already counted.
+        let mut stuck_ents: Vec<String> = Vec::new();
+        let mut stuck_seen = 0usize;
         self.until(
             step,
             opts.reply,
@@ -10138,7 +10191,15 @@ impl Rig<'_> {
             if problems.iter().any(|p| p.contains("not running")) {
                 let moves = self.stir_summary(stir_at);
                 differ.push((label.clone(), problems, moves));
-                note_chapter(opts, n, &differ, &totals, &repaired, &cue_total);
+                note_chapter(
+                    opts,
+                    n,
+                    &differ,
+                    &stuck_ents,
+                    &totals,
+                    &repaired,
+                    &cue_total,
+                );
                 return Err(fail(
                     step,
                     format!("{label}: a game left the route: {:?}", differ.last()),
@@ -10237,6 +10298,12 @@ impl Rig<'_> {
             }
             let after = self.players[1].app.world_stats();
             let host_after = self.players[0].app.world_stats();
+            // HM-119: a stuck entity is a difference at the step it first
+            // appears in (never only a log line).
+            for l in stuck_since(&after.stuck_log, &mut stuck_seen) {
+                problems.push(format!("stuck in the client's game: {l}"));
+                stuck_ents.push(format!("{label}: {l}"));
+            }
             // HM-41's repairs in the client's game during the step: changes
             // its own game made that were put back to the host's state.
             let repairs = format!(
@@ -10332,7 +10399,15 @@ impl Rig<'_> {
                 }
                 differ.push((label, problems, moves));
             }
-            note_chapter(opts, n + 1, &differ, &totals, &repaired, &cue_total);
+            note_chapter(
+                opts,
+                n + 1,
+                &differ,
+                &stuck_ents,
+                &totals,
+                &repaired,
+                &cue_total,
+            );
         }
 
         self.part = "";
@@ -10372,11 +10447,12 @@ impl Rig<'_> {
             )
         };
         let summary = format!(
-            "chapter run: {} steps through {} in {mins:.1} min (level changes: {}), up to {compared} shared entities compared after each step, doors within {worst_door:.2} and props within {worst_prop:.2} units, enemies' puppets within {worst_npc:.2}; {} step(s) with differences; {drifted}; {repaired}{made}; {}",
+            "chapter run: {} steps through {} in {mins:.1} min (level changes: {}), up to {compared} shared entities compared after each step, doors within {worst_door:.2} and props within {worst_prop:.2} units, enemies' puppets within {worst_npc:.2}; {} step(s) with differences; {} entities stuck in the client's game; {drifted}; {repaired}{made}; {}",
             route.steps.len(),
             route.maps().join(" -> "),
             if changes.is_empty() { "none".to_string() } else { changes.join(", ") },
             differ.len(),
+            stuck_ents.len(),
             cue_total.line(),
         );
         self.say(&summary);
@@ -10875,6 +10951,7 @@ pub fn run<'a>(
         cue_done: 0,
         cue_used: Default::default(),
         stir_log: Vec::new(),
+        stuck_seen: 0,
     };
     let r = steps(&mut rig, client, start_client, opts);
     // Back to real time, should a step have failed while sped up.
@@ -10969,6 +11046,7 @@ fn steps<'a>(
         Some(p) => {
             let l = rig.check_late(opts, p)?;
             rig.say(&l);
+            rig.no_stuck("late")?;
             Some(l)
         }
         None => None,
@@ -10999,8 +11077,10 @@ fn steps<'a>(
     } else if opts.world {
         let w = rig.check_world(opts)?;
         rig.say(&w);
+        rig.no_stuck("world")?;
         let a = rig.check_authority(opts)?;
         rig.say(&a);
+        rig.no_stuck("authority")?;
         Some(format!("{w}; {a}"))
     } else {
         None
@@ -11014,6 +11094,7 @@ fn steps<'a>(
     if opts.props {
         let p = rig.check_props(opts)?;
         rig.say(&p);
+        rig.no_stuck("props")?;
         world = Some(match world {
             Some(w) => format!("{w}; {p}"),
             None => p,
@@ -11025,6 +11106,7 @@ fn steps<'a>(
         }
         let g = rig.check_tied(opts)?;
         rig.say(&g);
+        rig.no_stuck("tied")?;
         world = Some(match world {
             Some(w) => format!("{w}; {g}"),
             None => g,
@@ -11036,6 +11118,7 @@ fn steps<'a>(
         }
         let g = rig.check_glass(opts)?;
         rig.say(&g);
+        rig.no_stuck("glass")?;
         world = Some(match world {
             Some(w) => format!("{w}; {g}"),
             None => g,
@@ -11047,6 +11130,7 @@ fn steps<'a>(
         }
         let g = rig.check_panes(opts)?;
         rig.say(&g);
+        rig.no_stuck("panes")?;
         world = Some(match world {
             Some(w) => format!("{w}; {g}"),
             None => g,
@@ -11058,6 +11142,7 @@ fn steps<'a>(
         }
         let g = rig.check_busy(opts)?;
         rig.say(&g);
+        rig.no_stuck("busy")?;
         world = Some(match world {
             Some(w) => format!("{w}; {g}"),
             None => g,
@@ -11066,6 +11151,7 @@ fn steps<'a>(
     if opts.enemies {
         let e = rig.check_enemies(opts)?;
         rig.say(&e);
+        rig.no_stuck("enemies")?;
         world = Some(match world {
             Some(w) => format!("{w}; {e}"),
             None => e,
@@ -11077,6 +11163,7 @@ fn steps<'a>(
         }
         let c = rig.check_crabs(opts)?;
         rig.say(&c);
+        rig.no_stuck("crabs")?;
         world = Some(match world {
             Some(w) => format!("{w}; {c}"),
             None => c,
@@ -11088,6 +11175,7 @@ fn steps<'a>(
         }
         let m = rig.check_manhacks(opts)?;
         rig.say(&m);
+        rig.no_stuck("manhacks")?;
         world = Some(match world {
             Some(w) => format!("{w}; {m}"),
             None => m,
@@ -11099,6 +11187,7 @@ fn steps<'a>(
         }
         let g = rig.check_grunts(opts)?;
         rig.say(&g);
+        rig.no_stuck("grunts")?;
         world = Some(match world {
             Some(w) => format!("{w}; {g}"),
             None => g,
@@ -11107,6 +11196,7 @@ fn steps<'a>(
     if opts.thrown {
         let t = rig.check_thrown(opts)?;
         rig.say(&t);
+        rig.no_stuck("thrown")?;
         world = Some(match world {
             Some(w) => format!("{w}; {t}"),
             None => t,
@@ -11118,6 +11208,7 @@ fn steps<'a>(
         }
         let t = rig.check_resin(opts, resin_before)?;
         rig.say(&t);
+        rig.no_stuck("resin")?;
         world = Some(match world {
             Some(w) => format!("{w}; {t}"),
             None => t,
@@ -11129,6 +11220,7 @@ fn steps<'a>(
         }
         let t = rig.check_weapons(opts, who)?;
         rig.say(&t);
+        rig.no_stuck("weapons")?;
         world = Some(match world {
             Some(w) => format!("{w}; {t}"),
             None => t,
@@ -11137,6 +11229,7 @@ fn steps<'a>(
     if let Some(mode) = opts.shove.as_deref() {
         let t = rig.check_shove(opts, mode)?;
         rig.say(&t);
+        rig.no_stuck("shove")?;
         world = Some(match world {
             Some(w) => format!("{w}; {t}"),
             None => t,
@@ -11145,6 +11238,7 @@ fn steps<'a>(
     if opts.puzzles.is_some() {
         let z = rig.check_puzzles(opts)?;
         rig.say(&z);
+        rig.no_stuck("puzzles")?;
         world = Some(match world {
             Some(w) => format!("{w}; {z}"),
             None => z,
@@ -11153,6 +11247,7 @@ fn steps<'a>(
     if opts.desync {
         let d = rig.check_desync(opts)?;
         rig.say(&d);
+        rig.no_stuck("desync")?;
         world = Some(match world {
             Some(w) => format!("{w}; {d}"),
             None => d,
@@ -11161,6 +11256,7 @@ fn steps<'a>(
     if opts.doors {
         let d = rig.check_doors(opts)?;
         rig.say(&d);
+        rig.no_stuck("doors")?;
         world = Some(match world {
             Some(w) => format!("{w}; {d}"),
             None => d,
@@ -11171,6 +11267,7 @@ fn steps<'a>(
     if opts.levels {
         let l = rig.check_levels(opts)?;
         rig.say(&l);
+        rig.no_stuck("levels")?;
         world = Some(match world {
             Some(w) => format!("{w}; {l}"),
             None => l,
@@ -11344,6 +11441,18 @@ mod tests {
             chunks.len()
         );
         assert!(info_chunks(&[]).is_empty());
+    }
+
+    /// HM-119: each stuck line counts once, at the first look after it.
+    #[test]
+    fn a_stuck_line_counts_once_where_it_first_appears() {
+        let mut seen = 0;
+        let mut log = vec!["ERROR desync: entity 4 (prop_door_rotating -) is stuck".to_string()];
+        assert_eq!(stuck_since(&log, &mut seen), log.clone());
+        assert!(stuck_since(&log, &mut seen).is_empty());
+        log.push("ERROR desync: entity 5 (prop_physics -) is stuck".into());
+        assert_eq!(stuck_since(&log, &mut seen), vec![log[1].clone()]);
+        assert_eq!(seen, 2);
     }
 
     #[test]

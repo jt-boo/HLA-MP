@@ -154,9 +154,15 @@ pub struct WorldStats {
     /// how often each one was (for HM-36's chapter run).
     pub repaired: u64,
     pub repairs: BTreeMap<u32, u32>,
-    /// Client: entities left as they are in this map (lost and can't be
-    /// made again, or still different after the most repairs).
-    pub given_up: BTreeSet<u32>,
+    /// Client: entities stuck in this map (HM-119): lost and can't be made
+    /// again, still different after the most repairs, or our game could
+    /// not make them again. By id, the ERROR line that named it. They are
+    /// still looked at and reported in the digest, at a slower rate.
+    pub stuck: BTreeMap<u32, String>,
+    /// Client: every stuck entity's ERROR line, in order, kept across maps
+    /// (HM-119): the chapter run and `pair --world` count each as a
+    /// difference at the step it first appears in.
+    pub stuck_log: Vec<String>,
     /// Client: entities our game had lost that it made again (HM-44's kind).
     pub revived: u64,
     /// Client: entities found different that can't be put back here (a
@@ -584,6 +590,10 @@ pub const OBS_TIMEOUT_MS: f64 = 6000.0;
 pub const OBS_ALL_EVERY: u64 = 15;
 /// Repair lines logged in full per map; after that one in [`DRIFT_EVERY`].
 pub const REPAIR_LOGGED: u64 = 40;
+/// HM-119: a stuck entity that still differs is reported in the digest
+/// reply (its bucket, and asked for again when it can be put back) once in
+/// this many look passes (about 30 s), not every pass.
+pub const STUCK_EVERY: u64 = 15;
 
 /// What a look pass found (HM-40): the reply for the host, if anything
 /// differs, and lines for the log.
@@ -648,6 +658,7 @@ impl WorldLink {
         self.stats.repaired = keep.repaired;
         self.stats.revived = keep.revived;
         self.stats.unrepaired = keep.unrepaired;
+        self.stats.stuck_log = keep.stuck_log;
         self.stats.unknown_removed = keep.unknown_removed;
         self.stats.unknown_kept = keep.unknown_kept;
         self.stats.unknown = keep.unknown;
@@ -679,7 +690,7 @@ impl WorldLink {
         // Per map: what was repaired in the old one is HM-36's to read
         // before the level change; ids of the new map start afresh.
         self.stats.repairs.clear();
-        self.stats.given_up.clear();
+        self.stats.stuck.clear();
     }
 
     fn forget_props(&mut self) {
@@ -1861,6 +1872,7 @@ impl WorldLink {
         }
         let now = self.now_ms();
         let mut bad = BTreeSet::new();
+        let mut stuck_buckets: BTreeSet<u8> = BTreeSet::new();
         let ids: Vec<u32> = self.ids.iter().copied().collect();
         for id in ids {
             if !self.obs.contains_key(&id) && self.unbound.contains(&id) {
@@ -1892,26 +1904,46 @@ impl WorldLink {
                 }
                 continue;
             }
-            if self.stats.given_up.contains(&id) {
+            // Lost here and can't be made again (logic, a door): the host
+            // is asked nothing, only its bucket reported.
+            let lost = !o.there && !desync::revivable(&class);
+            if self.stats.stuck.contains_key(&id) {
+                // HM-119: never given up silently. Still reported in the
+                // digest reply, at a slower rate, and asked for again
+                // when it can be put back.
+                if self.obs_passes % STUCK_EVERY == 0 {
+                    found.say.push(format!(
+                        "desync: entity {id} ({class} {}) is still stuck: {}",
+                        Self::name_of(world, id),
+                        desync::describe(&diffs)
+                    ));
+                    if lost {
+                        stuck_buckets.insert(digest::bucket_of(id) as u8);
+                    } else {
+                        self.repairing.insert(id, desync::describe(&diffs));
+                        bad.insert(id);
+                    }
+                }
                 continue;
             }
             let tries = self.stats.repairs.get(&id).copied().unwrap_or(0);
-            // Lost here and can't be made again (logic, a door): the host
-            // is asked nothing. Either way it is logged once and left.
-            let lost = !o.there && !desync::revivable(&class);
             if lost || tries >= REPAIR_TRIES {
-                self.stats.given_up.insert(id);
                 self.stats.unrepaired += 1;
-                let why = if tries < REPAIR_TRIES {
-                    "can't be made again here".to_string()
+                let tried = if tries < REPAIR_TRIES {
+                    format!("nothing ({tries} repair(s)): gone from our game, and a {class} can't be made again here")
                 } else {
                     format!("still differs after {REPAIR_TRIES} repairs")
                 };
-                found.say.push(format!(
-                    "desync: entity {id} ({class} {}) {why} ({}); left as it is in this map",
+                let line = format!(
+                    "ERROR desync: entity {id} ({class} {}) is stuck: {}; tried: {tried}; still reported every {STUCK_EVERY} looks",
                     Self::name_of(world, id),
                     desync::describe(&diffs)
-                ));
+                );
+                self.stuck(id, line.clone());
+                found.say.push(line);
+                if lost {
+                    stuck_buckets.insert(digest::bucket_of(id) as u8);
+                }
                 continue;
             }
             let what = desync::describe(&diffs);
@@ -1929,6 +1961,7 @@ impl WorldLink {
         let mut buckets: BTreeSet<u8> = std::mem::take(&mut self.ver_diff).into_iter().collect();
         let missed = buckets.len();
         buckets.extend(bad.iter().map(|id| digest::bucket_of(*id) as u8));
+        buckets.extend(stuck_buckets);
         if buckets.is_empty() {
             return found;
         }
@@ -1942,6 +1975,35 @@ impl WorldLink {
         ids.truncate(hlamp_net::msg::MAX_REPAIR_IDS);
         found.reply = Some((buckets.into_iter().collect(), ids));
         found
+    }
+
+    /// HM-119: entity `id` is stuck in this map, named by its ERROR line.
+    fn stuck(&mut self, id: u32, line: String) {
+        if self.stats.stuck.insert(id, line.clone()).is_none() {
+            self.stats.stuck_log.push(line);
+        }
+    }
+
+    /// Client, HM-119: our game could not make entity `id` again
+    /// (`WREVIVED ok=0`). The first time in a map it becomes stuck and
+    /// gives its ERROR line (with what the host's state has and what was
+    /// tried); after that nothing, as it is still reported by the look
+    /// passes at [`STUCK_EVERY`].
+    pub fn revive_failed(&mut self, world: &World, id: u32) -> Option<String> {
+        if self.host || self.stats.stuck.contains_key(&id) {
+            return None;
+        }
+        let class = world.class_of(id).unwrap_or("?").to_string();
+        let state = world.state_of(id);
+        let removed = state.has(flags::REMOVED) || state.has(flags::BROKEN);
+        let tries = self.stats.repairs.get(&id).copied().unwrap_or(0);
+        let line = format!(
+            "ERROR desync: entity {id} ({class} {}) is stuck: could not make it again in our game (host's state: {}, ours: gone); tried: made again {tries} time(s) by the repair",
+            Self::name_of(world, id),
+            if removed { "removed" } else { "there" }
+        );
+        self.stuck(id, line.clone());
+        Some(line)
     }
 
     /// Host: a client's digest reply was answered with `n` states.
@@ -2762,10 +2824,9 @@ mod tests {
         // The lost door can't be made again: not asked for, logged once.
         assert_eq!(found.reply.unwrap().1, vec![2, 4]);
         assert!(
-            found
-                .say
-                .iter()
-                .any(|l| l.contains("entity 1 (prop_door_rotating -) can't be made again here")),
+            found.say.iter().any(|l| l
+                .starts_with("ERROR desync: entity 1 (prop_door_rotating -) is stuck")
+                && l.contains("can't be made again here")),
             "{:?}",
             found.say
         );
@@ -2907,6 +2968,67 @@ mod tests {
             }
         }
         assert_eq!(link.stats().unrepaired, 1);
+    }
+
+    /// HM-119: an entity stuck after the most repairs is never given up
+    /// silently: one ERROR line names it with both values and what was
+    /// tried, `stuck_log` keeps it across maps, and it is still reported
+    /// (its bucket, and asked for again) once in [`STUCK_EVERY`] passes.
+    #[test]
+    fn a_stuck_entity_is_named_once_and_still_reported_slowly() {
+        let host = host_world();
+        let mut client = World::new();
+        client.enter(host.gen(), "m");
+        client.take_list_part(host.gen(), 0, 1, host.list().to_vec());
+        let mut link = ready_client();
+        let mut asked = Vec::new();
+        let mut errors = Vec::new();
+        for _ in 0..40 {
+            assert!(link.host_digest(&client, &digest::digest(&host)).is_some());
+            look(&mut link, "id=1 ok=1 door=1");
+            link.written_ms.clear(); // as if the grace had passed
+            let pass = link.obs_passes;
+            let found = link.obs_done(&client);
+            errors.extend(found.say.iter().filter(|l| l.starts_with("ERROR")).cloned());
+            if let Some((buckets, ids)) = found.reply {
+                assert_eq!(ids, vec![1]);
+                assert!(buckets.contains(&(digest::bucket_of(1) as u8)));
+                asked.push(pass);
+                link.repair(&client, 1, &EntState::default());
+            }
+        }
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(
+            errors[0].starts_with("ERROR desync: entity 1 (prop_door_rotating -) is stuck: door host's shut, ours open; tried: still differs after 3 repairs"),
+            "{}",
+            errors[0]
+        );
+        // Three repairs, then only at the slower rate.
+        assert_eq!(asked.len(), 3 + 2, "{asked:?}");
+        assert!(asked[3..].iter().all(|p| p % STUCK_EVERY == 0), "{asked:?}");
+        assert_eq!(link.stats().stuck.len(), 1);
+        // A new map: stuck again from the start, the log kept.
+        link.start("m2");
+        assert!(link.stats().stuck.is_empty());
+        assert_eq!(link.stats().stuck_log.len(), 1);
+    }
+
+    /// HM-119: our game could not make an entity again: stuck once, with an
+    /// ERROR line; the same answer again says nothing more.
+    #[test]
+    fn an_entity_that_cant_be_made_again_is_stuck_once() {
+        let host = host_world();
+        let mut link = ready_client();
+        let line = link.revive_failed(&host, 2).expect("an ERROR line");
+        assert!(
+            line.starts_with(
+                "ERROR desync: entity 2 (prop_physics -) is stuck: could not make it again"
+            ),
+            "{line}"
+        );
+        assert_eq!(link.revive_failed(&host, 2), None);
+        assert_eq!(link.stats().stuck_log, vec![line]);
+        assert_eq!(WorldLink::new(true).revive_failed(&host, 2), None);
     }
 
     #[test]
