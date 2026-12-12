@@ -1,0 +1,256 @@
+# Chapter 1, Entanglement, for the chapter run (HM-86):
+#   hlamp-bot runs --route crates/bot/routes/chapter1.route --chapter 1 --real-time
+# The format is in crates/bot/src/route.rs. Made from tools/routedraft.py's
+# draft (docs/research/campaign.md, "Drafting a route"): the points are the
+# maps' own trigger_once volumes, merged into steps and put in the order a
+# player meets them (the draft orders a1_intro_world from its
+# info_player_start, which is the Combine stop, the map's end). Things a
+# player without VR can't do (a door, a handle, the hands-up listener, the
+# gravity-glove training, the pistol's pickup, Russell's headset) are done
+# by console in the game named: the client's game where a client's request
+# is worth testing, the host's otherwise. Run it at real time, as
+# elevator.route, intro-load.route and citizens.route are: the chapter is
+# scenes, and a scene's delays are game time.
+
+map a1_intro_world
+
+# --- a1_intro_world ----------------------------------------------------------
+
+step the opening
+# The map opens with the title sequence; 39 s in, its own relay puts the
+# player on the refuge's balcony (and saves). Moving the players before
+# that would have the opening move them back (elevator.route).
+wait 50
+
+step the refuge: the radio and the monitor's dial, turned by the client
+go -240 1984 150         # intro_world_music_trigger
+solve client 205_4130_alyx_radio
+solve client monitor_dial
+wait 3
+
+step the refuge's call button, pressed by the host
+press host call_button
+wait 5
+
+step the balcony door, opened by the host, and the strider
+go -336 1844 242         # trigger_enter_refuge
+fire host balcony_door Open
+go -514 1796 124
+go -516 1804 122         # strider_start_trigger
+wait 8
+
+step the workshop
+go -640 1850 241
+go -790 1852 233         # snd_reset_sends_trigger
+wait 3
+
+step the elevator ride
+# elevator.route's step: the map's teleport moves everyone in the elevator
+# to the other one.
+go -952 1730 56
+press host 205_8032_button_center_pusher
+wait 15
+near 1192 -944 -384 128
+
+step Olga's window and her scene
+go 1440 -1074 -384       # trigger_cancel_olga_window
+wait 3
+go 1444 -917 -384        # trigger_start_olga_scene
+wait 15
+
+step the laundry's pigeons and the bakery door, opened by the client
+go 1502 -944 -306
+go 1502 -1040 -306
+fire client bakery_door Open
+wait 3
+
+step the alley and its transport
+go 1260 -1303 -402       # trigger_tv_citizens_sit
+go 1219 -1239 -330       # 4754_trigger_alley_transport
+wait 10
+
+step the garden's citizens
+go 1216 -1328 -336       # trigger_disable_citizen_spawners
+go 1248 -1351 -332       # trigger_spawn_garden_cits
+wait 8
+
+step Olga's alley
+go 1352 -1392 -304       # trigger_alley_olga
+wait 8
+
+step into the courtyard
+go 1080 -1480 -338       # trigger_cancel_olga_alley
+go 1071 -1655 -338       # trigger_tv_citizen_pass
+wait 5
+
+step the courtyard's citizens
+go 889 -1583 -308        # trigger_tv_citizen_close
+go 900 -1811 -338        # trigger_spawn_courtyard_cits
+wait 10
+
+step the TV apartment's door, opened by the client
+go 486 -1709 -292        # trigger_patio_guy_door_sound
+fire client tv_apartment_exterior_door Open
+wait 3
+go 537 -1651 -266
+wait 3
+
+step up the TV apartment's stairs
+go 668 -1668 -170
+go 670 -1770 -156        # 51_ladder_hint_trigger
+go 737 -1767 -166
+wait 3
+
+step the roof door, opened by the host, and the gardeners' dropship
+fire host tv_apartment_roof_door Open
+go 595 -1766 -6
+go 599 -1775 -6          # gardeners_dropship_trigger
+wait 10
+
+step the rooftop's pigeons
+go 225 -2171 -126        # 51_pigeon_rooftop_trigger
+go 128 -2211 -21         # trigger_pigeon_rooftop_chimney
+wait 5
+
+step to the Combine stop
+# Where the map's own scene teleports the player there
+# (teleport_player_elevator, intro-load.route): the level change carries
+# what stands near the player into the next map.
+go 562 -2330 -108        # @snd_music_trek3_stop_trigger
+go 604 -2332 -280        # elevator_trigger
+wait 5
+
+step hands up, by the client's player
+# HM-93: the listener's OnHandsUp goes to the host, whose game runs it.
+output client listener_hands_up OnHandsUp
+wait 5
+
+step the stun at the Combine stop
+# HM-90: relay_stun_player runs `map a1_intro_world_2` 1.5 s later through
+# the map's point_clientcommand: a level change with a made-up landmark.
+fire host relay_stun_player Trigger
+load a1_intro_world_2
+
+# --- a1_intro_world_2 --------------------------------------------------------
+
+step the van ride
+# The map starts the van ride by itself (van_ride_start_relay on spawn):
+# the crash, then van_rescue_relay puts the player by the crashed van and
+# makes Russell's scanner with his headset.
+wait 60
+
+step by the crashed van
+go -1320 2316 -122       # teleport_van
+wait 5
+
+step Russell's headset, put on by the host's player
+# HM-93: not shared, so only the host's player can.
+output host russell_headset OnPutOnHeadset
+wait 10
+
+step out of the van to the tunnel gate
+go -1402 2308 -76        # snd_music_intro_world_2_trigger
+go -1436 2268 -80        # trigger_leave_van
+go -1626 2264 -98        # tunnel_gate_trigger
+wait 5
+
+step through the tunnel's gates
+go -1816 2148 -50        # trigger_player_open_gate
+go -1816 2140 -50        # trigger_open_gate_a
+wait 3
+go -1816 1836 -50        # trigger_open_gate
+wait 3
+
+step past the gate, the helicopter and the overwatch voice
+go -1792 1640 -64        # trigger_heli_flyby1
+go -1792 1516 -70        # trigger_post_gate
+go -1792 1416 -64        # trigger_overwatch
+wait 5
+
+step the drop down
+go -1660 1300 -59        # trigger_pre_drop_down
+go -1432 1302 -123       # trigger_post_drop_down
+wait 3
+
+step the Combine patrol and the shed
+go -944 1300 -66         # trigger_combine_patrol
+wait 5
+go -1133 1154 -74        # trigger_enter_shed
+go -1024 1224 -64
+wait 3
+
+step out of the shed, its door opened by the client
+fire client garage_door_exit Open
+go -916 1124 -122        # trigger_exit_shed
+go -1088 988 -64         # trigger_pre_ladder
+wait 3
+
+step the playground's carousel
+go -1064 728 -130        # trigger_carousel_stop
+wait 5
+
+step the strider
+go -1300 576 64          # trigger_strider_evac
+wait 15
+
+step to Russell's window, opened by the host
+go -1698 134 140         # strider_end_trigger
+solve host russell_entry_window
+wait 3
+
+step into Russell's lab
+go -1731 340 128         # snd_music_intro2_radio_trigger
+go -1728 160 80
+go -1696 128 160         # russell_window_trigger
+wait 5
+go -1797 29 121          # snd_trigger_default_sends
+wait 10
+
+step Russell's plan
+go -1919 -61 114         # trigger_map_figure
+wait 10
+
+step the locker and the way to the gloves
+go -1836 76 144          # locker_close_trigger
+go -2080 -64 145
+wait 3
+go -2182 -60 137         # trigger_glove_prep
+wait 10
+
+step down to the training
+go -2260 -192 144
+go -2176 -272 -9         # gg_installation_close_trigger
+wait 3
+go -2000 -490 0          # gg_training_start_trigger (training.route)
+wait 3
+
+step the client finishes the gravity-glove training
+# HM-93: as in training.route: the host's game runs pistol_give_relay for
+# that player, and the pistol his template makes is shared.
+output client gg_training OnComplete
+wait 15
+
+step the pistol, picked up by the client's player
+# HM-91: every player is given it; the host's game runs its OnPlayerPickup
+# once (Russell's nags stop).
+cmd client hlamp_wtake weapon_pistol
+wait 5
+
+step the ammo
+go -1981 -489 -50        # ammo_clip_trigger
+go -1934 -460 -72
+wait 10
+
+step the scavenging and the padlock door, opened by the client
+go -1976 -688 -2         # scavenge_trigger
+fire client 621_5007_padlock_door Open
+wait 5
+
+step the train car
+go -1936 -1020 44        # traincar_door_trigger
+wait 10
+
+step level change to a2_quarantine_entrance
+# The trigger's middle may be in the air, so the run fires it from its
+# landmark (the same place in both maps).
+change a2_quarantine_entrance -1936 -5112 -12 @transition_trigger

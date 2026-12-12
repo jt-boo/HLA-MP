@@ -1191,7 +1191,15 @@ that makes it, then the train's leaving, which lets the grunts' bullets
 hurt the zombie): the two grunts and the zombie alike in both games after
 each step, the zombie dead in both.
 `crates/bot/routes/intro-load.route` (HM-90) is chapter 1's first map's end:
-`fire host relay_stun_player Trigger` and `load a1_intro_world_2`. Chapter 2's route has 42 steps: the paths through
+`fire host relay_stun_player Trigger` and `load a1_intro_world_2`.
+`crates/bot/routes/chapter1.route` (HM-86) is chapter 1 in 42 steps, from
+`a1_intro_world`'s opening through the refuge, the elevator, the streets and
+the Combine stop, the `map` load into `a1_intro_world_2`, and from the van
+crash through Russell's lab, the gravity-glove training and the pistol to
+the level change into `a2_quarantine_entrance`: handles, doors, hands up,
+the headset and the pistol by `solve`, `fire`, `output` and `hlamp_wtake`
+(seeds 101 and 102, run at `--real-time`; `docs/research/campaign.md`,
+chapter 1, has what the route stands in for). Chapter 2's route has 42 steps: the paths through
 `a2_quarantine_entrance`, `a2_pistol` and `a2_hideout`, mostly the maps' own
 `trigger_once` and `trigger_autosave` volumes in the order a player meets
 them (checkpoints move everyone), the doors, hacks, wire puzzle, console,

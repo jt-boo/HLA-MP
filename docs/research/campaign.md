@@ -371,6 +371,39 @@ two grenade handles moved only in the host's game (HM-108); in
 host's game only, the intro train up to 20 units behind, and two bikers'
 flags (as HM-85's elevator runs found; HM-86's to ticket).
 
+**The route (HM-86, `chapter1.route`, 42 steps).** Made from the draft,
+whose order for `a1_intro_world` starts at its `info_player_start`, the
+Combine stop (the map's end), so the route reverses it: the refuge (the
+client turns the radio and the monitor dial, the host presses the call
+button and opens the balcony door), the workshop, the elevator (as in
+`elevator.route`), Olga's window, the alley, the garden, the courtyard,
+the TV apartment (the client opens its door from the patio), the roof
+door, the rooftop's pigeons, the Combine stop (the client's player puts its
+hands up with `output client listener_hands_up OnHandsUp`) and the stun
+(`intro-load.route`'s lines). In `a1_intro_world_2`: a 60 s wait for the
+van ride the map starts by itself, the crashed van, Russell's headset
+(`output host russell_headset OnPutOnHeadset`), the tunnel's gates, the drop
+down, the shed (the client opens its door), the carousel, the strider,
+Russell's window (`solve host russell_entry_window`), the lab, the training
+(`training.route`'s line), the pistol (`cmd client hlamp_wtake
+weapon_pistol`), the ammo, the padlock door, the train car and the level
+change. Run it at real time. What the draft didn't know:
+
+- **The van ride is the map's own.** The map starts it on spawn and puts
+  the player by the crashed van (`van_rescue_relay`, `teleport_van`); the
+  headset exists only after that (its scanner's template), so the route
+  waits before it.
+- **The pistol and the headset are template entities**, so their points in
+  the lump are the template's own; `hlamp_wtake` and `output` find them by
+  name once made.
+- `trigger_hands` and `trigger_sleeping_bench_guy` are off the way and left
+  out.
+
+What the runs found is in `docs/projects/P-2.md`'s table (HM-122 to
+HM-124, HM-121, HM-120). The radio and the monitor dial, which HM-90's
+runs found turned in the host's game only, were the same in both games once
+the client turned them.
+
 ## Chapter 2: The Quarantine Zone
 
 P-1's chapter; `chapter2.route` runs it. For the record: 9 barnacles in
@@ -575,5 +608,8 @@ ending.
 | HM-118 | `a2_headcrabs_tunnel`'s lift and shotgun-bar wheel fully turned in the client's game (found by HM-88) | HM-89 |
 | HM-120 | `npc_furniture` and `generic_actor` (scanners, scene soldiers, the strider, Olga) run their own scripted sequences in a client's game (found by HM-97) | HM-86 |
 | HM-121 | Lamar's and Linda's choreo bread and bottle go in a client's game (found by HM-97) | HM-86 |
+| HM-122 | `a1_intro_world`'s TV apartment door stays 30 degrees apart after the client's game opens it by itself (found by HM-86) | HM-89 |
+| HM-123 | `a1_intro_world`'s bench guy's cola can goes in a client's game (found by HM-86) | HM-89 |
+| HM-124 | `a1_intro_world`'s opening train runs 10 to 13 units behind in the client's game (found by HM-86) | HM-89 |
 
 Later chapters' gaps stay in this doc for their milestones (m3, m4).

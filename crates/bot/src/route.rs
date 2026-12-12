@@ -591,6 +591,23 @@ mod tests {
     }
 
     #[test]
+    fn the_chapter1_route_reads() {
+        // HM-86: chapter 1, from a1_intro_world's opening to the level
+        // change into chapter 2; a1_intro_world ends with the map's own load.
+        let path = default_route_path().with_file_name("chapter1.route");
+        let r = Route::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(r.map, "a1_intro_world");
+        assert_eq!(
+            r.maps(),
+            vec![
+                "a1_intro_world",
+                "a1_intro_world_2",
+                "a2_quarantine_entrance"
+            ]
+        );
+    }
+
+    #[test]
     fn the_chapter3_route_reads() {
         // HM-88: chapter 3, to the level change into chapter 4.
         let path = default_route_path().with_file_name("chapter3.route");
