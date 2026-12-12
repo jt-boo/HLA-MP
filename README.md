@@ -1,5 +1,8 @@
 # HLA-MP
 
+> **Work in progress:** HLA-MP is not thoroughly tested yet. Expect bugs, and
+> expect things to change.
+
 HLA-MP is a co-op mod for Half-Life: Alyx: friends play the campaign together
 in VR. Each player sees the others' head and hands, and the world is shared:
 doors, objects, enemies, puzzles, checkpoints and level changes. Health, ammo

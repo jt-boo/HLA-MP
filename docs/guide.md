@@ -1,5 +1,8 @@
 # HLA-MP player guide (first draft)
 
+> **Work in progress:** HLA-MP is not thoroughly tested yet. Expect bugs, and
+> expect things to change.
+
 HLA-MP lets friends play Half-Life: Alyx together in VR. This early version
 puts two or more players in the same map, where each sees the others' head
 and hands, and shares the world of chapter 2, The Quarantine Zone: doors,
