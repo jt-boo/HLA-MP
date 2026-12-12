@@ -727,6 +727,10 @@ const LATE_SCRIPTED: (&str, &str) = (
 /// HM-53: the damage of one of the check's shots: the pistol's
 /// (`vr_energygun_dmg` reads 8 in the game).
 const SHOT_DMG: i32 = 8;
+/// HM-102: a route's `shoot` gives up on an enemy after this many shots
+/// that hit it, or this many misses in a row.
+const ROUTE_SHOTS: u32 = 40;
+const ROUTE_MISSES: u32 = 30;
 
 /// HM-53: how a run of shots at one enemy went.
 #[derive(Debug)]
@@ -9660,6 +9664,19 @@ impl Rig<'_> {
         }
     }
 
+    /// HM-102: [`Self::soft`] for a result with a value: `None` when the
+    /// failure became one of the step's problems.
+    fn soft_get<T>(
+        &mut self,
+        r: Result<T, Failure>,
+        problems: &mut Vec<String>,
+    ) -> Result<Option<T>, Failure> {
+        match r {
+            Ok(v) => Ok(Some(v)),
+            Err(f) => self.soft(Err(f), problems).map(|()| None),
+        }
+    }
+
     /// Puts game `i`'s player at `at` (its feet) for a route, trying a few
     /// spots around it when one doesn't take (a wall, a drop).
     fn route_put(&mut self, i: usize, at: [f32; 3], opts: &Options) -> Result<(), Failure> {
@@ -9863,6 +9880,152 @@ impl Rig<'_> {
             self.soft(r, problems)?;
             if problems.len() == before {
                 done.push(format!("{} ({id})", l.name));
+            }
+        }
+        Ok(done)
+    }
+
+    /// HM-102: `who`'s player shoots the living shared enemies named
+    /// `pattern` until each is dead, at part `aim` for `dmg` a shot. A
+    /// client's shot is `hlamp_wshoot` (a gun's ray from its player's eyes
+    /// on the enemy's puppet; the host's game applies it, and this waits
+    /// until it did); the host's player's is `hlamp_wdamage ID DMG player`
+    /// in its own game. Before each shot the player is put next to it when
+    /// it is more than 200 units away. An enemy still alive after
+    /// [`ROUTE_SHOTS`] shots, or after [`ROUTE_MISSES`] misses in a row (a
+    /// wall or another enemy in the way), is one of the step's problems.
+    fn route_shoot(
+        &mut self,
+        who: Who,
+        pattern: &str,
+        aim: &str,
+        dmg: u32,
+        opts: &Options,
+        problems: &mut Vec<String>,
+    ) -> Result<Vec<String>, Failure> {
+        let step = "chapter";
+        let s = who.index();
+        let world = self.players[0].app.world();
+        let mut list: Vec<(u32, String)> = world
+            .list()
+            .iter()
+            .map(|l| (l.id, l.name.clone()))
+            .chain(
+                world
+                    .entries()
+                    .iter()
+                    .filter_map(|(id, e)| e.state.spawn.as_ref().map(|sp| (*id, sp.name.clone()))),
+            )
+            .filter(|(id, name)| {
+                route::name_matches(pattern, name) && !world.state_of(*id).has(flags::REMOVED)
+            })
+            .collect();
+        list.sort();
+        list.dedup();
+        let dead = |h: &NpcInfo| !h.valid || h.hp.is_some_and(|x| x <= 0);
+        let mut alive = Vec::new();
+        for (id, name) in list {
+            let h = self.npc_info(0, id, step, opts)?;
+            if h.npc && !dead(&h) {
+                alive.push((id, name, h.hp));
+            }
+        }
+        if alive.is_empty() {
+            problems.push(format!(
+                "no living shared enemy named {pattern} in the host's game: the {who}'s player has nothing to shoot"
+            ));
+            return Ok(Vec::new());
+        }
+        let mut done = Vec::new();
+        for (id, name, mut hp) in alive {
+            let (mut shots, mut misses) = (0u32, 0u32);
+            let killed = loop {
+                // Next to it first, and again after a miss: the enemy walks,
+                // and a player it killed comes back at the checkpoint
+                // (chapter2.route, seed 201: every ray from there met a wall).
+                if let Some(at) = self.players[0].app.world().place_of(id) {
+                    let far = self.players[s].pose.map_or(f32::INFINITY, |p| {
+                        let h = p.pose.head.pos;
+                        ((h[0] - at[0]).powi(2) + (h[1] - at[1]).powi(2)).sqrt()
+                    });
+                    if far > 200.0 {
+                        let r = self.route_put(s, [at[0] + 40.0, at[1], at[2]], opts);
+                        self.soft(r, problems)?;
+                    }
+                }
+                if shots >= ROUTE_SHOTS {
+                    problems.push(format!(
+                        "enemy {name} ({id}) still lives after the {who}'s {shots} shots at its {aim} (health {hp:?})"
+                    ));
+                    break false;
+                }
+                if misses >= ROUTE_MISSES {
+                    problems.push(format!(
+                        "the {who}'s shots at enemy {name} ({id})'s {aim} keep missing it (the last ray met: {})",
+                        self.last_miss
+                    ));
+                    break false;
+                }
+                if who == Who::Host {
+                    let t = self.ask(
+                        0,
+                        &format!("hlamp_wdamage {id} {dmg} player"),
+                        "WDAMAGE",
+                        Some(id),
+                        step,
+                        opts.reply,
+                    );
+                    if self.soft_get(t, problems)?.is_none() {
+                        break false;
+                    }
+                    shots += 1;
+                    self.wait_game(step, Duration::from_millis(200))?;
+                    let h = self.npc_info(0, id, step, opts)?;
+                    hp = h.hp;
+                    if dead(&h) || self.players[0].app.world().state_of(id).has(flags::REMOVED) {
+                        break true;
+                    }
+                    continue;
+                }
+                let t = self.ask(
+                    1,
+                    &format!("hlamp_wshoot {id} {aim} {dmg}"),
+                    "WSHOT",
+                    Some(id),
+                    step,
+                    opts.reply,
+                );
+                let Some(t) = self.soft_get(t, problems)? else {
+                    break false;
+                };
+                if t.get("ok") != Some("1") {
+                    misses += 1;
+                    self.last_miss = format!(
+                        "{} at {} (from {} to {})",
+                        t.get("ent").unwrap_or("-"),
+                        t.get("at").unwrap_or("-"),
+                        t.get("from").unwrap_or("-"),
+                        t.get("to").unwrap_or("-")
+                    );
+                    self.wait_game(step, Duration::from_millis(300))?;
+                    continue;
+                }
+                misses = 0;
+                shots += 1;
+                let r = self.shot_applied(id, hp, step, opts);
+                let Some((_, h)) = self.soft_get(r, problems)? else {
+                    break false;
+                };
+                hp = h.hp;
+                if dead(&h) || self.players[0].app.world().state_of(id).has(flags::REMOVED) {
+                    break true;
+                }
+                // The flinch plays out before the next shot.
+                self.wait_game(step, Duration::from_millis(300))?;
+            };
+            if killed {
+                let n = if shots == 1 { "shot" } else { "shots" };
+                done.push(format!("{name} ({id}) dead after {shots} {n} at its {aim}"));
             }
         }
         Ok(done)
@@ -10077,6 +10240,13 @@ impl Rig<'_> {
                         let set_off = self.route_output(*w, name, out, opts, &mut problems)?;
                         if !set_off.is_empty() {
                             did.push(format!("{w} set off {out} of {}", set_off.join(", ")));
+                        }
+                    }
+                    Action::Shoot(w, name, aim, dmg) => {
+                        self.part = "fights";
+                        let killed = self.route_shoot(*w, name, aim, *dmg, opts, &mut problems)?;
+                        if !killed.is_empty() {
+                            did.push(format!("{w} shot {}", killed.join(", ")));
                         }
                     }
                     Action::Cmd(w, cmd) => {

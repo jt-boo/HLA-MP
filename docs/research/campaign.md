@@ -419,8 +419,10 @@ host's player kills `5928_npc_zombie_spawning_a` (the further train cars),
 `zombie_act_busy_door_pushthrough` (the headcrab room) and `room_headcrab`
 (a template the trigger past the headcrab door spawns) with
 `hlamp_wdamage NAME 500 player`. The crafting station's hack is per player,
-so the route has no step for it. A client's player can't fight in a route
-yet: `hlamp_wshoot` needs the enemy's shared id, which a route doesn't know.
+so the route has no step for it. Since HM-102 the client's player fights
+too: `shoot client 4522_npc_zombie_spawning_a head` (the bench zombie by the
+first train cars) finds the enemy's shared id by name and shoots it with
+`hlamp_wshoot` until it is dead in both games.
 
 ## Chapter 3: Is or Will Be
 

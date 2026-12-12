@@ -1176,6 +1176,18 @@ player finish `a1_intro_world_2`'s training: the host applies the request,
 its `pistol_give_relay` runs (Russell's scene starts in both games, the
 pistol he hands over is made and shared), and both games agree, plain and
 with `--net bad`.
+`shoot host|client NAME [head|chest|center] [DAMAGE]` (HM-102) is a fight:
+that game's player shoots the living shared enemies of that name (`*`
+matches any run of letters) until each is dead, at that part (`center` by
+default) for that much damage a shot (25 by default). A client's shot is
+`hlamp_wshoot` (HM-53: a gun's ray from its player's eyes on the enemy's
+puppet; the host's game applies it, and the run waits until it did, so the
+client's player can fight although the route can't know the enemy's shared
+id); the host's player's is `hlamp_wdamage ID DAMAGE player` in its own
+game. Before each shot the player is put next to the enemy when it is more
+than 200 units away (the enemy walks, and a player it killed comes back at
+the checkpoint); an enemy still alive after 40 shots, or after 30 misses in a
+row (a wall or another enemy in the way), is one of the step's differences.
 `on NAME 0|1` (HM-92) checks, once the step settles, that the shared
 entities of that name are on or off in both games (`on` in
 `hlamp_winfo`: a Combine fence, a wire path).
@@ -1199,14 +1211,15 @@ crash through Russell's lab, the gravity-glove training and the pistol to
 the level change into `a2_quarantine_entrance`: handles, doors, hands up,
 the headset and the pistol by `solve`, `fire`, `output` and `hlamp_wtake`
 (seeds 101 and 102, run at `--real-time`; `docs/research/campaign.md`,
-chapter 1, has what the route stands in for). Chapter 2's route has 42 steps: the paths through
+chapter 1, has what the route stands in for). Chapter 2's route has 43 steps: the paths through
 `a2_quarantine_entrance`, `a2_pistol` and `a2_hideout`, mostly the maps' own
 `trigger_once` and `trigger_autosave` volumes in the order a player meets
 them (checkpoints move everyone), the doors, hacks, wire puzzle, console,
-locker, wheels and winch panel, three fights in `a2_pistol` (HM-87: the
-host's player kills two zombies and a headcrab with `cmd host hlamp_wdamage
-NAME 500 player`, as a shot of its own, and the client's game must show
-them dead), and every level change out to `a2_headcrabs_tunnel`, the next
+locker, wheels and winch panel, four fights in `a2_pistol` (HM-102: the
+client's player shoots the bench zombie by the first train cars with
+`shoot client`; HM-87: the host's player kills two zombies and a headcrab
+with `cmd host hlamp_wdamage NAME 500 player`, as a shot of its own, and the
+client's game must show them dead), and every level change out to `a2_headcrabs_tunnel`, the next
 chapter's first map.
 `crates/bot/routes/chapter3.route` (HM-88) is chapter 3 in 41 steps, from
 `a2_headcrabs_tunnel` through `a2_drainage` and `a2_train_yard` to the level

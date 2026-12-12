@@ -39,6 +39,21 @@
 //!                                 the host took or refused it). The host's
 //!                                 player can also name an entity that isn't
 //!                                 shared (one exact name)
+//! shoot client 5928_npc_zombie_* head 25
+//!                                 HM-102: that game's player shoots the
+//!                                 living shared enemies of that name (`*` as
+//!                                 for solve) until each is dead, at a part
+//!                                 (head, chest or center, the default) for
+//!                                 that much damage a shot (25 by default): a
+//!                                 client's shot is `hlamp_wshoot`, a gun's
+//!                                 ray from its player's eyes on the enemy's
+//!                                 puppet, which the host's game applies; the
+//!                                 host's player's is `hlamp_wdamage ID DMG
+//!                                 player` in its own game. Before each shot
+//!                                 the player is put next to it when it is
+//!                                 more than 200 units away; an enemy still alive after 40
+//!                                 shots, or 30 misses in a row, is one of
+//!                                 the step's differences
 //! cmd client hlamp_whurt 11 0     any console command in that game
 //! wait 3                          let the games run (seconds)
 //! change a2_pistol -3413 3196 28  the host's player to this point (the
@@ -70,6 +85,9 @@
 //! ```
 
 use std::fmt;
+
+/// HM-102: a `shoot`'s damage a shot when the route names none.
+pub const DEFAULT_SHOT_DAMAGE: u32 = 25;
 
 /// Which game an instruction is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,6 +131,10 @@ pub enum Action {
     /// HM-93: that game's player sets off this output of the shared
     /// entities with this name (or name prefix, `*`): (who, name, output).
     Output(Who, String, String),
+    /// HM-102: that game's player shoots the living shared enemies with
+    /// this name (or name prefix, `*`) until each is dead: (who, name, part
+    /// aimed at: head, chest or center, damage a shot).
+    Shoot(Who, String, String, u32),
     /// A console command in that game.
     Cmd(Who, String),
     /// Let the games run this many seconds.
@@ -250,6 +272,29 @@ impl Route {
                     }
                     _ => return Err(err("`output` takes host|client NAME OUTPUT (OnSomething)")),
                 },
+                "shoot" => {
+                    let bad = || err("`shoot` takes host|client NAME [head|chest|center] [DAMAGE]");
+                    let (w, name, more) = match rest {
+                        [w, name, more @ ..] if more.len() <= 2 => (w, name, more),
+                        _ => return Err(bad()),
+                    };
+                    if !is_map_name(&name.replace('*', "x")) {
+                        return Err(bad());
+                    }
+                    let (mut aim, mut dmg) = ("center".to_string(), DEFAULT_SHOT_DAMAGE);
+                    for (i, m) in more.iter().enumerate() {
+                        match (i, *m) {
+                            (0, "head" | "chest" | "center") => aim = m.to_string(),
+                            (_, d)
+                                if d.parse::<u32>().is_ok_and(|d| d > 0) && i + 1 == more.len() =>
+                            {
+                                dmg = d.parse().unwrap()
+                            }
+                            _ => return Err(bad()),
+                        }
+                    }
+                    Action::Shoot(who(w)?, name.to_string(), aim, dmg)
+                }
                 "cmd" => match rest {
                     [w, cmd @ ..] if !cmd.is_empty() => Action::Cmd(who(w)?, cmd.join(" ")),
                     _ => return Err(err("`cmd` takes host|client COMMAND")),
@@ -510,6 +555,52 @@ mod tests {
                 Action::Output(Who::Client, "listener_*".into(), "OnHandsUp".into()),
             ]
         );
+    }
+
+    #[test]
+    fn reads_shots_at_enemies_by_name() {
+        let r = Route::parse(
+            "map a2_pistol\nstep s\n\
+             shoot client 5928_npc_zombie_spawning_a\n\
+             shoot client zombie_* head\n\
+             shoot host room_headcrab chest 60\n\
+             shoot client room_headcrab 100\n",
+        )
+        .unwrap();
+        assert_eq!(
+            r.steps[0].actions,
+            vec![
+                Action::Shoot(
+                    Who::Client,
+                    "5928_npc_zombie_spawning_a".into(),
+                    "center".into(),
+                    DEFAULT_SHOT_DAMAGE
+                ),
+                Action::Shoot(
+                    Who::Client,
+                    "zombie_*".into(),
+                    "head".into(),
+                    DEFAULT_SHOT_DAMAGE
+                ),
+                Action::Shoot(Who::Host, "room_headcrab".into(), "chest".into(), 60),
+                Action::Shoot(Who::Client, "room_headcrab".into(), "center".into(), 100),
+            ]
+        );
+        for bad in [
+            "shoot client",
+            "shoot both zombie",
+            "shoot client zombie leg",
+            "shoot client zombie head 0",
+            "shoot client zombie 20 head",
+            "shoot client zombie head 20 30",
+            "shoot client zom/bie",
+        ] {
+            let e = Route::parse(&format!("map a\nstep s\n{bad}\n")).unwrap_err();
+            assert!(
+                e.contains("shoot") || e.contains("host or client"),
+                "{bad:?}: {e}"
+            );
+        }
     }
 
     #[test]

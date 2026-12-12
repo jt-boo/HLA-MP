@@ -128,6 +128,13 @@ go -350 1135 410
 go -468 896 408
 go -480 1044 436
 
+# HM-102: the client's player fights too, with `shoot` (its shots are
+# hlamp_wshoot: a gun's ray on the zombie's puppet, applied by the host's
+# game, until the zombie is dead in both games).
+step a fight: the client's player shoots the bench zombie by the first train cars
+shoot client 4522_npc_zombie_spawning_a head
+wait 3
+
 step the further train cars
 go -622 1221 410
 go -694 1066 412
@@ -140,9 +147,8 @@ go -1387 896 444
 
 # HM-87: fights. No gun fires in a game without a headset, so the host's
 # player kills an enemy with hlamp_wdamage (a shot by our player, by name);
-# the client's game must then show it dead too. The zombies by the first
-# train cars are left alive (HM-87's --net bad runs found props knocked
-# there in the client's game; the fix ticket replays those seeds).
+# the client's game must then show it dead too. (The client's player shoots
+# the bench zombie by the first train cars above, HM-102.)
 step a fight: the host's player kills the bench zombie
 cmd host hlamp_wdamage 5928_npc_zombie_spawning_a 500 player
 wait 3
