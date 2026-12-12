@@ -481,7 +481,17 @@ addon's part of them.
   copies, repairs and snapshots fire nothing twice, and a puzzle our player
   already solved is left alone. A client keeps a turn its player made
   (up to 3 s) until the host's state reaches it, since the host's game
-  turns there in steps that must not turn the client's back. A hacking plug whose solve was replayed
+  turns there in steps that must not turn the client's back. HM-118: a
+  handle's turn is shared done or not (a wheel springs back after it is
+  done, the two-handed lift settles where its own outputs say), the
+  host's game reporting every change and a client's game applying it; a
+  client's game turns each copy's return to completion off
+  (`DisableReturnToCompletion`, again whenever the copy moves by itself),
+  so it holds the host's turn and never runs back on its own; the host's
+  game reports a handle the map starts part way (its first look after
+  `WREADY`), so the host's state has that turn, not 0; and `prog`
+  in `WOBS` and `WINFO` is the turn the handle shows now, not the last one
+  recorded. A hacking plug whose solve was replayed
   (in a client, or on the host for a client's solve) has its trigger
   (`<plug>_trigger`) disabled and removed, so it can't be hacked again. A
   plug within 256 units of a crafting station is per player: not hooked.

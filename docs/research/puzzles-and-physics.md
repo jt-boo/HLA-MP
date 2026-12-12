@@ -389,7 +389,7 @@ the host owns"). The code is the addon's "Puzzles" section
 | Holo hacking plug (`OnHackSuccess`) | solved | fires `OnHackSuccess` once, then disables and removes the plug's trigger (`<plug>_trigger`) so it can't be hacked again |
 | Combine console (`OnCompleted`) | solved | fires `OnCompleted` once |
 | Wire path (`OnPowerOn`, `OnPowerOff`) | powered (flag `ON`) | fires `OnPowerOn` or `OnPowerOff` when its own path differs |
-| Wheel or handle (`prop_animinteractable`) | turn in thousandths (`count`), solved at `OnCompletionA` | `SetCompletionValue` (at most 0.999) and its `Position` output, which moves what it drives; when solved, `OnCompletionA` once |
+| Wheel or handle (`prop_animinteractable`) | turn in thousandths (`count`), solved at `OnCompletionA`; the turn keeps being shared once solved (HM-118) | `SetCompletionValue` (at most 0.999) and its `Position` output, which moves what it drives; when solved, `OnCompletionA` once; a client's copy has its return to completion off (HM-118) |
 | Winch buttons | press counts (HM-30) | each new press replayed once |
 | Crafting station's plug | per player | left alone |
 
@@ -427,6 +427,30 @@ refused by the host; HM-42).
   Handles are set to at most 0.999; the `Position` output still carries 1,
   so the door opens fully. A cycle that reads 0 after more than half a turn
   counts as done.
+- **A done handle still turns (HM-118).** Chapter 3's runs showed
+  `a2_headcrabs_tunnel`'s two-handed lift (`twohander`) and the shotgun
+  bar's wheel (`12712_shotgun_wheel`), both `returntocompletion`, at 1000
+  in the client's game while the host's had run back (900; 2 to 7), and
+  the repair gave up. Three causes: a done handle's turn was no longer
+  reported or applied; a solve set the addon's record of the turn to 1, so
+  a wheel back at cycle 0.002 read as 1 (the wrap rule above) and both
+  games' records said 1000, which is why the chapter run's compare never
+  saw it (it compared records, not the handles); and a client's own copy
+  ran back by itself (its return to completion, which the map's outputs
+  change: across the campaign's maps 41 outputs send
+  `SetReturnToCompletionAmount` and 24 `EnableReturnToCompletion`; 13 maps
+  have a handle with it on). Now the turn is shared done or not, the record follows
+  the cycle, `WOBS`/`WINFO` read the cycle, and a client's copies have
+  their return to completion off (`DisableReturnToCompletion`, at set-up,
+  with each turn applied and whenever a copy moves by itself), so they
+  hold the host's turn. The same runs' first eight steps then passed with
+  neither in a difference. The full runs then showed a fourth cause, in
+  `a2_train_yard` (HM-112's levers): a handle the map starts part way
+  (`track_switch_lever` at 350, `train_switch_fake` at 1000) was 0 in the
+  host's state, since only changes were reported, so the repair turned
+  each client's lever to 0 (the fake one, which won't turn, over and over)
+  while the host's stood where the map put it. The host's game now
+  reports each handle's starting turn at its first look after `WREADY`.
 - **A handle turns in steps in the other game.** The host's game reports
   each look while its wheel follows a client's turn; those earlier steps
   must not turn the client's wheel back, so the client keeps its own turn

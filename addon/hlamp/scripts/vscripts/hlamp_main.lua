@@ -4986,6 +4986,22 @@ local function handleProg(e, puz)
     end
     return math.max(0, math.min(1, c))
 end
+S.handleProg = handleProg
+
+-- HM-118: a client's copy of a handle holds what it is set to. With its
+-- return to completion on (a wheel that springs back, the two-handed lift
+-- that settles where its own outputs say), the client's copy would run
+-- back by itself while the host's state said otherwise (and, with its
+-- player close by, ask the host to turn there). The turn is the host's
+-- state, so a client's game turns its return off; the map's own inputs
+-- that change it (SetReturnToCompletionAmount, EnableReturnToCompletion)
+-- then change nothing that shows, and an Enable that slips through is
+-- turned off again at the next look that sees the copy move by itself.
+local function holdHandle(w, e)
+    if w.role == "client" then
+        fire(e, "DisableReturnToCompletion")
+    end
+end
 
 -- Whether our player is within `r` units of entity e.
 local function playerNear(e, r)
@@ -5058,10 +5074,10 @@ local function puzzleOutput(w, id, out, params)
         if p.solved then
             return
         end
+        -- HM-118: a handle's turn stays what its looks read (it was set
+        -- to 1 here, and a wheel that ran back to 0.002 then read as 1, its
+        -- cycle's wrap, while the host's state had its true turn).
         p.solved = true
-        if p.kind == "handle" then
-            p.prog = 1
-        end
     end
     if w.replaying then
         return
@@ -5203,6 +5219,13 @@ S.setupPuzzle = function(w, id, e, stations, counts)
     w.puz[id] = p
     if spec.kind == "handle" then
         p.prog = handleProg(e, p)
+        holdHandle(w, e)
+        -- HM-118: a handle the map starts part way (a2_train_yard's levers
+        -- at 350 and 1000) is that turn in the host's state from the start:
+        -- it was 0 there, and the repair turned every client's lever to 0
+        -- while the host's stood at 350 (HM-112). Sent at the first look,
+        -- after WREADY (the app drops world reports before it).
+        p.start = w.role == "host" and p.prog >= PROG_STEP
     end
     for _, out in ipairs(spec.outs) do
         hookOut(w, e, out, function(params) puzzleOutput(w, id, out, params) end)
@@ -5292,7 +5315,13 @@ local function applyPuzzle(w, id, e, flags, count, force)
         p.on = has(flags, WF_ON)
         e:FireOutput(p.on and "OnPowerOn" or "OnPowerOff", nil, e, nil, 0)
     end
-    if p.kind == "handle" and not p.solved then
+    -- HM-118: done or not. A handle still turns once done (a wheel springs
+    -- back, the lift settles or is let down), and the host's turn is the
+    -- state either way: before, a done handle kept the 1 its solve gave it
+    -- here while the host's ran back (the lift's 900, the shotgun bar's
+    -- wheel's 2 to 7), and the repair could not put it right.
+    if p.kind == "handle" then
+        holdHandle(w, e)
         local v = math.max(0, math.min(1000, count or 0)) / 1000
         if not force and p.want ~= nil and Time() < (p.wantUntil or 0) then
             -- A client keeps the turn its player made until the host's state
@@ -5316,14 +5345,19 @@ end
 S.applyPuzzle = applyPuzzle
 
 -- One look at a handle: its turn, reported when our game turned it (the
--- host: every change; a client: a change it didn't replay).
+-- host: every change; a client: a change it didn't replay). HM-118: done
+-- or not, since a done handle still turns (its return to completion).
 local function puzzleLook(w, id, e, p)
     if p.kind == "fence" then
         S.fenceLook(w, id, e, p)
         return
     end
-    if p.kind ~= "handle" or p.solved then
+    if p.kind ~= "handle" then
         return
+    end
+    if p.start then
+        p.start = nil
+        emit("WPROG", { { "id", id }, { "value", math.floor((p.prog or 0) * 1000 + 0.5) }, { "by", "world" } })
     end
     local v = handleProg(e, p)
     if math.abs(v - (p.prog or 0)) < PROG_STEP then
@@ -5334,6 +5368,9 @@ local function puzzleLook(w, id, e, p)
     end
     p.prog = v
     local who = puzzleBy(w, id, e, nil)
+    if who ~= "player" then
+        holdHandle(w, e) -- a client's copy moved by itself: its return back on?
+    end
     if w.role == "client" and who == "player" then
         p.want, p.wantUntil = v, Time() + PROG_WAIT
     end
@@ -5745,7 +5782,11 @@ Convars:RegisterCommand("hlamp_winfo", function(_, idText)
         { "puz", (w.puz and w.puz[id]) and w.puz[id].kind or "-" },
         { "solved", (w.puz and w.puz[id] and w.puz[id].solved) and 1 or 0 },
         { "on", (w.puz and w.puz[id] and w.puz[id].on) and 1 or 0 },
-        { "prog", (w.puz and w.puz[id]) and math.floor((w.puz[id].prog or 0) * 1000 + 0.5) or "-" },
+        -- HM-118: a handle's turn as its game shows it now, not the last
+        -- one recorded (a done handle recorded 1 in both games while one
+        -- had run back, so the chapter run's compare never saw it).
+        { "prog", (w.puz and w.puz[id]) and math.floor(((w.puz[id].kind == "handle" and valid(e))
+            and S.handleProg(e, w.puz[id]) or (w.puz[id].prog or 0)) * 1000 + 0.5) or "-" },
         { "stopped", (w.puz and w.puz[id] and w.puz[id].stopped) and 1 or 0 },
         { "turns", (w.puz and w.puz[id]) and ((w.puz[id].turns or 0) .. "," .. (w.puz[id].lastTurn or "-")) or "-" },
         { "seq", valid(e) and (function()
@@ -5793,7 +5834,8 @@ local function obsOf(w, id)
         { "door", door },
         { "solved", pz and (pz.solved and 1 or 0) or "-" },
         { "on", pz and (pz.on and 1 or 0) or "-" },
-        { "prog", (pz and pz.kind == "handle") and math.floor((pz.prog or 0) * 1000 + 0.5) or "-" },
+        -- HM-118: the turn the handle shows now.
+        { "prog", (pz and pz.kind == "handle") and math.floor(S.handleProg(e, pz) * 1000 + 0.5) or "-" },
         { "count", w.press[id] and (w.count[id] or 0) or "-" },
         { "at", at },
     }
