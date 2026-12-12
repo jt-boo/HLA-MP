@@ -1,0 +1,6 @@
+# HM-85: the two --net bad seeds of each route, for `hlamp-bot runs`.
+# One route per line: ROUTE SEED_A SEED_B. A route keeps its seeds, so a
+# failure can be replayed (`hlamp-bot chapter --route ... --net bad,seed=N`)
+# and the table in docs/projects/P-2.md can name them.
+elevator.route    101 102
+chapter2.route    201 202

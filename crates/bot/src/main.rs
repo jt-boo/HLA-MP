@@ -22,6 +22,7 @@ usage: hlamp-bot join [ADDR] [options]
        hlamp-bot check [options]
        hlamp-bot pair [options]
        hlamp-bot chapter [options]
+       hlamp-bot runs [options]
 
 hlamp-bot join: fake players join the session at ADDR (default 127.0.0.1:27100,
 where `hlamp host` listens) over the local transport. Each one moves its head
@@ -194,6 +195,20 @@ Takes pair's --bots, --setpos, --game-dir, --addon, --port, --show, --quiet,
   --route FILE     the route to drive (default: crates/bot/routes/chapter2.route;
                    the format is in crates/bot/src/route.rs)
 
+hlamp-bot runs: a chapter's three runs (HM-85): the chapter run plain, then
+with --net bad under seed A, then seed B, one after the other, each with its
+own games. Each run writes a results file (JSON: route, maps, network setting
+and seed, PASS/FAIL, the steps that differed and what differed in them, the
+repairs, missed story cues, run time; no personal data), and the end prints
+one line per run and a row for the table in docs/projects/P-2.md. Exit code 0
+if all three passed, 1 if not, 2 for a usage problem.
+  --route FILE     as chapter's (default: the chapter 2 route)
+  --seeds A,B      the two seeds (default: the route's line in seeds.txt next
+                   to the routes)
+  --out DIR        where the results files go (default: target/chapter-runs)
+  --chapter N      the chapter number for the table row (default ?)
+Every other option goes to each chapter run as is (not --net).
+
 NET: off (the default), good (30 ms +/- 5, 0.5% loss), bad (80 ms +/- 30 one
 way, 5% of unreliable packets lost, 5% reordered, 2% duplicated; reliable ones
 only late), or settings such as latency=80,jitter=30,loss=5,reorder=5,dup=2
@@ -207,8 +222,9 @@ fn main() -> ExitCode {
     match argv.first().map(String::as_str) {
         Some("join") => join(&argv[1..]),
         Some("check") => check(&argv[1..]),
-        Some("pair") => pair(&argv[1..], false),
-        Some("chapter") => pair(&argv[1..], true),
+        Some("pair") => pair(&argv[1..], false, None),
+        Some("chapter") => pair(&argv[1..], true, None),
+        Some("runs") => runs(&argv[1..]),
         Some("-h" | "--help") => {
             print!("{USAGE}");
             ExitCode::SUCCESS
@@ -514,7 +530,135 @@ fn check(argv: &[String]) -> ExitCode {
     }
 }
 
-fn pair(argv: &[String], chapter: bool) -> ExitCode {
+/// HM-85: `hlamp-bot runs`. The three runs share this process, one after
+/// the other; each starts and closes its own games, as `chapter` does.
+fn runs(argv: &[String]) -> ExitCode {
+    use hlamp_bot::runs::{self, Private, Record};
+    use std::sync::{Arc, Mutex};
+    let mut route_file: Option<PathBuf> = None;
+    let mut seeds: Option<(u64, u64)> = None;
+    let mut out = hlamp_check::repo_root().join("target").join("chapter-runs");
+    let mut chapter = "?".to_string();
+    let mut pass: Vec<String> = Vec::new();
+    let mut it = argv.iter().cloned();
+    while let Some(arg) = it.next() {
+        let r: Result<(), String> = (|| {
+            let mut value = |name: &str| it.next().ok_or(format!("{name} needs a value"));
+            match arg.as_str() {
+                "--route" => route_file = Some(value("--route")?.into()),
+                "--seeds" => seeds = Some(runs::parse_seed_pair(&value("--seeds")?)?),
+                "--out" => out = value("--out")?.into(),
+                "--chapter" => chapter = value("--chapter")?,
+                "--net" => {
+                    return Err("runs sets --net itself (plain, then bad with each seed)".into())
+                }
+                _ => pass.push(arg.clone()),
+            }
+            Ok(())
+        })();
+        if let Err(e) = r {
+            return usage_error(&e);
+        }
+    }
+    let path = route_file.unwrap_or_else(hlamp_bot::route::default_route_path);
+    let route = match std::fs::read_to_string(&path)
+        .map_err(|e| format!("could not read the route {}: {e}", path.display()))
+        .and_then(|t| hlamp_bot::route::Route::parse(&t))
+    {
+        Ok(r) => r,
+        Err(e) => return usage_error(&e),
+    };
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let seeds = match seeds {
+        Some(s) => s,
+        None => {
+            let file = path.with_file_name(runs::SEEDS_FILE);
+            let listed = std::fs::read_to_string(&file)
+                .map_err(|e| format!("could not read {}: {e}", file.display()))
+                .and_then(|t| runs::parse_seeds(&t));
+            match listed.map(|m| m.get(&name).copied()) {
+                Ok(Some(s)) => s,
+                Ok(None) => {
+                    return usage_error(&format!(
+                        "no seeds for {name}: give --seeds A,B or add a line to {}",
+                        file.display()
+                    ))
+                }
+                Err(e) => return usage_error(&e),
+            }
+        }
+    };
+    if let Err(e) = std::fs::create_dir_all(&out) {
+        return usage_error(&format!("could not make {}: {e}", out.display()));
+    }
+    let private = Private::from_env();
+    let mut records: Vec<Record> = Vec::new();
+    let mut lines = Vec::new();
+    for run in runs::plan(seeds) {
+        say(&format!(
+            "runs: {name} {} ({} of 3){}",
+            run.label(),
+            run.index + 1,
+            run.net().map_or(String::new(), |n| format!(", --net {n}"))
+        ));
+        let sink = Arc::new(Mutex::new(Record {
+            route: name.clone(),
+            maps: route.maps(),
+            run: run.label().to_string(),
+            net: "off".into(),
+            seed: run.seed,
+            steps: route.steps.len(),
+            ..Record::default()
+        }));
+        let mut args = pass.clone();
+        args.push("--route".into());
+        args.push(path.to_string_lossy().into_owned());
+        if let Some(n) = run.net() {
+            args.push("--net".into());
+            args.push(n);
+        }
+        let t = Instant::now();
+        let _ = pair(&args, true, Some(sink.clone()));
+        let mut rec = sink.lock().map(|r| r.clone()).unwrap_or_default();
+        rec.seconds = t.elapsed().as_secs();
+        rec.finished = runs::now_utc();
+        if !rec.passed && rec.failure.is_none() {
+            rec.failure =
+                Some("setup: the run stopped before the route (see its console output)".into());
+        }
+        let file = out.join(run.file_name(&name));
+        let shown = file
+            .strip_prefix(hlamp_check::repo_root())
+            .unwrap_or(&file)
+            .display()
+            .to_string()
+            .replace('\\', "/");
+        if let Err(e) = std::fs::write(&file, rec.to_json(&private)) {
+            say(&format!("could not write {}: {e}", file.display()));
+        }
+        lines.push(private.scrub(&rec.summary_line(&shown)));
+        records.push(rec);
+    }
+    println!(
+        "hlamp-bot: runs of {name} (seeds {}, {}):",
+        seeds.0, seeds.1
+    );
+    for l in &lines {
+        println!("  {l}");
+    }
+    println!("table row for docs/projects/P-2.md:");
+    println!("{}", private.scrub(&runs::table_row(&chapter, &records)));
+    if records.iter().all(|r| r.passed) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
+
+fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> ExitCode {
     let mut game_dir = std::env::var_os("HLAMP_GAME_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(game::DEFAULT_GAME_DIR));
@@ -644,6 +788,12 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
         opts.map = route.map.clone();
         opts.world = true;
         opts.chapter = Some(route);
+    }
+    if let Some(s) = &sink {
+        if let Ok(mut r) = s.lock() {
+            r.net = opts.net.to_string();
+        }
+        opts.record = Some(s.clone());
     }
     if opts.map.is_empty() || opts.map.contains(char::is_whitespace) || opts.map.contains(';') {
         return usage_error("--map takes one map name");
@@ -824,6 +974,13 @@ fn pair(argv: &[String], chapter: bool) -> ExitCode {
     }
 
     let total = started.elapsed().as_secs();
+    if let Some(Ok(mut r)) = sink.as_ref().map(|s| s.lock()) {
+        match &result {
+            Ok(_) if !left.is_empty() => r.failure = Some(format!("cleanup: {}", left.join("; "))),
+            Ok(_) => r.passed = true,
+            Err(f) => r.failure = Some(format!("{}: {}", f.step, f.reason)),
+        }
+    }
     match result {
         Ok(_) if !left.is_empty() => {
             println!("FAIL: cleanup: {} ({total}s in all)", left.join("; "));

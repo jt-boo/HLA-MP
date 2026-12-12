@@ -231,6 +231,9 @@ pub struct Options {
     /// (`hlamp-bot chapter`, HM-36), comparing the shared worlds after every
     /// step. Needs [`Options::world`]; the run starts in the route's map.
     pub chapter: Option<Route>,
+    /// HM-85: where the chapter run writes what it saw, step by step
+    /// (`hlamp-bot runs` makes a results file of it).
+    pub record: Option<crate::runs::Sink>,
     /// HM-54: the game time scale for the parts where only game time
     /// passes ([`FAST`] by default, `--fast N`; 1 with `--real-time`).
     pub fast: f32,
@@ -306,6 +309,7 @@ impl Default for Options {
             early: false,
             desync: false,
             chapter: None,
+            record: None,
             fast: FAST,
         }
     }
@@ -846,6 +850,38 @@ struct CueLine {
     /// When it takes effect after `at` (the wiring's delay), ms.
     d: u32,
     ok: bool,
+}
+
+/// HM-85: what the chapter run has seen so far, into [`Options::record`]
+/// (steps done, the steps that differed, repairs and story cues).
+fn note_chapter(
+    opts: &Options,
+    done: usize,
+    differ: &[(String, Vec<String>)],
+    totals: &crate::runs::Repairs,
+    repaired: &BTreeMap<String, (String, u32)>,
+    cues: &CueCheck,
+) {
+    let Some(sink) = &opts.record else { return };
+    let Ok(mut r) = sink.lock() else { return };
+    r.steps_done = done;
+    r.differed = differ
+        .iter()
+        .map(|(step, d)| crate::runs::StepDiff {
+            step: step.clone(),
+            differences: d.clone(),
+        })
+        .collect();
+    r.repairs = crate::runs::Repairs {
+        by_name: repaired.iter().map(|(k, (_, n))| (k.clone(), *n)).collect(),
+        ..totals.clone()
+    };
+    r.cues = crate::runs::Cues {
+        needed: cues.needed,
+        played: cues.played,
+        worst_late_ms: cues.worst_ms,
+        missed: cues.problems.clone(),
+    };
 }
 
 impl CueCheck {
@@ -8345,6 +8381,8 @@ impl Rig<'_> {
         let mut stuck: std::collections::BTreeSet<String> = Default::default();
         // HM-51: the story cues of the whole run.
         let mut cue_total = CueCheck::default();
+        // HM-85: the repairs of the whole run, for the results file.
+        let mut totals = crate::runs::Repairs::default();
         self.until(
             step,
             opts.reply,
@@ -8523,6 +8561,7 @@ impl Rig<'_> {
             }
             if problems.iter().any(|p| p.contains("not running")) {
                 differ.push((label.clone(), problems));
+                note_chapter(opts, n, &differ, &totals, &repaired, &cue_total);
                 return Err(fail(
                     step,
                     format!("{label}: a game left the route: {:?}", differ.last()),
@@ -8650,6 +8689,13 @@ impl Rig<'_> {
                     e.1 += more;
                 }
             }
+            totals.found += after.desyncs.saturating_sub(before.desyncs);
+            totals.repaired += after.repaired.saturating_sub(before.repaired);
+            totals.made_again += after.revived.saturating_sub(before.revived);
+            totals.unknown_removed += after.unknown_removed.saturating_sub(before.unknown_removed);
+            totals.drift_put_back += after.drift.saturating_sub(before.drift);
+            totals.restored += after.restored.saturating_sub(before.restored);
+            totals.requests += after.requests.saturating_sub(before.requests);
             let repairs = format!(
                 "{repairs}; desync repair: {} found, {} repaired, {} made again, {} made by the client's game removed{}",
                 after.desyncs.saturating_sub(before.desyncs),
@@ -8695,6 +8741,7 @@ impl Rig<'_> {
                 }
                 differ.push((label, problems));
             }
+            note_chapter(opts, n + 1, &differ, &totals, &repaired, &cue_total);
         }
 
         self.part = "";

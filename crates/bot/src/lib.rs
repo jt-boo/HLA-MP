@@ -13,6 +13,8 @@
 //! - [`route`]: route files for the chapter run (`hlamp-bot chapter`): the
 //!   two games and the bots driven through a chapter, the worlds compared
 //!   after every step.
+//! - [`runs`]: a chapter's three runs (`hlamp-bot runs`, HM-85): results
+//!   files and a row for the table in `docs/projects/P-2.md`.
 //!
 //! See `crates/README.md`, "Bots".
 
@@ -20,6 +22,7 @@ pub mod bot;
 pub mod pair;
 pub mod pattern;
 pub mod route;
+pub mod runs;
 pub mod scenario;
 
 use std::io;

@@ -14,7 +14,7 @@ repo. So far it has:
 | `net` (`hlamp-net`) | The players' session: the session protocol (hello with versions, slots for up to 16 players, poses, join and leave, map), the `Transport` trait the session talks to, a local transport over loopback sockets for many players on one PC, and the host that relays poses. No Steam code. See `net/README.md`. |
 | `steam` (`hlamp-steam`) | The session over Steam: a `Transport` over Steam Networking Messages (relays, no port forwarding), friends-only lobbies with the session version and host in their data, short join codes, Steam invites, and `hlamp-steam-try` to try it under a real account. The Steam parts are behind the cargo feature `steam`, so `cargo test` needs no Steam. See `steam/README.md`. |
 | `app` (`hlamp`) | The app players run. Its launcher window hosts (a friends-only Steam lobby with a join code) or joins (by code or Steam invite), finds the game through Steam's library folders, installs or updates the addon, starts the game in VR with the console link and shows who is connected with their ping. Its core connects the local game's console to the session, sends this player's head and hands, draws everyone else as avatars, and makes a joining player's game load the host's map with the addon. See "The launcher" and "Running the app" below. |
-| `bot` (`hlamp-bot`) | Fake players: `hlamp-bot join` adds 1 to 15 bots to a session, each moving its head and hands in a scripted pattern (circle, wave, walk); `hlamp-bot check` starts one game, hosts for it with the app, adds bots up to 10 players and checks every avatar follows its bot; `hlamp-bot pair` starts two copies of the game, one hosting and one joining, and checks each draws the other player; `hlamp-bot chapter` drives two games and two bots through a whole chapter from a route file and compares the shared worlds after every step. See "Bots" below. |
+| `bot` (`hlamp-bot`) | Fake players: `hlamp-bot join` adds 1 to 15 bots to a session, each moving its head and hands in a scripted pattern (circle, wave, walk); `hlamp-bot check` starts one game, hosts for it with the app, adds bots up to 10 players and checks every avatar follows its bot; `hlamp-bot pair` starts two copies of the game, one hosting and one joining, and checks each draws the other player; `hlamp-bot chapter` drives two games and two bots through a whole chapter from a route file and compares the shared worlds after every step; `hlamp-bot runs` does a route's three chapter runs (plain and `--net bad` under two seeds) and records each in a results file. See "Bots" below. |
 
 ## Setting up
 
@@ -1211,6 +1211,39 @@ results are in `docs/research/chapter.md` ("Story cues").
 If a player turns during a dump, the dump is taken again once it stands
 still, up to 5 times. (Watch mode games ignore the tester's mouse and keyboard
 since HM-24, so this should now be rare.)
+
+**A chapter's three runs (`hlamp-bot runs`, HM-85).** P-2 counts a chapter
+as passing when its route passes plain and with `--net bad` under two seeds.
+`hlamp-bot runs` does the three chapter runs one after the other, each with
+its own games started and closed as `chapter` does:
+
+    hlamp-bot runs --route crates/bot/routes/elevator.route --real-time --chapter 1
+
+- **Seeds** come from `--seeds A,B`, or else from the route's line in
+  `crates/bot/routes/seeds.txt` (`ROUTE SEED_A SEED_B`). A route keeps its
+  seeds, so a failed run can be replayed alone with
+  `hlamp-bot chapter --route ... --net bad,seed=N`. A route with no line
+  and no `--seeds` is refused.
+- **Results files** go to `target/chapter-runs/` (`--out DIR` for elsewhere),
+  one per run: `elevator-plain.json`, `elevator-bad-seed101.json`,
+  `elevator-bad-seed102.json`. Each holds the route's file name, its maps,
+  the run (`plain`, `bad (seed A)`, `bad (seed B)`), the network setting in
+  full with its seed, PASS or FAIL and why, the steps done and every step
+  that differed with what differed in it (entity, field, both games'
+  values), the repairs (the desync repair's counts and what it put back by
+  name, the client's own changes put back), the story cues needed, played
+  and missed, the run's time and when it finished (UTC). They come from the
+  run's own data, not its console text, and the home folder, user name and
+  PC name are replaced (`<home>`, `<user>`, `<pc>`) in every string.
+- **At the end** it prints one line per run and a row in the shape of the
+  table in `docs/projects/P-2.md` (`--chapter N` fills its first column);
+  the join/leave/reload and headset columns are left to fill by hand. Exit
+  code 0 if all three passed, 1 if not, 2 for a usage problem.
+- Every other option (`--bots`, `--fast`, `--real-time`, `--quiet`,
+  `--game-dir` and the rest of `chapter`'s) goes to each run as is;
+  `--net` is refused, since the command sets it. The console output is
+  `chapter`'s, three times; it can show local paths, so keep a saved copy
+  out of the repo.
 Both games are then closed, the addon taken out, and the tool checks that no
 copy of the game is left and the addon folder is gone. It prints PASS or
 FAIL; exit code 0, 1, or 2 for a setup problem. Other options: `--moves N`
