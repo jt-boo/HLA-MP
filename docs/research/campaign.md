@@ -347,7 +347,13 @@ template) and 9 barnacles in `a2_pistol`; 1 zombie and 1 headcrab in
 plug), the wire puzzle (7 paths), the crafting station (point search), two
 crank wheels, the winch panel (16 buttons). One Combine fence in
 `a2_hideout` (HM-92). Its level changes all have the landmark inside the
-trigger.
+trigger. The route walked past every enemy until HM-87 added fights: the
+host's player kills `5928_npc_zombie_spawning_a` (the further train cars),
+`zombie_act_busy_door_pushthrough` (the headcrab room) and `room_headcrab`
+(a template the trigger past the headcrab door spawns) with
+`hlamp_wdamage NAME 500 player`. The crafting station's hack is per player,
+so the route has no step for it. A client's player can't fight in a route
+yet: `hlamp_wshoot` needs the enemy's shared id, which a route doesn't know.
 
 ## Chapter 3: Is or Will Be
 

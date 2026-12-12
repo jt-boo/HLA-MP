@@ -138,10 +138,23 @@ go -1017 1073 410
 go -1088 912 432
 go -1387 896 444
 
+# HM-87: fights. No gun fires in a game without a headset, so the host's
+# player kills an enemy with hlamp_wdamage (a shot by our player, by name);
+# the client's game must then show it dead too. The zombies by the first
+# train cars are left alive (HM-87's --net bad runs found props knocked
+# there in the client's game; the fix ticket replays those seeds).
+step a fight: the host's player kills the bench zombie
+cmd host hlamp_wdamage 5928_npc_zombie_spawning_a 500 player
+wait 3
+
 step the headcrab room
 go -1728 896 432
 go -1812 904 432
 go -1983 571 440
+
+step a fight: the host's player kills the door zombie
+cmd host hlamp_wdamage zombie_act_busy_door_pushthrough 500 player
+wait 3
 
 step the crank wheel, turned by the client
 solve client *interactive_wheel
@@ -154,6 +167,12 @@ wait 2
 go -1984 -150 448
 go -1984 -198 448
 go -1968 -774 448
+
+# room_headcrab comes from a template (template_room_headcrab, by the level
+# change) that the walk past the headcrab door spawns.
+step a fight: the host's player kills the headcrab by the level change
+cmd host hlamp_wdamage room_headcrab 500 player
+wait 3
 
 step level change to a2_hideout
 change a2_hideout -1976 -898 440

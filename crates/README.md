@@ -1073,12 +1073,15 @@ without VR can't do is done by console in the game named: `fire` (an
 path, a wheel all the way: HM-33's steps, the player put next to it first),
 `press` (a button), `cmd`, `wait`, and `change MAP X Y Z [TRIGGER]` (the
 host's player into a level change; both games must load the map and share
-its world again). Chapter 2's route has 39 steps: the paths through
+its world again). Chapter 2's route has 42 steps: the paths through
 `a2_quarantine_entrance`, `a2_pistol` and `a2_hideout`, mostly the maps' own
 `trigger_once` and `trigger_autosave` volumes in the order a player meets
 them (checkpoints move everyone), the doors, hacks, wire puzzle, console,
-locker, wheels and winch panel, and every level change out to
-`a2_headcrabs_tunnel`, the next chapter's first map.
+locker, wheels and winch panel, three fights in `a2_pistol` (HM-87: the
+host's player kills two zombies and a headcrab with `cmd host hlamp_wdamage
+NAME 500 player`, as a shot of its own, and the client's game must show
+them dead), and every level change out to `a2_headcrabs_tunnel`, the next
+chapter's first map.
 
 After each step it lets the games settle, then checks: both games in the
 route's map with the same map generation, each game drawing the other three
