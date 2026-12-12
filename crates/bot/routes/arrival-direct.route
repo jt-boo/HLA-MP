@@ -1,0 +1,14 @@
+# HM-51: chapter 2's opening scene with the map loaded directly. The client's
+# game loads a2_quarantine_entrance after the host's (as a late joiner does),
+# so the host's scene has begun or ended before it is ready: the client's game
+# must not start a scene of its own, mustn't replay the host's old lines, and
+# must still end like the host's (the train where it stopped, the players on
+# the platform). Run it at real time (--real-time).
+#
+#   hlamp-bot chapter --route crates/bot/routes/arrival-direct.route --real-time
+map a2_quarantine_entrance
+
+step the train arrives
+wait 45
+near -865 2452 450 96
+same @traincar_movelinear

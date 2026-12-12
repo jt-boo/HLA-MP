@@ -26,7 +26,7 @@ the repo.
   parent and spawn group, then `ENTDONE count=<n>`. Every dump's line count
   matched its `ENTDONE` count.
 - **`entdump`** (`cargo run -p hlamp-check --example entdump`,
-  `hlamp/README.md`): starts the game, runs a short script of steps (load a
+  `crates/README.md`): starts the game, runs a short script of steps (load a
   map, start the addon, dump, wait, send a console command) and saves each
   dump and the whole console log.
 - **`tools/entcompare.py`**: `same` (index by index), `change` (what changed
@@ -467,7 +467,7 @@ any sound a trigger starts. A client's out-of-ammo hint spawns nothing, as
 before (its templates were already removed).
 
 **Checked** with `pair --late --map a2_pistol` (`hlamp-bot`; see
-`hlamp/README.md`): board `5823` hurt in the client's game by the world
+`crates/README.md`): board `5823` hurt in the client's game by the world
 stays hanging in both, `5824` hurt in the host's game and `5825` shot by
 the client's player end the same in both (fallen, or gone).
 
@@ -737,7 +737,7 @@ client's addon, which renamed its own cue entities when it listed the map,
 plays it on them after the wiring's delay. A late joiner plays only what
 is still to come or still set (a mover's position, a teleport on).
 
-**What the runs showed** (the chapter run's routes, `hlamp/README.md`):
+**What the runs showed** (the chapter run's routes, `crates/README.md`):
 
 | Route | Network | Cues the host started, played by the client | Latest after the host's | Scenes started (host, client) | Players from the end point |
 | --- | --- | --- | --- | --- | --- |

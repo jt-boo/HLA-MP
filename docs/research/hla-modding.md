@@ -19,7 +19,7 @@ current as later work learns more.
     (https://developer.valvesoftware.com/wiki/Half-Life:_Alyx_Workshop_Tools).
   - FrostSource's `hla_extravaganza` (https://github.com/FrostSource/hla_extravaganza),
     which KCOM's scripts README cites, and whose `vlua_globals.lua` API stub
-    KCOM ships at `WorkshopAddon/game/hlvr_addons/kiwimp_alyx/scripts/vlua_globals.lua`.
+    KCOM ships at `reference/kcom/WorkshopAddon/game/hlvr_addons/kiwimp_alyx/scripts/vlua_globals.lua`.
 - **[untested]**: a belief or inference nobody has run yet. Ticket "run and
   check the game without VR" (m1) should confirm or correct these.
 
@@ -59,7 +59,7 @@ current as later work learns more.
 
 - **An entity's `vscripts` key**: any entity can name a script; it runs in that
   entity's scope when the entity spawns. `logic_script` exists for this. [docs]
-- **From the console, the way KCOM did it** (`AlyxGamemode/AlyxGamemode.cs`):
+- **From the console, the way KCOM did it** (`reference/kcom/AlyxGamemode/AlyxGamemode.cs`):
   `sv_cheats 1`, then
   `ent_create logic_script {targetname kcom_script vscripts kcom_interval}` and
   `ent_create logic_timer {targetname kcom_timer refiretime 0.01}`, then
@@ -123,8 +123,8 @@ All of these names are present in the current `server.dll`. [game]
 
 ### Packet layout
 
-From KCOM's writer (`KiwisCoOpMod/VConsole.cs`, `WriteCommand`) and reader
-(`KiwisCoOpMod/StreamWatcher.cs`). [KCOM] All numbers big-endian.
+From KCOM's writer (`reference/kcom/KiwisCoOpMod/VConsole.cs`, `WriteCommand`) and reader
+(`reference/kcom/KiwisCoOpMod/StreamWatcher.cs`). [KCOM] All numbers big-endian.
 
 | Bytes | Field | Notes |
 | --- | --- | --- |
@@ -188,7 +188,7 @@ From KCOM's writer (`KiwisCoOpMod/VConsole.cs`, `WriteCommand`) and reader
 
 ### Console throughput
 
-Measured by `hlamp-bench` (HM-12, `hlamp/README.md`, "Measuring the
+Measured by `hlamp-bench` (HM-12, `crates/README.md`, "Measuring the
 console"): the game started quietly with `-novr`, `a1_intro_world` loaded
 with the addon, and `hlamp_bench.lua` counting what arrives. The tool was run
 twice; both runs gave the same limits, and the rows below are from them

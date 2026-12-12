@@ -34,7 +34,7 @@ HM-33 (puzzles) need from props.
 Every claim names the run that showed it (`p1` to `p12`) or the entity lump
 it was read from. Each run is a script of console steps in
 `docs/research/puzzles-runs/`, run on 2026-12-10 by the `entdump` tool
-(`hlamp/README.md`) in a game started without VR the quiet way
+(`crates/README.md`) in a game started without VR the quiet way
 (`hlamp_check::game`), with cheats on, using the research probes
 `addon/hlamp/scripts/vscripts/hlamp_puzzles.lua` (`hlp_*` commands) and
 `hlamp_enemies.lua` (`hle_*`, from HM-27; `addon/README.md`). Console logs
@@ -60,7 +60,7 @@ stay out of the repo; the numbers below are copied from them.
   can show is listed at the end for the gate.
 - **Re-running.** `cargo run -p hlamp-check --example entdump -- --script
   docs/research/puzzles-runs/p6.txt --out <a folder outside the repo> --tag
-  p6` (from `hlamp/`), then search the log for `HLPOUT`, `HLEINFO`,
+  p6` (from the top of the repo), then search the log for `HLPOUT`, `HLEINFO`,
   `HLPTR` and `HLPBENCH`. `python tools/entlump.py
   "<game>/game/hlvr/maps/a2_hideout.vpk"` prints a map's wiring.
 

@@ -1,0 +1,466 @@
+//! Route files for the chapter run (HM-36): where the players go and what
+//! they do, step by step, through a chapter's maps.
+//!
+//! Without a headset the players can't walk, so a route moves them with
+//! `setpos` from waypoint to waypoint and does by console what a player
+//! without VR can't: open a door, solve a puzzle, turn a wheel. After every
+//! step the chapter run compares the two games' shared worlds.
+//!
+//! One instruction per line; `#` starts a comment:
+//!
+//! ```text
+//! map a2_quarantine_entrance      the map the run starts in (first line)
+//! step the toner port             a new step, with a name for the report
+//! go -900 1150 100                both players (and the bots, around the
+//!                                 host's player) to this point (feet)
+//! host -900 1150 100              only the host's player
+//! client -900 1150 100            only the client's player
+//! fire host @intro_door Open      `ent_fire @intro_door Open` in that game
+//! solve client toner_path_*       solve the shared puzzles of that name
+//!                                 (`*` matches any run of letters) in that
+//!                                 game, as its player: a hack, the console,
+//!                                 a wire path's power, a wheel all the way
+//!                                 (the player is put next to it first when
+//!                                 it is more than 200 units away)
+//! press client 8271_winch_buttons_c   press the shared buttons of that name
+//!                                 in that game, as its player (put next to
+//!                                 it first, as for solve)
+//! cmd client hlamp_whurt 11 0     any console command in that game
+//! wait 3                          let the games run (seconds)
+//! change a2_pistol -3413 3196 28  the host's player to this point (the
+//!                                 level change): both games must load the
+//!                                 map and share its world again
+//! change a2_headcrabs_tunnel -424 -2112 -556 change_level_to_headcrabs_tunnel
+//!                                 the host's player put at the point (its
+//!                                 landmark, say), then `ent_fire TRIGGER
+//!                                 ChangeLevel` there: for a trigger whose
+//!                                 middle is no place to stand
+//! near -865 2452 400 96           HM-51: once the step settles, both players
+//!                                 stand within 96 units of the point
+//!                                 (where a scene leaves them)
+//! same @traincar_movelinear       HM-51: once the step settles, the shared
+//!                                 entities of that name stand at the same
+//!                                 place in both games (a scene's moving part)
+//! ```
+
+use std::fmt;
+
+/// Which game an instruction is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Who {
+    Host,
+    Client,
+}
+
+impl Who {
+    /// The game's index in the run (host 0, client 1).
+    pub fn index(self) -> usize {
+        match self {
+            Who::Host => 0,
+            Who::Client => 1,
+        }
+    }
+}
+
+impl fmt::Display for Who {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Who::Host => "host",
+            Who::Client => "client",
+        })
+    }
+}
+
+/// One thing a step does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Action {
+    /// Both players (and the bots around the host's) to this point.
+    Go([f32; 3]),
+    /// One player to this point.
+    Put(Who, [f32; 3]),
+    /// `ent_fire <target> <input> [param]` in that game.
+    Fire(Who, String, String, Option<String>),
+    /// Solve the shared puzzles with this name (or name prefix, `*`).
+    Solve(Who, String),
+    /// Press the shared buttons with this name (or name prefix, `*`).
+    Press(Who, String),
+    /// A console command in that game.
+    Cmd(Who, String),
+    /// Let the games run this many seconds.
+    Wait(f32),
+    /// The host's player to this point; both games must load this map.
+    /// With a trigger, the player is put there and the trigger's
+    /// `ChangeLevel` fired by console.
+    Change(String, [f32; 3], Option<String>),
+    /// HM-51: when the step is compared, both players must stand within
+    /// this many units of the point (where a scene leaves them).
+    Near([f32; 3], f32),
+    /// HM-51: when the step is compared, the shared entities of this name
+    /// must stand at the same place in both games (a scene's moving part).
+    Same(String),
+}
+
+/// A named step: its actions, then the worlds are compared.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Step {
+    pub name: String,
+    /// The route file's line the step starts on.
+    pub line: usize,
+    pub actions: Vec<Action>,
+}
+
+/// A whole route.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Route {
+    /// The map the run starts in.
+    pub map: String,
+    pub steps: Vec<Step>,
+}
+
+impl Route {
+    /// The maps the route goes through, in order (the start map first).
+    pub fn maps(&self) -> Vec<String> {
+        let mut out = vec![self.map.clone()];
+        for s in &self.steps {
+            for a in &s.actions {
+                if let Action::Change(m, _, _) = a {
+                    out.push(m.clone());
+                }
+            }
+        }
+        out
+    }
+
+    /// Reads a route. Errors name the line.
+    pub fn parse(text: &str) -> Result<Route, String> {
+        let mut map: Option<String> = None;
+        let mut steps: Vec<Step> = Vec::new();
+        for (n, raw) in text.lines().enumerate() {
+            let n = n + 1;
+            let line = raw.split('#').next().unwrap_or("").trim();
+            if line.is_empty() {
+                continue;
+            }
+            let err = |e: &str| format!("route line {n}: {e}: {line}");
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let (verb, rest) = (words[0], &words[1..]);
+            if verb == "map" {
+                if map.is_some() {
+                    return Err(err(
+                        "only one `map` line (at the start); use `change` for a level change",
+                    ));
+                }
+                match rest {
+                    [m] if is_map_name(m) => map = Some(m.to_string()),
+                    _ => return Err(err("`map` takes one map name")),
+                }
+                continue;
+            }
+            if map.is_none() {
+                return Err(err("the route must start with `map NAME`"));
+            }
+            if verb == "step" {
+                if rest.is_empty() {
+                    return Err(err("`step` needs a name"));
+                }
+                steps.push(Step {
+                    name: rest.join(" "),
+                    line: n,
+                    actions: Vec::new(),
+                });
+                continue;
+            }
+            let Some(step) = steps.last_mut() else {
+                return Err(err("an action before the first `step`"));
+            };
+            let who = |w: &str| match w {
+                "host" => Ok(Who::Host),
+                "client" => Ok(Who::Client),
+                _ => Err(err("expected host or client")),
+            };
+            let action = match verb {
+                "go" => Action::Go(point(rest).ok_or_else(|| err("`go` takes X Y Z"))?),
+                "host" | "client" => Action::Put(
+                    who(verb)?,
+                    point(rest).ok_or_else(|| err("expected X Y Z"))?,
+                ),
+                "fire" => match rest {
+                    [w, target, input] => {
+                        Action::Fire(who(w)?, target.to_string(), input.to_string(), None)
+                    }
+                    [w, target, input, param] => Action::Fire(
+                        who(w)?,
+                        target.to_string(),
+                        input.to_string(),
+                        Some(param.to_string()),
+                    ),
+                    _ => return Err(err("`fire` takes host|client TARGET INPUT [PARAM]")),
+                },
+                "solve" => match rest {
+                    [w, name] => Action::Solve(who(w)?, name.to_string()),
+                    _ => return Err(err("`solve` takes host|client NAME")),
+                },
+                "press" => match rest {
+                    [w, name] => Action::Press(who(w)?, name.to_string()),
+                    _ => return Err(err("`press` takes host|client NAME")),
+                },
+                "cmd" => match rest {
+                    [w, cmd @ ..] if !cmd.is_empty() => Action::Cmd(who(w)?, cmd.join(" ")),
+                    _ => return Err(err("`cmd` takes host|client COMMAND")),
+                },
+                "wait" => match rest {
+                    [s] => Action::Wait(
+                        s.parse()
+                            .ok()
+                            .filter(|s: &f32| s.is_finite() && *s >= 0.0 && *s <= 600.0)
+                            .ok_or_else(|| err("`wait` takes seconds (0 to 600)"))?,
+                    ),
+                    _ => return Err(err("`wait` takes seconds")),
+                },
+                "change" => match rest {
+                    [m, x, y, z] if is_map_name(m) => Action::Change(
+                        m.to_string(),
+                        point(&[x, y, z])
+                            .ok_or_else(|| err("`change` takes MAP X Y Z [TRIGGER]"))?,
+                        None,
+                    ),
+                    [m, x, y, z, t] if is_map_name(m) && is_map_name(t.trim_start_matches('@')) => {
+                        Action::Change(
+                            m.to_string(),
+                            point(&[x, y, z])
+                                .ok_or_else(|| err("`change` takes MAP X Y Z [TRIGGER]"))?,
+                            Some(t.to_string()),
+                        )
+                    }
+                    _ => return Err(err("`change` takes MAP X Y Z [TRIGGER]")),
+                },
+                "near" => match rest {
+                    [x, y, z, r] => Action::Near(
+                        point(&[x, y, z]).ok_or_else(|| err("`near` takes X Y Z UNITS"))?,
+                        r.parse()
+                            .ok()
+                            .filter(|r: &f32| r.is_finite() && *r > 0.0)
+                            .ok_or_else(|| err("`near` takes X Y Z UNITS"))?,
+                    ),
+                    _ => return Err(err("`near` takes X Y Z UNITS")),
+                },
+                "same" => match rest {
+                    [name] if is_map_name(name.trim_start_matches('@')) => {
+                        Action::Same(name.to_string())
+                    }
+                    _ => return Err(err("`same` takes an entity NAME")),
+                },
+                _ => return Err(err("unknown instruction")),
+            };
+            step.actions.push(action);
+        }
+        let map = map.ok_or("the route is empty: it needs `map NAME` and steps")?;
+        if steps.is_empty() {
+            return Err("the route has no steps".into());
+        }
+        Ok(Route { map, steps })
+    }
+}
+
+fn is_map_name(m: &str) -> bool {
+    !m.is_empty()
+        && m.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+fn point(words: &[&str]) -> Option<[f32; 3]> {
+    match words {
+        [x, y, z] => {
+            let v: Vec<f32> = [x, y, z]
+                .iter()
+                .map(|w| w.parse::<f32>().ok().filter(|f| f.is_finite()))
+                .collect::<Option<_>>()?;
+            Some([v[0], v[1], v[2]])
+        }
+        _ => None,
+    }
+}
+
+/// Whether a shared entity's name matches a route's `solve` or `press`
+/// name: the same, where each `*` stands for any run of characters (none
+/// too). An empty name never matches.
+pub fn name_matches(pattern: &str, name: &str) -> bool {
+    if name.is_empty() {
+        return false;
+    }
+    let parts: Vec<&str> = pattern.split('*').collect();
+    if parts.len() == 1 {
+        return name == pattern;
+    }
+    let (first, last) = (parts[0], parts[parts.len() - 1]);
+    if !name.starts_with(first) || name.len() < first.len() + last.len() || !name.ends_with(last) {
+        return false;
+    }
+    let mut rest = &name[first.len()..name.len() - last.len()];
+    for mid in &parts[1..parts.len() - 1] {
+        match rest.find(mid) {
+            Some(i) => rest = &rest[i + mid.len()..],
+            None => return false,
+        }
+    }
+    true
+}
+
+/// The route for chapter 2 (`crates/bot/routes/chapter2.route`).
+pub fn default_route_path() -> std::path::PathBuf {
+    hlamp_check::repo_root()
+        .join("crates")
+        .join("bot")
+        .join("routes")
+        .join("chapter2.route")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_every_instruction() {
+        let r = Route::parse(
+            "# a route\n\
+             map a2_pistol\n\
+             step first one   # the start\n\
+             go 1 2.5 -3\n\
+             host 4 5 6\n\
+             client 7 8 9\n\
+             fire host @door Open\n\
+             fire client relay Trigger 2\n\
+             solve client toner_path_*\n\
+             press host winch_*\n\
+             cmd host hlamp_whurt 11 0\n\
+             wait 1.5\n\
+             step second\n\
+             change a2_hideout -1976 -898 440\n\
+             change a2_x 1 2 3 @to_x\n",
+        )
+        .unwrap();
+        assert_eq!(r.map, "a2_pistol");
+        assert_eq!(r.steps.len(), 2);
+        assert_eq!(r.steps[0].name, "first one");
+        assert_eq!(r.steps[0].line, 3);
+        assert_eq!(
+            r.steps[0].actions,
+            vec![
+                Action::Go([1.0, 2.5, -3.0]),
+                Action::Put(Who::Host, [4.0, 5.0, 6.0]),
+                Action::Put(Who::Client, [7.0, 8.0, 9.0]),
+                Action::Fire(Who::Host, "@door".into(), "Open".into(), None),
+                Action::Fire(
+                    Who::Client,
+                    "relay".into(),
+                    "Trigger".into(),
+                    Some("2".into())
+                ),
+                Action::Solve(Who::Client, "toner_path_*".into()),
+                Action::Press(Who::Host, "winch_*".into()),
+                Action::Cmd(Who::Host, "hlamp_whurt 11 0".into()),
+                Action::Wait(1.5),
+            ]
+        );
+        assert_eq!(
+            r.steps[1].actions,
+            vec![
+                Action::Change("a2_hideout".into(), [-1976.0, -898.0, 440.0], None),
+                Action::Change("a2_x".into(), [1.0, 2.0, 3.0], Some("@to_x".into())),
+            ]
+        );
+        assert_eq!(r.maps(), vec!["a2_pistol", "a2_hideout", "a2_x"]);
+    }
+
+    #[test]
+    fn refuses_bad_lines_with_the_line_number() {
+        for (text, want) in [
+            ("step x\n", "line 1"),
+            ("map a\nmap b\n", "line 2"),
+            ("map a\ngo 1 2 3\n", "before the first `step`"),
+            ("map a\nstep s\ngo 1 2\n", "line 3"),
+            ("map a\nstep s\nfly 1 2 3\n", "unknown instruction"),
+            ("map a\nstep s\nfire bot x y\n", "host or client"),
+            ("map a\nstep s\nwait -1\n", "seconds"),
+            ("map a\nstep s\nchange a;b 1 2 3\n", "MAP X Y Z"),
+            ("map a\nstep s\nchange b 1 2 3 x;quit\n", "MAP X Y Z"),
+            ("map a\nstep s\nnear 1 2 3\n", "X Y Z UNITS"),
+            ("map a\nstep s\nnear 1 2 3 -4\n", "X Y Z UNITS"),
+            ("map a\nstep s\nsame a;quit\n", "NAME"),
+            ("map a\n", "no steps"),
+            ("", "empty"),
+        ] {
+            let e = Route::parse(text).unwrap_err();
+            assert!(e.contains(want), "{text:?}: {e}");
+        }
+    }
+
+    #[test]
+    fn reads_where_a_scene_leaves_things() {
+        let r = Route::parse("map a\nstep s\nnear -865 2452 400 96\nsame @traincar_movelinear\n")
+            .unwrap();
+        assert_eq!(
+            r.steps[0].actions,
+            vec![
+                Action::Near([-865.0, 2452.0, 400.0], 96.0),
+                Action::Same("@traincar_movelinear".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_story_cue_routes_read() {
+        let dir = default_route_path().parent().unwrap().to_path_buf();
+        for (file, map) in [
+            ("arrival.route", "a1_intro_world_2"),
+            ("arrival-direct.route", "a2_quarantine_entrance"),
+            ("elevator.route", "a1_intro_world"),
+        ] {
+            let text = std::fs::read_to_string(dir.join(file)).unwrap();
+            let r = Route::parse(&text).unwrap();
+            assert_eq!(r.map, map, "{file}");
+        }
+    }
+
+    #[test]
+    fn names_match_exactly_or_by_prefix() {
+        assert!(name_matches("toner_path_*", "toner_path_5"));
+        assert!(!name_matches("toner_path_*", "toner_port"));
+        assert!(name_matches("@intro_door", "@intro_door"));
+        assert!(!name_matches("@intro_door", "@intro_door2"));
+        assert!(!name_matches("*", ""));
+        assert!(name_matches(
+            "*interactive_wheel",
+            "4464_135_interactive_wheel"
+        ));
+        assert!(!name_matches("*interactive_wheel", "interactive_wheel_2"));
+        assert!(name_matches("8271_*_c", "8271_winch_buttons_c"));
+        assert!(name_matches("*winch*", "8271_winch_buttons_o"));
+        assert!(!name_matches("a*a", "a"));
+    }
+
+    #[test]
+    fn the_chapter_route_reads() {
+        let text = std::fs::read_to_string(default_route_path()).unwrap();
+        let r = Route::parse(&text).unwrap();
+        assert_eq!(r.map, "a2_quarantine_entrance");
+        assert_eq!(
+            r.maps(),
+            vec![
+                "a2_quarantine_entrance",
+                "a2_pistol",
+                "a2_hideout",
+                "a2_headcrabs_tunnel"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_water_route_reads() {
+        // HM-76: the kitchen props knocked into a2_hideout's water.
+        let path = default_route_path().with_file_name("hideout-water.route");
+        let r = Route::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(r.map, "a2_hideout");
+        assert_eq!(r.maps(), vec!["a2_hideout"]);
+    }
+}

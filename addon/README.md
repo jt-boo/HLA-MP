@@ -2,7 +2,7 @@
 
 `addon/hlamp/` is a Half-Life: Alyx addon. It runs inside the game as VScript
 (Lua), reports to the desktop app with tagged console lines and takes orders
-through console commands. The desktop app (`hlamp/`, Rust) talks to it over
+through console commands. The desktop app (`crates/`, Rust) talks to it over
 VConsole. See `docs/projects/P-1.md` for the plan.
 
 ```
@@ -51,7 +51,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 - `<protocol>` is `HLAMP_PROTOCOL` in `hlamp_main.lua`, now `3` (1 had only
   HELLO and PONG; 2 added poses and avatars, HM-15; 3 the shared world,
   HM-29: the `W...` lines and commands below). The Rust side
-  (`hlamp/check/src/protocol.rs`, `PROTOCOL`) must match; a `cargo test`
+  (`crates/check/src/protocol.rs`, `PROTOCOL`) must match; a `cargo test`
   checks that they do. Change both together when the format changes.
 - `<TAG>` is upper case.
 - Values never contain spaces or `=` (the addon turns them into `_`), are at
@@ -567,5 +567,6 @@ after a delay (`hlc_fireh`). Its lines are tagged `HLAMP 1 HLC<kind>`.
 
 ## License
 
-MIT, keeping KCOM's credit: see `LICENSE.md` at the repo root. No game files
+MIT, keeping KCOM's credit: see `LICENSE` at the repo root (KCOM's own
+license is in `reference/kcom/LICENSE.md`). No game files
 are copied into this folder.

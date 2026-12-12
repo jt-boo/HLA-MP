@@ -258,7 +258,7 @@ the keyboard focus. What a real run showed:
   window, and its audio session stayed inactive. The desktop is never shown
   or switched to. `hlamp-check` does this by default (`--show` turns it, and
   the two options, off). Watch mode (HM-9, `hlamp-check mode watch`, see
-  `hlamp/README.md`) turns them off for every run until it is switched back,
+  `crates/README.md`) turns them off for every run until it is switched back,
   and lays several copies' windows out side by side with sound from one.
 - **Start-up order matters.** The game loads a `startup` map for the main
   menu after VConsole already answers. `addon_enable` / `addon_play` sent
@@ -423,7 +423,7 @@ dialog was ended by its process id).
 
 ## What this means for automated checks
 
-- Built as `hlamp-check` (HM-6, `hlamp/README.md`). The check runner can:
+- Built as `hlamp-check` (HM-6, `crates/README.md`). The check runner can:
   start `hlvr.exe -novr -console -vconsole -novid` (plus `-nowindow
   -nosound` on a hidden desktop, section 5), wait for VConsole to answer and
   the main menu's `has joined the game`, send `addon_enable hlamp` and `addon_play <map>`,

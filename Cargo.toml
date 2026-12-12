@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/vconsole",
+    "crates/fake-console",
+    "crates/check",
+    "crates/steam-probe",
+    "crates/bench",
+    "crates/net",
+    "crates/steam",
+    "crates/app",
+    "crates/bot",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.75"

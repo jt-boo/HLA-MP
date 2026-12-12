@@ -3,11 +3,13 @@
 Research for P-1 (see `docs/projects/P-1.md`), ticket HM-2. KCOM (Kiwi's
 Co-Op Mod, by KiwifruitDev, MIT license) is the reference for what the game
 allows. This doc describes the v3.1.0.0 code in this repo, part by part, so the
-rewrite (`hlamp/` in Rust, `addon/` in Lua) can reuse its ideas and avoid its
-mistakes. Keep it current as later work learns more.
+rewrite (`crates/` in Rust, `addon/` in Lua) can reuse its ideas and avoid its
+mistakes. Keep it current as later work learns more. KCOM's code is kept,
+unchanged, in `reference/kcom/` (moved there by HM-98); the folder names below
+are inside it.
 
 **License credit:** KCOM is MIT licensed, "Copyright (c) 2022 KiwifruitDev"
-(header of every `.cs` and `.lua` file; `LICENSE.md` says the project license
+(header of every `.cs` and `.lua` file; `reference/kcom/LICENSE.md` says the project license
 is MIT). That credit must move into HLA-MP's own license file when KCOM's code
 or ideas are carried over (decision in `docs/projects/P-1.md`).
 

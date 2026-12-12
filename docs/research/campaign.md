@@ -165,12 +165,12 @@ did in P-1).
 ## Drafting a route (HM-84)
 
 `tools/routedraft.py` turns the maps' lumps into a draft route in the
-format of `hlamp/bot/src/route.rs`, so a chapter's route starts from a
+format of `crates/bot/src/route.rs`, so a chapter's route starts from a
 draft instead of coordinates read by hand:
 
     python tools/routedraft.py a2_headcrabs_tunnel a2_drainage a2_train_yard > draft.route
     python tools/routedraft.py MAP ... --maps "<game>/game/hlvr/maps"
-    python tools/routedraft.py MAP ... --against hlamp/bot/routes/chapter2.route
+    python tools/routedraft.py MAP ... --against crates/bot/routes/chapter2.route
     python tools/test_routedraft.py                       its unit tests
 
 - A `step` and a `go` at every `trigger_once` and `trigger_autosave`

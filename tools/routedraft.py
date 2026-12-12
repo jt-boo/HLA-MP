@@ -2,9 +2,9 @@
 
     python tools/routedraft.py MAP [MAP ...]
     python tools/routedraft.py MAP [MAP ...] --maps "<game>/game/hlvr/maps"
-    python tools/routedraft.py MAP [MAP ...] --against hlamp/bot/routes/chapter2.route
+    python tools/routedraft.py MAP [MAP ...] --against crates/bot/routes/chapter2.route
 
-Prints a DRAFT route in the format of hlamp/bot/src/route.rs, to be edited
+Prints a DRAFT route in the format of crates/bot/src/route.rs, to be edited
 by hand into a real one (it has never been run):
 
 - `map` with the first map;
@@ -301,7 +301,7 @@ def draft(maps, load):
     out = ['# DRAFT route for %s, made by tools/routedraft.py from the maps\'' % ', '.join(maps),
            '# entity lumps. It has never been run: check every point, merge steps,',
            '# and turn the doors, puzzles and enemies noted under the steps into',
-           '# fire/solve/press lines. The format is in hlamp/bot/src/route.rs.',
+           '# fire/solve/press lines. The format is in crates/bot/src/route.rs.',
            '', 'map %s' % maps[0]]
     arrive = None
     for n, m in enumerate(maps):

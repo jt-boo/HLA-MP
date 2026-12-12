@@ -23,7 +23,7 @@ here made a zombie attack a stand-in target), and how the puppet looks in VR.
 
 Every claim names the run that showed it (`s1` to `s43`). Each run is a
 script of console steps in `docs/research/enemies-runs/`, run on 2026-12-10
-by the `entdump` tool (`hlamp/README.md`) in a game started without VR the
+by the `entdump` tool (`crates/README.md`) in a game started without VR the
 quiet way (`hlamp_check::game`), with cheats on, using the research probe
 `addon/hlamp/scripts/vscripts/hlamp_enemies.lua` (`addon/README.md`). The
 console logs stay out of the repo; the numbers below are copied from them.
@@ -527,7 +527,7 @@ work as zombies.
   look is kept, so a puppet made later gets it, and the ragdoll a client
   drops at the host's death gets it too.
 - **Checked** by `hlamp-bot pair --world --enemies` (steps 1b and 2b in
-  `hlamp/README.md`): every living enemy's look is read back from the host's
+  `crates/README.md`): every living enemy's look is read back from the host's
   enemy and the client's puppet and must be equal (and the copy's mask and
   material group), as must the client's ragdoll's.
 
@@ -1158,7 +1158,7 @@ shared; no run made a claim (`taken 0`, no requests from the client).
 ### How it was measured
 
 `hlamp-bot pair --world --map a2_pistol --shove 1|0|auto` (see
-`hlamp/README.md`). The host's game sets six props in the way of a zombie
+`crates/README.md`). The host's game sets six props in the way of a zombie
 that walks 150 units to the client's player and stays 5 seconds (it reached
 the player in 3.3 to 6.3 s). Three settings of the client's puppets'
 collision (`hlamp_wpupsolid`): `1` solid, as played; `0` off

@@ -349,7 +349,7 @@ Steam's "Join game" launch) opens the game.
 
 ## Probe results (HM-7)
 
-`hlamp/steam-probe` (`hlamp-steam-probe`) is a small Rust program that starts
+`crates/steam-probe` (`hlamp-steam-probe`) is a small Rust program that starts
 the Steam API as **546560 only** (no other App ID was tried), polls
 `GetRelayNetworkStatus` after `InitRelayNetworkAccess()` until it is
 "current" (or fails, 30 s limit), creates a **private** lobby for 2 (nobody
@@ -357,7 +357,7 @@ invited, never listed), sets and reads back `hlamp=probe`, and leaves it. With
 `--game` it first starts the game the way `hlamp-check` does (`-novr
 -vconsole`) and, before and after each step, checks the game process is
 alive and answers `echo` over VConsole. With `--game-after` it attaches to
-Steam first and then starts the game. See `hlamp/README.md` for how to run it.
+Steam first and then starts the game. See `crates/README.md` for how to run it.
 
 It ran on 2026-12-10 on the tester's PC (Windows 11, Steam running and signed
 in, game build id 26446291), with the game window shown (`--show`) so the
@@ -462,7 +462,7 @@ PASS: App ID 546560: init, relay and lobby all worked
 
 ## One account: lobby, join code and transport (HM-14)
 
-HM-14 built the Steam side of the session (`hlamp/steam`, crate
+HM-14 built the Steam side of the session (`crates/steam`, crate
 `hlamp-steam`, see its README) and ran `hlamp-steam-try` with one Steam
 account on one PC, App ID 546560, game closed: one process ran `host`, a
 second process ran `join` with the code the first wrote. Run twice, same

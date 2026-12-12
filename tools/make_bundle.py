@@ -3,7 +3,7 @@
     python tools/make_bundle.py [--out DIR] [--no-build] [--no-zip]
 
 It builds the release program with Steam (`cargo build --release -p hlamp
---features steam` in hlamp/), then puts together:
+--features steam` at the top of the repo), then puts together:
 
     HLA-MP/
       hlamp.exe          the launcher (Host or Join)
@@ -13,7 +13,7 @@ It builds the release program with Steam (`cargo build --release -p hlamp
       LICENSE.txt        HLA-MP's MIT license with KCOM's credit and license
 
 and zips it as HLA-MP-<version>-<commit>.zip next to the folder. The default
---out is hlamp/target/bundle (ignored by git).
+--out is target/bundle (ignored by git).
 
 Never any game files: everything comes from this repo, the build, or the
 steamworks crate's copy of the Steamworks SDK redistributable. The script
@@ -31,7 +31,6 @@ import sys
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-HLAMP = os.path.join(ROOT, "hlamp")
 ADDON = os.path.join(ROOT, "addon", "hlamp")
 GUIDE = os.path.join(ROOT, "docs", "guide.md")
 NAME = "HLA-MP"
@@ -56,7 +55,7 @@ def run(cmd, cwd):
 
 
 def version():
-    for line in open(os.path.join(HLAMP, "Cargo.toml"), encoding="utf-8"):
+    for line in open(os.path.join(ROOT, "Cargo.toml"), encoding="utf-8"):
         if line.strip().startswith("version"):
             return line.split("=", 1)[1].strip().strip('"')
     return "0.0.0"
@@ -75,8 +74,8 @@ def target_dir():
     """Cargo's target folder (CARGO_TARGET_DIR if set)."""
     t = os.environ.get("CARGO_TARGET_DIR")
     if t:
-        return t if os.path.isabs(t) else os.path.join(HLAMP, t)
-    return os.path.join(HLAMP, "target")
+        return t if os.path.isabs(t) else os.path.join(ROOT, t)
+    return os.path.join(ROOT, "target")
 
 
 def find_steam_dll(release):
@@ -149,13 +148,13 @@ def check_imports(exe):
 
 
 def license_text():
-    ours = open(os.path.join(HLAMP, "LICENSE"), encoding="utf-8").read().strip()
-    kcom = open(os.path.join(ROOT, "LICENSE.md"), encoding="utf-8").read().strip()
+    ours = open(os.path.join(ROOT, "LICENSE"), encoding="utf-8").read().strip()
+    kcom = open(os.path.join(ROOT, "reference", "kcom", "LICENSE.md"), encoding="utf-8").read().strip()
     return (
         ours + "\n\n"
         + "=" * 78 + "\n"
         + "Kiwi's Co-Op Mod (KCOM), which HLA-MP is a rewrite of: its license\n"
-        + "(LICENSE.md in the HLA-MP repository)\n"
+        + "(reference/kcom/LICENSE.md in the HLA-MP repository)\n"
         + "=" * 78 + "\n\n"
         + kcom + "\n\n"
         + "=" * 78 + "\n"
@@ -199,14 +198,14 @@ def write_text(path, text):
 def main():
     ap = argparse.ArgumentParser(description="Build the HLA-MP player bundle.")
     ap.add_argument("--out", default=os.path.join(target_dir(), "bundle"),
-                    help="where the folder and zip go (default hlamp/target/bundle)")
+                    help="where the folder and zip go (default target/bundle)")
     ap.add_argument("--no-build", action="store_true",
                     help="use the release build that is already there")
     ap.add_argument("--no-zip", action="store_true", help="only make the folder")
     args = ap.parse_args()
 
     if not args.no_build:
-        run(["cargo", "build", "--release", "-p", "hlamp", "--features", "steam"], HLAMP)
+        run(["cargo", "build", "--release", "-p", "hlamp", "--features", "steam"], ROOT)
     release = os.path.join(target_dir(), "release")
     exe = os.path.join(release, "hlamp.exe")
     if not os.path.isfile(exe):
