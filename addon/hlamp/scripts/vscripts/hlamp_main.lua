@@ -3947,6 +3947,13 @@ S.carrier = function(e)
     return nil
 end
 
+-- HM-108: whether e, a moving prop's class, was made riding something
+-- that is neither an enemy (S.carrier) nor a player's (hands, weapons).
+S.rides = function(e, class)
+    return prefixed(class, MOVING) and S.parented(e) and S.carrier(e) == nil
+        and not (S.byPlayer ~= nil and S.byPlayer(e))
+end
+
 -- Gives entity e the id; its present health and place are the baseline.
 local function assign(w, e, id)
     w.byId[id] = e
@@ -3970,6 +3977,16 @@ local function assign(w, e, id)
     if S.carrier ~= nil and prefixed(w.classOf[id] or "", S.CARRIED) and S.carrier(e) ~= nil then
         w.carried = w.carried or {}
         w.carried[id] = e
+    elseif w.ready and w.role == "host" and S.rides ~= nil and S.rides(e, w.classOf[id] or "") then
+        -- HM-108: a prop the host's game made riding something (a1_intro_world_2's
+        -- van grenades and their handles, on the scanner's animation): each
+        -- client made its copy standing alone, so the host sends its motion
+        -- and its rests (S.riderSample), and once it is let go it is a shared
+        -- prop (S.carriedTick).
+        w.carried = w.carried or {}
+        w.carried[id] = e
+        w.riders = w.riders or {}
+        w.riders[id] = true
     end
     if S.newNpc ~= nil and S.kindOf(w.classOf[id]) ~= nil then
         S.newNpc(w, id, e)
@@ -7384,6 +7401,9 @@ S.carriedTick = function(w, now)
             w.carried[id] = nil
         elseif S.carrier(e) == nil and not S.parented(e) then
             w.carried[id] = nil
+            if w.riders ~= nil then
+                w.riders[id] = nil -- HM-108: let go, a shared prop now
+            end
             if w.prop[id] == nil then
                 newProp(w, id, e, "mine")
                 local p = w.prop[id]
@@ -7416,9 +7436,16 @@ S.carriedStream = function(w, now, moves)
             w.carrySent[id] = nil -- let go: a shared prop now (S.carriedTick)
         end
     end
+    for id, _ in pairs(w.riderSent or {}) do
+        if w.carried[id] == nil then
+            w.riderSent[id] = nil -- HM-108: let go, or gone
+        end
+    end
     for id, e in pairs(w.carried) do
         local s = w.carrySent[id]
-        if s == nil or now - s.at >= PROP_SLOW - PROP_FAST / 2 then
+        if w.riders ~= nil and w.riders[id] then
+            S.riderSample(w, id, e, now, moves) -- HM-108
+        elseif s == nil or now - s.at >= PROP_SLOW - PROP_FAST / 2 then
             local t = transformOf(e)
             if t ~= nil and (s == nil or now - s.at >= S.CARRY_KEEP
                 or math.sqrt((t[1] - s.t[1]) ^ 2 + (t[2] - s.t[2]) ^ 2 + (t[3] - s.t[3]) ^ 2) > S.CARRY_MOVE
@@ -7427,6 +7454,37 @@ S.carriedStream = function(w, now, moves)
                 table.insert(moves, string.format("%d:%s,0,0,0,0", id, fmt(t)))
             end
         end
+    end
+end
+
+-- HM-108 (host): a prop riding something (S.rides). Each client's copy
+-- stands alone, a host prop like any other: it plays these samples back
+-- and, with none for FOLLOW_WAIT, goes back to its rest. So the motion is
+-- sent as HM-105's is (every PROP_SLOW once CARRY_MOVE or CARRY_TURN from
+-- the last sample), and once it has gone SETTLE without one, its pose
+-- there is its rest (WREST, as a settled prop's) whenever it is off the
+-- last rest sent: never a keep-alive sample, which would wake the copy.
+S.riderSample = function(w, id, e, now, moves)
+    w.riderSent = w.riderSent or {}
+    local s = w.riderSent[id]
+    local t = transformOf(e)
+    if t == nil then
+        return
+    end
+    if s == nil or (now - s.at >= PROP_SLOW - PROP_FAST / 2
+        and (math.sqrt((t[1] - s.t[1]) ^ 2 + (t[2] - s.t[2]) ^ 2 + (t[3] - s.t[3]) ^ 2) > S.CARRY_MOVE
+            or turnApart(t, s.t) > S.CARRY_TURN)) then
+        -- (The first look sends one too: it may have moved since its
+        -- WSPAWN, before its id came back. No rest is sent yet.)
+        w.riderSent[id] = { t = t, at = now, rest = s and s.rest }
+        table.insert(moves, string.format("%d:%s,0,0,0,0", id, fmt(t)))
+    elseif now - s.at >= SETTLE and (s.rest == nil or offRest(t, s.rest)) then
+        s.t = t
+        s.at = now
+        s.rest = t
+        -- A last sample there, then the rest (as S.fellOut does).
+        emit("WMOVE", { { "list", string.format("%d:%s,0,0,0,0", id, fmt(t)), 4000 } })
+        emit("WREST", { { "id", id }, { "at", fmt(t) } })
     end
 end
 

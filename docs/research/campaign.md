@@ -366,7 +366,8 @@ host's (`citizens.route`; `docs/research/enemies.md`, "Citizens (HM-97)"). **Rou
 training's, the headset's and the hands-up listener's outputs (HM-93).
 **Found by HM-90's runs** (every run): in `a1_intro_world_2`, the
 playground carousel turned differently in each game (HM-107) and the van's
-two grenade handles moved only in the host's game (HM-108); in
+two grenade handles moved only in the host's game (HM-108, fixed: they
+ride the scanner's animation, and the host now sends their motion); in
 `a1_intro_world`'s opening, the radio and monitor dials turned in the
 host's game only, the intro train up to 20 units behind, and two bikers'
 flags (as HM-85's elevator runs found; HM-86's to ticket).
@@ -603,7 +604,7 @@ ending.
 | HM-96 | Combine soldiers (grunts) | HM-88 |
 | HM-97 | Citizens and other NPCs that aren't enemies (since HM-97: citizens are the host's, `citizens.route`) | HM-86 |
 | HM-107 | `a1_intro_world_2`'s carousel turns differently in each game (found by HM-90) | HM-86 |
-| HM-108 | `a1_intro_world_2`'s van grenade handles move only in the host's game (found by HM-90) | HM-86 |
+| HM-108 | `a1_intro_world_2`'s van grenade handles move only in the host's game (found by HM-90; since HM-108 a prop the host's game makes riding something sends its motion and rests: P-1, "A prop the host's game makes riding something") | HM-86 |
 | HM-115 | The client's game never finishes the level change into `a2_train_yard` (found by HM-88) | HM-89 |
 | HM-116 | `a2_drainage`'s electric door stays shut in the client's game (found by HM-88) | HM-89 |
 | HM-117 | `a2_train_yard`'s console handle turned apart (found by HM-88) | HM-89 |
