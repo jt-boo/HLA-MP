@@ -843,13 +843,6 @@ const CLIENT_REMOVES: &[&str] = &[
 /// in the two games at the end of the late-join step. Props the host's game
 /// moved rest at exactly the host's numbers ([`SAME_REST`]).
 const LATE_SAME: f32 = 1.0;
-/// How far apart a prop still held by a constraint in both games may be
-/// (HM-44): each game's own physics holds it (a hanging padlock, a nailed
-/// board), and freezing it there would break the constraint, so it sways a
-/// little differently in each. HM-107: one that moves further (a turning
-/// carousel) plays the host's samples and is compared at the client's
-/// playback time.
-const TIED_SAME: f32 = 8.0;
 /// The upward speed (units a second) the tied check knocks the lid with
 /// (HM-74): enough to swing it open on its hinge.
 const TIED_KICK: f32 = 400.0;
@@ -8126,13 +8119,24 @@ impl Rig<'_> {
                     let mut d = apart(&x, &y);
                     placed += 1;
                     let tied = prop && a.get("tied") == Some("1") && b.get("tied") == Some("1");
-                    // HM-105: a prop an enemy holds (HM-77's bottle) has
-                    // no slack of its own: the host sends its hand's
-                    // motion, so it is compared as any moving prop.
-                    let limit = if Some(*id) == exact {
+                    let host_rest = a
+                        .get("rest")
+                        .and_then(|r| protocol::parse_transform(r).ok().flatten());
+                    // HM-109: a tied prop has no slack of its own. At its
+                    // rest in the host's game (within SAME_REST of it), the
+                    // client's copy must be at that rest within SAME_REST
+                    // too: each game holds it there to 0.1 units and
+                    // degrees (HM-104's REST_TOL), and resends or sets it
+                    // when further off. Moving, the host's samples drive it
+                    // (HM-107), so it is compared as any moving prop.
+                    // HM-105: nor does a prop an enemy holds (HM-77's
+                    // bottle): the host sends its hand's motion.
+                    let tied_rest = host_rest.filter(|r| tied && apart(&x, r) <= SAME_REST);
+                    if let Some(r) = &tied_rest {
+                        d = apart(r, &y);
+                    }
+                    let limit = if Some(*id) == exact || tied_rest.is_some() {
                         SAME_REST
-                    } else if tied {
-                        TIED_SAME
                     } else {
                         LATE_SAME
                     };
@@ -8140,10 +8144,10 @@ impl Rig<'_> {
                     // host's samples is DELAY_MS behind: compared with the
                     // host's place at the client's playback time. HM-107:
                     // a tied one too (a turning carousel plays the host's
-                    // samples), with the same TIED_SAME. HM-105: and one
-                    // an enemy holds (its hand's motion is the host's).
+                    // samples). HM-105: and one an enemy holds (its hand's
+                    // motion is the host's).
                     let mut then = None;
-                    if prop && d > limit && Some(*id) != exact {
+                    if prop && d > limit && Some(*id) != exact && tied_rest.is_none() {
                         if let Some((dp, want)) = self.at_playback(*id, &y) {
                             followed += 1;
                             worst_followed = worst_followed.max(dp);
@@ -8157,16 +8161,17 @@ impl Rig<'_> {
                         worst_door = worst_door.max(d);
                     }
                     if d > limit {
-                        diff.push(match then {
-                            Some(w) => format!(
+                        diff.push(match (then, &tied_rest) {
+                            (_, Some(r)) => format!(
+                                "{d:.2} from the host's rest (host's rest {:?} {:?}, client {:?} {:?})",
+                                r.pos, r.ang, y.pos, y.ang
+                            ),
+                            (Some(w), None) => format!(
                                 "{d:.2} apart at the client's playback time (host's then {:?} {:?}, client {:?} {:?})",
                                 w.pos, w.ang, y.pos, y.ang
                             ),
-                            None => format!("{d:.2} apart (host {:?}, client {:?})", x.pos, y.pos),
+                            (None, None) => format!("{d:.2} apart (host {:?}, client {:?})", x.pos, y.pos),
                         });
-                        let host_rest = a
-                            .get("rest")
-                            .and_then(|r| protocol::parse_transform(r).ok().flatten());
                         if prop && host_rest.is_some_and(|r| apart(&x, &r) > LATE_SAME) {
                             settling += 1;
                         }

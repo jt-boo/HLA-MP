@@ -1109,8 +1109,11 @@ puppet must play the host's looping action (past its entry), facing within
 10 degrees of the host's. Classes a client removes at load
 (rule 4: autosaves, makers, templates) are not compared. A prop still held
 by a constraint in both games (a nailed board, a hanging padlock; `tied=1`
-in `WINFO`) may be 8 apart, not 1: each game's own physics holds it
-(HM-44). An entity the client's own game removed after it joined (local
+in `WINFO`) has no slack of its own (HM-109; it had 8 from HM-44 to
+HM-104): once the host's is at its rest (within 0.1 units or degrees),
+the client's copy must be at that rest within 0.1 too, as both games keep
+it (HM-104); moving, it is compared as any moving prop (1, or at the
+client's playback time). An entity the client's own game removed after it joined (local
 drift its app logged, not the snapshot's doing) fails the check (HM-44: the
 nailed boards by the train used to fall in the client's game by
 themselves). Then (HM-44) the client's copy of the nailed board `5822` is
@@ -1248,8 +1251,9 @@ shows no such place (its own physics moved it) is compared as at rest. The
 step line counts these ("N moving props at the client's playback time").
 A prop held by a constraint is compared the same way when it is moving in
 the host's game (HM-107: `a1_intro_world_2`'s carousel turns for minutes,
-and the host now sends its motion), still within the 8 units or degrees
-allowed a tied prop.
+and the host now sends its motion), with no slack of its own (HM-109): 1
+unit or degree while it moves, and 0.1 once it is at its rest in the
+host's game, which both games set exactly (HM-104).
 A prop an enemy holds in both games (`carried=1` in `hlamp_winfo`, HM-77:
 the leaning zombie's bottle in `a2_headcrabs_tunnel`) moves with the
 host's enemy's hand as the enemy idles; HM-105: the host sends that motion
@@ -1325,7 +1329,7 @@ client, but a leaning prop that creeps in the host's game is re-rested
 every second or two and a client's copy, let go at each rest, tipped its
 own way: such a copy is now kept parked, and the run looks again while a
 prop is still settling in the host's game; props still held by a
-constraint have their own tolerance since HM-44). In
+constraint had their own tolerance from HM-44 to HM-109). In
 `a2_headcrabs_tunnel` (the next chapter) an oil drum and a zombie's bottle
 differ on arrival. Under `--net bad` a prop by `a2_pistol`'s start that
 nobody moved stood 2 to 2.4 units off in the client's game from the level
