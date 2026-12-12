@@ -5850,9 +5850,12 @@ local function obsOf(w, id)
     local pr = w.prop and w.prop[id]
     local at = "none"
     if pr ~= nil and pr.mode == "host" and not pr.held and not pr.riding
-        and not (S.stillTied(pr) and S.tiedNear(e, pr.rest)) then
-        -- (HM-44: a copy still hanging on its constraints near the host's
-        -- rest sways a little; its place isn't compared, so not repaired.)
+        and not (S.stillTied(pr) and (pr.swingAt ~= nil
+            or (pr.followT ~= nil and Time() - pr.followT < 2 * FOLLOW_WAIT))) then
+        -- (HM-44: a copy still hanging on its constraints is left out only
+        -- while it swings or plays the host's samples, until it settles.
+        -- HM-104: settled, its place is compared like any prop's, never
+        -- within a 10-degree slack of the host's rest.)
         at = fmt(transformOf(e))
     end
     return {
@@ -6898,8 +6901,9 @@ S.TIE_CLASSES = {
     "phys_ragdollconstraint", "phys_spring",
 }
 S.TIE_MARGIN = 2 -- units outside a prop's box a constraint may be and still hold it
-S.TIE_SLACK = 4  -- units (S.TIE_TURN degrees) a host's rest may be off a tied copy and not be set
-S.TIE_TURN = 10
+-- HM-104: no slack for a tied prop's rest: a host's own is sent whenever it
+-- settles anywhere else, and a client's copy is set at the host's whenever
+-- it is off it (REST_TOL, REST_ANG), as any prop's.
 
 -- The constraints of this map, once a map (setupProps).
 S.listTies = function(w)
@@ -6992,16 +6996,6 @@ S.untie = function(p, id)
     emit("WUNTIE", { { "id", id or "-" }, { "ties", n } })
 end
 
--- Whether a host's rest t is where tied copy e already hangs (so it isn't set).
-S.tiedNear = function(e, t)
-    local here = transformOf(e)
-    if here == nil or t == nil then
-        return false
-    end
-    local d = math.sqrt((here[1] - t[1]) ^ 2 + (here[2] - t[2]) ^ 2 + (here[3] - t[3]) ^ 2)
-    return d <= S.TIE_SLACK and turnApart(here, t) <= S.TIE_TURN
-end
-
 -- HM-74: a tied prop that swings on its constraints (a hinged lid, a
 -- hanging sign) and settles somewhere new. Its pose is the host's state
 -- like any prop's; only freezing it is left out (HM-44). The swing is
@@ -7049,16 +7043,24 @@ S.tiedLook = function(w, id, e, p, t, isStill, now)
         end
         return t
     end
-    if p.rest == nil or S.tiedNear(e, p.rest) then
-        return t
-    end
     if w.role ~= "client" then
-        if p.mode == "mine" then
+        -- HM-104: where the host's own settled is the rest whenever it
+        -- isn't exactly the last one sent (after quantising), never
+        -- within a slack of it: a locker door that swung on 9.7 degrees
+        -- past its rest sent nothing, and every client's stayed behind.
+        if p.mode == "mine" and (p.rest == nil or fmt(t) ~= fmt(p.rest)) then
             p.rest = t
             p.fixes = 0
             emit("WREST", { { "id", id }, { "at", fmt(t) }, { "tied", 1 } })
         end
-    elseif by == "ours" then
+        return t
+    end
+    -- HM-104: a client's copy is at the host's rest only when it is
+    -- there (REST_TOL, REST_ANG), never within a 10-degree slack of it.
+    if p.rest == nil or not offRest(t, p.rest) then
+        return t
+    end
+    if by == "ours" then
         -- Taken as the new rest here until the host answers (its rest, or
         -- its state again if it refuses).
         p.rest = t
@@ -7072,6 +7074,7 @@ S.tiedLook = function(w, id, e, p, t, isStill, now)
         w.replaying = true
         pcall(function() setAt(e, p.rest) end)
         w.replaying = false
+        fire(e, "Sleep") -- HM-104: stays there, as in S.swingTo
         w.corrected = w.corrected + 1
         w.swungBack = (w.swungBack or 0) + 1
         return p.rest
@@ -7111,6 +7114,12 @@ S.swingTo = function(w, e, p, r)
     w.replaying = true
     pcall(function() setAt(e, r) end)
     w.replaying = false
+    -- HM-104: put to sleep there, as a sample is (S.tieFollow): awake, a
+    -- padlock set at the host's rest sagged 2.4 degrees off it again on
+    -- this game's constraint, every repair.
+    fire(e, "Sleep")
+    p.prev = r
+    p.prevT = Time()
     p.rest = r
     p.swingAt, p.swingBy = nil, nil
     p.tieFixes = 0
@@ -7143,6 +7152,20 @@ S.tiedStream = function(p, id, t, dt, isStill, now, moves)
             emit("WREST", { { "id", id }, { "at", fmt(t) }, { "tied", 1 } })
         end
         return
+    end
+    -- HM-104: a creep under a step (MOVE_STEP, TURN_STEP) sends no sample,
+    -- so it never settles above; once it has been still FOLLOW_WAIT off its
+    -- rest (REST_TOL, REST_ANG), where it is is the rest.
+    if not isStill then
+        p.tieStillT = nil
+    elseif p.tieSent == nil then
+        p.tieStillT = p.tieStillT or now
+        if now - p.tieStillT >= FOLLOW_WAIT and p.rest ~= nil and offRest(t, p.rest) then
+            p.rest = t
+            p.fixes = 0
+            emit("WREST", { { "id", id }, { "at", fmt(t) }, { "tied", 1 } })
+            return
+        end
     end
     if now - p.sentT < PROP_SLOW - PROP_FAST / 2 then
         return
@@ -7597,7 +7620,7 @@ Convars:RegisterCommand("hlamp_wown", function(_, idText, mode, ...)
             local followed = p.followT ~= nil
             p.followT = nil
             if w.role == "client" and mode ~= "mine" and not p.frozen and S.stillTied(p)
-                and (followed or not S.tiedNear(e, rest)) then
+                and (followed or here == nil or offRest(here, rest)) then
                 -- HM-74: the host's swung on its constraints (a lid
                 -- opened, hostTied): ours is set there too, motion on.
                 -- HM-79: without "tied" too: only the host's LOOSE
@@ -7608,9 +7631,10 @@ Convars:RegisterCommand("hlamp_wown", function(_, idText, mode, ...)
             end
             p.tieFixes = 0
             p.swingAt, p.swingBy = nil, nil
-            if not p.frozen and S.stillTied(p) and (swung or S.tiedNear(e, rest)) then
+            if not p.frozen and S.stillTied(p) and (swung or (here ~= nil and not offRest(here, rest))) then
                 -- HM-44: hanging on its constraints where the host's does:
-                -- setting it even 0.2 units off breaks them. Left as it is.
+                -- freezing it breaks them. Left as it is (HM-104: set
+                -- there exactly above when it was off at all).
                 p.enableAt = nil
             elseif not p.frozen and here ~= nil and not offRest(here, rest) then
                 -- Already there (the owner's own copy): set it exactly but
@@ -7680,9 +7704,9 @@ Convars:RegisterCommand("hlamp_wpark", function(_, idText, ...)
     if p == nil or not valid(e) or rest == nil or p.mode == "mine" then
         return
     end
-    if not p.frozen and S.stillTied(p) and S.tiedNear(e, rest) then
-        -- HM-44: still hanging on its constraints where the host's rests:
-        -- freezing and setting it would break them. Left as it is.
+    if not p.frozen and S.stillTied(p) and not offRest(transformOf(e), rest) then
+        -- HM-44: still hanging on its constraints where the host's rests
+        -- (HM-104: there, not within a slack of it): left as it is.
         p.rest = rest
         return
     end

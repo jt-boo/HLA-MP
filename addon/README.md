@@ -90,7 +90,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 WCAUSE hooked=<n> events=<n>` | A client's addon is ready to tell its player's doings from the rest: `n` entities with health have their damage outputs hooked, and the pickup, release and break events are listened to. |
 | `HLAMP 3 WMOVE list=<id>:<t>,<vx>,<vy>,<vz>,<fast>\|...` | The props this game simulates (`prop_physics`, `func_physbox`, `item_`; HM-31) that moved more than 0.5 units or 1 degree since last sent (HM-76: or, still moving, weren't sent for 0.5 s: a prop afloat or rocking in place), up to 8 a line: where each is, its velocity (units a second, from this look and the one before) and `fast` 1 when our player holds it or took it and it hasn't rested since (sent each look, 30 a second) or 0 (10 a second). |
 | `HLAMP 3 WCLAIM id=<id>` | Our player took a prop (picked it up, pulled or caught it with the gloves, or pushed it by hand or body): this game simulates it from now on, and the app asks the host (HM-31). |
-| `HLAMP 3 WREST id=<id> at=<t> [tied=1]` | A prop this game simulates has settled (still for 0.5 s, or 5 s after our player let go of it): where it rests (HM-31). HM-74: `tied=1` (host) for a prop still held by its constraints that swung and settled more than 4 units or 10 degrees from its last rest (a lid opened). |
+| `HLAMP 3 WREST id=<id> at=<t> [tied=1]` | A prop this game simulates has settled (still for 0.5 s, or 5 s after our player let go of it): where it rests (HM-31). HM-74: `tied=1` (host) for a prop still held by its constraints that swung and settled away from its last rest (a lid opened); HM-104: anywhere but exactly that rest, and a creep under a step once it has been still for a second more than 0.1 units or degrees off it. |
 | `HLAMP 3 WSWING id=<id> at=<t>` | HM-74 (client): our player swung a prop still held by its constraints and it settled there; the app asks the host to set its own there (`hlamp_wdo <id> swing`). |
 | `HLAMP 3 WSWUNG id=<id> ok=<0\|1>` | HM-74 (host): answer to `hlamp_wdo <id> swing`: whether our tied prop was set there (not if it is no longer tied, or held). |
 | `HLAMP 3 WHOLD id=<id> hand=<0\|1\|-> at=<t\|none>` | Our player holds a prop in a VR hand (0 left, 1 right) with the prop at `t`, or let go of it (`-`); other games draw it riding that hand (HM-31). Never without VR. |
@@ -208,7 +208,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_winfo <id>` | Prints `WINFO`. For checks. |
 | `hlamp_wobs [all]` | HM-40: prints `WOBS` for each shared entity whose look changed since the last pass (every one with `all`), on a client `WUNKNOWN` for each new entity of a shared class without an id, then `WOBSEND`. |
 | `hlamp_wrevive <id> [x y z pitch yaw roll] [class model\|- name\|-]` | HM-40: this game lost shared entity `id` that the host's still has: makes it again (the class, model and name it had here; an enemy as a sleeping copy) at that transform, or where it last was, with the id. HM-82: the transform may be `- - - - - -` (where it last was), and class, model and name are what the host's world knows, used only when this game knows nothing of the id (a leftover of the matching): its own unbound entity of that class and name within 16 units is bound (`WBOUND`), else one is made (a `prop_*` only when the model is given). Prints `WREVIVED`. |
-| `hlamp_wpark <id> <x y z pitch yaw roll> [tied]` | HM-40: a prop that is somewhere else here than the host's rest is frozen there (parked) until the host moves it or our player comes near, so a prop the host's game holds up (a nailed board) doesn't fall again here. HM-44: a prop still held by a constraint within 4 units and 10 degrees of that rest is left as it is (freezing it can break the constraint). HM-74: with `tied` (the host's still hangs there), a tied copy further off is set there with motion on, never frozen or broken loose. HM-79: without `tied` too (a tied copy knocked off its place here is put back on its constraints; a frozen one gets motion back); only `hlamp_wloose`, sent first when the host's is `LOOSE`, breaks it loose. |
+| `hlamp_wpark <id> <x y z pitch yaw roll> [tied]` | HM-40: a prop that is somewhere else here than the host's rest is frozen there (parked) until the host moves it or our player comes near, so a prop the host's game holds up (a nailed board) doesn't fall again here. HM-44: a prop still held by a constraint already at that rest (HM-104: within 0.1 units and degrees, no 10-degree slack) is left as it is (freezing it can break the constraint). HM-74: with `tied` (the host's still hangs there), a tied copy further off is set there with motion on, never frozen or broken loose. HM-79: without `tied` too (a tied copy knocked off its place here is put back on its constraints; a frozen one gets motion back); only `hlamp_wloose`, sent first when the host's is `LOOSE`, breaks it loose. |
 | `hlamp_wloose <id>` | HM-79, client: the host's prop came loose from its constraints (`LOOSE` in its state): our copy, if still tied, has its constraints broken (`WUNTIE`, their wiring runs as in the host's game). Sent once a prop, before the prop is set anywhere, and again before a desync repair parks it. The only thing that unties a client's copy. |
 | `hlamp_wkill <index>` | HM-40: removes an entity this game made that the host's world doesn't have (never one with an id). |
 | `hlamp_wdesync <id> open\|close\|move <dx dy dz>\|remove`, `hlamp_wdesync <id\|name> on\|off`, `hlamp_wdesync 0 spawn <class> <model\|-> <x y z>` | For checks (`hlamp-bot pair --desync`, routes): changes a shared entity in this game behind the sync's back (no report, no put-back of the addon's own: a door's look is hidden from its reports, a moved prop is parked where it was moved; HM-92: a Combine fence is turned on or off, and the addon's record of it with it), or makes an entity without an id. Prints `WDESYNC`. |
@@ -428,9 +428,9 @@ addon's part of them.
     left, a tied prop is never frozen, placed, put back or parked by the
     addon: the host doesn't report it moving (it only sways), a client
     neither freezes nor claims it when it moves (only a hold, pull or catch
-    takes it), a host's rest or a park within 4 units and 10 degrees of
-    where it hangs is only noted, and `hlamp_wobs` leaves its place out, so
-    the desync repair doesn't park it. When the host's prop comes loose
+    takes it), a host's rest or a park where it already hangs (HM-104:
+    within 0.1 units and degrees, no slack) is only noted, and `hlamp_wobs`
+    leaves its place out only while it swings or plays the host's samples. When the host's prop comes loose
     (the host's board fell), the host's game reports it (`WLOOSE`, the
     prop's `LOOSE` flag) and (HM-63) a client breaks the copy's
     constraints (`hlamp_wloose`: `Break`, which runs their own wiring), so
@@ -440,8 +440,9 @@ addon's part of them.
     Once its constraints are gone it is an ordinary prop.
   - *A tied prop's swing is the host's (HM-74)*: `a2_pistol`'s hazmat
     crate lid, on a hinge, swung open in a client's game only, shoved by
-    an enemy's puppet. A tied prop that moves and settles more than 4 units
-    or 10 degrees from its rest is a swing (along its constraints, so
+    an enemy's puppet. A tied prop that moves and settles off its rest
+    (HM-104: the host's anywhere but exactly there, a client's copy more
+    than 0.1 units or degrees off) is a swing (along its constraints, so
     setting a copy there holds): the host reports it as its rest
     (`WREST ... tied=1`), and a client sets its tied copy there with motion
     on (`hlamp_wown ... tied`). A client's swing by its own player (held,
@@ -449,7 +450,9 @@ addon's part of them.
     puppet touching it) is asked of the host (`WSWING`), which sets its own
     there; any other swing is set back at the host's rest once it settles
     (at most 3 times a rest; after that the desync repair's `hlamp_wpark
-    ... tied` does it).
+    ... tied` does it). HM-104: a tied copy set at the host's pose this way
+    is put to sleep there, as a sample is, so this game's constraint doesn't
+    let it sag off again.
   - *Taking a prop*: `item_pickup` (the nearest listed entity of that class
     to a hand or the eyes; `WHOLD` names the hand), `physgun_pickup`,
     `grabbity_glove_pull` and `grabbity_glove_catch` make it ours at once:
