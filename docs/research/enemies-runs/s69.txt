@@ -1,0 +1,45 @@
+# HM-96: a Combine grunt (npc_combine_s) fighting zombies: what it carries, its
+# graph parameters while it walks, aims and fires, how fast its shots hurt,
+# what it throws; skill values. Attachments are not read (s14, s15).
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd setpos 450 650 336
+cmd hle_cvar skill sk_combine_s_health sk_combine_s_kick sk_npc_dmg_smg1 sk_npc_dmg_ar2 sk_npc_dmg_pistol sk_npc_dmg_combinegrunt sk_combine_grunt_dmg sk_npc_dmg_buckshot sk_npc_dmg_fraggrenade sk_combine_guard_health sk_npc_arm sk_npc_leg sk_npc_head sk_npc_chest sk_combine_head_dmg_multiplier
+cmd hle_spawnabs cs npc_combine_s 734 435 340 180
+wait 2
+cmd hle_info cs
+cmd hle_near 734 435 380 60
+cmd hle_outputs cs
+cmd hle_watchgraph b_walking b_strafe b_crouch b_aim b_firing f_firing_speed b_reload b_throw_grenade b_melee b_combat b_signal b_stagger b_injured e_weapon f_enemy_distance
+cmd hle_watch 4 cs
+wait 4
+cmd hle_spawnabs z1 npc_zombie 1000 435 340 180
+cmd hle_outputs z1
+wait 6
+cmd hle_info cs
+cmd hle_info z1
+cmd hle_spawnabs z2 npc_zombie 1050 500 340 180
+cmd hle_spawnabs z3 npc_zombie 1050 370 340 180
+cmd hle_spawnabs z4 npc_zombie 1100 435 340 180
+cmd hle_outputs z2
+wait 10
+cmd hle_class npc_zombie
+cmd hle_class npc_grenade_frag
+cmd hle_class item_hlvr_grenade_frag
+cmd hle_class npc_combine_grenade
+cmd hle_near 900 435 380 400
+cmd hle_watch 1
+# Does it go for the player without VR once notarget is off?
+cmd hle_hp 1
+cmd notarget
+cmd hle_watch 4 cs
+wait 8
+cmd hle_hp 1
+cmd hle_info cs
+cmd hle_watch 1
+cmd hle_class npc_combine_s

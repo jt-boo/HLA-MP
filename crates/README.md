@@ -976,6 +976,34 @@ host's game makes a manhack in the air at 3800,-3480,170. Then:
    ragdoll, counted by `hlamp_wnpcinfo`'s `pieces`) as the host's game
    broke its manhack into.
 
+**`--grunts`** (HM-96; with `--world`, `--map a2_train_yard`) checks a
+Combine grunt (`npc_combine_s`) in the yard by the map's
+soldiers-versus-zombies fight. The host's player is hidden from enemies
+(`notarget`) for the step. An enemy far from the host's player, out of its
+sight, hardly thinks (a grunt made there never saw a zombie), so for the
+fight the host's player stands near it, at 1700,131,10, and the client's
+player at the map's start (1498,-1775,32, beyond the addon's chase range).
+The host's game makes a grunt at 1900,131,10 and a zombie at 2250,200,10.
+Then:
+1. the client's game must draw the grunt (its copy asleep and bone merged
+   onto the puppet) alike;
+2. it must kill the zombie within 45 s in the host's game, with the attack
+   (firing) code sent by the host and played by the client's puppet, its gun
+   heard in the client's game (`hlamp_wnpcinfo`'s `fired`), and the zombie
+   dead in the client's game too (puppet gone, ragdoll there);
+3. the zombie's headcrab is killed (it would chase the avatar too), the
+   host's player goes to 2250,200,10 and the client's to 1720,210,4 (the
+   nearer one, checked from where the grunt stands): it must go after the
+   client's avatar and shoot it, with the client's puppet within 12 units
+   of the host's path on average and 48 at worst, playing only its kind's
+   names, its firing heard there, and the shots must hurt the client's
+   player;
+4. the client's shots (8 each) must kill it in as many as its health over 8
+   gives (70: nine), each shot one request; the client's puppet goes and a
+   ragdoll falls there; every item the host's grunt drops (a new `item_*`
+   within 160 units of where it died) must be in the client's game within
+   24 units.
+
 **`--thrown`** (HM-56; with `--world`, `--map a2_pistol`) checks thrown
 objects on enemies. The host's game makes a zombie (`check_thrown` at
 450,650,336). The client's player takes the nearest unbreakable prop both
@@ -1153,6 +1181,11 @@ only (the client's follows the host's state), off by the client's own
 logic only (put back on), and off behind the sync's back with
 `hlamp_wdesync NAME off` (the desync repair puts it back); every fence the
 same in both games after each step, and on or off as `on` says.
+`crates/bot/routes/grunts.route` (HM-96) runs `a2_train_yard`'s own
+soldiers-versus-zombies fight from the host's map logic alone (the relay
+that makes it, then the train's leaving, which lets the grunts' bullets
+hurt the zombie): the two grunts and the zombie alike in both games after
+each step, the zombie dead in both.
 `crates/bot/routes/intro-load.route` (HM-90) is chapter 1's first map's end:
 `fire host relay_stun_player Trigger` and `load a1_intro_world_2`. Chapter 2's route has 42 steps: the paths through
 `a2_quarantine_entrance`, `a2_pistol` and `a2_hideout`, mostly the maps' own

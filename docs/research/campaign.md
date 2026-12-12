@@ -258,11 +258,11 @@ gravity-glove training, putting on a headset, hands up): HM-93.
 | Barnacle | `npc_barnacle` | 2 | each game's own (as designed) |
 | Armored, poison and fast headcrabs | `npc_headcrab_armored`, `npc_headcrab_black`, `npc_headcrab_fast` | 3 (`a2_headcrabs_tunnel`) | yes, each its own kind (HM-94; the armored one's shell isn't modelled) |
 | Manhack | `npc_manhack` | 3 (`a2_drainage`, 7) | yes, flying, broken into each game's own pieces (HM-95) |
-| Combine soldier (grunt) | `npc_combine_s` (`combine_grunt`) | 3 (`a2_train_yard`, 8) | no (HM-96) |
-| Combine captain, Combine charger | `npc_combine_s` (`combine_captain`, `combine_soldier_heavy`) | 4 | no |
+| Combine soldier (grunt) | `npc_combine_s` (`combine_grunt`) | 3 (`a2_train_yard`, 8) | yes: firing seen and heard, shots at other players (HM-96); its grenades not yet (HM-113) |
+| Combine captain, Combine charger | `npc_combine_s` (`combine_captain`, `combine_soldier_heavy`) | 4 | shared as the grunt's kind (HM-96), but their models lack most of the grunt's animation names (the charger has 2 of 6, the captain's model was not read): their own names still to do |
 | Runner headcrab | `npc_headcrab_runner` | 5 | puppet by prefix only |
 | Reviver | `prop_reviver_heart` (the heart it carries) | 5 | no |
-| Combine suppressor | `npc_combine_s` (`combine_suppressor`) | 6 | no |
+| Combine suppressor | `npc_combine_s` (`combine_suppressor`) | 6 | shared as the grunt's kind (HM-96); its model has 4 of the grunt's 6 animation names: its own still to do |
 | Jeff | `npc_zombie_blind` | 7 | puppet by prefix only (a zombie's animations; it isn't one) |
 | Antlion (and antlion spawners) | `npc_antlion`, many template makers | 8 | no |
 | Combine turret | `npc_turret_floor` | 8 | no |
@@ -426,8 +426,8 @@ yet: `hlamp_wshoot` needs the enemy's shared id, which a route doesn't know.
   look triggers; one citizen in the train yard.
 - **Combine fences:** 3 and 5.
 
-**Not shared yet:** the Combine soldiers (HM-96), the shotgun for every player
-(HM-91). **Route instructions missing:** firing the
+**Not shared yet:** the grunts' grenades (HM-113; the grunts themselves
+are shared since HM-96), the shotgun for every player (HM-91). **Route instructions missing:** firing the
 shotgun's pickup (HM-93). The rest is `solve`, `press`, `fire` and `change`
 with the trigger names above.
 
@@ -439,8 +439,11 @@ doors; a wire puzzle (7 paths), 3 sphere-trace hacks, an instant plug, the
 crafting station, 4 physical buttons. **Enemies:** 5 grunts, 2 captains, 5
 chargers, 2 manhacks, 7 zombies, 2 headcrabs, 2 armored and 1 poison
 headcrab, 12 barnacles. 43 scenes (42 scripted), a train, 5 explosions, a
-Combine fence (shared since HM-92). **Not shared yet:** Combine soldiers
-of three kinds, manhacks, the headcrab variants.
+Combine fence (shared since HM-92). Manhacks (HM-95), the headcrab
+variants (HM-94) and every Combine soldier (HM-96, as the grunt's kind) are
+shared. **Not shared yet:** the captains' and chargers' own animation names
+(their puppets are told the grunt's, which their models mostly lack), the
+soldiers' grenades (HM-113).
 
 ## Chapter 5: The Northern Star
 

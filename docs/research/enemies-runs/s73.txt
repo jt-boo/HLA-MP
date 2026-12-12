@@ -1,0 +1,53 @@
+# HM-96: grunt puppets (prop_dynamic of combine_grunt) playing the names the
+# puppet would use, beside a real grunt (left), and a sleeping hidden copy
+# bone merged onto a puppet: where its gun goes. Sequences read back,
+# attachments on a puppet; pictures (HLAMP_QUIET_WINDOW=1).
+map a2_train_yard
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+cmd setpos 1640 131 10
+cmd setang 0 0 0
+cmd hle_spawnabs cs npc_combine_s 1800 -40 8 180
+cmd hle_spawnabs p1 prop_dynamic 1800 10 8 180 model models/characters/combine_grunt/combine_grunt.vmdl DefaultAnim idle_rifle_lowered
+cmd hle_spawnabs p2 prop_dynamic 1800 60 8 180 model models/characters/combine_grunt/combine_grunt.vmdl DefaultAnim combatidle
+cmd hle_spawnabs p3 prop_dynamic 1800 110 8 180 model models/characters/combine_grunt/combine_grunt.vmdl DefaultAnim shoot_SMG_gest
+cmd hle_spawnabs p4 prop_dynamic 1800 160 8 180 model models/characters/combine_grunt/combine_grunt.vmdl DefaultAnim sprint_alt_tight_n
+cmd hle_spawnabs p5 prop_dynamic 1800 210 8 180 model models/characters/combine_grunt/combine_grunt.vmdl DefaultAnim tightpose_walking_combat
+cmd hle_spawnabs p6 prop_dynamic 1800 260 8 180 model models/characters/combine_grunt/combine_grunt.vmdl DefaultAnim idle_rifle_up
+cmd hle_spawnabs p7 prop_dynamic 1800 310 8 180 model models/characters/combine_grunt/combine_grunt.vmdl DefaultAnim shoot_01
+cmd hle_spawnabs cp npc_combine_s 1800 360 8 180 sleepstate 3 rendermode 10
+cmd hle_spawnabs p8 prop_dynamic 1800 360 8 180 model models/characters/combine_grunt/combine_grunt.vmdl DefaultAnim combatidle
+wait 2
+ping
+cmd hle_info p1
+cmd hle_info p3
+cmd hle_info p4
+cmd hle_info p5
+cmd hle_info p7
+cmd hle_info cp
+cmd hle_near 1800 360 50 60
+cmd hle_follow cp p8 1
+wait 1
+cmd hle_near 1800 360 50 60
+cmd hle_att p8 eyes chest gun_muzzle_end rifle_aim center
+cmd hle_pt p8 eyes
+cmd hle_pt p8 chest
+cmd hle_pt p8 gun_muzzle_end
+wait 1
+ping
+cmd jpeg_screenshot hm96_s73_all
+wait 1
+cmd hle_info p5
+cmd hle_info p7
+cmd jpeg_screenshot hm96_s73_all2
+wait 2
+cmd hle_fire p1 SetAnimation com_grunt_grenade_throw_all
+cmd hle_fire p2 SetAnimation stumble_n
+wait 0.6
+cmd jpeg_screenshot hm96_s73_throw
+cmd hle_info p1
+cmd hle_info p2
+wait 3

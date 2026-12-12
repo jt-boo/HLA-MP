@@ -1392,3 +1392,132 @@ far, so the step hides the host's player from enemies (`notarget`).
   the player as enemy) in a chapter run: the chapter 3 route (HM-88).
 - A manhack caught by the gravity gloves or grabbed in the air (a player
   can grab one in VR).
+
+## Combine grunts (HM-96)
+
+Chapter 3's `a2_train_yard` has 8 Combine soldiers (`npc_combine_s`, model
+`combine_grunt`), a squad that fights zombies, all from templates; soldiers
+fill chapters 4 to 11. Until HM-96 they had no puppet kind, so a client's
+own soldiers kept thinking and each game fought its own.
+
+### What a grunt is
+
+Probes s69 to s74 in `docs/research/enemies-runs/` (run on 2026-12-12; s73
+and s74 took pictures in a quiet game with `HLAMP_QUIET_WINDOW=1`, kept out
+of the repo), the model with `tools/modelseqs.py`:
+
+- **Only where its model is loaded.** Spawning one in `a2_pistol` (no
+  soldiers there) logged "SetModel to nonresident asset" and closed the game
+  about 3 s later, with or without any reads (s69 to s71). The closures put
+  down to attachment reads in s14 and s15 were probably this. In
+  `a2_train_yard` reads of its graph parameters and attachments are fine
+  (s72, s73).
+- **Model** `models/characters/combine_grunt/combine_grunt.vmdl`, graph
+  `combine_soldier_new_content_procedural`; **70 health** (not
+  `sk_combine_s_health`, 50). It carries a gun (`weapon_smg1`, model
+  `ipistol_wm`), a frag grenade (`item_hlvr_grenade_frag`
+  `<name>_attacheditem_0`, with a `prop_physics` `grenade_handle`) and
+  sometimes an energy gun clip (`_attacheditem_1`), all its children.
+- **Its graph while it fights a zombie** (s72): `b_firing` while it fires,
+  `b_aim` while it aims standing, `b_combat` throughout; `b_walking` reads
+  true even standing still, so its speed says walk or run. Its shots took a
+  zombie's health in steps of 7 (`sk_npc_dmg_smg1`), 6 hits in a second.
+  It turns its body only now and then: it aims with its spine, so its yaw
+  doesn't follow its target.
+- **It doesn't see far.** A grunt made far from the host's player (out of
+  its sight) never noticed a zombie in 45 s, and one made at 2200,131
+  wasn't noticed in 6 s by a grunt 300 units away (s72); one at 2250,200
+  was, at once. It also ignored the player without VR with `notarget` off.
+- **As a puppet** (`prop_dynamic` with its model, s73, s74): it has no gun
+  (the gun is a separate entity). `idle_rifle_lowered`, `combatidle`,
+  `sprint_alt_tight_n`, `motion_match_walk_01`, `stumble_n` and
+  `com_grunt_grenade_throw_all` play; `shoot_SMG_gest` and
+  `tightpose_walking_combat` hold one frame, and `shoot_01` puts its eyes at
+  its feet. A sleeping copy bone merged onto a puppet carries its gun and
+  grenade on the puppet's hand and belt (s73). Its walking names are motion
+  matching clips: none loops by itself, but as the default animation
+  `motion_match_walk_01` walks in place (s74's pictures).
+- **Its gun's sound** is `CombineSMG.Fire` (from the game's sound events).
+
+### As built
+
+The addon's `KINDS` has a grunt kind (`npc_combine_s`; in
+`hlamp_net::enemies` every `npc_combine_s` is an enemy class):
+
+- **Codes**: `b_throw_grenade` the second attack, `b_firing` the attack,
+  `b_stagger` a flinch, `b_aim` the threat code but only standing (a
+  parameter marked `still`); otherwise its speed. The puppet plays the names
+  above; for the grunt the attack (`combatidle`) loops (a kind's own
+  `loops`).
+- **Heard firing**: while a client's puppet plays the attack code, the
+  client's addon plays `CombineSMG.Fire` from it every 0.12 s (`S.gunTick`;
+  `hlamp_wnpcinfo` counts them as `fired`). Its gun is the copy's, bone
+  merged onto the puppet, so it is drawn in its hands.
+- **Ranged chase** (`ranged`): when another player's avatar is the nearest
+  player, the host sends it after the avatar until the avatar is within 400
+  units and nothing in the world is between the grunt's eyes and the
+  avatar's chest (`S.clearShot`); there it stops (its schedule removed),
+  faces the avatar and fires a burst: `b_firing` set for 1.2 s, two shots
+  0.35 s apart, each a hit of 7 on that player if the avatar is still within
+  600 units and in sight, then 2 s of rest.
+- **Shots at it**: its `eyes` and `chest` attachments place a client's hit
+  (head or body), the host scaling by `sk_npc_head` and `sk_npc_chest` (1
+  each), so 8 a shot, nine to kill.
+- **Death**: a ragdoll of its model where the puppet stood, as for zombies.
+
+### Results
+
+`pair --world --grunts --map a2_train_yard` (`crates/README.md`), quiet,
+release build, plain and with `--net bad`; both passed (the last runs; the
+`--net bad` numbers in brackets):
+
+| | |
+| --- | --- |
+| a zombie killed by the host's grunt | in 9 s (11 s), the zombie dead in both games |
+| codes the client's puppet played in the fight | idle, walk, run, attack, grenade throw, aim (also with `--net bad`) |
+| its gun heard in the client's game in the fight | 23 times (17) |
+| went after the client's avatar | 251 (283) units |
+| client's puppet from the host's path | 0.2 on average, 3.1 at worst, 45 samples (0.1, 2.5, 44) |
+| its shots at the client's avatar | 6 shots, 6 hits: 100 to 65 (4, 4: 100 to 72) |
+| its gun heard at the avatar | 20 times (14) |
+| client's shots to kill (8 each) | 9, as in one game, each one request |
+| puppet gone after the killing shot | 44 (178) ms, a ragdoll there |
+| drops | none in either game |
+
+Earlier runs failed on the check itself, each fixed there: a grunt and a
+zombie made far from the host's player never fought (the host's player now
+stands near the fight); a zombie made at 2200,131 was never seen; the
+client's player at 1650,131 stood where the grunt's schedule couldn't take
+it (it was sent 12 times and stood still), so it now stands on the tracks
+where s72's grunt ran.
+
+`crates/bot/routes/grunts.route` runs the map's own fight (its relay, then
+the train's leaving): plain and with `--net bad` the two grunts and the
+zombie were alike in both games after every step and the zombie died in
+both. Both runs still failed on differences from before this ticket: the
+map's track switch levers on arrival (HM-112) and, with `--net bad`, an
+unnamed `prop_dynamic` gone in the client's game on arrival (HM-114).
+
+### Not checked yet
+
+- **Grenades** (HM-113): the host's grunt threw one at the zombie (the
+  code came through), but its grenades aren't shared: the host's world
+  doesn't list a grunt's carried items, and each client's copy carries its
+  own. A thrown grenade flies and explodes only in the host's game.
+- The muzzle flash: the puppet fires no effect, only the sound. For the
+  gate (HM-89) to judge in VR, with how the puppet looks firing
+  (`combatidle` is its aim, without recoil) and whether its gun points at
+  what it shoots (the host sends the body's yaw, not its spine's aim).
+- Whether the host's own grunt is heard firing at an avatar: the addon sets
+  `b_firing` on it; whether its game then plays the gun's sound wasn't
+  measurable without sound.
+- The damage of its shots on a player in VR: 7 a hit, two hits a burst, is
+  the SMG's damage on NPCs; the game's own damage to a VR player wasn't
+  measurable (it ignores the player without VR).
+- Captains, chargers and suppressors (chapters 4 on) are `npc_combine_s`
+  too, so they are shared as this kind, but their models lack most of the
+  grunt's animation names (the charger's has 2 of the 6, the suppressor's 4;
+  the captain's model wasn't found under `models/characters/combine_captain/`):
+  each needs its own names before its chapter's runs.
+- Grunts the map makes in a chapter run with players fighting them: the
+  chapter 3 route (HM-88).

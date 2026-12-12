@@ -1,0 +1,49 @@
+# HM-96: which read on a Combine grunt closes the game (s69 closed it at its
+# first watch line): the watch without graph parameters, then each
+# parameter read on its own.
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd setpos 450 650 336
+cmd hle_spawnabs cs npc_combine_s 734 435 340 180
+wait 2
+cmd hle_try cs GetHealth
+cmd hle_try cs NpcNavGoalActive
+wait 0.5
+cmd hle_watch 4 cs
+wait 1.5
+cmd hle_watch 1
+cmd hle_graph cs b_walking
+wait 0.5
+cmd hle_graph cs b_strafe
+wait 0.5
+cmd hle_graph cs b_crouch
+wait 0.5
+cmd hle_graph cs b_aim
+wait 0.5
+cmd hle_graph cs b_firing
+wait 0.5
+cmd hle_graph cs f_firing_speed
+wait 0.5
+cmd hle_graph cs b_reload
+wait 0.5
+cmd hle_graph cs b_throw_grenade
+wait 0.5
+cmd hle_graph cs b_melee
+wait 0.5
+cmd hle_graph cs b_combat
+wait 0.5
+cmd hle_graph cs b_signal
+wait 0.5
+cmd hle_graph cs b_stagger
+wait 0.5
+cmd hle_graph cs b_injured
+wait 0.5
+cmd hle_graph cs e_weapon
+wait 0.5
+cmd hle_graph cs f_enemy_distance
+wait 0.5

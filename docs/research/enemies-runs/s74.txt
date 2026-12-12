@@ -1,0 +1,38 @@
+# HM-96: pictures of grunt puppets walking: motion_match_walk_01 to _04,
+# shot_run_s, sprint_alt_tight_n, beside idle_rifle_lowered and shoot_01
+# (HLAMP_QUIET_WINDOW=1; the attachment rel of the eyes read twice shows
+# whether each animates).
+map a2_train_yard
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+cmd setpos 1600 160 10
+cmd setang 0 0 0
+cmd hle_spawnabs p1 prop_dynamic 1800 10 8 180 model models/characters/combine_grunt/combine_grunt.vmdl DefaultAnim idle_rifle_lowered
+cmd hle_spawnabs p2 prop_dynamic 1800 60 8 180 model models/characters/combine_grunt/combine_grunt.vmdl DefaultAnim motion_match_walk_01
+cmd hle_spawnabs p3 prop_dynamic 1800 110 8 180 model models/characters/combine_grunt/combine_grunt.vmdl DefaultAnim motion_match_walk_02
+cmd hle_spawnabs p4 prop_dynamic 1800 160 8 180 model models/characters/combine_grunt/combine_grunt.vmdl DefaultAnim motion_match_walk_03
+cmd hle_spawnabs p5 prop_dynamic 1800 210 8 180 model models/characters/combine_grunt/combine_grunt.vmdl DefaultAnim motion_match_walk_04
+cmd hle_spawnabs p6 prop_dynamic 1800 260 8 180 model models/characters/combine_grunt/combine_grunt.vmdl DefaultAnim shot_run_s
+cmd hle_spawnabs p7 prop_dynamic 1800 310 8 180 model models/characters/combine_grunt/combine_grunt.vmdl DefaultAnim shoot_01
+wait 2
+cmd hle_pt p2 eyes
+cmd hle_pt p3 eyes
+cmd hle_pt p4 eyes
+cmd hle_pt p5 eyes
+cmd hle_pt p7 eyes
+cmd jpeg_screenshot hm96_s74_a
+wait 0.4
+cmd hle_pt p2 eyes
+cmd hle_pt p3 eyes
+cmd hle_pt p4 eyes
+cmd hle_pt p5 eyes
+cmd hle_pt p7 eyes
+cmd jpeg_screenshot hm96_s74_b
+wait 4
+cmd hle_info p2
+cmd hle_info p7
+cmd jpeg_screenshot hm96_s74_c
+wait 3

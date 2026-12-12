@@ -8068,6 +8068,41 @@ local KINDS = {
             [A_ATTACK] = "manhack_blade_spin",
         },
     },
+    -- HM-96: the Combine grunt (npc_combine_s, model combine_grunt, graph
+    -- combine_soldier_new_content_procedural). Probe s72: b_firing is set
+    -- while it fires (bursts of 7 damage a hit on a zombie,
+    -- sk_npc_dmg_smg1), b_aim while it aims standing, b_combat throughout a
+    -- fight; b_walking reads true even standing, so its speed says walk or
+    -- run. 70 health. Its gun (weapon_smg1) and what it carries
+    -- (item_hlvr_grenade_frag, a clip) are its own children: on a client
+    -- they stay on the copy, bone merged onto the puppet (s73). A puppet
+    -- plays these names (s73, s74: shoot_SMG_gest and tightpose_walking_combat
+    -- hold one frame on a prop_dynamic). ranged: it shoots an avatar from
+    -- `reach` units when nothing in the world is between them (stopping
+    -- there), `shots` hits a burst `shotEvery` s apart, its gun's sound
+    -- (`fire`) every `fireEvery` s while a client's puppet fires. loops:
+    -- codes that loop for this kind besides LOOPS. A "still" parameter
+    -- counts only while it stands.
+    {
+        prefix = "npc_combine_s", reach = 400, dmg = 7, attack = "b_firing", ranged = true,
+        shots = 2, shotEvery = 0.35, burst = 1.2, rest = 2.0,
+        fire = "CombineSMG.Fire", fireEvery = 0.12,
+        head = "eyes", body = "chest",
+        loops = { [A_ATTACK] = true },
+        params = {
+            { "b_throw_grenade", A_ATTACK2 }, { "b_firing", A_ATTACK },
+            { "b_stagger", A_FLINCH }, { "b_aim", A_THREAT, "still" },
+        },
+        anims = {
+            [A_IDLE] = "idle_rifle_lowered",
+            [A_WALK] = "motion_match_walk_01",
+            [A_RUN] = "sprint_alt_tight_n",
+            [A_ATTACK] = "combatidle",
+            [A_ATTACK2] = "com_grunt_grenade_throw_all",
+            [A_FLINCH] = "stumble_n",
+            [A_THREAT] = "combatidle",
+        },
+    },
     {
         prefix = "npc_zombie", reach = 72, dmg = 10, attack = "b_melee",
         -- HM-53: the attachments that mark its head and body, and the skill
@@ -8529,7 +8564,7 @@ local function playAnim(n, code)
     end
     n.anim = code
     local name = n.kind.anims[code] or n.kind.anims[A_IDLE]
-    if LOOPS[code] then
+    if LOOPS[code] or (n.kind.loops ~= nil and n.kind.loops[code]) then
         fire(n.puppet, "SetDefaultAnimation", name)
     end
     fire(n.puppet, "SetAnimation", name)
@@ -8761,11 +8796,12 @@ end
 local function animOf(n, e, speed)
     -- HM-95: a kind with no attack parameter (the manhack) attacks while
     -- the addon has it attack an avatar.
-    if n.kind.attack == nil and n.chase ~= nil and n.chase.attacking then
+    -- HM-96: so does a ranged kind (the grunt) the addon has shoot one.
+    if (n.kind.attack == nil or n.kind.ranged) and n.chase ~= nil and n.chase.attacking then
         return A_ATTACK
     end
     for _, pc in ipairs(n.kind.params) do
-        if graphBool(e, pc[1]) then
+        if (pc[3] ~= "still" or speed < NPC_WALK) and graphBool(e, pc[1]) then
             return pc[2]
         end
     end
@@ -8858,6 +8894,21 @@ local function sendAfter(w, id, n, slot, target, now)
     c.next = now + CHASE_EVERY
 end
 
+-- HM-96 (host): whether enemy e (a ranged kind) can shoot an avatar
+-- standing at `feet`: nothing in the world between its eyes and the
+-- avatar's chest (what the trace meets within 32 units of the chest is the
+-- avatar's own).
+S.clearShot = function(e, feet)
+    local from = e:GetAbsOrigin() + Vector(0, 0, EYE)
+    local to = feet + Vector(0, 0, EYE * 0.75)
+    local tr = { startpos = from, endpos = to, mask = FLOOR_MASK, ignore = e }
+    local ok = pcall(TraceLine, tr)
+    if not ok then
+        return true
+    end
+    return not tr.hit or tr.pos == nil or (tr.pos - to):Length() < 32
+end
+
 -- Host, every CHASE_LOOK: which enemies go after another player.
 local function chaseLook(w, now)
     local me = localPlayer()
@@ -8897,7 +8948,20 @@ local function chaseLook(w, now)
                     local goal = feet[best] + Vector(0, 0, n.kind.flyAt or 0)
                     t:SetAbsOrigin(goal)
                     c.dist = flatDist(feet[best], at)
-                    if c.dist > n.kind.reach then
+                    -- HM-96: a ranged kind shoots only with nothing in the
+                    -- world between it and the avatar; until then it goes
+                    -- after it.
+                    local inReach = c.dist <= n.kind.reach
+                    if inReach and n.kind.ranged then
+                        inReach = S.clearShot(e, feet[best])
+                    end
+                    if inReach and n.kind.ranged and valid(c.sched) then
+                        -- In reach: it stops where it is to shoot.
+                        UTIL_Remove(c.sched)
+                        c.sched = nil
+                        c.sentAt = nil
+                    end
+                    if not inReach then
                         local stuck = now >= c.next and (n.speed or 0) < NPC_WALK
                         if c.sentAt == nil or stuck
                             or (goal - c.sentAt):Length() > CHASE_AGAIN then
@@ -8913,8 +8977,9 @@ local function chaseLook(w, now)
                         c.attacking = true
                         n.attacks = (n.attacks or 0) + 1
                         c.hitAt = now + ATTACK_HIT
-                        c.endAt = now + ATTACK_END
-                        c.rest = now + (n.kind.rest or ATTACK_REST)
+                        c.endAt = now + (n.kind.burst or ATTACK_END)
+                        c.rest = now + (n.kind.burst or 0) + (n.kind.rest or ATTACK_REST)
+                        c.shotsLeft = n.kind.shots
                     end
                 end
             end
@@ -8932,9 +8997,24 @@ local function attackTick(w, id, n, now)
     if c.hitAt ~= nil and now >= c.hitAt then
         c.hitAt = nil
         local f = avatarFeet(c.slot)
-        if f ~= nil and flatDist(f, n.copy:GetAbsOrigin()) <= n.kind.reach * 1.5 then
+        if f ~= nil and flatDist(f, n.copy:GetAbsOrigin()) <= n.kind.reach * 1.5
+            and (not n.kind.ranged or S.clearShot(n.copy, f)) then
             n.hits = n.hits + 1
             emit("WNPCHIT", { { "slot", c.slot }, { "id", id }, { "dmg", n.kind.dmg } })
+        end
+        -- HM-96: a burst of shots (a ranged kind), each facing the avatar.
+        if c.shotsLeft ~= nil then
+            n.fired = (n.fired or 0) + 1
+            c.shotsLeft = c.shotsLeft - 1
+            if c.shotsLeft > 0 then
+                c.hitAt = now + n.kind.shotEvery
+                if f ~= nil then
+                    local dir = f - n.copy:GetAbsOrigin()
+                    n.copy:SetAngles(0, math.deg(math.atan2(dir.y, dir.x)), 0)
+                end
+            else
+                c.shotsLeft = nil
+            end
         end
     end
     if c.endAt ~= nil and now >= c.endAt then
@@ -9067,6 +9147,21 @@ local function npcHits(w)
     end
 end
 
+-- HM-96 (client, every NPC_POLL): a kind with a gun (the grunt) is heard
+-- firing while its puppet plays the host's attack code: its gun's sound
+-- from the puppet, as often as the gun fires. (Its gun is the copy's, bone
+-- merged onto the puppet.)
+S.gunTick = function(w, now)
+    for _, n in pairs(w.npc) do
+        if n.kind.fire ~= nil and n.anim == A_ATTACK and valid(n.puppet)
+            and now >= (n.fireAt or 0) then
+            n.fireAt = now + n.kind.fireEvery
+            n.fired = (n.fired or 0) + 1
+            pcall(function() EmitSoundOn(n.kind.fire, n.puppet) end)
+        end
+    end
+end
+
 S.npcLook = function(w, now)
     S.ssTick(w, now) -- HM-55
     if w.role ~= "host" then
@@ -9090,6 +9185,7 @@ S.npcLook = function(w, now)
         end
     else
         npcHits(w)
+        S.gunTick(w, now)
         S.pupCollideTick(w)
         S.barnacleTick(w, now)
     end
@@ -10318,6 +10414,9 @@ Convars:RegisterCommand("hlamp_wnpcinfo", function(_, idText)
         { "deathms", (w.deathMs or {})[id] or "-" },
         -- HM-95: pieces of its kind in this game (props and ragdolls).
         { "pieces", S.npcPieceCount(w, id) },
+        -- HM-96: gunfire (host: shots the addon had it fire at other
+        -- players' avatars; client: its gun's sounds the puppet made).
+        { "fired", n and (n.fired or 0) or "-" },
         -- HM-55: the scripted animation (host: the script it sent; client:
         -- the name its puppet plays for the host's script, and how many ms
         -- after the host's enemy began its action the puppet began it),

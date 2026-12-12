@@ -119,8 +119,9 @@ pub fn shot_text(s: &crate::world::Shot) -> (String, String) {
 /// Classes shared as enemies: the host's AI, a puppet in every other game.
 /// Chapter 2 has zombies and headcrabs (and barnacles, which stay with their
 /// own AI in each game: each grabs only its own game's player); chapter 3
-/// adds manhacks (HM-95). The addon's `KINDS` has a puppet kind for each.
-const ENEMIES: &[&str] = &["npc_zombie", "npc_headcrab", "npc_manhack"];
+/// adds manhacks (HM-95) and Combine soldiers (HM-96: the grunt's kind; every
+/// `npc_combine_s` is shared). The addon's `KINDS` has a puppet kind for each.
+const ENEMIES: &[&str] = &["npc_zombie", "npc_headcrab", "npc_manhack", "npc_combine_s"];
 
 /// Whether entities of `class` are shared as enemies (HM-32).
 pub fn is_enemy(class: &str) -> bool {
@@ -450,6 +451,7 @@ mod tests {
         assert!(is_enemy("npc_headcrab"));
         assert!(is_enemy("npc_headcrab_fast"));
         assert!(is_enemy("npc_manhack"));
+        assert!(is_enemy("npc_combine_s"));
         assert!(!is_enemy("npc_barnacle"));
         assert!(!is_enemy("npc_bullseye"));
         assert!(!is_enemy("prop_physics"));

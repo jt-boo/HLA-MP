@@ -1,0 +1,20 @@
+# HM-96: does a Combine grunt left alone close the game (s69, s70 closed
+# about 3 s after the spawn)? Spawned, then only pings.
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+cmd setpos 450 650 336
+cmd hle_spawnabs cs npc_combine_s 734 435 340 180
+wait 1
+ping
+wait 2
+ping
+wait 3
+ping
+cmd hle_info cs
+wait 5
+ping
+cmd hle_info cs

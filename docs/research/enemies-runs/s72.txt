@@ -1,0 +1,49 @@
+# HM-96: s69 again in a2_train_yard, where the grunt's model is loaded (in
+# a2_pistol it isn't: spawning one there closed the game, s70, s71). A
+# grunt near the soldiers-versus-zombies schedules: what it carries, its
+# graph parameters while it fights zombies, its shots' damage, what it
+# throws; skill values; then whether it goes for the player without VR.
+map a2_train_yard
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_floor 1900 131 40
+cmd hle_floor 2150 131 40
+cmd hle_floor 2200 200 40
+cmd setpos 1700 131 40
+cmd hle_cvar skill sk_combine_s_health sk_npc_dmg_smg1 sk_npc_dmg_ar2 sk_npc_dmg_pistol sk_npc_dmg_buckshot sk_npc_dmg_fraggrenade sk_npc_head sk_npc_chest sk_npc_arm sk_npc_leg sk_combine_s_kick
+cmd hle_spawnabs cs npc_combine_s 1900 131 30 0
+wait 2
+ping
+cmd hle_info cs
+cmd hle_near 1900 131 60 60
+cmd hle_outputs cs
+cmd hle_watchgraph b_walking b_strafe b_crouch b_aim b_firing f_firing_speed b_reload b_throw_grenade b_melee b_combat b_signal b_stagger b_injured e_weapon f_enemy_distance
+cmd hle_watch 4 cs
+wait 4
+cmd hle_spawnabs z1 npc_zombie 2200 131 30 180
+cmd hle_outputs z1
+wait 6
+cmd hle_info cs
+cmd hle_info z1
+cmd hle_spawnabs z2 npc_zombie 2250 200 30 180
+cmd hle_spawnabs z3 npc_zombie 2250 60 30 180
+cmd hle_spawnabs z4 npc_zombie 2300 131 30 180
+cmd hle_outputs z2
+wait 10
+cmd hle_class npc_zombie
+cmd hle_class npc_grenade_frag
+cmd hle_class item_hlvr_grenade_frag
+cmd hle_near 2100 131 60 400
+cmd hle_watch 1
+cmd hle_hp 1
+cmd notarget
+cmd hle_watch 4 cs
+wait 8
+cmd hle_hp 1
+cmd hle_info cs
+cmd hle_watch 1
+cmd hle_class npc_combine_s

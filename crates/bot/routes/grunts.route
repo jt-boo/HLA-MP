@@ -1,0 +1,27 @@
+# HM-96: a2_train_yard's soldiers-versus-zombies fight (the map's own
+# template: two grunts, a zombie held by a damage filter until the relay lets
+# bullets through) in both games. Only the host's game runs the map's logic
+# and the grunts' AI; the client draws them as puppets. The run compares the
+# shared worlds after each step: the grunts and the zombie where the host's
+# are, alive or dead alike.
+#
+#   hlamp-bot chapter --route crates/bot/routes/grunts.route
+map a2_train_yard
+
+step arrival
+wait 8
+
+step the soldiers fight the zombie
+# The map's own triggers, by the host's map logic alone: the one north of
+# the yard (2108 808) makes the fight (two grunts and a zombie held by a
+# damage filter); the one by the train (1984 620), where the players stand,
+# makes the train leave (relay_move_train), which sets the zombie's health
+# to 2 after 7 s and lets bullets through after 10 s; the grunts shoot it.
+go 1984 620 110
+fire host relay_soldier_vs_zombies Trigger
+wait 3
+fire host relay_move_train Trigger
+wait 25
+
+step after the fight
+wait 5

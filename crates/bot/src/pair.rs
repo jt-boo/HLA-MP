@@ -175,6 +175,9 @@ pub struct Options {
     /// Also check manhacks (`--manhacks`, HM-95; with `--world`, on
     /// `a2_drainage`): see [`Rig::check_manhacks`].
     pub manhacks: bool,
+    /// Also check Combine grunts (`--grunts`, HM-96; with `--world`, on
+    /// `a2_train_yard`): see [`Rig::check_grunts`].
+    pub grunts: bool,
     /// Also check thrown objects on enemies (`--thrown`, HM-56; with
     /// `--world`, on `a2_pistol`): see [`Rig::check_thrown`].
     pub thrown: bool,
@@ -354,6 +357,7 @@ impl Default for Options {
             enemies: false,
             crabs: false,
             manhacks: false,
+            grunts: false,
             thrown: false,
             glass: false,
             panes: false,
@@ -553,6 +557,9 @@ struct NpcInfo {
     /// HM-95: pieces of its kind this game has (props and ragdolls with a
     /// model of its kind's pieces), for kinds that break.
     pieces: Option<u32>,
+    /// HM-96: gunfire (host: shots the addon had it fire at other players'
+    /// avatars; client: its gun's sounds the puppet made).
+    fired: u32,
     #[allow(dead_code)]
     chase: String,
     #[allow(dead_code)]
@@ -647,6 +654,35 @@ const MANHACK_SEQ: &str = "manhack_blade_spin";
 /// path (units): on average, and at worst (it darts and bobs).
 const MANHACK_MEAN: f32 = 12.0;
 const MANHACK_WORST: f32 = 48.0;
+/// HM-96: where the grunts step puts things in `a2_train_yard` (the yard
+/// by the soldiers-versus-zombies schedules; probes s72 to s74). For the
+/// fight: the host's player near it (where s72's player stood: an enemy far
+/// from the host's player, out of its sight, hardly thinks, and a grunt
+/// made there never saw a zombie), the client's player at the map's start
+/// (farther than the addon's chase range), the grunt and the zombie (where
+/// s72's grunt first saw one; it never saw one made at 2200,131). Then the
+/// host's player east of the grunt and the client's west of it, nearer,
+/// behind the electrical box (s73's pictures), so the grunt must move to
+/// see the avatar.
+const GRUNT_HOST: [f32; 3] = [1700.0, 131.0, 10.0];
+const GRUNT_AWAY: [f32; 3] = [1498.0, -1775.0, 32.0];
+const GRUNT_AT: [f32; 3] = [1900.0, 131.0, 10.0];
+const GRUNT_ZOMBIE: [f32; 3] = [2250.0, 200.0, 10.0];
+const GRUNT_HOST2: [f32; 3] = [2250.0, 200.0, 10.0];
+const GRUNT_CLIENT: [f32; 3] = [1720.0, 210.0, 4.0];
+/// HM-96: the names a grunt's puppet plays (the addon's KINDS).
+const GRUNT_SEQS: [&str; 6] = [
+    "idle_rifle_lowered",
+    "motion_match_walk_01",
+    "sprint_alt_tight_n",
+    "combatidle",
+    "com_grunt_grenade_throw_all",
+    "stumble_n",
+];
+/// HM-96: how near the client's puppet of a grunt keeps to the host's path
+/// (units): on average, and at worst.
+const GRUNT_MEAN: f32 = 12.0;
+const GRUNT_WORST: f32 = 48.0;
 /// Where the enemy step puts things in `a2_pistol` (open floor near the
 /// player's start, measured in HM-27's and HM-32's runs): the zombie the
 /// host's game makes, and where the client's player waits for it.
@@ -1672,6 +1708,7 @@ impl Rig<'_> {
             pdbg: t.get("pdbg").unwrap_or("-").to_string(),
             deathms: t.get("deathms").and_then(|v| v.parse().ok()),
             pieces: t.get("pieces").and_then(|v| v.parse().ok()),
+            fired: t.get("fired").and_then(|v| v.parse().ok()).unwrap_or(0),
             chase: t.get("chase").unwrap_or("-").to_string(),
             script: t.get("script").unwrap_or("-").to_string(),
             slag: t.get("slag").and_then(|v| v.parse().ok()),
@@ -5432,6 +5469,433 @@ impl Rig<'_> {
             c.deathms.unwrap_or(shown),
         ));
         Ok(format!("manhacks: {}", said.join("; ")))
+    }
+
+    /// HM-96: a Combine grunt, on `a2_train_yard` (chapter 3's soldiers).
+    /// With both players far away, the host's game makes one at
+    /// [`GRUNT_AT`] and a zombie at [`GRUNT_ZOMBIE`]:
+    /// 1. the client's game draws the grunt (a puppet; its copy asleep, bone
+    ///    merged onto the puppet), looking alike;
+    /// 2. the grunt fights the zombie in the host's game: the client's
+    ///    puppet plays its firing (and its gun is heard there), and the
+    ///    zombie dies in both games.
+    ///    Then the client's player comes to [`GRUNT_CLIENT`]:
+    /// 3. the grunt goes after the client's avatar and shoots it from where
+    ///    it sees it; the client's puppet follows its path playing only
+    ///    [`GRUNT_SEQS`], its firing heard; the shots hurt the client's
+    ///    player;
+    /// 4. the client's shots kill it in as many as one game's values give,
+    ///    each applied once; the client's puppet goes and a ragdoll falls
+    ///    there; what it drops in the host's game is in the client's too.
+    fn check_grunts(&mut self, opts: &Options) -> Result<String, Failure> {
+        let step = "grunts";
+        if opts.map != "a2_train_yard" {
+            return Err(fail(step, "the grunts check runs on a2_train_yard"));
+        }
+        self.until(
+            step,
+            opts.reply,
+            &|_| "the world is not ready in both games".to_string(),
+            &|r| {
+                r.players.iter().all(|p| p.app.world_stats().ready)
+                    && r.players[1].app.world().is_listed()
+            },
+        )?;
+        self.run(step, Duration::from_millis(1500))?;
+        let dist = |a: &[f32; 3], b: &[f32; 3]| {
+            ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+        };
+        let mut said = Vec::new();
+        let hits0 = self.players[1].app.world_stats().hits;
+        // Both players far from the fight (farther than the addon's chase
+        // range, 768): the grunt's own AI picks the zombie.
+        self.players[0].app.command(&format!(
+            "{} {:.2} {:.2} {:.2}",
+            opts.setpos,
+            GRUNT_HOST[0],
+            GRUNT_HOST[1],
+            GRUNT_HOST[2] + LIFT
+        ));
+        self.put_client(
+            step,
+            [GRUNT_AWAY[0], GRUNT_AWAY[1], GRUNT_AWAY[2] + LIFT],
+            opts,
+        )?;
+        self.players[0].app.command("sv_cheats 1;notarget");
+        let class = "npc_combine_s";
+        let id = self.spawn_enemy_at(class, "check_grunt", GRUNT_AT, step, opts)?;
+        // 1. Drawn alike.
+        self.looks_match(&[id], step, opts)?;
+        let first = self.npc_info(0, id, step, opts)?;
+        let full = first.hp.unwrap_or(0);
+        // 2. The fight with a zombie.
+        let zid =
+            self.spawn_enemy_at("npc_zombie", "check_grunt_zombie", GRUNT_ZOMBIE, step, opts)?;
+        let t0 = Instant::now();
+        let mut host_codes: BTreeSet<u16> = BTreeSet::new();
+        let mut client_codes: BTreeSet<u16> = BTreeSet::new();
+        let mut zhp = Vec::new();
+        let mut zdead = false;
+        while t0.elapsed() < Duration::from_secs(45) {
+            let h = self.npc_info(0, id, step, opts)?;
+            let c = self.npc_info(1, id, step, opts)?;
+            host_codes.extend(h.anim);
+            client_codes.extend(c.anim);
+            let z = self.npc_info(0, zid, step, opts)?;
+            if zhp.last() != Some(&z.hp) {
+                zhp.push(z.hp);
+            }
+            if !z.valid
+                || z.hp.is_some_and(|x| x <= 0)
+                || self.players[0]
+                    .app
+                    .world()
+                    .state_of(zid)
+                    .has(flags::REMOVED)
+            {
+                zdead = true;
+                break;
+            }
+            self.run(step, Duration::from_millis(150))?;
+        }
+        let fight_s = t0.elapsed().as_secs_f32();
+        let fired_fight = self.npc_info(1, id, step, opts)?.fired;
+        if !zdead {
+            return Err(fail(
+                step,
+                format!(
+                    "the host's grunt didn't kill the zombie in {fight_s:.0} s (its health: {zhp:?}; the grunt's codes {host_codes:?})"
+                ),
+            ));
+        }
+        let attack = hlamp_net::enemies::anim::ATTACK;
+        if !host_codes.contains(&attack) || !client_codes.contains(&attack) || fired_fight == 0 {
+            return Err(fail(
+                step,
+                format!(
+                    "the grunt killed the zombie, but its firing wasn't shared: the host's codes {host_codes:?}, the client's puppet's {client_codes:?}, its gun heard {fired_fight} times in the client's game"
+                ),
+            ));
+        }
+        // The zombie is dead in the client's game too.
+        let until = Instant::now() + opts.reply + Duration::from_secs(2);
+        loop {
+            let c = self.npc_info(1, zid, step, opts)?;
+            if !c.pup && c.rag {
+                break;
+            }
+            if Instant::now() >= until {
+                return Err(fail(
+                    step,
+                    format!(
+                        "the zombie died in the host's game but the client's still shows it: {c:?}"
+                    ),
+                ));
+            }
+            self.run(step, Duration::from_millis(100))?;
+        }
+        said.push(format!(
+            "{class} {id} ({full} health) killed a zombie in {fight_s:.0} s in the host's game (its health {zhp:?}); the client's puppet played the codes {client_codes:?} (the host sent {host_codes:?}), its gun heard {fired_fight} times there, and the zombie died there too"
+        ));
+        self.say(&format!("grunts: {}", said[0]));
+        // 3. After the client's avatar; its shots. The zombie's headcrab
+        // (let go at its death) is taken away: it would go after the
+        // avatar too.
+        self.players[0].app.command("ent_fire npc_headcrab Kill");
+        self.players[0].app.command(&format!(
+            "{} {:.2} {:.2} {:.2}",
+            opts.setpos,
+            GRUNT_HOST2[0],
+            GRUNT_HOST2[1],
+            GRUNT_HOST2[2] + LIFT
+        ));
+        let g = self
+            .npc_info(0, id, step, opts)?
+            .at
+            .map(|a| a.pos)
+            .unwrap_or(GRUNT_AT);
+        if dist(&g, &GRUNT_CLIENT) + 32.0 > dist(&g, &GRUNT_HOST2) {
+            return Err(fail(
+                step,
+                format!(
+                    "after the fight the grunt is at {g:?}: the client's player at {GRUNT_CLIENT:?} wouldn't be the nearest"
+                ),
+            ));
+        }
+        self.put_client(
+            step,
+            [GRUNT_CLIENT[0], GRUNT_CLIENT[1], GRUNT_CLIENT[2] + LIFT],
+            opts,
+        )?;
+        let (hp0, hurts0) = self.player_health(1, step, opts)?;
+        let fired0 = self.npc_info(1, id, step, opts)?.fired;
+        let start = self
+            .npc_info(0, id, step, opts)?
+            .at
+            .map(|a| a.pos)
+            .unwrap_or(GRUNT_AT);
+        let t0 = Instant::now();
+        let mut host_samples: Vec<(Instant, [f32; 3])> = Vec::new();
+        let mut client_samples: Vec<(Instant, [f32; 3])> = Vec::new();
+        let mut seqs: BTreeSet<String> = BTreeSet::new();
+        let mut codes: BTreeSet<u16> = BTreeSet::new();
+        let mut hurt = None;
+        let mut hits = 0;
+        let mut fired = 0;
+        let mut last_host = None;
+        let mut next_health = Instant::now();
+        while t0.elapsed() < Duration::from_secs(40) {
+            let h = self.npc_info(0, id, step, opts)?;
+            let c = self.npc_info(1, id, step, opts)?;
+            let now = Instant::now();
+            if let Some(a) = h.at {
+                host_samples.push((now, a.pos));
+            }
+            if let Some(a) = c.pupat {
+                client_samples.push((now, a.pos));
+            }
+            if c.pup && c.seq != "-" {
+                seqs.insert(c.seq.clone());
+            }
+            codes.extend(c.anim);
+            hits = h.hits;
+            fired = h.fired;
+            last_host = Some(h);
+            if now >= next_health {
+                next_health = now + Duration::from_millis(500);
+                let (hp, hurts) = self.player_health(1, step, opts)?;
+                if hurts > hurts0 {
+                    hurt = Some((hp, hurts - hurts0));
+                }
+            }
+            if hurt.is_some()
+                && hits > 0
+                && t0.elapsed() >= Duration::from_secs(8)
+                && (codes.contains(&attack) || t0.elapsed() >= Duration::from_secs(30))
+            {
+                break;
+            }
+            self.run(step, Duration::from_millis(100))?;
+        }
+        if hurt.is_some() {
+            self.players[1].app.command("sv_cheats 1;god");
+        }
+        let heard = self
+            .npc_info(1, id, step, opts)?
+            .fired
+            .saturating_sub(fired0);
+        let went = host_samples
+            .iter()
+            .map(|s| dist(&start, &s.1))
+            .fold(0.0f32, f32::max);
+        let errs = follow_errors(&host_samples, &client_samples);
+        if errs.is_empty() {
+            return Err(fail(step, "no samples of the grunt from both games"));
+        }
+        let worst = errs.iter().copied().fold(0.0f32, f32::max);
+        let mean = errs.iter().sum::<f32>() / errs.len() as f32;
+        if worst > GRUNT_WORST || mean > GRUNT_MEAN {
+            return Err(fail(
+                step,
+                format!(
+                    "the client's puppet followed the host's grunt within {mean:.1} units on average, {worst:.1} at worst ({} samples)",
+                    errs.len()
+                ),
+            ));
+        }
+        if seqs.is_empty() || seqs.iter().any(|s| !GRUNT_SEQS.contains(&s.as_str())) {
+            return Err(fail(
+                step,
+                format!(
+                    "the client's puppet of the grunt played {seqs:?}, not only its kind's names {GRUNT_SEQS:?} (codes {codes:?})"
+                ),
+            ));
+        }
+        let Some((hp1, n_hurt)) = hurt else {
+            return Err(fail(
+                step,
+                format!(
+                    "the host's grunt never hurt the client's player ({hits} hits, {fired} shots reported by the host's game; it went {went:.0} units, by {}; last: {last_host:?})",
+                    host_samples
+                        .iter()
+                        .step_by(10)
+                        .map(|s| format!("{:.0},{:.0}", s.1[0], s.1[1]))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                ),
+            ));
+        };
+        if hits == 0 || !matches!((hp0, hp1), (Some(a), Some(b)) if b < a) {
+            return Err(fail(
+                step,
+                format!(
+                    "the client's player's health went {hp0:?} -> {hp1:?} after {n_hurt} hit(s) of the grunt; the host's game reported {hits}"
+                ),
+            ));
+        }
+        if !codes.contains(&attack) || heard == 0 {
+            return Err(fail(
+                step,
+                format!(
+                    "the client's puppet of the grunt never fired at the client's avatar: codes {codes:?}, its gun heard {heard} times"
+                ),
+            ));
+        }
+        said.push(format!(
+            "it went {went:.0} units after the client's avatar and shot it ({fired} shots, {hits} hits; the client's player {} -> {}), the puppet within {mean:.1} units of its path on average ({worst:.1} at worst, {} samples), playing {seqs:?} (codes {codes:?}), its gun heard {heard} times",
+            hp0.unwrap_or(0),
+            hp1.unwrap_or(0),
+            errs.len()
+        ));
+        self.say(&format!("grunts: {}", said[1]));
+        // 4. Killed by the client's shots; what it drops.
+        self.run(step, Duration::from_millis(500))?;
+        let items_before: BTreeSet<u32> = self.items_in(0);
+        let mut hp = self.npc_info(0, id, step, opts)?.hp;
+        let mut shots = 0u32;
+        let mut hps = Vec::new();
+        let mut misses = 0;
+        let mut died_at = None;
+        let mut shot_at = Instant::now();
+        while shots < 20 {
+            let Some(_) = self.shoot(id, "center", step, opts)? else {
+                misses += 1;
+                if misses >= 30 {
+                    let c = self.npc_info(1, id, step, opts)?;
+                    return Err(fail(
+                        step,
+                        format!(
+                            "the client's shots at the grunt keep missing its puppet (the ray met: {}; {c:?})",
+                            self.last_miss
+                        ),
+                    ));
+                }
+                self.run(step, Duration::from_millis(300))?;
+                continue;
+            };
+            shot_at = Instant::now();
+            shots += 1;
+            let (took, h) = self.shot_applied(id, hp, step, opts)?;
+            let dead = !h.valid
+                || h.hp.is_some_and(|x| x <= 0)
+                || self.players[0].app.world().state_of(id).has(flags::REMOVED);
+            hps.push(if dead { 0 } else { h.hp.unwrap_or(0) });
+            if dead {
+                died_at = h.at.map(|a| a.pos).or(host_samples.last().map(|s| s.1));
+                break;
+            }
+            if (took - SHOT_DMG as f32).abs() > 0.5 {
+                return Err(fail(
+                    step,
+                    format!(
+                        "a shot took {took} health in the host's game, not {SHOT_DMG} ({hps:?})"
+                    ),
+                ));
+            }
+            hp = h.hp;
+            self.run(step, Duration::from_millis(250))?;
+        }
+        let want = (full as f32 / SHOT_DMG as f32).ceil() as u32;
+        let Some(died_at) = died_at.filter(|_| shots == want) else {
+            return Err(fail(
+                step,
+                format!(
+                    "the grunt took {shots} shots ({hps:?}, dead: {}); one game's values ({full} health, {SHOT_DMG} a shot) give {want}",
+                    died_at.is_some()
+                ),
+            ));
+        };
+        let until = Instant::now() + opts.reply;
+        loop {
+            let c = self.npc_info(1, id, step, opts)?;
+            if !c.pup {
+                break;
+            }
+            if Instant::now() >= until {
+                return Err(fail(
+                    step,
+                    format!(
+                        "the grunt died in the host's game but the client's still shows it: {c:?}"
+                    ),
+                ));
+            }
+            self.run(step, Duration::from_millis(20))?;
+        }
+        let shown = shot_at.elapsed().as_millis();
+        self.run(step, Duration::from_secs(3))?;
+        let c = self.npc_info(1, id, step, opts)?;
+        if !c.rag {
+            return Err(fail(
+                step,
+                format!("the dead grunt left no ragdoll in the client's game: {c:?}"),
+            ));
+        }
+        let sent = self.players[1].app.world_stats().hits - hits0;
+        if sent != shots as u64 {
+            return Err(fail(
+                step,
+                format!("{shots} shots became {sent} request(s)"),
+            ));
+        }
+        // Drops: items near where it died in the host's game that weren't
+        // there before, each in the client's game near the same place.
+        let mut drops = Vec::new();
+        for item in self
+            .items_in(0)
+            .difference(&items_before)
+            .copied()
+            .collect::<Vec<_>>()
+        {
+            let h = self.prop_info(0, item, step, opts)?;
+            let Some(ha) = h.at.filter(|_| h.valid) else {
+                continue;
+            };
+            if dist(&ha.pos, &died_at) > 160.0 {
+                continue;
+            }
+            let c = self.prop_info(1, item, step, opts)?;
+            let class = self.players[0]
+                .app
+                .world()
+                .class_of(item)
+                .unwrap_or("-")
+                .to_string();
+            let apart = c.at.filter(|_| c.valid).map(|ca| dist(&ca.pos, &ha.pos));
+            if !apart.is_some_and(|d| d < 24.0) {
+                return Err(fail(
+                    step,
+                    format!(
+                        "the grunt dropped {class} {item} at {:?} in the host's game; the client's game has it: {}, {apart:?} units away",
+                        ha.pos, c.valid
+                    ),
+                ));
+            }
+            drops.push(format!(
+                "{class} {item} ({:.1} apart)",
+                apart.unwrap_or(0.0)
+            ));
+        }
+        self.players[1].app.command("sv_cheats 1;god");
+        self.players[0].app.command("sv_cheats 1;notarget");
+        said.push(format!(
+            "it died to {shots} shots, as one game's values give ({hps:?}), each one request; the client's puppet went {} ms after the killing shot ({shown} ms seen) and a ragdoll fell there; drops in both games: {}",
+            c.deathms.unwrap_or(shown),
+            if drops.is_empty() { "none".to_string() } else { drops.join(", ") }
+        ));
+        Ok(format!("grunts: {}", said.join("; ")))
+    }
+
+    /// HM-96: the ids of game `i`'s shared items (`item_*`) not removed.
+    fn items_in(&self, i: usize) -> BTreeSet<u32> {
+        let w = self.players[i].app.world();
+        w.entries()
+            .keys()
+            .copied()
+            .filter(|id| {
+                w.class_of(*id).is_some_and(|c| c.starts_with("item_"))
+                    && !w.state_of(*id).has(flags::REMOVED)
+            })
+            .collect()
     }
 
     /// HM-52 (`--shots`): pictures of up to three of the host's living
@@ -10627,6 +11091,17 @@ fn steps<'a>(
         world = Some(match world {
             Some(w) => format!("{w}; {m}"),
             None => m,
+        });
+    }
+    if opts.grunts {
+        if !opts.world {
+            return Err(fail("grunts", "the grunts check needs --world"));
+        }
+        let g = rig.check_grunts(opts)?;
+        rig.say(&g);
+        world = Some(match world {
+            Some(w) => format!("{w}; {g}"),
+            None => g,
         });
     }
     if opts.thrown {

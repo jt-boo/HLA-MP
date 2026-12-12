@@ -100,6 +100,14 @@ problem. Both games are closed and the addon taken out afterwards.
                    the client's player, and the client's shots kill it in
                    as many as one game's values give; the pieces it breaks
                    into are in both games
+  --grunts         Combine grunts (HM-96; with --world, on a2_train_yard):
+                   one made by the host's game is drawn in the client's and
+                   fights a zombie there (its firing played and heard in the
+                   client's game, the zombie dead in both), then goes after
+                   the client's avatar and shoots it (its puppet following
+                   its path, the shots hurting the client's player), and the
+                   client's shots kill it in as many as one game's values
+                   give; what it drops is in both games
   --thrown        thrown objects on enemies (HM-56; with --world, on
                    a2_pistol): the client's player throws a prop at a
                    zombie's puppet, slowly then fast; the host's zombie
@@ -700,9 +708,9 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
             let mut value = |name: &str| it.next().ok_or(format!("{name} needs a value"));
             match arg.as_str() {
                 "--moves" | "--map" | "--world" | "--doors" | "--props" | "--enemies"
-                | "--crabs" | "--manhacks" | "--thrown" | "--glass" | "--panes" | "--busy"
-                | "--tied" | "--shove" | "--shots" | "--levels" | "--late" | "--puzzles"
-                | "--desync" | "--resin" | "--weapons" | "--slow-client"
+                | "--crabs" | "--manhacks" | "--grunts" | "--thrown" | "--glass" | "--panes"
+                | "--busy" | "--tied" | "--shove" | "--shots" | "--levels" | "--late"
+                | "--puzzles" | "--desync" | "--resin" | "--weapons" | "--slow-client"
                     if chapter =>
                 {
                     return Err(format!("{arg} is for hlamp-bot pair, not chapter"))
@@ -726,6 +734,7 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
                 "--enemies" => opts.enemies = true,
                 "--crabs" => opts.crabs = true,
                 "--manhacks" => opts.manhacks = true,
+                "--grunts" => opts.grunts = true,
                 "--thrown" => opts.thrown = true,
                 "--glass" => opts.glass = true,
                 "--panes" => opts.panes = true,
