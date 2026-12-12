@@ -5478,6 +5478,14 @@ Convars:RegisterCommand("hlamp_wset", function(_, idText, flagsText, hpText, cou
     w.known[id] = { flags = flags, hp = hp }
     local e = w.byId[id]
     if not valid(e) then
+        if has(flags, WF_REMOVED) and w.weapon ~= nil and w.weapon[id] ~= nil then
+            -- HM-111: a found weapon our game lost by itself (drift), which
+            -- someone took meanwhile: ours too, as if it had still been here.
+            if w.weaponWait ~= nil then
+                w.weaponWait[id] = nil
+            end
+            S.weaponFromHost(w, id)
+        end
         return
     end
     w.replaying = true
@@ -11183,18 +11191,27 @@ local function pollWorld(w)
                 and not has(k.flags, WF_REMOVED) and not has(k.flags, WF_BROKEN) then
                 w.gone[id] = true
                 w.known[id] = { flags = k.flags + WF_REMOVED, hp = k.hp }
-                -- HM-91: a found weapon gone from beside our player was
-                -- picked up by them.
-                local byP = S.causedBy(id) or S.weaponOurs(w, id)
-                emit("WGONE", { { "id", id }, { "by", byP and "player" or "world" } })
-                if byP and S.resinGone ~= nil then
-                    S.resinGone(w, id) -- HM-43: stored in our backpack?
-                end
-                if byP then
-                    S.weaponMine(w, id)
+                local wp = w.weapon and w.weapon[id]
+                if wp ~= nil and wp.given == nil and not S.weaponTaken(w, id) then
+                    -- HM-111: a found weapon gone with no sign of a pickup
+                    -- (yet): S.weaponWaits decides.
+                    w.weaponWait = w.weaponWait or {}
+                    w.weaponWait[id] = Time()
+                else
+                    local byP = S.causedBy(id) or (wp ~= nil and S.weaponTaken(w, id))
+                    emit("WGONE", { { "id", id }, { "by", byP and "player" or "world" } })
+                    if byP and S.resinGone ~= nil then
+                        S.resinGone(w, id) -- HM-43: stored in our backpack?
+                    end
+                    if byP then
+                        S.weaponMine(w, id) -- HM-91: our player picked it up
+                    end
                 end
             end
         else
+            if w.weapon ~= nil and w.weapon[id] ~= nil then
+                S.weaponLook(w, id) -- HM-111
+            end
             local d = w.door[id]
             if d ~= nil then
                 S.doorLook(w, id, e, d)
@@ -11217,6 +11234,9 @@ local function pollWorld(w)
                 end
             end
         end
+    end
+    if w.weaponWait ~= nil then
+        S.weaponWaits(w) -- HM-111
     end
 end
 
@@ -11722,8 +11742,11 @@ end, "HLA-MP: stand in for storing resin in the backpack (checks)", 0)
 -- zombies' scene) run once, in the host's game:
 --
 -- - Our player picks it up (either role): the game gives the weapon and
---   fires OnPlayerPickup as in single player; it is gone by=player (an
---   item_pickup, or gone from beside our player: S.weaponOurs).
+--   fires OnPlayerPickup as in single player; it is gone by=player only on
+--   an explicit sign (HM-111, S.weaponTaken: the item_pickup event, its
+--   OnPlayerPickup with our player the activator, or our player gaining a
+--   gun of its kind). Gone with none, it is this game's drift (by=world):
+--   the host's state puts it back and nobody is given anything.
 -- - Host, a client's player picked it up (hlamp_wdo <id> remove): the host
 --   fires its OnPlayerPickup with that player's stand-in as the activator
 --   (HM-110: the client avatar nearest it), gives
@@ -11746,7 +11769,6 @@ S.WEAPON = {
     item_hlvr_weapon_shotgun = "shotgun",
     item_hlvr_weapon_rapidfire = "rapidfire",
 }
-S.WEAPON_NEAR = 160 -- units from our player's eyes or hands: picked up by them
 
 -- This map's found weapons: id -> {class, given = nil|"own"|"client"|"host", picks}.
 S.weapons = function(w)
@@ -11754,16 +11776,42 @@ S.weapons = function(w)
     return w.weapon
 end
 
--- At ready, or when the host's spawn is given its id (S.setupKind).
+-- At ready, or when the host's spawn (or a copy the desync repair made
+-- again) is given its id (S.setupKind, once per entity).
 S.weaponSetup = function(w, id, e)
     local list = S.weapons(w)
-    if list[id] ~= nil then
+    if list[id] == nil then
+        -- picks: the times this game ran its OnPlayerPickup (counted where
+        -- it is run; the hook below leaves those runs out).
+        list[id] = { class = w.classOf[id], picks = 0 }
+    end
+    local wp = list[id]
+    wp.had = S.weaponHave(wp.class)
+    wp.ours = 0 -- runs of ours the old copy's hook never saw
+    if not valid(e) then
         return
     end
-    -- picks: the times this game ran its OnPlayerPickup (counted where it
-    -- is run: hooking the output too would take the place of the story
-    -- cue's hook on it, S.cueHook).
-    list[id] = { class = w.classOf[id], picks = 0, at = valid(e) and e:GetAbsOrigin() or nil }
+    -- HM-111: the game's own pickup fires OnPlayerPickup with our player
+    -- as the activator: an explicit sign our player took it (on its own
+    -- hook name, so the story cue's hook on the output stays).
+    hookOut(w, e, "OnPlayerPickup", function(params)
+        if (wp.ours or 0) > 0 then
+            wp.ours = wp.ours - 1 -- one this addon ran (S.weaponPickup)
+        elseif not S.world.replaying and S.byPlayer(params and params.activator) then
+            w.cause[id] = Time()
+        end
+    end)
+end
+
+-- HM-111: how many of our player's guns of found weapon item class
+-- `class` this game has (hlvr_weapon_energygun for the pistol's item).
+S.weaponHave = function(class)
+    local key = S.WEAPON[class or ""]
+    if key == nil then
+        return 0
+    end
+    local ok, list = pcall(Entities.FindAllByClassname, Entities, "hlvr_weapon_" .. key)
+    return (ok and list) and #list or 0
 end
 
 -- Runs found weapon id's pickup outputs in this game, our player the
@@ -11772,6 +11820,7 @@ end
 S.weaponPickup = function(w, id, e, act)
     local wp = S.weapons(w)[id]
     wp.picks = wp.picks + 1
+    wp.ours = (wp.ours or 0) + 1 -- the hook in S.weaponSetup leaves it out
     e:FireOutput("OnPlayerPickup", act or Entities:GetLocalPlayer(), e, nil, 0)
 end
 
@@ -11797,35 +11846,45 @@ S.weaponGive = function(w, id, why)
     end
 end
 
--- Whether found weapon id, just gone, was beside our player (picked up).
-S.weaponOurs = function(w, id)
+-- HM-111: whether found weapon id, gone from this game, was picked up by
+-- our player, from an explicit sign only: the VR item_pickup event or its
+-- own OnPlayerPickup with our player the activator (both mark w.cause), or
+-- our player now having one more gun of its kind than while it lay there.
+-- Never from where it was: gone from beside our player by the map's logic,
+-- a template, physics or a missed late join, it is this game's drift.
+S.weaponTaken = function(w, id)
     local wp = w.weapon and w.weapon[id]
-    local p = localPlayer()
-    if wp == nil or wp.given ~= nil or p == nil then
+    if wp == nil or wp.given ~= nil then
         return false
     end
-    local pr = w.prop and w.prop[id]
-    local t = pr and (pr.prev or pr.rest)
-    local at = t and Vector(t[1], t[2], t[3]) or wp.at
-    if at == nil then
-        return false
+    return S.causedBy(id) or S.weaponHave(wp.class) > (wp.had or 0)
+end
+
+-- A found weapon still lying in this game: our player's guns of its kind
+-- now (so a gun gained when it goes is told from one they had before).
+S.weaponLook = function(w, id)
+    local wp = w.weapon and w.weapon[id]
+    if wp ~= nil and wp.given == nil then
+        wp.had = S.weaponHave(wp.class)
     end
-    local spots = { p:EyePosition() }
-    local okA, avatar = pcall(function() return p:GetHMDAvatar() end)
-    if okA and valid(avatar) then
-        for i = 0, 1 do
-            local okH, hand = pcall(function() return avatar:GetVRHand(i) end)
-            if okH and valid(hand) then
-                table.insert(spots, hand:GetAbsOrigin())
+end
+
+-- HM-111: a found weapon gone with no sign yet waits S.WEAPON_WAIT seconds
+-- for one (the gun may be given a moment after the item goes) before it is
+-- reported gone: by our player with a sign, else by the world (drift, put
+-- back to the host's state). Called each look.
+S.WEAPON_WAIT = 1.0
+S.weaponWaits = function(w)
+    for id, t in pairs(w.weaponWait or {}) do
+        local taken = S.weaponTaken(w, id)
+        if taken or Time() - t > S.WEAPON_WAIT then
+            w.weaponWait[id] = nil
+            emit("WGONE", { { "id", id }, { "by", taken and "player" or "world" } })
+            if taken then
+                S.weaponMine(w, id)
             end
         end
     end
-    for _, s in ipairs(spots) do
-        if (s - at):Length() <= S.WEAPON_NEAR then
-            return true
-        end
-    end
-    return false
 end
 
 -- Our player picked found weapon id up: the game gave it already.
@@ -11896,6 +11955,22 @@ Convars:RegisterCommand("hlamp_wtake", function(_, what)
     emit("WGONE", { { "id", id }, { "by", "player" } })
     emit("WTAKE", { { "id", id }, { "ok", 1 } })
 end, "HLA-MP: stand in for our player picking up a found weapon (checks)", 0)
+
+-- hlamp_wvanish <id> (HM-111, checks): removes shared entity id from this
+-- game with no pickup, hit or cause, as the map's own logic would; the
+-- addon finds it gone on its next look, as it would that. Answers WVANISH
+-- id= ok=.
+Convars:RegisterCommand("hlamp_wvanish", function(_, idText)
+    local w = S.world
+    local id = tonumber(idText)
+    local e = w and id and w.byId[id]
+    if not valid(e) then
+        emit("WVANISH", { { "id", id or "-" }, { "ok", 0 } })
+        return
+    end
+    UTIL_Remove(e)
+    emit("WVANISH", { { "id", id }, { "ok", 1 } })
+end, "HLA-MP: remove a shared entity as the map's logic would (checks)", 0)
 
 -- hlamp_wweapons: answers WWEAPONS list=<id:class:given:picks,...> (checks).
 Convars:RegisterCommand("hlamp_wweapons", function()

@@ -147,6 +147,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 WRESINSTORE id=<id> ok=<0\|1> [n=<n>]` | HM-43: answer to `hlamp_wresin`. |
 | `HLAMP 3 WWEAPON id=<id> weapon=<energygun\|shotgun\|rapidfire> why=<own\|client\|host> ok=<0\|1>` | HM-91: our player has the weapon found weapon item `id` gives: `own` (our player picked it up; the game gave it), `client` (the host: a client's player picked it up, so the host ran its `OnPlayerPickup` in its game and gave its own player the weapon), `host` (a client: the host's state removed it, so someone picked it up). Given with an `info_hlvr_equip_player` (`EquipNow`, nothing taken away) made and removed at once, never shared. Once per item. |
 | `HLAMP 3 WTAKE id=<id> ok=<0\|1>` | HM-91: answer to `hlamp_wtake`. |
+| `HLAMP 3 WVANISH id=<id> ok=<0\|1>` | HM-111: answer to `hlamp_wvanish`. |
 | `HLAMP 3 WOUT id=<id\|name> out=<output> ok=<0\|1>` | HM-93: answer to `hlamp_wout`. |
 | `HLAMP 3 WWEAPONS list=<id:weapon:given:picks,...\|->` | HM-91: answer to `hlamp_wweapons`: this map's found weapons, how our player got each (`own`, `client`, `host`, `-` not yet) and how many times this game ran its pickup outputs. |
 | `HLAMP 3 WAITLEVEL name=<trigger>` | HM-34, a client: our player walked into a level change, which is off in this game (rule 4): it waits for the host's player. Once per visit. |
@@ -189,6 +190,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_wresin <id>` | HM-43, checks without VR (no backpack): stands in for our player storing resin item `id`: our player's count goes up by what it is worth (small 1, large 5 here; in VR, what the game adds), and the item is gone, our player its cause. Prints `WRESINSTORE`; `WRESIN` follows as for a real find. |
 | `hlamp_wtake <id\|name>` | HM-91, checks without VR (no hands): stands in for our player picking up found weapon `id` (or the one with that name): its `OnPlayerPickup` runs in this game, our player is given the weapon, and the item is gone, our player its cause. Prints `WTAKE`. |
 | `hlamp_wweapons` | HM-91, checks: prints `WWEAPONS`. |
+| `hlamp_wvanish <id>` | HM-111, checks: removes shared entity `id` from this game with no pickup, hit or other cause, as the map's own logic, a template or physics would; the addon finds it gone on its next look. A found weapon gone so is this game's drift: not our player's pickup, so the host keeps it and nobody is given it. Prints `WVANISH`. |
 | `hlamp_respawn [<x> <y> <z> <yaw>]` | HM-34: our player was down: full health (its maximum), and moved there when given. Prints `RESPAWN`. |
 | `hlamp_whit <id> <n> player\|world` | For checks without a gun: our copy of an enemy takes `n` damage from our player or the world (reported as plain damage). |
 | `hlamp_wdamage <id\|name> <n> [player]` | For checks (HM-63, `pair --late`): a shared entity (by id, or HM-48: by name) takes `n` damage in this game only, from our player or the world, so its `OnTakeDamage` wiring runs here (a nailed board's break-or-fall pick). Prints `WDAMAGE id=<id> ok=<0\|1>`. (Named `hlamp_whurt` before HM-66, which hid the enemy-hit command of the same name.) |
@@ -312,7 +314,11 @@ addon's part of them.
   with `player_held`, `player_thrown` or `player_dropped`) in the last 5
   seconds. `item_pickup` and `item_released` name a class, not an entity, so
   the nearest listed entity of that class (and name) within 80 units of a
-  hand or the eyes is taken. Everything else is `world`: map logic still
+  hand or the eyes is taken. HM-111: a found weapon (HM-91) that goes is
+  `player` only on an explicit sign: that event, its own `OnPlayerPickup`
+  with our player the activator, or our player gaining a gun of its kind
+  (`hlvr_weapon_*`); with none yet it waits a second for one, never judged
+  by how near our player stood. Everything else is `world`: map logic still
   running in a client's game, its own AI, physics knocks, cleanup. A
   client's app sends the host a request only for `by=player`; the rest is
   local drift, put back with `hlamp_wset ... force`. The damage hooks and

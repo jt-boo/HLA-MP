@@ -140,6 +140,9 @@ The host's game decides; everyone else's game follows it.
   own game, so nobody has to race for it. What picking it up sets off in
   the story (Russell stops nagging, the shotgun zombies wake up) happens
   once, for everyone, as if the host had picked it up.
+  Only a real pickup counts: if the weapon disappears from one player's
+  game for some other reason (that game's own map logic, physics), it comes
+  back from the host's game and nobody is given it.
 - **Russell's glove training.** Whoever finishes the gravity-glove
   training in Russell's lab finishes it for everyone: Russell hands over
   the pistol once, in every game.

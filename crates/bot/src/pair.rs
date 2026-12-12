@@ -4503,6 +4503,103 @@ impl Rig<'_> {
         }
     }
 
+    /// HM-111: found weapon `id` goes from the client's game with no
+    /// pickup (`hlamp_wvanish`, as its own map logic or physics would),
+    /// with the client's player standing right by it. That is the client
+    /// game's drift, never its player's pickup: no request goes to the
+    /// host, the host keeps the weapon, nobody is given it, and the desync
+    /// repair makes the client's copy again (so it can still be picked up).
+    fn weapon_vanish(&mut self, id: u32, opts: &Options) -> Result<String, Failure> {
+        let step = "weapons";
+        let at = self.players[0]
+            .app
+            .world()
+            .place_of(id)
+            .ok_or_else(|| fail(step, format!("no place for found weapon {id}")))?;
+        self.put_client_near(step, &at, opts)?;
+        let before = self.players[1].app.world_stats().clone();
+        let t = self.ask(
+            1,
+            &format!("hlamp_wvanish {id}"),
+            "WVANISH",
+            Some(id),
+            step,
+            opts.reply,
+        )?;
+        if t.get("ok") != Some("1") {
+            return Err(fail(
+                step,
+                format!("the client's game could not remove found weapon {id}"),
+            ));
+        }
+        // The client's addon sees it gone and counts it as drift (other
+        // entities may drift or be asked for meanwhile: only this one's
+        // count is looked at).
+        // (A fast repair takes it off the lost list at once, so a repair of
+        // it counts too.)
+        let asked = before.asked_for(id);
+        let repaired = before.repairs.get(&id).copied();
+        self.until(
+            step,
+            opts.reply,
+            &|_| format!("the client never reported found weapon {id} gone"),
+            &|r| {
+                let s = r.players[1].app.world_stats();
+                s.lost.contains(&id)
+                    || s.repairs.get(&id).copied() != repaired
+                    || s.asked_for(id) > asked
+            },
+        )?;
+        // Long enough for a wrong pickup to have reached the host and
+        // given the weapon out.
+        self.run(step, Duration::from_secs(3))?;
+        let after = self.players[1].app.world_stats().clone();
+        if after.asked_for(id) != asked {
+            return Err(fail(
+                step,
+                format!(
+                    "the client asked the host to remove found weapon {id} after it went with no pickup ({})",
+                    after.asked.get(&id).map_or("", |a| a.1.as_str())
+                ),
+            ));
+        }
+        if !self.weapon_items().contains(&id) {
+            return Err(fail(
+                step,
+                format!("the host removed found weapon {id} after it went from the client's game with no pickup"),
+            ));
+        }
+        for i in [0, 1] {
+            self.weapon_given(i, id, "-", step, opts)?;
+        }
+        // The desync repair makes the client's copy again.
+        let t0 = Instant::now();
+        loop {
+            let (valid, _) = self.winfo(1, id, step, opts.reply)?;
+            if valid {
+                break;
+            }
+            if t0.elapsed() > DESYNC_WITHIN + Duration::from_secs(10) {
+                return Err(fail(
+                    step,
+                    format!(
+                        "found weapon {id} was not made again in the client's game; {}",
+                        self.world_copies_differ()
+                    ),
+                ));
+            }
+            self.run(step, Duration::from_millis(250))?;
+        }
+        // Both games have it as a found weapon nobody was given, again.
+        for i in [0, 1] {
+            self.weapon_given(i, id, "-", step, opts)?;
+        }
+        Ok(format!(
+            "found weapon {id} removed in the client's game with no pickup, its player beside it: local drift, no request, the host kept it, nobody given it, the client's copy made again in {:.1} s",
+            t0.elapsed().as_secs_f32()
+        ))
+    }
+
     /// HM-91 (`--weapons client|host`): that game's player picks up the
     /// map's found weapon (`hlamp_wtake`, standing in for the hands): it is
     /// gone in both games, both players are given the weapon (the taker by
@@ -4568,6 +4665,10 @@ impl Rig<'_> {
             let at = p.pose.head.pos;
             [at[0], at[1], at[2] - EYE_HEIGHT + LIFT]
         });
+        said.push(self.weapon_vanish(id, opts)?);
+        if let (0, Some(at)) = (taker, home) {
+            self.put_client(step, at, opts)?;
+        }
         if taker == 1 {
             let at = self.players[0]
                 .app

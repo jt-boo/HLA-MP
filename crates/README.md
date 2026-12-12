@@ -1562,6 +1562,21 @@ never sets it off) and the run passes.
 Without VR no weapon can be held, so these runs show what each game did,
 not the weapon in a hand.
 
+What it measured (HM-111, release build, quiet, one run each): before the
+pickup, `--weapons` now removes the found weapon from the client's game
+with no pickup (`hlamp_wvanish`, as its own map logic, a template or physics
+would) while the client's player stands right by it. HM-91 took a weapon
+gone from beside our player for its pickup; now only an explicit sign
+counts (the VR `item_pickup` event, the weapon's own `OnPlayerPickup` with
+our player the activator, or our player gaining a gun of its kind), so this
+is the client game's drift: no request, the host kept the weapon, nobody
+was given it, and the desync repair made the client's copy again (0.1 to
+3.3 s) before the pickup went on as before. Passed: `--weapons client --map
+a1_intro_world_2` plain and with `--net bad`, `--weapons host --map
+a2_headcrabs_tunnel` plain. With HM-91's addon the same step fails (the
+client never reported the weapon as drift: it asked the host to remove it).
+Which of the three signs a real VR pickup gives is a headset check.
+
 What it measured (HM-39, debug build, one quiet run each): `pair --net bad`
 passed, each game drawing the other within 0.00 units after 4 moves and the
 bots within 0.14 units of their patterns, none dropped; `check --net bad`
