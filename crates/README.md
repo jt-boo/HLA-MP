@@ -1084,6 +1084,19 @@ host's player into a level change; both games must load the map and share
 its world again), and `load MAP` (HM-90: a map the host's own map logic
 loads with a `map` command, set off earlier in the step, say by a `fire`;
 the run waits for both games as for `change`).
+`output host|client NAME OUTPUT` (HM-93) is a hand's doing no console
+input stands in for: that game's player sets off the output of the shared
+entities of that name (`hlamp_wout`), such as the gravity-glove training's
+`OnComplete` or a hands-up listener's `OnHandsUp`. The host's game fires
+it with its player as the activator (an entity that isn't shared can be
+named for the host's player); a client's asks the host as its player's
+doing does, the host's game runs it for that player's stand-in, and the
+step waits until the host took or refused it (a refusal is one of the
+step's differences). `crates/bot/routes/training.route` has the client's
+player finish `a1_intro_world_2`'s training: the host applies the request,
+its `pistol_give_relay` runs (Russell's scene starts in both games, the
+pistol he hands over is made and shared), and both games agree, plain and
+with `--net bad`.
 `on NAME 0|1` (HM-92) checks, once the step settles, that the shared
 entities of that name are on or off in both games (`on` in
 `hlamp_winfo`: a Combine fence, a wire path).

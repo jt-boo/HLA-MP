@@ -8613,6 +8613,95 @@ impl Rig<'_> {
         Ok(done)
     }
 
+    /// HM-93: `who`'s player sets off output `out` of the shared entities
+    /// named `pattern`, as a hand would (`hlamp_wout`): the host's game
+    /// fires it with its player as the activator; a client's game asks the
+    /// host as its player's doing does, and this waits until the host took
+    /// or refused it. The player is put next to each one first when it is
+    /// more than 200 units away (the host checks a client's reach). The
+    /// host's player may name an entity that isn't shared (one exact name).
+    fn route_output(
+        &mut self,
+        who: Who,
+        pattern: &str,
+        out: &str,
+        opts: &Options,
+        problems: &mut Vec<String>,
+    ) -> Result<Vec<String>, Failure> {
+        let step = "chapter";
+        let s = who.index();
+        let world = self.players[0].app.world();
+        let list: Vec<(u32, String)> = world
+            .list()
+            .iter()
+            .map(|l| (l.id, l.name.clone()))
+            .chain(
+                world
+                    .entries()
+                    .iter()
+                    .filter_map(|(id, e)| e.state.spawn.as_ref().map(|sp| (*id, sp.name.clone()))),
+            )
+            .filter(|(_, name)| route::name_matches(pattern, name))
+            .collect();
+        if list.is_empty() {
+            if who == Who::Host && !pattern.contains('*') {
+                // Not shared: the host's game fires it by name.
+                self.players[0]
+                    .app
+                    .command(&format!("hlamp_wout {pattern} {out}"));
+                self.wait_game(step, Duration::from_millis(500))?;
+                return Ok(vec![format!("{pattern} (not shared)")]);
+            }
+            problems.push(format!(
+                "no shared entity named {pattern} in this map: the {who}'s {out} can't reach the host"
+            ));
+            return Ok(Vec::new());
+        }
+        let counts = |r: &Rig| {
+            let st = r.players[0].app.world_stats();
+            (st.applied, st.refused)
+        };
+        let mut done = Vec::new();
+        for (id, name) in list {
+            if let Some(at) = self.players[0].app.world().place_of(id) {
+                let far = self.players[s].pose.map_or(f32::INFINITY, |p| {
+                    let h = p.pose.head.pos;
+                    ((h[0] - at[0]).powi(2) + (h[1] - at[1]).powi(2)).sqrt()
+                });
+                if far > 200.0 {
+                    let r = self.route_put(s, [at[0] + 40.0, at[1], at[2]], opts);
+                    self.soft(r, problems)?;
+                }
+            }
+            let before = counts(self);
+            self.players[s]
+                .app
+                .command(&format!("hlamp_wout {id} {out}"));
+            if who == Who::Host {
+                self.wait_game(step, Duration::from_millis(500))?;
+                done.push(format!("{name} ({id})"));
+                continue;
+            }
+            let r = self.until(
+                step,
+                opts.reply,
+                &|_| format!("the host never took or refused the client's {out} of {name} ({id})"),
+                &|r| counts(r) != before,
+            );
+            let had = problems.len();
+            self.soft(r, problems)?;
+            let after = counts(self);
+            if problems.len() == had && after.0 == before.0 {
+                problems.push(format!(
+                    "the host refused the client's {out} of {name} ({id}) (its log says why)"
+                ));
+            } else if problems.len() == had {
+                done.push(format!("{name} ({id})"));
+            }
+        }
+        Ok(done)
+    }
+
     /// The chapter run (HM-36, [`Options::chapter`]): both games and the
     /// bots go through the route step by step; after each step the two
     /// games' shared worlds are compared (map, map generation, avatars,
@@ -8721,6 +8810,13 @@ impl Rig<'_> {
                         let pressed = self.route_solve(*w, name, true, opts, &mut problems)?;
                         if !pressed.is_empty() {
                             did.push(format!("{w} pressed {}", pressed.join(", ")));
+                        }
+                    }
+                    Action::Output(w, name, out) => {
+                        self.part = "console actions";
+                        let set_off = self.route_output(*w, name, out, opts, &mut problems)?;
+                        if !set_off.is_empty() {
+                            did.push(format!("{w} set off {out} of {}", set_off.join(", ")));
                         }
                     }
                     Action::Cmd(w, cmd) => {

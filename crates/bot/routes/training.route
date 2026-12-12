@@ -1,0 +1,28 @@
+# HM-93: the gravity-glove training in Russell's lab, set off by the
+# client's player with `output` (no VR, no hands to pull with). The
+# training's OnComplete goes to the host as a client's doing does, and the
+# host's game runs `pistol_give_relay` for that player: Russell's window
+# glass is removed, the pistol made, his "well done" scene played. Both
+# games must agree after each step.
+#
+#   hlamp-bot chapter --route crates/bot/routes/training.route
+map a1_intro_world_2
+
+step a1_intro_world_2's opening
+wait 20
+
+step at the training
+# The training's own trigger enables it (gg_training_start_trigger).
+go -2000 -490 0
+wait 3
+
+step the client finishes the training
+output client gg_training OnComplete
+wait 5
+# The relay ran in the host's game: the step line says the host applied 1
+# request, Russell's scene started there (the relay's story cue,
+# russell_training_done Start, played in the client's game too), and the
+# pistol his template makes is shared (two more entities compared).
+
+step after Russell's scene
+wait 10

@@ -25,6 +25,20 @@
 //! press client 8271_winch_buttons_c   press the shared buttons of that name
 //!                                 in that game, as its player (put next to
 //!                                 it first, as for solve)
+//! output client gg_training OnComplete
+//!                                 HM-93: that game's player sets off the
+//!                                 output of the shared entities of that name
+//!                                 (`*` as for solve), as a hand would (a
+//!                                 training's OnComplete, a pickup's
+//!                                 OnPlayerPickup, OnHandsUp): the host's game
+//!                                 fires it, its player the activator; a
+//!                                 client's goes to the host as its player's
+//!                                 doing does, and the host's game runs it for
+//!                                 that player (the player put next to it
+//!                                 first, as for solve; the step waits until
+//!                                 the host took or refused it). The host's
+//!                                 player can also name an entity that isn't
+//!                                 shared (one exact name)
 //! cmd client hlamp_whurt 11 0     any console command in that game
 //! wait 3                          let the games run (seconds)
 //! change a2_pistol -3413 3196 28  the host's player to this point (the
@@ -96,6 +110,9 @@ pub enum Action {
     Solve(Who, String),
     /// Press the shared buttons with this name (or name prefix, `*`).
     Press(Who, String),
+    /// HM-93: that game's player sets off this output of the shared
+    /// entities with this name (or name prefix, `*`): (who, name, output).
+    Output(Who, String, String),
     /// A console command in that game.
     Cmd(Who, String),
     /// Let the games run this many seconds.
@@ -222,6 +239,16 @@ impl Route {
                 "press" => match rest {
                     [w, name] => Action::Press(who(w)?, name.to_string()),
                     _ => return Err(err("`press` takes host|client NAME")),
+                },
+                "output" => match rest {
+                    [w, name, out]
+                        if is_map_name(&name.replace('*', "x"))
+                            && out.starts_with("On")
+                            && out.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') =>
+                    {
+                        Action::Output(who(w)?, name.to_string(), out.to_string())
+                    }
+                    _ => return Err(err("`output` takes host|client NAME OUTPUT (OnSomething)")),
                 },
                 "cmd" => match rest {
                     [w, cmd @ ..] if !cmd.is_empty() => Action::Cmd(who(w)?, cmd.join(" ")),
@@ -437,12 +464,52 @@ mod tests {
             ("map a\nstep s\nnear 1 2 3\n", "X Y Z UNITS"),
             ("map a\nstep s\nnear 1 2 3 -4\n", "X Y Z UNITS"),
             ("map a\nstep s\nsame a;quit\n", "NAME"),
+            ("map a\nstep s\noutput client gg_training\n", "NAME OUTPUT"),
+            (
+                "map a\nstep s\noutput bot gg_training OnComplete\n",
+                "host or client",
+            ),
+            (
+                "map a\nstep s\noutput host a;quit OnComplete\n",
+                "NAME OUTPUT",
+            ),
+            (
+                "map a\nstep s\noutput host gg_training Trigger\n",
+                "NAME OUTPUT",
+            ),
+            (
+                "map a\nstep s\noutput host gg_training On;quit\n",
+                "NAME OUTPUT",
+            ),
+            (
+                "map a\nstep s\noutput host gg_training OnComplete x\n",
+                "NAME OUTPUT",
+            ),
             ("map a\n", "no steps"),
             ("", "empty"),
         ] {
             let e = Route::parse(text).unwrap_err();
             assert!(e.contains(want), "{text:?}: {e}");
         }
+    }
+
+    #[test]
+    fn reads_outputs_set_off_as_a_player() {
+        let r = Route::parse(
+            "map a1_intro_world_2\nstep s\n\
+             output client gg_training OnComplete\n\
+             output host weapon_pistol OnPlayerPickup\n\
+             output client listener_* OnHandsUp\n",
+        )
+        .unwrap();
+        assert_eq!(
+            r.steps[0].actions,
+            vec![
+                Action::Output(Who::Client, "gg_training".into(), "OnComplete".into()),
+                Action::Output(Who::Host, "weapon_pistol".into(), "OnPlayerPickup".into()),
+                Action::Output(Who::Client, "listener_*".into(), "OnHandsUp".into()),
+            ]
+        );
     }
 
     #[test]

@@ -747,8 +747,9 @@ local WF_MOVING = 128
 
 -- Classes HLA-MP shares (by prefix): props, doors, buttons, breakables,
 -- triggers and logic, NPCs and their makers, items, puzzle entities,
--- Combine fences (HM-92). Only these are listed and matched (fewer
--- entries, fewer ties).
+-- Combine fences (HM-92), the gravity-glove training (HM-93: its
+-- OnComplete, a client's player's doing, goes to the host). Only these are
+-- listed and matched (fewer entries, fewer ties).
 local SHARED = {
     "prop_physics", "prop_door_rotating", "prop_dynamic", "prop_ragdoll",
     "prop_animinteractable", "prop_hlvr_", "func_door", "func_button",
@@ -756,6 +757,7 @@ local SHARED = {
     "func_shatterglass", "func_tracktrain", "func_movelinear", "func_rotating",
     "trigger_", "logic_", "math_", "npc_", "point_template",
     "env_entity_maker", "item_", "info_hlvr_", "func_combine_barrier",
+    "point_training_gravity_gloves",
 }
 
 -- What a client's game must not run by itself (rule 4): triggers that move
@@ -4587,6 +4589,16 @@ S.setupKind = function(w, id, e, feed, n)
     if S.WEAPON[class] ~= nil then
         S.weaponSetup(w, id, e) -- HM-91
     end
+    if class == "point_training_gravity_gloves" and w.role == "client" then
+        -- HM-93: only a player's gloves finish the training: a client's
+        -- OnComplete asks the host, whose game runs it for that player.
+        hookOut(w, e, "OnComplete", function()
+            if not S.world.replaying then
+                emit("WEVENT", { { "id", id }, { "out", "OnComplete" }, { "by", "player" } })
+            end
+        end)
+        n.feeds = n.feeds + 1
+    end
     if prefixed(class, DOORS) then
         local t = transformOf(e)
         w.door[id] = { base = t, last = t, away = 0, still = DOOR_STILL,
@@ -6192,6 +6204,55 @@ Convars:RegisterCommand("hlamp_wtest", function(_, idText, out, who)
         emit("ERROR", { { "where", "wtest" }, { "what", err } })
     end
 end, "HLA-MP: fire an entity's output as the player or the world (checks)", 0)
+
+-- hlamp_wout <id|name> <output>: HM-93, for routes without VR (no hands):
+-- our player sets off the entity's output, as a hand would (a training's
+-- OnComplete, a headset's OnPutOnHeadset, OnHandsUp). The host (or a game
+-- in no session) fires it here, our player the activator; an entity that
+-- isn't shared is found by name. A client asks the host, as its player's
+-- doing is asked (WEVENT by=player): the host's game runs it for this
+-- player's stand-in (HM-110) and what it changes comes back as state; a
+-- client's own game doesn't run it (rule 4). Answers WOUT id= out= ok=.
+Convars:RegisterCommand("hlamp_wout", function(_, what, out)
+    local w = S.world
+    local id = tonumber(what)
+    local e = nil
+    if w ~= nil and id ~= nil then
+        e = w.byId[id]
+    elseif w ~= nil and what ~= nil then
+        for i, n in pairs(w.nameOf) do
+            if n == what and valid(w.byId[i]) then
+                id, e = i, w.byId[i]
+            end
+        end
+    end
+    local client = w ~= nil and w.role == "client"
+    if not valid(e) and not client and id == nil and what ~= nil then
+        e = Entities:FindByName(nil, what)
+    end
+    local answer = function(ok)
+        emit("WOUT", { { "id", id or what or "-", 64 }, { "out", out or "-", 64 }, { "ok", ok } })
+    end
+    if not valid(e) or out == nil or string.match(out, "^On[%w_]+$") == nil then
+        answer(0)
+        return
+    end
+    if client then
+        if id == nil or not w.ready then
+            answer(0)
+            return
+        end
+        emit("WEVENT", { { "id", id }, { "out", out }, { "by", "player" } })
+    else
+        local ok, err = pcall(function() e:FireOutput(out, localPlayer(), e, nil, 0) end)
+        if not ok then
+            emit("ERROR", { { "where", "wout" }, { "what", err } })
+            answer(0)
+            return
+        end
+    end
+    answer(1)
+end, "HLA-MP: set off an entity's output as our player (routes without VR)", 0)
 
 -- hlamp_wnamed <name>: answers WNAMED name=<name> valid=<0|1> at=<t|none>
 -- seq=<sequence|-> for the first entity of that name, listed or not: what a

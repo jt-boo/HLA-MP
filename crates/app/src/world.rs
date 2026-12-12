@@ -249,9 +249,15 @@ pub fn action_fits(class: &str, action: &Action) -> Result<(), String> {
         Action::Shot(_) if !hlamp_net::enemies::is_enemy(class) => {
             Err(format!("a {class} is not an enemy a shot is placed on"))
         }
-        Action::Event(_) if class.starts_with("logic_") || class.starts_with("math_") => Err(
-            format!("a {class} runs only in the host's game, as a result of what the player did"),
-        ),
+        // HM-93: but a hands-up listener's output is the player's own doing.
+        Action::Event(_)
+            if (class.starts_with("logic_") || class.starts_with("math_"))
+                && class != "logic_handsup_listener" =>
+        {
+            Err(format!(
+                "a {class} runs only in the host's game, as a result of what the player did"
+            ))
+        }
         Action::Progress(_) if wl::puzzle_kind(class) != Some("handle") => {
             Err(format!("a {class} is never turned by a player"))
         }
@@ -3198,6 +3204,13 @@ mod tests {
         assert!(action_fits("npc_headcrab", &Action::Damage(3)).is_ok());
         assert!(action_fits("func_button", &Action::Event("OnPressed".into())).is_ok());
         assert!(action_fits("math_counter", &Action::Event("OnHitMax".into())).is_err());
+        // HM-93: hands up is the player's doing; a training's end too.
+        assert!(action_fits("logic_handsup_listener", &Action::Event("OnHandsUp".into())).is_ok());
+        assert!(action_fits(
+            "point_training_gravity_gloves",
+            &Action::Event("OnComplete".into())
+        )
+        .is_ok());
         // HM-33: only a wheel or handle is turned.
         assert!(action_fits("prop_animinteractable", &Action::Progress(500)).is_ok());
         assert!(action_fits("func_door", &Action::Progress(500)).is_err());
