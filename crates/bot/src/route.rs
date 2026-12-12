@@ -591,6 +591,23 @@ mod tests {
     }
 
     #[test]
+    fn the_chapter3_route_reads() {
+        // HM-88: chapter 3, to the level change into chapter 4.
+        let path = default_route_path().with_file_name("chapter3.route");
+        let r = Route::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(r.map, "a2_headcrabs_tunnel");
+        assert_eq!(
+            r.maps(),
+            vec![
+                "a2_headcrabs_tunnel",
+                "a2_drainage",
+                "a2_train_yard",
+                "a3_station_street"
+            ]
+        );
+    }
+
+    #[test]
     fn the_water_route_reads() {
         // HM-76: the kitchen props knocked into a2_hideout's water.
         let path = default_route_path().with_file_name("hideout-water.route");

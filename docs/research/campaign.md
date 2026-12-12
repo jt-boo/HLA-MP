@@ -426,6 +426,36 @@ yet: `hlamp_wshoot` needs the enemy's shared id, which a route doesn't know.
   look triggers; one citizen in the train yard.
 - **Combine fences:** 3 and 5.
 
+**The route (HM-88, `chapter3.route`, 41 steps).** Made from the draft:
+the client wires both wire puzzles and does the door hacks, the console and
+the train car's plug; the host turns the lift and the shotgun-bar wheel,
+takes the shotgun (`hlamp_wtake 12712_intro_shotgun`) and kills the armored
+headcrab by the start and the zombie by `a2_drainage`'s gas cans
+(`hlamp_wdamage`); the train yard's soldiers-versus-zombies fight runs as
+in `grunts.route`. What the draft didn't know:
+
+- **A relay that kills its activator.** The battery slot's
+  `9658_118_powerunit_relay_battery_inserted` sends `!activator Kill`
+  (the battery); fired from the console its activator is the host's player,
+  whose death reloaded the game. The route fires the door relay it sets off
+  (`9658_117_combine_door_open_relay`) instead. Check a relay's outputs for
+  `!activator` before a route fires it.
+- **Crank wheels come from their sockets.** `a2_drainage`'s wheels are made
+  when a carried wheel reaches its socket (`relay_install_wheel`,
+  `relay_install_wheel2`); the route fires the relay, then turns
+  `interactive_wheel2`. The exit's `interactive_wheel` is next to
+  `to_trainyard`: `solve` puts the player beside it, inside the trigger, and
+  the level change starts mid-step, so it is made but not turned.
+- **Template points are the template's own.** Entities in a template's
+  lump (the console and its tank lockers, the wheels) list points near
+  0 0 0, so the draft's "near" notes for them are wrong. The console is made
+  by the control station's `5325_3947_console_spawn_trigger`: the route
+  hacks it after that step.
+- Starting-disabled triggers do nothing when stood in; the route keeps
+  their points only where they lead on.
+
+What the runs found is in `docs/projects/P-2.md`'s table (HM-115 to HM-118).
+
 **Not shared yet:** the grunts' grenades (HM-113; the grunts themselves
 are shared since HM-96), the shotgun for every player (HM-91). **Route instructions missing:** firing the
 shotgun's pickup (HM-93). The rest is `solve`, `press`, `fire` and `change`
@@ -536,5 +566,9 @@ ending.
 | HM-97 | Citizens and other NPCs that aren't enemies | HM-86 |
 | HM-107 | `a1_intro_world_2`'s carousel turns differently in each game (found by HM-90) | HM-86 |
 | HM-108 | `a1_intro_world_2`'s van grenade handles move only in the host's game (found by HM-90) | HM-86 |
+| HM-115 | The client's game never finishes the level change into `a2_train_yard` (found by HM-88) | HM-89 |
+| HM-116 | `a2_drainage`'s electric door stays shut in the client's game (found by HM-88) | HM-89 |
+| HM-117 | `a2_train_yard`'s console handle turned apart (found by HM-88) | HM-89 |
+| HM-118 | `a2_headcrabs_tunnel`'s lift and shotgun-bar wheel fully turned in the client's game (found by HM-88) | HM-89 |
 
 Later chapters' gaps stay in this doc for their milestones (m3, m4).

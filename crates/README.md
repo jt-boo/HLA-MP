@@ -1196,6 +1196,13 @@ host's player kills two zombies and a headcrab with `cmd host hlamp_wdamage
 NAME 500 player`, as a shot of its own, and the client's game must show
 them dead), and every level change out to `a2_headcrabs_tunnel`, the next
 chapter's first map.
+`crates/bot/routes/chapter3.route` (HM-88) is chapter 3 in 41 steps, from
+`a2_headcrabs_tunnel` through `a2_drainage` and `a2_train_yard` to the level
+change into `a3_station_street`: two wire puzzles, the lift and the
+shotgun-bar wheel, the shotgun's pickup (`hlamp_wtake`), door hacks, two
+crank wheels made by their sockets' relays, the train yard's soldier fight,
+the console and the hacks by the exit (seeds 301 and 302;
+`docs/research/campaign.md`, chapter 3, has what the route stands in for).
 
 After each step it lets the games settle, then checks: both games in the
 route's map with the same map generation, each game drawing the other three

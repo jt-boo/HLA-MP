@@ -1,0 +1,258 @@
+# Chapter 3, Is or Will Be, for the chapter run (HM-88):
+#   hlamp-bot runs --route crates/bot/routes/chapter3.route --chapter 3
+# The format is in crates/bot/src/route.rs. Made from tools/routedraft.py's
+# draft (docs/research/campaign.md, "Drafting a route"): the points are the
+# maps' own trigger_once and trigger_autosave volumes in the order a player
+# meets them, merged into steps; the level changes are those of
+# campaign.md's "Level changes" table. Things a player without VR can't do
+# (a door, a hack, a wheel, a battery, the shotgun's pickup) are done by
+# console in the game named: the client's game where a client's request is
+# worth testing, the host's otherwise. The crafting stations' hacks are per
+# player, so the route has no step for them.
+
+map a2_headcrabs_tunnel
+
+# --- a2_headcrabs_tunnel ----------------------------------------------------
+
+step the start and the wire puzzle, wired by the client
+go -473 -684 -48
+solve client toner_path_*
+wait 3
+
+step a fight: the host's player kills the armored headcrab by the start
+cmd host hlamp_wdamage armored_hc 500 player
+wait 3
+
+step the two-handed lift, raised by the host
+solve host twohander
+wait 3
+go -942 -376 -136
+go -1084 -287 -124
+
+step the door after the darkness and its checkpoint
+fire host door2 Open
+go -770 -651 -25
+go -746 -943 -92
+wait 2
+
+step the pipe hallway ambush
+go -352 -692 -49
+go -146 -485 -30
+wait 3
+
+step the dark hall and its checkpoint
+go 346 -350 -1           # trigger_autosave
+go 310 -80 -78
+wait 3
+
+step the hallways down to the shotgun
+go 625 566 -160
+go 624 1424 -104         # trigger_autosave
+wait 2
+
+step the shotgun bar's wheel, turned by the host
+solve host 12712_shotgun_wheel
+wait 4
+
+step the shotgun, picked up by the host's player
+# HM-91: every player is given it, the host's game runs its OnPlayerPickup
+# once (the shotgun zombies wake up).
+cmd host hlamp_wtake 12712_intro_shotgun
+wait 5
+
+step the padlock door and the radio
+go 756 2002 -72
+go 796 2000 -93
+fire client 9658_hcdoor_padlock_door Open
+wait 2
+
+step the battery's door, opened by the host's map logic
+# Carrying the battery to its slot can't be done without hands. The slot's
+# relay (9658_118_powerunit_relay_battery_inserted) can't stand in: it
+# kills its activator (the battery), and from the console that is the
+# host's player. The door relay it fires stands in for it.
+fire host 9658_117_combine_door_open_relay Trigger
+wait 3
+
+step the headcrab tunnels
+go 1196 1683 -93
+go 1603 1711 -88
+go 2147 1759 -96
+wait 3
+
+step back through the dark and its checkpoint
+go 504 -552 -72          # trigger_autosave
+go 388 -858 2
+go 376 -894 -7
+wait 2
+
+step the barnacles in the dark
+go 320 -1236 16
+go 892 -1280 16
+go 1044 -1280 -64        # trigger_autosave autosave_darkness_1
+wait 3
+
+step the maze
+go 1208 -1330 -72
+go 1206 -1360 -189
+go 1264 -1792 -192
+go 1280 -2364 -60
+wait 3
+
+step level change to a2_drainage
+# The thin trigger's landmark is just outside it: fire it from there.
+change a2_drainage 928 -2408 -128 change_level_headcrab_tunnels_to_drainage
+
+# --- a2_drainage ------------------------------------------------------------
+
+step the first dead Combine
+go 3819 -3288 172
+wait 3
+
+step the door hack, done by the client
+solve client 2678_5785_door_hack_plug
+go 3351 -3989 174
+wait 3
+
+step the barnacle pool
+go 2958 -4126 -16
+go 2493 -3495 108
+wait 3
+
+step the manhacks
+go 2403 -3481 96
+go 2097 -3630 40
+go 2077 -3599 40
+wait 8
+
+step the manhacks' end and the checkpoint
+go 1386 -3673 70         # trigger_autosave
+go 1364 -3338 240
+wait 3
+
+step the gas can rooms
+go 1208 -2553 160
+go 946 -2602 405
+go 793 -2567 112
+go 599 -2795 336         # trigger_autosave
+wait 3
+
+step a fight: the host's player kills the zombie by the checkpoint
+cmd host hlamp_wdamage 2678_5019_zombie 500 player
+wait 3
+
+step the electric door's crank wheel, put in and turned by the client
+# Carrying the wheel to its socket can't be done without hands: the socket's
+# own relay makes the wheel there; the client's player turns it.
+go 398 -2670 400
+fire host relay_install_wheel2 Trigger
+wait 2
+solve client interactive_wheel2
+wait 4
+
+step down to the pump room and its checkpoint
+go 434 -1645 -32         # trigger_autosave
+go 616 -1551 23
+wait 3
+
+step the padlock gate
+fire host 3338_2522_padlock_door Open
+go 1004 -1870 32
+go 1228 -2027 128        # trigger_autosave
+wait 3
+
+step the exit's crank wheel, put in by the host's map logic
+# Not turned: solve would put the host's player next to the wheel, which is
+# inside to_trainyard, and the level change would start mid-step. The
+# electric door's wheel above is the same kind, turned.
+fire host relay_install_wheel Trigger
+wait 3
+# The last two trigger_once volumes (1456 -1788, 1462 -1777) are next to
+# to_trainyard's middle: the level change below goes there.
+
+step level change to a2_train_yard
+change a2_train_yard 1580 -1644 96 to_trainyard
+
+# --- a2_train_yard ----------------------------------------------------------
+# The trigger back to a2_drainage (to_drainage, box 1607..1785 x,
+# -2073..-1959 y) is enabled from the start: no point here is in it.
+
+step arriving at Fairview
+go 1463 -1382 270
+go 1571 -1241 326
+go 1605 -925 376
+wait 3
+
+step the train cars and the checkpoints
+go 1722 -56 88           # trigger_autosave
+go 1630 736 384          # trigger_autosave
+go 1980 1136 104         # trigger_autosave
+wait 3
+
+step the first Combine
+go 1577 1248 104
+go 1471 1261 41
+go 1376 1165 232
+wait 5
+
+step the soldiers fight the zombie
+# The map's own fight, as grunts.route: the host's map logic alone.
+go 1984 620 110
+fire host relay_soldier_vs_zombies Trigger
+wait 3
+fire host relay_move_train Trigger
+wait 20
+
+step the train gate's wire puzzle, wired by the client
+go 748 589 104
+solve client 5325_4704_train_gate_path_*
+wait 3
+go 648 320 48
+
+step the control station
+go -854 -457 1
+go -865 -445 1
+go -906 -282 88
+go -785 -139 40
+go -792 -53 90
+wait 3
+
+step the console, hacked by the client
+# The console and its tank lockers come from a template the control
+# station's 5325_3947_console_spawn_trigger makes, so it comes after it.
+solve client 5325_3947_console_hacking_plug
+solve client 5325_3947_combine_console
+wait 4
+
+step the crashed train
+go -271 4054 -1
+solve client traincar_01_hackplug
+wait 2
+go -457 3911 23
+go -603 3742 101
+wait 3
+
+step the search for Eli
+go -953 3394 0
+go -973 3259 -184
+go -1053 3237 -358
+wait 3
+
+step the exit platform
+go -1207 3193 -448
+go -1527 3193 -432
+go -1548 3192 -452
+wait 2
+
+step the locker and the last door, hacked by the host
+go -1695 3359 -468
+solve host 5325_4205_5025_locker_hack_plug
+solve host 5325_4205_5030_door_hack_plug
+wait 3
+
+step level change out of the chapter (a3_station_street)
+# No name to fire; the landmark is inside the trigger: stand on it.
+change a3_station_street -2015 3675 -516
+
+step the next chapter's start
+wait 5
