@@ -1,0 +1,26 @@
+# HM-90: chapter 1's first map ends with no level change. At the Combine
+# stop, `relay_stun_player` stuns the player and, 1.5 s later,
+# `command_change_level` (a point_clientcommand) runs `map a1_intro_world_2`
+# in the host's game: a fresh map load with no landmark. Both games must
+# come to a1_intro_world_2 and share its world again. Run it at real time.
+#
+#   hlamp-bot chapter --route crates/bot/routes/intro-load.route --real-time
+map a1_intro_world
+
+step the opening
+# The map's own relay puts the player on the refuge's balcony 39 s in
+# (see elevator.route).
+wait 50
+
+step to the Combine stop
+# Where the map's own scene teleports the player there
+# (teleport_player_elevator): the level change carries what stands near the
+# player into the next map, so the players stand where a player would.
+go 604 -2332 -280
+
+step the stun at the Combine stop
+fire host relay_stun_player Trigger
+load a1_intro_world_2
+
+step a1_intro_world_2's opening
+wait 20

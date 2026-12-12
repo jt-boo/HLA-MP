@@ -35,6 +35,14 @@
 //!                                 landmark, say), then `ent_fire TRIGGER
 //!                                 ChangeLevel` there: for a trigger whose
 //!                                 middle is no place to stand
+//! fire host relay_stun_player Trigger
+//! load a1_intro_world_2           HM-90: the host's map logic loads this map
+//!                                 by itself (a `map` command, as
+//!                                 `a1_intro_world`'s end does, not a level
+//!                                 change): wait until both games run it and
+//!                                 share its world again, with a new map
+//!                                 generation since the step began. The step
+//!                                 sets it off first (a `fire`, say)
 //! near -865 2452 400 96           HM-51: once the step settles, both players
 //!                                 stand within 96 units of the point
 //!                                 (where a scene leaves them)
@@ -92,6 +100,10 @@ pub enum Action {
     /// With a trigger, the player is put there and the trigger's
     /// `ChangeLevel` fired by console.
     Change(String, [f32; 3], Option<String>),
+    /// HM-90: the host's map logic loads this map by itself (a `map`
+    /// command, no landmark): both games must come to run it, and share
+    /// its world in a new map generation. An earlier action sets it off.
+    Load(String),
     /// HM-51: when the step is compared, both players must stand within
     /// this many units of the point (where a scene leaves them).
     Near([f32; 3], f32),
@@ -123,7 +135,7 @@ impl Route {
         let mut out = vec![self.map.clone()];
         for s in &self.steps {
             for a in &s.actions {
-                if let Action::Change(m, _, _) = a {
+                if let Action::Change(m, _, _) | Action::Load(m) = a {
                     out.push(m.clone());
                 }
             }
@@ -234,6 +246,10 @@ impl Route {
                     }
                     _ => return Err(err("`change` takes MAP X Y Z [TRIGGER]")),
                 },
+                "load" => match rest {
+                    [m] if is_map_name(m) => Action::Load(m.to_string()),
+                    _ => return Err(err("`load` takes one map name")),
+                },
                 "near" => match rest {
                     [x, y, z, r] => Action::Near(
                         point(&[x, y, z]).ok_or_else(|| err("`near` takes X Y Z UNITS"))?,
@@ -336,11 +352,14 @@ mod tests {
              wait 1.5\n\
              step second\n\
              change a2_hideout -1976 -898 440\n\
-             change a2_x 1 2 3 @to_x\n",
+             change a2_x 1 2 3 @to_x\n\
+             step third\n\
+             fire host relay_stun_player Trigger\n\
+             load a1_intro_world_2\n",
         )
         .unwrap();
         assert_eq!(r.map, "a2_pistol");
-        assert_eq!(r.steps.len(), 2);
+        assert_eq!(r.steps.len(), 3);
         assert_eq!(r.steps[0].name, "first one");
         assert_eq!(r.steps[0].line, 3);
         assert_eq!(
@@ -369,7 +388,22 @@ mod tests {
                 Action::Change("a2_x".into(), [1.0, 2.0, 3.0], Some("@to_x".into())),
             ]
         );
-        assert_eq!(r.maps(), vec!["a2_pistol", "a2_hideout", "a2_x"]);
+        assert_eq!(
+            r.steps[2].actions,
+            vec![
+                Action::Fire(
+                    Who::Host,
+                    "relay_stun_player".into(),
+                    "Trigger".into(),
+                    None
+                ),
+                Action::Load("a1_intro_world_2".into()),
+            ]
+        );
+        assert_eq!(
+            r.maps(),
+            vec!["a2_pistol", "a2_hideout", "a2_x", "a1_intro_world_2"]
+        );
     }
 
     #[test]
@@ -384,6 +418,9 @@ mod tests {
             ("map a\nstep s\nwait -1\n", "seconds"),
             ("map a\nstep s\nchange a;b 1 2 3\n", "MAP X Y Z"),
             ("map a\nstep s\nchange b 1 2 3 x;quit\n", "MAP X Y Z"),
+            ("map a\nstep s\nload\n", "one map name"),
+            ("map a\nstep s\nload b c\n", "one map name"),
+            ("map a\nstep s\nload b;quit\n", "one map name"),
             ("map a\nstep s\nnear 1 2 3\n", "X Y Z UNITS"),
             ("map a\nstep s\nnear 1 2 3 -4\n", "X Y Z UNITS"),
             ("map a\nstep s\nsame a;quit\n", "NAME"),

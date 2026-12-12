@@ -125,7 +125,7 @@ did in P-1).
 
 | From | Trigger | Landmark (place in the map left) | Route line |
 | --- | --- | --- | --- |
-| `a1_intro_world` | none: a `point_clientcommand` runs `map a1_intro_world_2` | none | no route instruction yet (HM-90) |
+| `a1_intro_world` | none: a `point_clientcommand` runs `map a1_intro_world_2` | none (the game makes up `a1_intro_world_to_a1_intro_world_2`) | `fire host relay_stun_player Trigger` then `load a1_intro_world_2` (HM-90, `intro-load.route`) |
 | `a1_intro_world_2` | `@transition_trigger` (also fired by `transition_relay`, 3 s after it triggers) | `@landmark_traincar` -1936 -5112 -12 | `change a2_quarantine_entrance -1936 -5112 -12` |
 | `a2_quarantine_entrance` | `to_tunnels` | `@tunnels_intro_landmark` -3477 3200 64 | as `chapter2.route` |
 | `a2_pistol` | `to_hideout` | `@tunnels_landmark` -1984 -861 448 | as `chapter2.route` |
@@ -147,14 +147,25 @@ did in P-1).
 | `a5_vault` | `changelevel_trigger`, starts disabled (one output enables it) | `landmark_vault_ending` 156 -18 104 | stand, after it is enabled |
 | `a5_ending` | the credits run `map startup` | | the end of the campaign |
 
-- **Two loads aren't level changes.** `a1_intro_world` ends with a
+- **A `map` command that is a level change.** `a1_intro_world` ends with a
   `point_clientcommand` sending `map a1_intro_world_2` 1.5 s after
-  `relay_stun_player` (the stun at the end of the chapter's first map): a fresh map load with no landmark, so nothing is carried over.
-  HLA-MP's level changes follow the game's `Changelevel` line; a map the
-  host's game loads by itself is followed like a save the host loads
-  (HM-34), which no run has done with the session going on. The route's
-  `change` has nothing to stand in or fire. HM-90. `a5_ending` ends with
-  `map startup` (back to the menu); nothing follows it.
+  `relay_stun_player` (the stun at the end of the chapter's first map). The
+  game makes that a level change (HM-90 runs): it pauses, saves the map
+  left, and prints `Changelevel a1_intro_world_2
+  a1_intro_world_to_a1_intro_world_2`, a landmark no map has ("Can't find
+  landmark"), so the player arrives at the new map's start and what stood
+  near the player comes along (26 entities from the Combine stop,
+  210 from the refuge's balcony). The host's app follows it as any level
+  change; a client's game must send the same command through the map's own
+  `point_clientcommand` (`hlamp_mapcmd`): the console's `map`, or one the
+  addon makes, loads the map from scratch without the addon and without
+  what was carried, and the console's `changelevel` refuses that landmark.
+  The route stands the players at the Combine stop, fires the relay in the
+  host's game and waits with `load a1_intro_world_2`. In three runs (plain,
+  `--net bad` seeds 901 and 902) both games arrived together (the host held
+  about 19 s) with the same entities (1166) and map generation.
+  `a5_ending` ends with `map startup` (back to the menu); nothing follows
+  it.
 - **A `fire` needs a name.** Four forward triggers that need firing have no
   name (chapters 5, 7 and 8); their routes must stand in the box instead.
   Their boxes are in the tool's `CHANGE` lines, and the box's middle at its
@@ -187,8 +198,10 @@ draft instead of coordinates read by hand:
   is within 64 units of the landmark's height; otherwise the landmark and
   the trigger's name, so the run fires it from there; an unnamed trigger is
   stood in, on its landmark when that is inside it. Where a map has no
-  trigger to the next one (`a1_intro_world`, HM-90) the draft says so in a
-  `# CHECK` comment.
+  trigger to the next one the draft says so in a `# CHECK` comment, unless
+  an entity's output sends `map <next>` to a `point_clientcommand`
+  (`a1_intro_world`, HM-90): then it drafts `fire host <relay> Trigger` and
+  `load <next>`.
 - Doors, buttons, hacks, wire ports, consoles, lockers, handles and wheels,
   enemies and makers within 512 units of a step are `#` comments under it,
   with their names, for the route's `fire`, `solve` and `press` lines.
@@ -311,7 +324,9 @@ block, the Combine stop), `a1_intro_world_2` (Russell's lab, the train).
   in, the map's own relay puts the player on the balcony,
   `elevator.route`); `a1_intro_world_2` 2.
 - **Level changes:** `a1_intro_world` has none; it ends with
-  `map a1_intro_world_2` (HM-90). `a1_intro_world_2` to
+  `map a1_intro_world_2`, which the game makes a level change with a
+  made-up landmark (HM-90, "Level changes" above; the route's lines are in
+  `crates/bot/routes/intro-load.route`). `a1_intro_world_2` to
   `a2_quarantine_entrance`: `@transition_trigger`, landmark
   `@landmark_traincar` (-1936 -5112 -12) inside its box; `transition_relay`
   also fires it, 3 s after the relay triggers.
@@ -334,9 +349,14 @@ block, the Combine stop), `a1_intro_world_2` (Russell's lab, the train).
 
 **Not shared yet:** citizens (a client's own citizens think and walk their
 own scenes; HM-97), Combine fences (HM-92), the pistol for every player
-(HM-91). **Route instructions missing:** the `map` load at the end of
-`a1_intro_world` (HM-90); firing a pickup's, the training's, the headset's
-and the hands-up listener's outputs (HM-93).
+(HM-91). **Route instructions missing:** firing a pickup's, the
+training's, the headset's and the hands-up listener's outputs (HM-93).
+**Found by HM-90's runs** (every run): in `a1_intro_world_2`, the
+playground carousel turned differently in each game (HM-107) and the van's
+two grenade handles moved only in the host's game (HM-108); in
+`a1_intro_world`'s opening, the radio and monitor dials turned in the
+host's game only, the intro train up to 20 units behind, and two bikers'
+flags (as HM-85's elevator runs found; HM-86's to ticket).
 
 ## Chapter 2: The Quarantine Zone
 
@@ -501,5 +521,7 @@ ending.
 | HM-95 | Manhacks | HM-88 |
 | HM-96 | Combine soldiers (grunts) | HM-88 |
 | HM-97 | Citizens and other NPCs that aren't enemies | HM-86 |
+| HM-107 | `a1_intro_world_2`'s carousel turns differently in each game (found by HM-90) | HM-86 |
+| HM-108 | `a1_intro_world_2`'s van grenade handles move only in the host's game (found by HM-90) | HM-86 |
 
 Later chapters' gaps stay in this doc for their milestones (m3, m4).

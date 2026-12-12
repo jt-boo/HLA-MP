@@ -8427,6 +8427,8 @@ impl Rig<'_> {
             let before = self.players[1].app.world_stats();
             let stir_at = self.stir_log.len();
             let gen_before = self.players[1].app.world().gen();
+            // HM-90: a `load` the step set off earlier may already be under way.
+            let host_gen_before = self.players[0].app.world().gen();
             let host_before = self.players[0].app.world_stats();
             // HM-54: the step's doings and settling in game time, sped up;
             // the comparing below at real time.
@@ -8484,22 +8486,33 @@ impl Rig<'_> {
                         self.part = "route waits";
                         self.wait_game(step, Duration::from_secs_f32(*s))?
                     }
-                    Action::Change(next, at, trigger) => {
+                    Action::Change(next, _, _) | Action::Load(next) => {
                         self.part = "level change";
-                        let gen0 = self.players[0].app.world().gen();
+                        // HM-90: `load` waits for a map the host's own map
+                        // logic loads (a `map` command); `change` sets one off.
+                        let kind = match a {
+                            Action::Load(_) => "map load",
+                            _ => "level change",
+                        };
+                        let gen0 = match a {
+                            Action::Load(_) => host_gen_before,
+                            _ => self.players[0].app.world().gen(),
+                        };
                         let tc = Instant::now();
-                        match trigger {
-                            Some(t) => {
-                                let r = self.route_put(0, *at, opts);
-                                self.soft(r, &mut problems)?;
-                                self.players[0]
-                                    .app
-                                    .command(&format!("ent_fire {t} ChangeLevel"));
+                        if let Action::Change(_, at, trigger) = a {
+                            match trigger {
+                                Some(t) => {
+                                    let r = self.route_put(0, *at, opts);
+                                    self.soft(r, &mut problems)?;
+                                    self.players[0]
+                                        .app
+                                        .command(&format!("ent_fire {t} ChangeLevel"));
+                                }
+                                None => self.players[0].app.command(&format!(
+                                    "{} {:.2} {:.2} {:.2}",
+                                    opts.setpos, at[0], at[1], at[2]
+                                )),
                             }
-                            None => self.players[0].app.command(&format!(
-                                "{} {:.2} {:.2} {:.2}",
-                                opts.setpos, at[0], at[1], at[2]
-                            )),
                         }
                         self.until(
                             step,
@@ -8536,7 +8549,7 @@ impl Rig<'_> {
                         let gen1 = self.players[0].app.world().gen();
                         if gen1 <= gen0 {
                             problems.push(format!(
-                                "the host's map generation stayed {gen0} after the level change"
+                                "the host's map generation stayed {gen0} after the {kind}"
                             ));
                         }
                         map = next.clone();
@@ -8551,7 +8564,7 @@ impl Rig<'_> {
                         let took = tc.elapsed().as_secs_f32();
                         changes.push(format!("{next} in {took:.0}s"));
                         did.push(format!(
-                            "level change to {next} ({took:.0}s, map generation {gen0} -> {gen1})"
+                            "{kind} to {next} ({took:.0}s, map generation {gen0} -> {gen1})"
                         ));
                     }
                     // HM-51: checked once the step is compared.

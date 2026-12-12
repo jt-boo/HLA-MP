@@ -555,7 +555,15 @@ What it does, over and over:
   (its `Changelevel` line) the host tells everyone at once and starts the
   addon again in the new map; a client in the old map moves its player to
   where the host's stood and changes level the same way (`hlamp_follow`),
-  so it keeps its health, ammo and inventory. HM-46: it starts at once,
+  so it keeps its health, ammo and inventory. HM-90: map logic that loads
+  a map with a `map` command (a `point_clientcommand`, as at the end of
+  `a1_intro_world`) makes the game change level with a landmark it makes
+  up, `<from>_to_<to>`, that no map has, and keeps the addon; a client
+  follows that one by sending the same command the same way
+  (`hlamp_mapcmd`: through the map's own `point_clientcommand`), since its
+  console's `map` (or a `point_clientcommand` the addon makes) loads the
+  map from scratch without the addon, and its `changelevel` refuses that
+  landmark. HM-46: it starts at once,
   unless another game on the same PC is changing level: games on one PC
   share files a level change goes through, so they take turns through a
   lock file next to the game's saves (`save/hlamp_levelchange.lock`), each
@@ -1071,9 +1079,13 @@ the top of `bot/src/route.rs`): `go X Y Z` puts both players there with
 without VR can't do is done by console in the game named: `fire` (an
 `ent_fire`, such as opening a door), `solve` (a hack, the console, a wire
 path, a wheel all the way: HM-33's steps, the player put next to it first),
-`press` (a button), `cmd`, `wait`, and `change MAP X Y Z [TRIGGER]` (the
+`press` (a button), `cmd`, `wait`, `change MAP X Y Z [TRIGGER]` (the
 host's player into a level change; both games must load the map and share
-its world again). Chapter 2's route has 42 steps: the paths through
+its world again), and `load MAP` (HM-90: a map the host's own map logic
+loads with a `map` command, set off earlier in the step, say by a `fire`;
+the run waits for both games as for `change`).
+`crates/bot/routes/intro-load.route` (HM-90) is chapter 1's first map's end:
+`fire host relay_stun_player Trigger` and `load a1_intro_world_2`. Chapter 2's route has 42 steps: the paths through
 `a2_quarantine_entrance`, `a2_pistol` and `a2_hideout`, mostly the maps' own
 `trigger_once` and `trigger_autosave` volumes in the order a player meets
 them (checkpoints move everyone), the doors, hacks, wire puzzle, console,

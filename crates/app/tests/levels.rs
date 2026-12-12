@@ -100,6 +100,19 @@ impl FakeGame {
                             "Player has joined the game".into(),
                         ])
                     }
+                    "hlamp_mapcmd" if s.running => {
+                        // HM-90: our point_clientcommand sends `map`: the
+                        // game changes level with the landmark it makes up.
+                        let from = s.map.clone().unwrap_or_default();
+                        let map = arg(1);
+                        s.map = Some(map.clone());
+                        s.running = false;
+                        Some(vec![
+                            format!("HLAMP 3 FOLLOW how=map name={map}"),
+                            format!("Changelevel {map} {from}_to_{map}"),
+                            "Player has joined the game".into(),
+                        ])
+                    }
                     _ => None,
                 }
             })
@@ -368,6 +381,29 @@ fn games_on_two_pcs_change_level_together_and_go_at_once() {
     assert_eq!(b.map().as_deref(), Some(NEXT));
     // The host's game never held longer than it took the client to report.
     assert!(a.count(|c| c == FREEZE) <= 1);
+    drop((host, client));
+}
+
+#[test]
+fn a_map_the_hosts_map_logic_loads_is_followed_with_the_same_command() {
+    // HM-90: map logic's `map` command (a1_intro_world's end) makes the
+    // host's game change level with a landmark it makes up. The client's
+    // game sends the same command the same way, not `hlamp_follow` (its
+    // console refuses that landmark) nor a fresh load (no addon).
+    let (a, b, host, client) = pair(|_| {}, |_| {});
+    a.print(&format!("Changelevel {NEXT} {START}_to_{NEXT}"));
+    wait_until("the client sends the same map command", || {
+        b.count(|c| c == format!("hlamp_mapcmd {NEXT}")) == 1
+    });
+    assert!(client.logged("the host's map logic loads a2_pistol"));
+    host_arrives(&a);
+    wait_until("both games let go", || {
+        a.count(|c| c == UNFREEZE) >= 1 && b.count(|c| c == UNFREEZE) == 1
+    });
+    assert_eq!(a.map().as_deref(), Some(NEXT));
+    assert_eq!(b.map().as_deref(), Some(NEXT));
+    assert_eq!(b.count(|c| c.starts_with("hlamp_follow")), 0);
+    assert_eq!(b.count(|c| c == format!("addon_play {NEXT}")), 0);
     drop((host, client));
 }
 

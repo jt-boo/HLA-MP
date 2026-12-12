@@ -241,6 +241,9 @@ pub struct App<T: Transport> {
     /// where the host stood), and when: a few seconds after the host's game
     /// has loaded the new map.
     follow: Option<(String, String, Transform)>,
+    /// HM-90: the host's game went by map logic's `map` command (a made-up
+    /// landmark): ours follows with the same command.
+    follow_by_map: bool,
     follow_at: Option<Instant>,
     /// Host: when to turn the game's save after a level change back on.
     autosave_back: Option<Instant>,
@@ -340,6 +343,7 @@ impl<T: Transport> App<T> {
             checkpoints: 0,
             placed_gen: None,
             follow: None,
+            follow_by_map: false,
             follow_at: None,
             autosave_back: None,
             seqs: None,
@@ -1993,9 +1997,18 @@ impl<T: Transport> App<T> {
                     // Our game follows at once, unless another game on this
                     // PC is changing level: they share the files a level
                     // change goes through (HM-34 runs), so it waits its turn.
-                    self.say(&format!(
-                        "the host's game changes level to {map}: ours follows from where the host's player was, keeping our health, ammo and inventory"
-                    ));
+                    // HM-90: map logic's `map` command (a made-up landmark):
+                    // our game runs the same command, as the host's did.
+                    self.follow_by_map = levels::is_map_command_landmark(&old, &map, &landmark);
+                    if self.follow_by_map {
+                        self.say(&format!(
+                            "the host's map logic loads {map} (a `map` command): ours runs the same command, keeping our health, ammo and inventory"
+                        ));
+                    } else {
+                        self.say(&format!(
+                            "the host's game changes level to {map}: ours follows from where the host's player was, keeping our health, ammo and inventory"
+                        ));
+                    }
                     self.follow = Some((map, landmark, at.to_transform()));
                     self.follow_at = Some(Instant::now() + self.cfg.follow_delay);
                 } else {
@@ -2125,7 +2138,11 @@ impl<T: Transport> App<T> {
                 self.follow_at = None;
                 if let Some((map, landmark, at)) = self.follow.take() {
                     self.world.host_moved();
-                    let cmd = levels::follow_command(&at, &map, &landmark);
+                    let cmd = if std::mem::take(&mut self.follow_by_map) {
+                        levels::map_command(&map)
+                    } else {
+                        levels::follow_command(&at, &map, &landmark)
+                    };
                     self.send(&cmd);
                     self.state = GameState::Loading(map);
                     self.step = LoadStep::Play;

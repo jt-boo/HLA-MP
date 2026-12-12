@@ -334,6 +334,27 @@ pub fn respawn_command(at: Option<&Transform>) -> String {
     }
 }
 
+/// HM-90: the landmark the game makes up when map logic loads a map with
+/// a `map` command (a `point_clientcommand`, as at the end of
+/// `a1_intro_world`): `Changelevel a1_intro_world_2
+/// a1_intro_world_to_a1_intro_world_2`, `<from>_to_<to>`. No map has it
+/// ("Can't find landmark"): the player arrives at the new map's start, with
+/// what stood near it carried over. A console `changelevel` given it is
+/// refused ("malformed map options"), and the console's `map`, or a
+/// `point_clientcommand` the script makes, loads the map from scratch
+/// without the addon ("Script not found"; HM-90 runs). So a client sends
+/// the same `map` command through the map's own `point_clientcommand`
+/// ([`map_command`]).
+pub fn is_map_command_landmark(from: &str, to: &str, landmark: &str) -> bool {
+    !from.is_empty() && landmark == format!("{from}_to_{to}")
+}
+
+/// HM-90: a client following map logic's `map` command sends it too,
+/// through the map's own `point_clientcommand` (`hlamp_mapcmd`).
+pub fn map_command(map: &str) -> String {
+    format!("hlamp_mapcmd {map}")
+}
+
 /// A client following the host's level change (`hlamp_follow`): our player
 /// goes where the host's stood, then our game changes level the same way
 /// (its own trigger there, or the console's `changelevel`), so the landmark
@@ -507,6 +528,21 @@ mod tests {
         assert_eq!(
             follow_command(&at, "a1_intro_world", ""),
             "hlamp_follow 1.00 -2.50 300.00 45.00 a1_intro_world -"
+        );
+        assert!(is_map_command_landmark(
+            "a1_intro_world",
+            "a1_intro_world_2",
+            "a1_intro_world_to_a1_intro_world_2"
+        ));
+        assert!(!is_map_command_landmark(
+            "a1_intro_world_2",
+            "a2_quarantine_entrance",
+            "@landmark_traincar"
+        ));
+        assert!(!is_map_command_landmark("", "b", "_to_b"));
+        assert_eq!(
+            map_command("a1_intro_world_2"),
+            "hlamp_mapcmd a1_intro_world_2"
         );
         let f = feet_of_head(&Transform {
             pos: [0.0, 0.0, 100.0],

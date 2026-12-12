@@ -97,6 +97,20 @@ class ChangeLines(unittest.TestCase):
         line = self.line(change_map(None, 0, 400, floor=False))
         self.assertTrue(line.startswith('change b_map 0 0 -50   # CHECK'), line)
 
+    def test_a_map_command_is_fired_and_loaded(self):
+        """HM-90: a1_intro_world's end: a relay sends `map ...` to a
+        point_clientcommand; the draft fires the relay and loads the map."""
+        relay = ent('logic_relay', (0, 0, 0), 'relay_stun_player')
+        relay[1].append(dict(m_outputName='OnTrigger', m_targetName='command_change_level',
+                             m_inputName='Command', m_overrideParam='map b_map', m_flDelay=1.5))
+        ents = [relay, ent('point_clientcommand', (0, 0, 0), 'command_change_level')]
+        self.assertEqual(routedraft.load_lines(ents, 'b_map')[1:],
+                         ['fire host relay_stun_player Trigger', 'load b_map'])
+        self.assertIsNone(routedraft.load_lines(ents, 'c_map'))
+        lines, _ = routedraft.draft_map('a_map', ents, boxof, [0, 0, 0], '', 'b_map')
+        self.assertIn('load b_map', lines)
+        self.assertFalse(any('CHECK' in ln for ln in lines if 'trigger_changelevel' in ln))
+
     def test_an_enabled_trigger_is_taken_first(self):
         ents = change_map('to_b', 0, 30)
         ents.insert(0, ent('trigger_changelevel', (900, 0, 0), 'old', ([890] * 3, [910] * 3),

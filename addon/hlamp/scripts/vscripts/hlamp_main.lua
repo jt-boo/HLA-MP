@@ -9792,6 +9792,30 @@ Convars:RegisterCommand("hlamp_follow", function(_, x, y, z, yaw, map, landmark)
     end
 end, "HLA-MP: follow the host's level change", 0)
 
+-- hlamp_mapcmd <map>: HM-90, a client: the host's map logic loaded <map>
+-- with a `map` command (a point_clientcommand, as at the end of
+-- a1_intro_world). The game turns that into a level change with a landmark
+-- it makes up (<from>_to_<map>) and keeps the addon; the console's `map`
+-- loads the map without the addon, and its `changelevel` refuses that
+-- landmark. So our game sends the same command the same way: through the
+-- map's own point_clientcommand (HM-90 runs: one the script makes loads the
+-- map from scratch, without the addon, as the console does), our player the
+-- activator. Answers FOLLOW how=map, or how=none with no such entity.
+Convars:RegisterCommand("hlamp_mapcmd", function(_, map)
+    if map == nil or map == "" then
+        return
+    end
+    local p = localPlayer()
+    local e = Entities:FindByClassname(nil, "point_clientcommand")
+    if e ~= nil then
+        pcall(DoEntFireByInstanceHandle, e, "Command", "map " .. map, 0, p, p)
+        local name = e:GetName()
+        emit("FOLLOW", { { "how", "map" }, { "name", (name ~= nil and name ~= "") and name or "-", 128 } })
+    else
+        emit("FOLLOW", { { "how", "none" }, { "name", map } })
+    end
+end, "HLA-MP: follow the host's map logic loading a map", 0)
+
 -- hlamp_respawn [x y z yaw]: our player was down; back to full health, and
 -- moved there when given. Answers RESPAWN.
 Convars:RegisterCommand("hlamp_respawn", function(_, x, y, z, yaw)

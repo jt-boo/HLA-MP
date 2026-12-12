@@ -185,6 +185,36 @@ def level_change(ents, boxof, to):
     return p, boxof(p), lms.get(p.get('landmark'))
 
 
+def map_command(ents, to):
+    """HM-90: the entity whose output sends `map <to>` to a
+    point_clientcommand (a map the map's own logic loads, with no level
+    change), as (its props, the output's delay), or None."""
+    cmds = {p.get('targetname') for p, _ in ents
+            if p.get('classname') == 'point_clientcommand' and p.get('targetname')}
+    for p, conns in ents:
+        for c in conns:
+            param = ' '.join(str(c.get('m_overrideParam') or '').split())
+            if (c.get('m_targetName') in cmds and c.get('m_inputName') == 'Command'
+                    and param == 'map %s' % to):
+                return p, float(c.get('m_flDelay') or 0)
+    return None
+
+
+def load_lines(ents, to):
+    """The route lines for a map the map's own logic loads (`fire` and
+    `load`), or None."""
+    found = map_command(ents, to)
+    if not found:
+        return None
+    p, delay = found
+    name = p.get('targetname')
+    note = '%s sends `map %s` %gs after it fires' % (p.get('classname'), to, delay)
+    if name and p.get('classname') == 'logic_relay':
+        return ['# %s' % note, 'fire host %s Trigger' % name, 'load %s' % to]
+    return ['# CHECK: %s; set it off from the route' % note, '# fire host %s INPUT' % (name or '?'),
+            'load %s' % to]
+
+
 def change_line(ents, to, trig, b, lm):
     """The `change` line (and a comment) for trigger trig with box b."""
     name = name_of(trig)
@@ -288,6 +318,8 @@ def draft_map(m, ents, boxof, start, start_note, to):
                 lines.append('#   near: ' + lab)
             lines.append(change_line(ents, to, trig, b, lm))
             arrive = (lm, trig.get('landmark'))
+        elif load_lines(ents, to):
+            lines.extend(load_lines(ents, to))
         else:
             lines.append('# CHECK: %s has no trigger_changelevel to %s (a `map` command or a'
                          ' script loads it?)' % (m, to))
