@@ -162,6 +162,63 @@ did in P-1).
 - `a2_drainage` has a second, disabled trigger to `a2_train_yard` whose
   landmark the train yard doesn't have: a leftover nothing enables.
 
+## Drafting a route (HM-84)
+
+`tools/routedraft.py` turns the maps' lumps into a draft route in the
+format of `hlamp/bot/src/route.rs`, so a chapter's route starts from a
+draft instead of coordinates read by hand:
+
+    python tools/routedraft.py a2_headcrabs_tunnel a2_drainage a2_train_yard > draft.route
+    python tools/routedraft.py MAP ... --maps "<game>/game/hlvr/maps"
+    python tools/routedraft.py MAP ... --against hlamp/bot/routes/chapter2.route
+    python tools/test_routedraft.py                       its unit tests
+
+- A `step` and a `go` at every `trigger_once` and `trigger_autosave`
+  volume (volumes wider than 1536 units are left out and listed). The
+  point is the volume's middle, on the lowest prop, item, enemy or path
+  corner inside it (its floor) when there is one, else at middle height
+  (the line says so).
+- The order a player meets them: from the player start (first map) or the
+  arriving landmark (later maps), nearest next, then shortened with the
+  level change as the fixed end (2-opt and moving runs of steps). A
+  trigger another trigger enables comes after it.
+- One `change` per map, to the next map given (after the last map, the
+  campaign's next map). The trigger's middle on its floor when that floor
+  is within 64 units of the landmark's height; otherwise the landmark and
+  the trigger's name, so the run fires it from there; an unnamed trigger is
+  stood in, on its landmark when that is inside it. Where a map has no
+  trigger to the next one (`a1_intro_world`, HM-90) the draft says so in a
+  `# CHECK` comment.
+- Doors, buttons, hacks, wire ports, consoles, lockers, handles and wheels,
+  enemies and makers within 512 units of a step are `#` comments under it,
+  with their names, for the route's `fire`, `solve` and `press` lines.
+
+Checked against `chapter2.route` (`--against`): 72 of its 84 `go` and
+`change` points are within 64 units of a draft point, and the draft's
+three `change` lines are 9, 39 and 0 units from the route's. The ones
+further off:
+
+- Places a person picked that are no trigger: the padlock doors (lines 24
+  and 106), the portaloo (57), the coup gate in `a2_hideout` (179).
+- Places the route took from a trigger's origin, which is not always the
+  middle of its volume: the zombie leg (53), under the tracks (54), the
+  approach to the gate (62), the battery (84), over the boards (115), the
+  pit (197).
+- Heights: the upstairs door's volume is 217 units tall and no floor was
+  found in it, so the draft is at its middle (45, 100 units off); in
+  `a2_pistol`'s zombie corridor (112) the draft stands on a thing 75 units
+  below the route's point.
+- `a2_pistol`'s `to_hideout`: no floor found near its landmark, so the
+  draft fires it from the landmark where the route stands in its middle;
+  both work.
+
+For chapter 3 the draft's `change` lines match the table above for
+`a2_headcrabs_tunnel` and `a2_train_yard`; for `a2_drainage` it stands in
+the trigger's middle (a floor was found there) where the table fires it
+from the landmark. All three drafts (chapters 1 to 3) read with
+`Route::parse`. A draft has never been run: merging steps, the `fire`,
+`solve` and `press` lines and the waits are the route ticket's work.
+
 ## What HLA-MP shares today, and what each chapter brings
 
 HLA-MP shares, by the host's game (`docs/guide.md`): doors, buttons,
