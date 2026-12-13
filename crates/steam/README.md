@@ -70,3 +70,27 @@ of its own messages came back). Everything up to that point (relays, lobby,
 join code, lobby data) works with one account. Results are in
 `docs/research/steam-networking.md`, "One account: lobby, join code and
 transport (HM-14)".
+
+## The Steam probe (`steam-probe`)
+
+`hlamp-steam-probe` answered one question for HM-7: can our own process use
+Half-Life: Alyx's Steam App ID (546560) for Steam's relay network and lobbies?
+It starts the Steam API as 546560 under the signed-in Steam account, waits
+for the relay network, creates a private lobby (nobody invited, never listed)
+and leaves it. Nothing is bought or changed on the account, but Steam may
+show the account as playing Half-Life: Alyx while it runs, so ask the
+account's owner before running it.
+
+```
+cargo run --release -p hlamp-steam-probe              # game closed
+cargo run --release -p hlamp-steam-probe -- --game        # starts the game first
+cargo run --release -p hlamp-steam-probe -- --game-after  # starts the game after attaching
+```
+
+The game follows the watch mode switch, as `hlamp-check` does (quiet by
+default); `--show`, `--quiet` and `--copy I/N` work as there. Run it with
+`cargo run` (which finds the bundled `steam_api64.dll`); the exe alone needs
+that DLL next to it. The last line is `PASS` or `FAIL`. Results are in
+`docs/research/steam-networking.md` ("Probe results (HM-7)"). Its output
+includes a line from the Steam API with the account's Steam ID: don't paste
+that anywhere public.
