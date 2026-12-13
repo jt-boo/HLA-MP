@@ -61,8 +61,8 @@ not, and the check options below) and runs it to the end on its own thread:
    addon, and start the game unless it is already running.
 3. **Play.** The [App core](app-core.md) bridges the game and the session: it
    waits for the game's console, loads the map with the addon (the host's
-   map; a joining player loads the host's map, see
-   [Level changes](levels.md)) and draws everyone else. Four times a second
+   map; a joining player loads the host's map, as the Level changes part on
+   the [map](../README.md) describes) and draws everyone else. Four times a second
    the launcher copies its state into the status: the game (waiting for the
    console, in the menu, loading or playing a map, and while a level change
    holds everyone, who is still loading), the session (`hosting, N players`,
