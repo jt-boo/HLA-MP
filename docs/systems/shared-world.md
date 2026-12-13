@@ -306,7 +306,7 @@ and the tests.
 | `crates/net/src/digest.rs` | `digest`, `digest_with`, `differing`, `ids_in`, `unknown_goes`, `spawn_shared`, `REPAIR_TRIES` |
 | `crates/app/src/world.rs` | `WorldLink`: between the addon's world lines and the session's world messages, on host and client; `check_request`, the reach limits, `WorldStats` |
 | `crates/app/src/desync.rs` | `Obs` (a look from `hlamp_wobs`), `compare`, `revivable`, the tolerances |
-| `addon/hlamp/scripts/vscripts/hlamp_story.lua` | the addon's story cues (`WCUE`, `hlamp_wcue`, `hlamp_wact`) and the world's look each tick (`pollWorld`, `scanWorld`, `worldThink`), a module of `hlamp_main.lua` (P-5); resin and found weapons are in `hlamp_items.lua` |
+| `addon/hlamp/scripts/vscripts/hlamp_story.lua` | the addon's story cues (`WCUE`, `hlamp_wcue`, `hlamp_wact`) and the world's look each tick (`pollWorld`, `scanWorld`, `worldThink`), a module of `hlamp_main.lua` (P-5) |
 | `addon/hlamp/scripts/vscripts/hlamp_world.lua` | the addon's shared world itself: the flag bits (`WF_*`), the shared classes (`SHARED`), what a client's game must not run (`CLIENT_DISABLE`, `CLIENT_REMOVE`, `RANDOM_LOGIC`), the per-map key tables (`S.MAP_KEYS`), the world state (`S.world`, `W`, `assign`), the listing (`hlamp_wlist`, `WENT`, `WLIST`, `hlamp_wids`, `hlamp_wready`, `hlamp_wid`) and a client's guards and held constraints, a module of `hlamp_main.lua` (P-5) |
 | `addon/hlamp/scripts/vscripts/hlamp_doors.lua` | the addon's doors, buttons and triggers (`DOORS`, `PRESS`, `TOUCH`, `applyDoor`, `applyPress`, `touchRequest`, the trigger stand-ins) and the helpers the later modules share (`hookOut`, `by`, `within`, `playerPoints`), a module of `hlamp_main.lua` (P-5) |
 | `addon/hlamp/scripts/vscripts/hlamp_mechanisms.lua` | the addon's puzzles (`w.puz`, hacking plugs, the console, wire paths, wheels and handles, fences) and the per-entity commands (`hlamp_wset`, `hlamp_wmove`, `hlamp_wspawn`, `hlamp_wdo`, `hlamp_whook`, `hlamp_winfo`), a module of `hlamp_main.lua` (P-5) |
@@ -314,6 +314,8 @@ and the tests.
 | `addon/hlamp/scripts/vscripts/hlamp_cause.lua` | who caused a change (`byPlayer`, `watchCauses`, `localPlayer`) and the commands that act as the player or the world (`hlamp_wtest`, `hlamp_wout`, `hlamp_wnamed`, `hlamp_wturn`), a module of `hlamp_main.lua` (P-5) |
 | `addon/hlamp/scripts/vscripts/hlamp_props.lua` | the addon's physics props (modes, `WCLAIM`, `WMOVE`, `WREST`, `hlamp_wown`, `hlamp_wride`, `hlamp_wthrow`, `hlamp_wpush`, `hlamp_wbreak`, `hlamp_wprops`, drift, ties and glass), a module of `hlamp_main.lua` (P-5) |
 | `addon/hlamp/scripts/vscripts/hlamp_npcs.lua` | the addon's enemies (`WNPC`, `hlamp_wnpc`, `KINDS`, puppets and copies, looks, what they carry, grenades, shots and throws on them), a module of `hlamp_main.lua` (P-5) |
+| `addon/hlamp/scripts/vscripts/hlamp_items.lua` | the addon's resin (`hlamp_resin_add`, `hlamp_resinq`, `hlamp_wresin`) and weapons found in the world (`S.WEAPON`, `hlamp_wtake`, `hlamp_wvanish`, `hlamp_wweapons`), a module of `hlamp_main.lua` (P-5) |
+| `addon/hlamp/scripts/vscripts/hlamp_core.lua`, `hlamp_players.lua`, `hlamp_commands.lua` | the helpers and state every module uses, the avatars and the think (which runs `S.worldThink`), and the check commands; see [The addon](../../addon/README.md), "Modules", for every module |
 
 Tests (`cargo test -p hlamp-net` and `cargo test -p hlamp`, no game or Steam
 needed):
@@ -401,3 +403,5 @@ shared world in the real game.
 - HM-114 (2026-12-13): clothing on a map corpse or an enemy is never
   listed as a shared entity, so each game's random jacket no longer
   leaves the host's without a partner.
+- HM-182 (2026-12-13): the files table names the module that holds resin
+  and found weapons (`hlamp_items.lua`) and the core modules.

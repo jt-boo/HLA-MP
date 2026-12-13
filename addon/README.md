@@ -774,7 +774,10 @@ after a delay (`hlc_fireh`). Its lines are tagged `HLAMP 1 HLC<kind>`.
   locals (Lua refuses a chunk past 200), with no exception since P-5
   split `hlamp_main.lua`. See the
   [In-game check](../docs/systems/check.md), "The locals limit". It also
-  fails when `hlamp_main.lua` loads a module that isn't a file here.
+  fails when `hlamp_main.lua` loads a module that isn't a file here, when
+  a module has no header (`-- HLA-MP: <what>, a module of hlamp_main.lua
+  (P-5).` then a `-- What it holds:` part), and when the file list under
+  "Files" above leaves out a Lua file here.
 - The [In-game check](../docs/systems/check.md) installs the addon, starts
   the game without VR and checks the tagged lines, poses and avatars.
 - [Bots and chapter runs](../docs/systems/bots.md) drive two games with the
@@ -883,6 +886,8 @@ after a delay (`hlc_fireh`). Its lines are tagged `HLAMP 1 HLC<kind>`.
   (helpers and state), `hlamp_players.lua` (the local pose, avatars and the
   think) and `hlamp_commands.lua` (the console commands), so
   `hlamp_main.lua` is only the entry point (P-5).
+- HM-182 (2026-12-13): `cargo test` checks every module's header and that
+  the file list above names every Lua file here (P-5).
 
 ## License
 

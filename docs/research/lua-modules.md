@@ -85,19 +85,29 @@ timestamps (0.1 s steps) over many loads.
 ## What P-5 should use
 
 `DoIncludeScript(name, scope)` from `hlamp_main.lua`, with the scope taken
-once in its main chunk:
+once in its main chunk. This is how the split was built (HM-174 to HM-181;
+the sketch below is the code as it now is, shortened):
 
 ```lua
-local SCOPE = getfenv(1)
-local function include(name)
-    local ok, res = pcall(DoIncludeScript, name, SCOPE)
+S.SCOPE = getfenv(1)
+S.include = function(name)
+    local ok, res = pcall(DoIncludeScript, name, S.SCOPE)
     if not ok or res ~= true then
-        emit("ERROR", { { "what", "module" }, { "name", name },
-            { "why", ok and "not found" or tostring(res) } })
+        S.emit("ERROR", { { "where", "module" }, { "name", name },
+            { "what", ok and "not found" or tostring(res) } })
     end
 end
-include("hlamp_resin")
+S.include("hlamp_core")
+S.include("hlamp_players")
+-- ... then the think starts, then hlamp_commands and the systems,
+-- ending with S.include("hlamp_items")
 ```
+
+The loader and the list live in `S` (`S.SCOPE`, `S.include`) rather than in
+main-chunk locals, and the real one prints a bare
+`HLAMP <protocol> ERROR where=module name=<name>` when `hlamp_core` (which
+holds `emit`) is the module that failed. The modules as built are listed in
+[The addon](../../addon/README.md), "Modules".
 
 Why:
 - **It re-runs every module on every start,** which P-5 needs (state such

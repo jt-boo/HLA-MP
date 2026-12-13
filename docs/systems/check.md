@@ -271,6 +271,16 @@ limit: move locals into a table such as `S`, or into another file.
 `scripts/vscripts/<name>.lua` isn't there or a module is loaded twice: in
 the game a missing module shows only as an `ERROR where=module` line.
 
+**Module headers and the file list.** `addon_modules_have_a_header` fails,
+naming the file, when a module `hlamp_main.lua` loads doesn't open with a
+header: a comment whose first line starts `-- HLA-MP:`, saying it is
+`a module of hlamp_main.lua`, with a `What it holds:` part
+(`lua_module_header_problem` reads the opening comment lines as one, so the
+words may wrap). `addon_readme_lists_every_lua_file` fails when the file
+list under "Files" in [The addon](../../addon/README.md) (its lines that
+start `addon/hlamp/scripts/vscripts/`) leaves out an addon Lua file, or
+names one that isn't there. A new module needs both (P-5, HM-182).
+
 ## Limits
 
 - It needs the real game, Steam running and signed in, and the PC it runs on;
@@ -378,3 +388,5 @@ Workshop Tools, running quietly), and the plan in [P-1](../projects/P-1.md).
 - HM-181 (2026-12-13): the exception removed: `hlamp_main.lua` is only the
   entry point now, its code in `hlamp_core.lua`, `hlamp_players.lua` and
   `hlamp_commands.lua`.
+- HM-182 (2026-12-13): tests that every module has a header saying what it
+  holds and that addon/README.md's file list names every addon Lua file.

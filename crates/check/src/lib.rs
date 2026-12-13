@@ -358,6 +358,117 @@ local\tk = { a = 1 }
         }
     }
 
+    /// What's wrong with a module's header, if anything. The header is the
+    /// file's opening comment (its first lines that start with `--`), read
+    /// as one sentence: it starts with `HLA-MP:`, says it is `a module of
+    /// hlamp_main.lua`, and has a `What it holds:` part (P-5).
+    fn lua_module_header_problem(text: &str) -> Option<&'static str> {
+        let header: Vec<&str> = text
+            .lines()
+            .take_while(|l| l.starts_with("--"))
+            .map(|l| l.trim_start_matches('-').trim())
+            .collect();
+        let header = header.join(" ");
+        if !header.starts_with("HLA-MP:") {
+            Some("its first line isn't a comment starting with \"-- HLA-MP:\"")
+        } else if !header.contains("a module of hlamp_main.lua") {
+            Some("its header doesn't say it is \"a module of hlamp_main.lua\"")
+        } else if !header.contains("What it holds:") {
+            Some("its header has no \"What it holds:\" part")
+        } else {
+            None
+        }
+    }
+
+    #[test]
+    fn lua_module_header_problem_reads_the_opening_comment() {
+        let good = "-- HLA-MP: doors, a module of\n-- hlamp_main.lua (P-5).\n--\n\
+                    -- What it holds: doors.\n\nlocal S = HLAMP\n";
+        assert_eq!(lua_module_header_problem(good), None);
+        assert!(lua_module_header_problem("local S = HLAMP\n").is_some());
+        assert!(
+            lua_module_header_problem("-- HLA-MP: doors (P-5).\n-- What it holds: x\n").is_some()
+        );
+        assert!(
+            lua_module_header_problem("-- HLA-MP: doors, a module of hlamp_main.lua.\n").is_some()
+        );
+        // A "What it holds:" further down, after the opening comment, doesn't count.
+        let late = "-- HLA-MP: doors, a module of hlamp_main.lua.\n\n-- What it holds: x\n";
+        assert!(lua_module_header_problem(late).is_some());
+    }
+
+    /// Every module hlamp_main.lua loads has a header saying what it holds
+    /// (see `lua_module_header_problem`), so a reader can tell which file
+    /// holds a system without searching (P-5).
+    #[test]
+    fn addon_modules_have_a_header() {
+        let files = addon_lua_files();
+        let main = &files
+            .iter()
+            .find(|(f, _)| f == "hlamp_main.lua")
+            .expect("hlamp_main.lua")
+            .1;
+        let mut bad = Vec::new();
+        let mut checked = 0;
+        for line in main.lines() {
+            let Some(rest) = line.strip_prefix("S.include(\"") else {
+                continue;
+            };
+            let file = format!("{}.lua", rest.split('"').next().unwrap());
+            let Some((_, text)) = files.iter().find(|(f, _)| *f == file) else {
+                continue; // addon_modules_loaded_by_main_exist reports it
+            };
+            checked += 1;
+            if let Some(why) = lua_module_header_problem(text) {
+                bad.push(format!("{file}: {why}"));
+            }
+        }
+        assert!(checked > 0, "hlamp_main.lua loads no modules");
+        assert!(
+            bad.is_empty(),
+            "addon modules need a header (\"-- HLA-MP: <what>, a module of \
+             hlamp_main.lua (P-5).\" then \"-- What it holds: ...\"): {}",
+            bad.join("; ")
+        );
+    }
+
+    /// addon/README.md's file list (the lines in "Files" that start with
+    /// `addon/hlamp/scripts/vscripts/`) names every addon Lua file, and
+    /// only files that are there.
+    #[test]
+    fn addon_readme_lists_every_lua_file() {
+        let readme = std::fs::read_to_string(repo_root().join("addon").join("README.md"))
+            .expect("addon/README.md")
+            .replace("\r\n", "\n");
+        let prefix = "addon/hlamp/scripts/vscripts/";
+        let listed: Vec<&str> = readme
+            .lines()
+            .filter_map(|l| l.strip_prefix(prefix))
+            .filter_map(|rest| rest.split_whitespace().next())
+            .collect();
+        let files = addon_lua_files();
+        let missing: Vec<&str> = files
+            .iter()
+            .map(|(f, _)| f.as_str())
+            .filter(|f| !listed.contains(f))
+            .collect();
+        let gone: Vec<&str> = listed
+            .iter()
+            .copied()
+            .filter(|l| l.ends_with(".lua") && !files.iter().any(|(f, _)| f == l))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "addon/README.md's file list (under \"Files\") doesn't name: {}",
+            missing.join(", ")
+        );
+        assert!(
+            gone.is_empty(),
+            "addon/README.md's file list names Lua files that aren't there: {}",
+            gone.join(", ")
+        );
+    }
+
     /// The version the addon prints is the one in its addoninfo.txt.
     #[test]
     fn addon_version_matches_addoninfo() {
