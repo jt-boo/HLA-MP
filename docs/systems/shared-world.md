@@ -229,13 +229,24 @@ whoever stores an item keeps it.
    logged).
 5. An entity put back `REPAIR_TRIES` (3) times in one map is left as it is
    and named once as stuck; a stuck one that still differs is reported again
-   about every 30 s, not every pass.
+   about every 30 s, not every pass. One our game can't make again is stuck
+   at once, and its ERROR line says why when the addon gave a reason
+   (HM-114: "knows nothing to make it from" when it has no class, model or
+   place for it).
 
 Entities a client's game made by itself that the host doesn't know are
 removed there when they are enemies or physics objects (`unknown_goes`),
 except what is each game's own: break pieces, gibs and ragdolls. For the
 same reason the host doesn't share those as spawns either (`spawn_shared`):
 each game breaks its own copy and keeps its own pieces and ragdolls.
+
+Clothing a model attaches by itself (a zombie's jacket) is never a shared
+entity: the addon leaves it out of the list, the spawns and the unknowns
+when it hangs on an enemy, its puppet or copy, or a corpse of the map
+(`prop_ragdoll`). Each game picks it at random (HM-114: on `a2_train_yard`
+the host's game put a jacket on one map corpse and the client's on two
+others, so the host's jacket had no partner and the repair could not make
+it); an enemy's clothing goes out as part of its look instead.
 
 `WorldStats` counts what the world link did (requests, refusals, drift,
 repairs, stuck entities) for the log, the [bots and chapter runs](bots.md)
@@ -261,6 +272,9 @@ and the tests.
 - **Requests are checked loosely by distance.** The reach limits are wide
   (a trigger up to 4,096 units); the host's addon adds its own check for
   triggers.
+- **A map corpse's clothing is each game's own.** Whether a dead zombie
+  of the map wears a jacket is picked in each game, and nothing shares it
+  (an enemy's clothing is shared through its look).
 - **A late joiner's music starts from its beginning,** since the game can't
   seek a sound.
 
@@ -359,3 +373,6 @@ shared world in the real game.
 - HM-136 (2026-12-13): `crates/net/tests/world.rs` checks that a level
   change read in the same pump as the new map still says which map it
   leaves.
+- HM-114 (2026-12-13): clothing on a map corpse or an enemy is never
+  listed as a shared entity, so each game's random jacket no longer
+  leaves the host's without a partner.

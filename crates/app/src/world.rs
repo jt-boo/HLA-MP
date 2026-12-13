@@ -1988,8 +1988,9 @@ impl WorldLink {
     /// (`WREVIVED ok=0`). The first time in a map it becomes stuck and
     /// gives its ERROR line (with what the host's state has and what was
     /// tried); after that nothing, as it is still reported by the look
-    /// passes at [`STUCK_EVERY`].
-    pub fn revive_failed(&mut self, world: &World, id: u32) -> Option<String> {
+    /// passes at [`STUCK_EVERY`]. HM-114: `why` is the addon's reason
+    /// (`why=` on `WREVIVED`), said in the line.
+    pub fn revive_failed(&mut self, world: &World, id: u32, why: Option<&str>) -> Option<String> {
         if self.host || self.stats.stuck.contains_key(&id) {
             return None;
         }
@@ -1997,8 +1998,15 @@ impl WorldLink {
         let state = world.state_of(id);
         let removed = state.has(flags::REMOVED) || state.has(flags::BROKEN);
         let tries = self.stats.repairs.get(&id).copied().unwrap_or(0);
+        let why = match why {
+            Some("unknown") => {
+                "; why: our game knows nothing to make it from (no class, model or place; a prop needs its model)".to_string()
+            }
+            Some(w) if !w.is_empty() => format!("; why: {w}"),
+            _ => String::new(),
+        };
         let line = format!(
-            "ERROR desync: entity {id} ({class} {}) is stuck: could not make it again in our game (host's state: {}, ours: gone); tried: made again {tries} time(s) by the repair",
+            "ERROR desync: entity {id} ({class} {}) is stuck: could not make it again in our game (host's state: {}, ours: gone{why}); tried: made again {tries} time(s) by the repair",
             Self::name_of(world, id),
             if removed { "removed" } else { "there" }
         );
@@ -3019,16 +3027,28 @@ mod tests {
     fn an_entity_that_cant_be_made_again_is_stuck_once() {
         let host = host_world();
         let mut link = ready_client();
-        let line = link.revive_failed(&host, 2).expect("an ERROR line");
+        let line = link
+            .revive_failed(&host, 2, Some("unknown"))
+            .expect("an ERROR line");
         assert!(
             line.starts_with(
                 "ERROR desync: entity 2 (prop_physics -) is stuck: could not make it again"
             ),
             "{line}"
         );
-        assert_eq!(link.revive_failed(&host, 2), None);
+        // HM-114: and why, as the addon said.
+        assert!(
+            line.contains("why: our game knows nothing to make it from"),
+            "{line}"
+        );
+        assert_eq!(link.revive_failed(&host, 2, None), None);
         assert_eq!(link.stats().stuck_log, vec![line]);
-        assert_eq!(WorldLink::new(true).revive_failed(&host, 2), None);
+        assert_eq!(WorldLink::new(true).revive_failed(&host, 2, None), None);
+        // No reason given: none said.
+        let line = ready_client()
+            .revive_failed(&host, 2, None)
+            .expect("a line");
+        assert!(!line.contains("why:"), "{line}");
     }
 
     #[test]

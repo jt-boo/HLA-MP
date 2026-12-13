@@ -110,7 +110,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 ENTDONE count=<n> map=<map> time=<game time>` | Ends `hlamp_entdump`'s answer. |
 | `HLAMP 3 POSE_BAD at=<i> args=<n>` | A `hlamp_pose` command didn't parse; the rest of it was skipped. |
 | `HLAMP 3 ERROR where=<smooth\|pose\|world\|wset\|wdo\|whook> what=<message>` | A Lua error inside the think or a world command, caught so the script keeps running. |
-| `HLAMP 3 WENT n=<walk> id=<id\|-> i=<index> class=<class> name=<name\|-> pos=<x,y,z> [at=<x,y,z,pitch,yaw,roll>]` | One per shared entity from `hlamp_wlist`, in the game's walk order (`n` is the place in it). On the host `id` is the entity's id (its `n`); on a client `-` until the app gives the host's ids. On the host a `prop_physics` also carries `at`, its exact place and angles: the app makes that its first rest; and `tied=1` when constraints hold it: that first rest is marked tied, as every later rest of a prop that still hangs is. |
+| `HLAMP 3 WENT n=<walk> id=<id\|-> i=<index> class=<class> name=<name\|-> pos=<x,y,z> [at=<x,y,z,pitch,yaw,roll>]` | One per shared entity from `hlamp_wlist`, in the game's walk order (`n` is the place in it). Clothing a model attaches by itself (a zombie's jacket, a `prop_dynamic` in its wearer's model folder) on an enemy, its puppet or copy, or a corpse of the map (`prop_ragdoll`) is never listed, spawned or reported unknown: each game picks it at random, so it is part of its wearer (`S.worn`, HM-114). On the host `id` is the entity's id (its `n`); on a client `-` until the app gives the host's ids. On the host a `prop_physics` also carries `at`, its exact place and angles: the app makes that its first rest; and `tied=1` when constraints hold it: that first rest is marked tied, as every later rest of a prop that still hangs is. |
 | `HLAMP 3 WLIST count=<n> map=<map> role=<host\|client> time=<seconds>` | Ends `hlamp_wlist`'s answer; `time` is the game time it was made. |
 | `HLAMP 3 WSTRIP count=<n> slept=<n> random=<n> guarded=<n> cues=<n> kept=<n>` | A client's game took away the authority of this many shared logic entities (see "The shared world in the game"); `random` of them are random pickers it removed; `guarded` props and breakables take damage only from its own player. `cues` is how many story cue entities it renamed, so its own logic can't start them. `kept` triggers were left enabled because a listed physics object or item was touching them: disabling a trigger ends its touches at once and its `OnEndTouch` would run the map's logic in this game alone (`a2_headcrabs_tunnel`'s wheel trigger, disabled with the shotgun bar in it, unlocked the wheel and enabled the trigger that removes the bar). |
 | `HLAMP 3 WTIES held=<n> missing=<n>` | Client: this many constraints whose break runs map logic (`MAP_KEYS.ties`) are held by unbreakable stand-ins, the map's own turned off; `missing` listed ones weren't found. |
@@ -758,6 +758,9 @@ after a delay (`hlc_fireh`). Its lines are tagged `HLAMP 1 HLC<kind>`.
   `WINFO` gives every handle's turn.
 - HM-149 (2026-12-13): this page was rewritten as The addon page of the
   living docs: how it works now, with the tickets moved here.
+- HM-114 (2026-12-13): clothing on a map corpse or an enemy (a zombie's
+  jacket, picked at random in each game) is never listed as a shared
+  entity.
 
 ## License
 

@@ -3550,6 +3550,9 @@ local function listable(e)
     if okN and name ~= nil and string.sub(name, 1, 5) == "hlamp" then
         return false -- our own avatars and scripts
     end
+    if class == "prop_dynamic" and S.worn ~= nil and S.worn(e) then
+        return false -- HM-114: clothing is part of whoever wears it
+    end
     return true
 end
 
@@ -8869,6 +8872,24 @@ do
         return dir ~= nil and folderOf(k) == dir
     end
 
+    -- HM-114: whether e is clothing its wearer's model attached by itself
+    -- (a zombie's jacket): on an enemy, its puppet or copy (S.carrier), or
+    -- a corpse of the map (prop_ragdoll). Each game picks it at random (on
+    -- a2_train_yard the host's corpse had a jacket, the client's two others
+    -- did), so it is part of its wearer (an enemy's look, HM-52), never a
+    -- shared entity of its own: not listed, spawned or reported unknown.
+    S.worn = function(e)
+        local okP, par = pcall(function() return e:GetMoveParent() end)
+        if not okP or not valid(par) then
+            return false
+        end
+        local okC, pc = pcall(function() return par:GetClassname() end)
+        if not okC or (pc ~= "prop_ragdoll" and S.carrier(e) == nil) then
+            return false
+        end
+        return S.isClothing(e, par)
+    end
+
     -- The clothing an entity's model attached to it.
     local function clothesOf(e)
         local out = {}
@@ -11762,16 +11783,14 @@ local function scanWorld(w)
             -- theirs, not a new find for everyone.
             -- HM-97: clothing a template's citizen (or enemy) wears is part
             -- of its look (WLOOK), not a shared spawn: shared, each client
-            -- made it standing alone where the citizen was made.
-            local okP, par = pcall(function() return e:GetMoveParent() end)
-            local clothing = okP and valid(par) and S.kindOf(par:GetClassname()) ~= nil
-                and S.isClothing ~= nil and S.isClothing(e, par)
-            if listable(e) and not clothing and S.enemyItem(e) then
+            -- made it standing alone where the citizen was made. HM-114:
+            -- listable leaves it out (S.worn), as it does at the listing.
+            if listable(e) and S.enemyItem(e) then
                 -- HM-113: carried by an enemy (or part of an item): shared
                 -- only once it is let go (S.nadeTick)
                 w.held = w.held or {}
                 w.held[e] = S.holderOf(e) or false
-            elseif listable(e) and not clothing and not (S.resinFromBackpack ~= nil and S.resinFromBackpack(e)) then
+            elseif listable(e) and not (S.resinFromBackpack ~= nil and S.resinFromBackpack(e)) then
                 S.spawnReport(w, e)
                 S.nadeLetGo(w, e, nil, Time()) -- HM-113: a grenade first seen loose
             end

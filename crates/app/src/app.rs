@@ -884,7 +884,7 @@ impl<T: Transport> App<T> {
                         let Session::Client(c) = &self.session else {
                             return;
                         };
-                        if let Some(line) = self.world.revive_failed(c.world(), id) {
+                        if let Some(line) = self.world.revive_failed(c.world(), id, t.get("why")) {
                             self.say(&line);
                         }
                     }
