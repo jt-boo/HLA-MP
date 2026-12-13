@@ -2,20 +2,44 @@
 
 covers: crates/bot/, tools/close_instance_lock.py
 
-> This page starts from the sections that were moved here from
-> [Workspace and building](../../crates/README.md); it doesn't cover the whole
-> part yet.
+## What it does
 
-## Bots (`hlamp-bot`)
+`hlamp-bot` tests HLA-MP's syncing with one PC, one Steam account and no
+headset. It has five commands:
 
-Fake players, so syncing players (and later physics and puzzles) can be
-tested with one game and one Steam account.
+- **`join`**: fake players (bots) join a running session and move their head
+  and hands in scripted patterns, so a tester sees other players without
+  anyone else playing.
+- **`check`**: the one-game check. One real game hosts a session, bots join
+  it in stages (by default 2 players, then 10), and the addon must draw every bot's avatar where
+  the bot is.
+- **`pair`**: the two-game check. Two real copies of Half-Life: Alyx run on
+  one PC, one hosting and one joining, and each must draw the other player
+  where it stands. Options add checks of the shared world (props, doors,
+  puzzles, enemies, level changes, late joins, the desync repair and more).
+- **`chapter`**: two games and two bots (four players) driven through a
+  chapter, step by step, from a route file in `crates/bot/routes/`, with
+  both games' shared worlds compared after every step.
+- **`runs`**: a chapter's three recorded runs (plain, then a bad network
+  under two fixed seeds), each saved as a results file, with a row for the
+  table in [P-2](../projects/P-2.md).
 
 ```
 cargo run --release -p hlamp-bot -- join 127.0.0.1:27100 --count 3
 cargo run --release -p hlamp-bot -- check
-cargo run --release -p hlamp-bot -- pair
+cargo run --release -p hlamp-bot -- pair --world
+cargo run --release -p hlamp-bot -- chapter --route crates/bot/routes/chapter2.route
+cargo run --release -p hlamp-bot -- runs --route crates/bot/routes/elevator.route --real-time --chapter 1
 ```
+
+Every check prints PASS or FAIL with its numbers; exit code 0, 1, or 2 for a
+setup or usage problem. Unless told otherwise (`--attach`, `--keep-addon`),
+each check closes the games it started and takes the addon out of the game
+folder again.
+
+## How it works
+
+### Fake players (`join`)
 
 **`hlamp-bot join [ADDR]`** connects bots to a session (default
 127.0.0.1:27100, where `hlamp host` listens) over the local transport. Each
@@ -28,7 +52,7 @@ circle|wave|walk` (default: by slot: circle, wave, walk, circle, ...),
 `--name PREFIX`, `--at X,Y,Z` (play in front of this point instead of the
 host player), `--seconds S` (leave after S seconds).
 
-The patterns (`bot/src/pattern.rs`) are functions of time, 4 seconds a loop,
+The patterns (`crates/bot/src/pattern.rs`) are functions of time, 4 seconds a loop,
 all under 80 units a second:
 - **circle**: the head goes round a 30-unit circle, facing the way it moves,
   hands in front;
@@ -37,6 +61,8 @@ all under 80 units a second:
 - **walk**: side steps 35 units either way facing the host, with a small
   bob and swinging hands (side steps, because turning on the spot would
   swing the hands faster than an avatar can follow).
+
+### The one-game check (`check`)
 
 **`hlamp-bot check`** is the one-game check. It starts the game in the
 saved mode, as `hlamp-check` does (quiet: no window, no sound, never the
@@ -71,6 +97,8 @@ fixed it: writes keep a steady beat (each is due one `pose_interval` after
 the last was due). Two runs since: 31 packets a second with 2 and with 10
 players (83 commands a second with 10), none dropped.
 
+### The two-game pair check (`pair`)
+
 **`hlamp-bot pair`** is the two-game check: two real copies of the game on
 one PC see each other. It copies the addon in once (both copies share it)
 and starts the host's game in the saved mode (watch mode puts the two
@@ -97,24 +125,14 @@ host adds the client's avatar well after its addon started (HM-22). Then:
 5. the bots leave (each game draws 1 other again), then the client leaves
    (the host game draws nobody).
 
-**Faster runs** (HM-54): `pair` and `chapter` run the games 4 times faster
-(`host_timescale 4`, a cheat; `sv_cheats 1` is already on) wherever only
-game time passes: the chapter's walking, route waits, console actions and
-the settling after each step, the late join's host playing alone, and the
-desync check's prop knocked to a rest. Everything that measures how well
-the games follow each other (moves, bots, avatars, the chapter's compares,
-enemies, the desync repair's 5 s) stays at real time, because the app's
-network timing (the 100 ms interpolation, the 2 s digest, `--net bad`'s
-delays) runs on wall time. `--fast N` picks another scale (1 to 16),
-`--real-time` keeps everything at 1. Waits inside sped-up parts are given in
-game time and shortened by the scale. The desync check's last 5 s became a
-wait for the client's copy of the world to match the host's, with 5 s as
-the deadline (most waits already were waits on a condition). Both games are asked about
-entities together, as many ids a command as fit (`hlamp_winfo`), and a
-chapter step whose only differences are the ones the last step ended with
-doesn't look again. Every run ends with a table of where its time went
-(phase, fixed waits, waiting on a condition, sped up). The measurements and
-why 4: `docs/research/testing-without-vr.md`, "Faster runs".
+Both games are then closed, the addon taken out, and the tool checks that no
+copy of the game is left and the addon folder is gone. It prints PASS or
+FAIL; exit code 0, 1, or 2 for a setup problem. Other options: `--moves N`
+(default 3), `--world`, `--doors`, `--map`, `--game-dir`, `--addon`, `--port N` (the host's; the
+client's is N+1), `--show`, `--quiet`, `--keep-addon`, `--net NET`,
+`--props`, `--enemies`, `--levels`, `--late`.
+
+### What `pair` can add
 
 **`--world`** (HM-29) adds the shared world after step 2: both games must
 list the map's shared entities and the client must match them to the host's
@@ -563,13 +581,15 @@ rest, the removed prop made again, the headcrab removed, each counted in the
 client app's repairs; after 5 s more the client's copy of the host's world
 must equal the host's (no state left missing).
 
+### Chapter runs (`chapter`)
+
 **`hlamp-bot chapter`** (HM-36) is the chapter run: two games and two bots
 (four players) driven through a whole chapter from a route file, with the
 shared worlds compared after every step. It starts the games as `pair`
 does (in the remembered mode, `--world` on, 2 bots by default) in the
 route's first map, then plays the route
 (`crates/bot/routes/chapter2.route`, or `--route FILE`; the format is at
-the top of `bot/src/route.rs`): `go X Y Z` puts both players there with
+the top of `crates/bot/src/route.rs`): `go X Y Z` puts both players there with
 `setpos` (the bots play around the host's player), and what a player
 without VR can't do is done by console in the game named: `fire` (an
 `ent_fire`, such as opening a door), `solve` (a hack, the console, a wire
@@ -766,6 +786,8 @@ a level change fired from the middle of a trigger in the air (the players
 fell out of the next map), and a button's `count` read from the host's game,
 which keeps none.
 
+### Story cues
+
 **Story cues** (HM-51). Every chapter run also matches the story cues the
 host's game started (`WCUE`) with what the client's game played
 (`WCUEPLAY`): each step's line says how many the host started while the
@@ -806,6 +828,8 @@ If a player turns during a dump, the dump is taken again once it stands
 still, up to 5 times. (Watch mode games ignore the tester's mouse and keyboard
 since HM-24, so this should now be rare.)
 
+### A chapter's three runs (`runs`)
+
 **A chapter's three runs (`hlamp-bot runs`, HM-85).** P-2 counts a chapter
 as passing when its route passes plain and with `--net bad` under two seeds.
 `hlamp-bot runs` does the three chapter runs one after the other, each with
@@ -841,12 +865,29 @@ its own games started and closed as `chapter` does:
   `--net` is refused, since the command sets it. The console output is
   `chapter`'s, three times; it can show local paths, so keep a saved copy
   out of the repo.
-Both games are then closed, the addon taken out, and the tool checks that no
-copy of the game is left and the addon folder is gone. It prints PASS or
-FAIL; exit code 0, 1, or 2 for a setup problem. Other options: `--moves N`
-(default 3), `--world`, `--doors`, `--map`, `--game-dir`, `--addon`, `--port N` (the host's; the
-client's is N+1), `--show`, `--quiet`, `--keep-addon`, `--net NET`,
-`--props`, `--enemies`, `--levels`, `--late`.
+
+### Faster runs
+
+**Faster runs** (HM-54): `pair` and `chapter` run the games 4 times faster
+(`host_timescale 4`, a cheat; `sv_cheats 1` is already on) wherever only
+game time passes: the chapter's walking, route waits, console actions and
+the settling after each step, the late join's host playing alone, and the
+desync check's prop knocked to a rest. Everything that measures how well
+the games follow each other (moves, bots, avatars, the chapter's compares,
+enemies, the desync repair's 5 s) stays at real time, because the app's
+network timing (the 100 ms interpolation, the 2 s digest, `--net bad`'s
+delays) runs on wall time. `--fast N` picks another scale (1 to 16),
+`--real-time` keeps everything at 1. Waits inside sped-up parts are given in
+game time and shortened by the scale. The desync check's last 5 s became a
+wait for the client's copy of the world to match the host's, with 5 s as
+the deadline (most waits already were waits on a condition). Both games are asked about
+entities together, as many ids a command as fit (`hlamp_winfo`), and a
+chapter step whose only differences are the ones the last step ended with
+doesn't look again. Every run ends with a table of where its time went
+(phase, fixed waits, waiting on a condition, sped up). The measurements and
+why 4: `docs/research/testing-without-vr.md`, "Faster runs".
+
+### A bad network (`--net`)
 
 **A bad network (`--net`).** Both checks run over a perfect loopback by
 default. `--net bad` runs the session over a simulated poor connection
@@ -859,6 +900,8 @@ latency=80,...,seed=76840`); passing that back replays the same losses and
 delays. Each end of each connection (the host app, the client app, every bot)
 gets its own share, so both directions are affected. See `crates/net/README.md`,
 "Network conditions". World checks (HM-29 on) are run under `--net bad` too.
+
+### What the checks measured
 
 What it measured (HM-29, release build, quiet, one run each): `pair --world`
 in `a1_intro_world` listed and matched 976 shared entities (250 had a second
@@ -1005,7 +1048,122 @@ units after 4 moves of 32 units, both games drew the 2 bots within 0.13 to
 PASS: two games: each drew the other player within 0.00 units after 4 moves (each at least 32 units); with 2 bots both drew 3 others, bots within 0.25 units of their patterns; 0 commands dropped; both games closed and the addon removed (56s in all)
 ```
 
+### Tests
+
 `cargo test -p hlamp-bot` covers the patterns, bots in a session (poses,
 the host player's pose, freezing), and both checks against fake games
-(`bot/tests/common`: a fake console that plays the addon and takes
+(`crates/bot/tests/common`: a fake console that plays the addon and takes
 `setpos`), each also on a bad network (`Conditions::bad`).
+
+## Limits
+
+- **Windows and the real game only.** `check`, `pair`, `chapter` and `runs`
+  start Half-Life: Alyx itself; only `cargo test -p hlamp-bot` runs without
+  it, against fake games. A second copy of the game needs
+  `tools/close_instance_lock.py`, which uses Windows calls and needs Python
+  on the PATH (or named by `HLAMP_PYTHON`).
+- **No headset.** Without VR the addon reports a player as its eyes and no
+  hands, players are moved with `setpos` (a cheat, so `sv_cheats 1` is on in
+  every two-game run), and what only hands can do is stood in for by
+  console: route lines such as `solve`, `fire`, `output`, `shoot` and
+  `hlamp_wtake`. A weapon can't be held, so the weapon runs show what each
+  game did, not the weapon in a hand; which signs a real VR pickup gives is
+  a headset check.
+- **Bots are not real games.** A bot sends poses and receives them; it has
+  no game of its own, so it never loads a map, holds a prop or sends a world
+  update. `join` takes 1 to 15 bots.
+- **One map load at a time.** The second game starts only after the first
+  game's addon is running, so a two-game run takes about a minute at least,
+  and a chapter run several minutes (about 5.5 at the default `--fast 4`).
+- **Story cue routes run at real time** (`--real-time`): a cue's delay is
+  game time and the network's is wall time, so a sped-up run would count
+  cues as late.
+- **The console output can show local paths.** Keep saved copies of a
+  run's console text out of the repo; only the results files of `runs` have
+  the home folder, user name and PC name replaced.
+
+## Where it lives
+
+```
+crates/bot/Cargo.toml        the hlamp-bot crate (library and binary)
+crates/bot/src/lib.rs        the module list, and joining a session over the
+                             local transport
+crates/bot/src/pattern.rs    the circle, wave and walk patterns
+crates/bot/src/bot.rs        one fake player: joins, plays its pattern, keeps
+                             the poses it receives
+crates/bot/src/scenario.rs   the one-game check (check)
+crates/bot/src/pair.rs       the two-game check (pair), its world options and
+                             the chapter run (chapter)
+crates/bot/src/route.rs      the route file format and its parser
+crates/bot/src/runs.rs       a chapter's three runs: seeds, results files,
+                             the P-2 table row
+crates/bot/src/main.rs       the command line for all five commands
+crates/bot/routes/           the route files, and seeds.txt (each route's two
+                             --net bad seeds)
+crates/bot/tests/            bots, the one-game check and the two-game check
+                             against fake games (tests/common: the fake game)
+tools/close_instance_lock.py closes the game's one-copy lock so a second
+                             copy can start
+```
+
+It uses the `hlamp` app ([App core](app-core.md)) to host and join, the
+session protocol and its simulated networks
+([crates/net/README.md](../../crates/net/README.md)), the game setup of the
+[In-game check](check.md), and the fake console of the
+[Console link](console-link.md) in its tests. What the checks compare in the
+shared world is on [Shared world](shared-world.md) and
+[Level changes](levels.md). The crate list is in
+[crates/README.md](../../crates/README.md). Why the runs are built this way,
+and how fast they are, is in
+[testing without VR](../research/testing-without-vr.md); what the chapter
+runs found is in [the chapter research](../research/chapter.md) and what
+each route stands in for in [the campaign research](../research/campaign.md).
+
+## Decisions
+
+- **Fake players and a second copy of the game, not a second PC or
+  account** (HM-4, HM-17, HM-18). Bots test many players with one game; two
+  copies of the game on one PC test what only real games show. The game
+  refuses a second copy through a named lock that `-allowmultiple` doesn't
+  get past, so the tool closes that one lock in the first game and touches
+  nothing else.
+- **Patterns are functions of time,** so a check knows where an avatar
+  should be at any moment and compares the game's dump with it, allowing for
+  the avatar trailing its bot a little.
+- **Compare the games directly.** The chapter run asks both games about
+  every shared entity (`hlamp_winfo`) rather than trusting the app's
+  digests, which it checks too. A difference is looked at again before it
+  counts, so a prop still settling or played back 100 ms behind isn't taken
+  for a fault.
+- **A difference doesn't stop a chapter run.** The run plays on to the end
+  of the route and lists every step that differed, so one run finds many
+  faults; it passes only if no step had one.
+- **Speed up only game time** (HM-54). Walking, route waits and settling
+  run 4 times faster with `host_timescale`; everything that measures how
+  well the games follow each other stays at real time, because the app's
+  network timing runs on wall time.
+- **Fixed seeds per route** (HM-85). A bad network is random, so each route
+  keeps two seeds in `seeds.txt`: a failed run replays exactly with
+  `--net bad,seed=N`, and the P-2 table can name the seeds it passed under.
+- **Results files from the run's own data,** not its console text, with
+  personal parts replaced, so they can be kept and compared.
+
+## History
+
+- HM-4 (2026-12-09): the research into running and checking the game without
+  a headset found the one-copy lock; `close_instance_lock.py` was written.
+- HM-17 (2026-12-10): `hlamp-bot` with fake players and the one-game check.
+- HM-18 (2026-12-10): `pair`, two real copies of the game seeing each other;
+  world options followed (HM-29 to HM-35 and on).
+- HM-36 (2026-12-10): `chapter`, the chapter run from a route file, first
+  through chapter 2; HM-54 made runs faster.
+- HM-51 (2026-12-11): story cues are compared in every chapter run.
+- HM-85 (2026-12-11): `runs`, a chapter's three recorded runs with fixed
+  seeds; routes for chapters 1 and 3 followed (HM-86, HM-88).
+- HM-98 (2026-12-11): the repo moved to the top level; the code moved with
+  it.
+- HM-119 (2026-12-12): an entity stuck in the client's game fails the run.
+- HM-141 (2026-12-13): the Bots sections moved here from
+  [Workspace and building](../../crates/README.md).
+- HM-152 (2026-12-13): this page was written as the whole Bots and chapter
+  runs page of the living docs.

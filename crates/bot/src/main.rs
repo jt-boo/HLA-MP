@@ -1,6 +1,6 @@
 //! `hlamp-bot join` (fake players join a session), `hlamp-bot check` (the
 //! one-game check with up to 10 players) and `hlamp-bot pair` (two real
-//! copies of the game see each other). See `crates/README.md`, "Bots".
+//! copies of the game see each other). See `docs/systems/bots.md`.
 
 use std::cell::RefCell;
 use std::net::SocketAddr;
