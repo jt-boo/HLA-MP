@@ -260,11 +260,10 @@ from starting (HM-115). `addon_lua_files_stay_under_the_locals_limit` counts
 each addon Lua file's top-level locals (`lua_top_level_locals`: every name a
 column-0 `local` line declares, outside comments and long strings; one in a
 column-0 `do` block counts too, to err on the safe side) and fails at 150,
-naming the file and its count. `LUA_LOCALS_EXCEPTIONS` lets `hlamp_main.lua`
-keep its current count (220 when the check came in, 36 after HM-180) but
-not grow; each P-5 move lowers it, and P-5 removes the exception when the
-split ends. Over the limit: move locals into a table such
-as `S`, or into another file.
+naming the file and its count. `LUA_LOCALS_EXCEPTIONS` is empty:
+`hlamp_main.lua` had one while P-5 split it (220 when the check came in),
+and it went when the file became only the entry point (HM-181). Over the
+limit: move locals into a table such as `S`, or into another file.
 
 **Modules load.** `addon_modules_loaded_by_main_exist` reads each
 `S.include("name")` line in `hlamp_main.lua` (P-5's modules, see
@@ -376,3 +375,6 @@ Workshop Tools, running quietly), and the plan in [P-1](../projects/P-1.md).
   moved into `hlamp_doors.lua`.
 - HM-180 (2026-12-13): lowered to 36 after the shared world moved into
   `hlamp_world.lua`.
+- HM-181 (2026-12-13): the exception removed: `hlamp_main.lua` is only the
+  entry point now, its code in `hlamp_core.lua`, `hlamp_players.lua` and
+  `hlamp_commands.lua`.

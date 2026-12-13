@@ -34,7 +34,10 @@ side.
 
 ```
 addon/hlamp/addoninfo.txt                         name and version
-addon/hlamp/scripts/vscripts/hlamp_main.lua       the script: everything in play not yet in a module below
+addon/hlamp/scripts/vscripts/hlamp_main.lua       the script the game starts: it only loads the modules below
+addon/hlamp/scripts/vscripts/hlamp_core.lua       a module of it: the helpers every file uses and the state
+addon/hlamp/scripts/vscripts/hlamp_players.lua    a module of it: the local player's pose, avatars and the think
+addon/hlamp/scripts/vscripts/hlamp_commands.lua   a module of it: the console commands for checks and players
 addon/hlamp/scripts/vscripts/hlamp_world.lua      a module of it: the shared world (shared classes, map keys, ids, the listing)
 addon/hlamp/scripts/vscripts/hlamp_doors.lua      a module of it: doors, buttons and triggers
 addon/hlamp/scripts/vscripts/hlamp_mechanisms.lua a module of it: puzzles and the per-entity commands
@@ -59,23 +62,29 @@ addon/hlamp/scripts/vscripts/hlamp_cues.lua       a story cue research probe, on
 
 ### Modules
 
-`hlamp_main.lua` is being split into modules, one file per system (P-5,
-`docs/projects/P-5.md`). It stays the script the game starts, and loads
-each module near its end with `S.include("name")`: `DoIncludeScript` into
-its own scope, every time `hlamp_main` starts (a second `ent_create` and a
-new map included), so a module's top-level code (state, commands) runs
-each time and every module sees the same `HLAMP` table
-(`docs/research/lua-modules.md`). A module can't see `hlamp_main.lua`'s
+`hlamp_main.lua` is split into modules, one file per system (P-5,
+`docs/projects/P-5.md`). It stays the script the game starts, but holds
+only its header (`HLAMP_VERSION`, `HLAMP_PROTOCOL`), `Precache`, the
+loader, the list of modules, the think's start and the `HELLO` line. It
+loads each module with `S.include("name")`: `DoIncludeScript` into its own
+scope, every time `hlamp_main` starts (a second `ent_create` and a new map
+included), so a module's top-level code (state, commands) runs each time
+and every module sees the same `HLAMP` table
+(`docs/research/lua-modules.md`). A module can't see another file's
 locals, so it takes the helpers it uses from `S` at its top
-(`local emit = S.emit`); `hlamp_main.lua` hands them across just before it
-loads the modules. Modules load in order, after everything they call at
-load time. A module that fails to load prints
-`ERROR where=module name=<name> what=<why>` (`not found`, or the error;
-the game's own lines above it name the file and line), and the rest of the
-addon keeps running without it.
+(`local emit = S.emit`), and hands the ones later modules use across at
+its end (`S.emit = emit`). Modules load in order, after everything they
+call at load time: `hlamp_core` first, then `hlamp_players`, then the
+think starts (`S.think`), then `hlamp_commands` and the systems. A module
+that fails to load prints `ERROR where=module name=<name> what=<why>`
+(`not found`, or the error; the game's own lines above it name the file
+and line), and the rest of the addon keeps running without it.
 
 | Module | What it holds |
 |---|---|
+| `hlamp_core.lua` | The helpers every file uses (`clean`, `emit` for the tagged lines, `mapName`, `wrap`, `fmt`, `valid`, `transformOf`) and the state in `HLAMP` (`S`): the avatar slots, the POSE rate and counter, the hold after the script starts (`HOLD`) and the world listing's wait. |
+| `hlamp_players.lua` | The local player's pose (`localPose`), other players' avatars in numbered slots (the models `hlamp_main.lua` precaches, adding, removing and spawning them), moving them smoothly, and the think (`S.think`: smoothing, `POSE` lines at the set rate, and the world, level and resin thinks). |
+| `hlamp_commands.lua` | The console commands for checks and players: `hlamp_ping`, `hlamp_time`, `hlamp_testnpc`, `hlamp_rate`, `hlamp_add`, `hlamp_remove`, `hlamp_pose`, `hlamp_dump`, and `hlamp_entdump` for research. |
 | `hlamp_world.lua` | The shared world (HM-29): the flag bits (`WF_*`), the classes HLA-MP shares (`SHARED`) and what a client's game must not run by itself (`CLIENT_DISABLE`, `CLIENT_REMOVE`, `RANDOM_LOGIC`), the per-map key tables (`S.MAP_KEYS`), the world state (`S.world`, `W`, `assign`), listing the shared entities (`hlamp_wlist`, `WENT`, `WLIST`), a client's guards and held constraints, and the commands that give ids and start the reports (`hlamp_wids`, `hlamp_wready`, `hlamp_wid`); at its end, the constants and helpers the later modules take from it. |
 | `hlamp_doors.lua` | Doors, buttons and triggers (HM-30): which entities count (`DOORS`, `PRESS`, `TOUCH`), what their outputs say happened, a door's state, a button's presses and a trigger's touch put right in the other game (`applyDoor`, `applyPress`, `touchRequest`), the trigger stand-ins, and the helpers the later modules share (`hookOut`, `by`, `within`, `playerPoints`). |
 | `hlamp_mechanisms.lua` | Puzzles (HM-33): holo hacking plugs, the Combine console, the wire puzzle's paths, wheels and handles, and Combine fences (HM-92), each one state the host owns; and the per-entity commands that followed them: `hlamp_wset` (the host's state replayed), `hlamp_wmove`, `hlamp_wspawn` (with `spawnAs` and a copy's template wiring, HM-116, HM-117), `hlamp_wdo`, `hlamp_whook` and `hlamp_winfo`. `hlamp_puzzles.lua` is a research probe, not this. |
@@ -124,7 +133,7 @@ Every line meant for the desktop app looks like
 HLAMP <protocol> <TAG> key=value key=value ...
 ```
 
-- `<protocol>` is `HLAMP_PROTOCOL` in `hlamp_main.lua`, `3`. The Rust side
+- `<protocol>` is `HLAMP_PROTOCOL` at the top of `hlamp_main.lua`, `3`. The Rust side
   (`crates/check/src/protocol.rs`, `PROTOCOL`) must match; a `cargo test`
   checks that they do. Change both together when the format changes.
 - `<TAG>` is upper case.
@@ -762,8 +771,8 @@ after a delay (`hlc_fireh`). Its lines are tagged `HLAMP 1 HLC<kind>`.
   These tests read every Lua file here, so it doesn't matter which file
   holds a line.
 - `cargo test` also fails when a Lua file here has 150 or more top-level
-  locals (Lua refuses a chunk past 200); `hlamp_main.lua` may keep its
-  current count until it is split (P-5). See the
+  locals (Lua refuses a chunk past 200), with no exception since P-5
+  split `hlamp_main.lua`. See the
   [In-game check](../docs/systems/check.md), "The locals limit". It also
   fails when `hlamp_main.lua` loads a module that isn't a file here.
 - The [In-game check](../docs/systems/check.md) installs the addon, starts
@@ -870,6 +879,10 @@ after a delay (`hlc_fireh`). Its lines are tagged `HLAMP 1 HLC<kind>`.
 - HM-180 (2026-12-13): the shared world (the flags, the shared classes, the
   map tables, ids and the listing) moved, unchanged, into `hlamp_world.lua`
   (P-5).
+- HM-181 (2026-12-13): the rest moved, unchanged, into `hlamp_core.lua`
+  (helpers and state), `hlamp_players.lua` (the local pose, avatars and the
+  think) and `hlamp_commands.lua` (the console commands), so
+  `hlamp_main.lua` is only the entry point (P-5).
 
 ## License
 
