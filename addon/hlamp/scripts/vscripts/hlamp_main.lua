@@ -1134,6 +1134,11 @@ end
 -- "source,output,on|off|toggle,delay": VScript can't read whether a fence
 -- is on or see its inputs, so each game keeps it from its start and these
 -- outputs (S.setupFence).
+-- HM-116: S.MAP_KEYS.wires: each named puzzle or button a template makes,
+-- "name out,target,input,param,delay ...": a client's copy of the host's
+-- one (spawnAs) has none of the map's wiring, so S.fireOut fires these
+-- inputs when the addon replays one of its outputs (a crank wheel's
+-- Position raising its door).
 -- Generated from the maps' entity lumps by
 -- `python tools/mapkeys.py "<game>/game/hlvr/maps" --lua`
 -- (docs/research/chapter.md, "Looks, crates and the cardboard cage").
@@ -3446,6 +3451,27 @@ fences = {
             589_6941_cfence_barrier_brush on 589_6941_cfence_relay_disable,OnTrigger,off,0 589_6941_cfence_relay_enable,OnTrigger,on,0
         ]],
 },
+wires = {
+    a2_drainage = [[
+            2678_4866_interactive_wheel OnCompletionA,2678_4866_relay_disable,Trigger,-,0 Position,2678_4876_verticaldoor_movelinear,SetPosition,-,0
+            3338_2774_interactive_wheel OnCompletionA,3338_2774_relay_disable,Trigger,-,0 Position,3338_2787_verticaldoor_movelinear,SetPosition,-,0
+            interactive_wheel OnCompletionA,relay_disable,Trigger,-,0 Position,3338_2787_verticaldoor_movelinear,SetPosition,-,0
+            interactive_wheel2 OnCompletionA,relay_disable_wheel,Trigger,-,0 Position,2678_4876_verticaldoor_movelinear,SetPosition,-,0
+        ]],
+    a2_hideout = [[
+            4910_135_interactive_wheel OnCompletionA,4910_135_relay_disable,Trigger,-,0 Position,4910_139_verticaldoor_movelinear,SetPosition,-,0 OnCompletionA,4910_139_snd_rollerdoor_opened,StartSound,-,0
+        ]],
+    a2_pistol = [[
+            4464_135_interactive_wheel OnCompletionA,4464_135_relay_disable,Trigger,-,0 Position,4464_139_verticaldoor_movelinear,SetPosition,-,0 OnCompletionA,4464_139_snd_rollerdoor_opened,StartSound,-,0
+        ]],
+    a3_c17_processing_plant = [[
+            pallet_lever OnCompletionC,pallet_logic_extend,Trigger,-,0 OnCompletionB,pallet_logic_stop,Trigger,-,0 OnCompletionA,pallet_logic_retract,Trigger,-,0
+            pallet_lever_vertical OnCompletionC,pallet_logic_phys_raise,Trigger,-,0 OnCompletionB,pallet_logic_phys_stop,Trigger,-,0 OnCompletionA,pallet_logic_phys_lower,Trigger,-,0
+        ]],
+    a3_distillery = [[
+            11478_6233_tutorial_wheel PositionInitialLimitsRemap,11478_6233_verticaldoor_wheel_tutorial,SetPosition,-,0 PositionInitialLimitsRemap,11478_6233_b_crank_pegged,Test,-,0 \\Position,11478_6233_crankgate_wheel_remap,InValue,-,0 OnCompletionA_Forward,11478_6233_vending_push,SetPushSpeed,200,0 OnCompletionA_Backward,11478_6233_vending_push,SetPushSpeed,20,0 OnCompletionB_Forward,11478_6233_b_crank_pegged,SetValue,0,0 OnCompletionB_Backward,11478_6233_b_crank_pegged,SetValue,1,0 OnCompletionC_Forward,11478_6233_b_crank_pegged,SetValue,1,0 OnCompletionC_Backward,11478_6233_b_crank_pegged,SetValue,0,0
+        ]],
+},
 }
 
 -- The lines of an S.MAP_KEYS entry, by their first word.
@@ -4750,7 +4776,7 @@ local function applyPress(w, id, e, count, force)
         w.pending[id] = math.max(0, mine - delta)
         for _ = 1, replay do
             w.pressedAt[id] = Time()
-            e:FireOutput(w.press[id], nil, e, nil, 0)
+            S.fireOut(e, w.press[id], nil, nil)
         end
     end
     if force then
@@ -5341,7 +5367,7 @@ end
 local function turnHandle(e, v, act)
     -- Never quite 1: at 1 the cycle wraps to 0 (HM-33 runs).
     fire(e, "SetCompletionValue", string.format("%.3f", math.min(v, HANDLE_MAX)))
-    e:FireOutput("Position", act, e, string.format("%.3f", v), 0)
+    S.fireOut(e, "Position", act, string.format("%.3f", v))
 end
 
 -- Applies the host's state of a puzzle here, only where ours differs.
@@ -5354,7 +5380,7 @@ local function applyPuzzle(w, id, e, flags, count, force)
             p.grace = Time() + PROG_GRACE
             turnHandle(e, 1, nil)
         end
-        e:FireOutput(SOLVED_OUT[p.kind], nil, e, nil, 0)
+        S.fireOut(e, SOLVED_OUT[p.kind], nil, nil)
         if p.kind == "hack" then
             p.stopped = stopPlug(e)
         end
@@ -5368,7 +5394,7 @@ local function applyPuzzle(w, id, e, flags, count, force)
     end
     if p.kind == "path" and has(flags, WF_ON) ~= p.on then
         p.on = has(flags, WF_ON)
-        e:FireOutput(p.on and "OnPowerOn" or "OnPowerOff", nil, e, nil, 0)
+        S.fireOut(e, p.on and "OnPowerOn" or "OnPowerOff", nil, nil)
     end
     -- HM-118: done or not. A handle still turns once done (a wheel springs
     -- back, the lift settles or is let down), and the host's turn is the
@@ -5654,6 +5680,71 @@ S.ownUnbound = function(w, class, name, t)
     return nil
 end
 
+-- HM-116: a client's copy e of a puzzle or button the host's template made
+-- (named `name`) gets that template's wiring from S.MAP_KEYS.wires, which
+-- S.fireOut fires. A copy has none of the map's connections: a2_drainage's
+-- interactive_wheel2, made when the host's relay_install_wheel2 ran its
+-- template, turned in the client's game but left its door
+-- (2678_4876_verticaldoor_movelinear) shut. Answers WWIRED id=<id>
+-- name=<name> wires=<n> when it has any.
+S.wireUp = function(w, id, e, name)
+    if name == nil or name == "-" or S.MAP_KEYS.wires == nil then
+        return
+    end
+    local map = mapName()
+    if S.wireRows == nil or S.wireRows.map ~= map then
+        S.wireRows = { map = map, rows = S.keyLines(S.MAP_KEYS.wires[map]) }
+    end
+    local r = S.wireRows.rows[name]
+    if r == nil then
+        return
+    end
+    local wires = {}
+    for i = 2, #r do
+        local o, target, input, param, delay =
+            string.match(r[i], "^([^,]+),([^,]+),([^,]+),([^,]+),([^,]+)$")
+        if o ~= nil then
+            table.insert(wires, { out = o, target = target, input = input,
+                param = param, delay = tonumber(delay) or 0 })
+        end
+    end
+    if #wires == 0 then
+        return
+    end
+    w.wired = w.wired or {}
+    w.wired[e] = wires
+    emit("WWIRED", { { "id", id }, { "name", name, 128 }, { "wires", #wires } })
+end
+
+-- Fires output `out` of e in this game, from activator act with value v
+-- (a string, or nil), as the addon replays a puzzle's or button's output:
+-- the entity's own connections, and, for a client's copy of a template's
+-- entity (S.wireUp), the template's wiring it lacks. A wire with no param
+-- passes the output's value, as the map's connection would (a wheel's
+-- Position to its door's SetPosition).
+S.fireOut = function(e, out, act, v)
+    e:FireOutput(out, act, e, v, 0)
+    local w = W()
+    local wires = w ~= nil and w.wired ~= nil and w.wired[e] or nil
+    if wires == nil then
+        return
+    end
+    for _, a in ipairs(wires) do
+        if a.out == out then
+            local p = (a.param == "-") and (v or "") or S.cueParam(a.param)
+            if a.target == "!self" then
+                pcall(DoEntFireByInstanceHandle, e, a.input, p, a.delay, act, e)
+            elseif a.target == "!activator" then
+                if valid(act) then
+                    pcall(DoEntFireByInstanceHandle, act, a.input, p, a.delay, act, e)
+                end
+            else
+                pcall(DoEntFire, a.target, a.input, p, a.delay, act, e)
+            end
+        end
+    end
+end
+
 -- Makes entity `id` of `class` here (the host's spawn, or HM-40's repair of
 -- one this game lost): its model and name when known, at transform t. A
 -- client's copy of an enemy sleeps, hidden, drawn by a puppet (HM-32).
@@ -5706,6 +5797,9 @@ local function spawnAs(w, id, class, model, t, name)
         end
         assign(w, e, id)
         w.known[id] = { flags = 0 }
+        if w.role == "client" then
+            S.wireUp(w, id, e, name)
+        end
         if w.role == "client" and S.isNade(class) and w.prop ~= nil and w.prop[id] ~= nil then
             -- HM-113: a grenade the host's enemy let go waits frozen where
             -- it was let go for the host's motion (falling by itself, it
@@ -6353,7 +6447,7 @@ Convars:RegisterCommand("hlamp_wtest", function(_, idText, out, who)
     if who == "player" then
         act = localPlayer()
     end
-    local ok, err = pcall(function() e:FireOutput(out, act, e, nil, 0) end)
+    local ok, err = pcall(function() S.fireOut(e, out, act, nil) end)
     if not ok then
         emit("ERROR", { { "where", "wtest" }, { "what", err } })
     end
@@ -6441,7 +6535,7 @@ Convars:RegisterCommand("hlamp_wturn", function(_, idText, valueText, who)
     local act = (who == "player") and localPlayer() or nil
     local ok, err = pcall(function()
         fire(e, "SetCompletionValue", string.format("%.3f", math.min(v, 0.999)))
-        e:FireOutput("Position", act, e, string.format("%.3f", v), 0)
+        S.fireOut(e, "Position", act, string.format("%.3f", v))
     end)
     if not ok then
         emit("ERROR", { { "where", "wturn" }, { "what", err } })

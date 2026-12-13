@@ -563,6 +563,14 @@ page; this is the addon's part of them.
   (in a client, or on the host for a client's solve) has its trigger
   (`<plug>_trigger`) disabled and removed, so it can't be hacked again. A
   plug within 256 units of a crafting station is per player: not hooked.
+  A client's own copy of a puzzle or button the host's template made (its
+  templates are removed, so `hlamp_wspawn` makes it) has none of the map's
+  connections; it gets the template's wiring from `MAP_KEYS.wires`
+  (`tools/mapkeys.py --lua`; `WWIRED id=<id> name=<name> wires=<n>`), and
+  every output the addon replays or fires on it (a turn's `Position`, a
+  solve, a press, `hlamp_wturn`, `hlamp_wtest`) fires those inputs too
+  (`S.fireOut`), so `a2_drainage`'s `interactive_wheel2` raises its door
+  in the client's game as the map's wiring does in the host's (HM-116).
 - **Combine fences.** A `func_combine_barrier` (the energy fences,
   and `a2_hideout`'s boiling water) is on or off: state the host owns (flag
   64, as a wire path), set up with the puzzles (`puz=fence` in `WINFO`).
@@ -761,6 +769,9 @@ after a delay (`hlc_fireh`). Its lines are tagged `HLAMP 1 HLC<kind>`.
 - HM-114 (2026-12-13): clothing on a map corpse or an enemy (a zombie's
   jacket, picked at random in each game) is never listed as a shared
   entity.
+- HM-116 (2026-12-13): a client's copy of a template's puzzle or button
+  fires the template's wiring (`MAP_KEYS.wires`): `a2_drainage`'s electric
+  door rises in the client's game with its crank wheel.
 
 ## License
 

@@ -95,5 +95,34 @@ class FenceRows(unittest.TestCase):
         self.assertEqual(r, {})
 
 
+class WireRows(unittest.TestCase):
+    """HM-116: a template's puzzle's wiring, for a client's copy of it."""
+
+    def test_a2_drainage_s_wheel_drives_its_door(self):
+        r = mapkeys.wire_rows([('interactive_wheel2', [
+            conn('OnCompletionA', 'relay_disable_wheel', 'Trigger'),
+            conn('Position', '2678_4876_verticaldoor_movelinear', 'SetPosition')])])
+        self.assertEqual(r, {'interactive_wheel2': 'OnCompletionA,relay_disable_wheel,Trigger,-,0 '
+                                                   'Position,2678_4876_verticaldoor_movelinear,SetPosition,-,0'})
+
+    def test_a_param_is_quoted_and_a_delay_kept(self):
+        r = mapkeys.wire_rows([('lever', [conn('OnCompletionA', 'push', 'SetPushSpeed', 'a b', 0.5)])])
+        self.assertEqual(r, {'lever': 'OnCompletionA,push,SetPushSpeed,a%20b,0.5'})
+
+    def test_one_name_two_wirings_is_left_out_and_no_outputs_is_skipped(self):
+        r = mapkeys.wire_rows([('w', [conn('Position', 'd1', 'SetPosition')]),
+                               ('w', [conn('Position', 'd2', 'SetPosition')]),
+                               ('same', [conn('OnUser1', 'x', 'Trigger')]),
+                               ('same', [conn('OnUser1', 'x', 'Trigger')]),
+                               ('bare', [])])
+        self.assertEqual(r, {'same': 'OnUser1,x,Trigger,-,0'})
+
+    def test_only_puzzles_and_buttons_are_wired(self):
+        self.assertTrue(mapkeys.wired('prop_animinteractable'))
+        self.assertTrue(mapkeys.wired('prop_hlvr_holo_hacking_plug'))
+        self.assertFalse(mapkeys.wired('npc_zombie'))
+        self.assertFalse(mapkeys.wired('logic_relay'))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -46,6 +46,15 @@ tools/entlump.py does) and kept in the addon as tables:
   input it gets, so the addon keeps each fence's state from these: the
   start, then each of these outputs as it fires (hooked on its source, a
   logic_relay in every campaign map).
+- wires (HM-116): every named puzzle or button a template makes (a crank
+  wheel, a hacking plug, a button: prop_animinteractable, prop_hlvr_*,
+  info_hlvr_*, func_physical_button, func_button, in any entity lump but
+  the map's own), with all its outputs: output, target, input, param and
+  delay. A client's game makes its own copy of one the host's template
+  made (its templates are removed), and a copy has none of the map's
+  wiring, so when the addon replays a copy's output (a wheel's Position) it
+  fires these inputs itself (a2_drainage's interactive_wheel2 raising
+  its door).
 
     python tools/mapkeys.py "<game>/game/hlvr/maps" [map ...]
     python tools/mapkeys.py "<game>/game/hlvr/maps" --lua
@@ -53,7 +62,7 @@ tools/entlump.py does) and kept in the addon as tables:
 
 --lua prints them as the addon keeps them (S.MAP_KEYS.looks,
 S.MAP_KEYS.crates, S.MAP_KEYS.damage, S.MAP_KEYS.ties,
-S.MAP_KEYS.triggers and S.MAP_KEYS.fences in
+S.MAP_KEYS.triggers, S.MAP_KEYS.fences and S.MAP_KEYS.wires in
 hlamp_main.lua). --damage prints, map by map, how many entities' damage or
 break outputs drive map logic, and how a client treats each kind
 (docs/research/chapter.md, "Damage and constraint breaks"). Only
@@ -81,6 +90,14 @@ HAND = 'hl_prop_vr_hand'
 FENCE = 'func_combine_barrier'
 # HM-92: a fence's inputs that turn it on or off, as the addon names them.
 FENCE_INPUTS = {'Enable': 'on', 'Disable': 'off', 'Toggle': 'toggle'}
+# HM-116: the map's own entity lump; every other .vents_c in a map is a
+# template's, made later.
+MAIN_LUMP = 'default_ents.vents_c'
+# HM-116: the classes of a template's entities whose outputs the addon
+# replays (puzzles, buttons): a client's copy of one has none of the map's
+# wiring, so the addon fires these rows' inputs itself.
+WIRED = ('prop_animinteractable', 'func_physical_button', 'func_button')
+WIRED_PREFIXES = ('prop_hlvr_', 'info_hlvr_')
 
 # HM-72: outputs that a hit or a break fires.
 DAMAGE_OUTS = ('OnTakeDamage', 'OnDamaged', 'OnHealthChanged', 'OnBreak', 'OnHitByPlayer')
@@ -211,8 +228,38 @@ def fence_rows(fences, feeds):
     return {k: r for k, r in rows.items() if r}
 
 
+def wired(cls):
+    """HM-116: whether a template's entity of class cls gets wire rows."""
+    return cls in WIRED or any(cls.startswith(p) for p in WIRED_PREFIXES)
+
+
+def wire_rows(made):
+    """HM-116: name -> 'out,target,input,param,delay ...' for each named
+    entity a template makes (made: (name, connections)). A param is
+    %-quoted ('-' when none). A name two templates give different wiring is
+    left out."""
+    rows = {}
+    for name, conns in made:
+        got = []
+        for cn in conns:
+            target = clean(cn.get('m_targetName'))
+            if not target or not cn.get('m_outputName') or not cn.get('m_inputName'):
+                continue
+            param = urllib.parse.quote(clean(str(cn.get('m_overrideParam') or '')).strip(),
+                                       safe='._-@!') or '-'
+            got.append('%s,%s,%s,%s,%s' % (cn.get('m_outputName'), target, cn.get('m_inputName'),
+                                           param, fmt(num(cn.get('m_flDelay'), 0))))
+        if not got:
+            continue
+        row = ' '.join(got)
+        rows[name] = row if rows.get(name, row) == row else None
+    return {n: r for n, r in rows.items() if r}
+
+
 def scan(path):
     entries, data_start = entlump.read_dir(path)
+    # HM-116: (name, connections) of each wired entity a template makes.
+    made = []
     looks, crates, skipped = [], {}, 0
     # HM-72: name -> (outputs, own filter); name -> set of tie lines; and
     # what isn't treated, by kind.
@@ -238,6 +285,8 @@ def scan(path):
                 n = clean(p.get('targetname'))
                 if n:
                     names.setdefault(n, p)
+                    if not name.endswith(MAIN_LUMP) and wired(cls):
+                        made.append((n, ent.get('m_connections') or []))
                 for cn in ent.get('m_connections') or []:
                     feeds.append((n, cn.get('m_outputName'), clean(cn.get('m_targetName')),
                                   cn.get('m_inputName'), cn.get('m_flDelay')))
@@ -299,7 +348,8 @@ def scan(path):
         else:
             other['phys_* (one name, two holds)'] = other.get('phys_* (one name, two holds)', 0) + len(lines)
     return (sorted(set(looks)), {n: k for n, k in crates.items() if k}, skipped,
-            damage, held, other, trigger_rows(found, names), fence_rows(fences, feeds))
+            damage, held, other, trigger_rows(found, names), fence_rows(fences, feeds),
+            wire_rows(made))
 
 
 def truthy(v):
@@ -354,14 +404,19 @@ def main():
                     '%s %s %s %s %s' % ((n,) + held[n]) for n in sorted(held))))
         print('},')
         print('triggers = {')
-        for m, *_, trig, _ in rows:
+        for m, *_, trig, _, _ in rows:
             if trig:
                 print('    %s = %s,' % (m, block('%s %s' % (k, trig[k]) for k in sorted(trig))))
         print('},')
         print('fences = {')
-        for m, *_, fen in rows:
+        for m, *_, fen, _ in rows:
             if fen:
                 print('    %s = %s,' % (m, block('%s %s' % (k, fen[k]) for k in sorted(fen))))
+        print('},')
+        print('wires = {')
+        for m, *_, wir in rows:
+            if wir:
+                print('    %s = %s,' % (m, block('%s %s' % (k, wir[k]) for k in sorted(wir))))
         print('},')
         print('}')
         return

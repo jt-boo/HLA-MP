@@ -14,7 +14,7 @@ model names and numbers come out.
 | Tool | What it prints | Used for |
 |---|---|---|
 | `entlump.py` | one map's entities (class, name, origin, named key values) and every output connection | finding which outputs a puzzle or scene fires; the reader the other tools share |
-| `mapkeys.py` | per map: looks, crates, damage, ties, triggers and fences | `--lua`: the addon's `S.MAP_KEYS` table in `hlamp_main.lua` |
+| `mapkeys.py` | per map: looks, crates, damage, ties, triggers, fences and wires | `--lua`: the addon's `S.MAP_KEYS` table in `hlamp_main.lua` |
 | `randomlogic.py` | per map: random choosers, what feeds them, random timers, map scripts | `--lua`: the addon's `RANDOM_LOGIC` table in `hlamp_main.lua` |
 | `storycues.py` | per map: every output wired to a story cue (scene, sound, music, speech, fade, mover, teleport) | `--lua`: the whole of `hlamp_storycues.lua` |
 | `campaign.py` | per map: starts, level changes, saves, counts of doors, puzzles, enemies, and classes the addon doesn't share yet | the tables in [docs/research/campaign.md](../research/campaign.md) |
@@ -99,7 +99,14 @@ prefix templates add (`randomlogic.clean`).
     one a player does set off whose outputs aim at `!activator`, with those
     outputs (`trigger_rows`);
   - *fences*: every `func_combine_barrier`, whether it starts on, and every
-    output of a named entity that turns it on, off or over (`fence_rows`).
+    output of a named entity that turns it on, off or over (`fence_rows`);
+  - *wires* (HM-116): every named puzzle or button a template makes (in an
+    entity lump other than the map's `default_ents`: `prop_animinteractable`,
+    `prop_hlvr_*`, `info_hlvr_*`, `func_physical_button`, `func_button`),
+    with all its outputs (`out,target,input,param,delay`, the param
+    %-quoted; `wire_rows`). A client's copy of one has none of the map's
+    wiring, so the addon fires these itself (a crank wheel's `Position`
+    to its door's `SetPosition`).
 
   `--damage` prints instead how many entities per map have damage or break
   outputs that drive logic, and how a client treats each kind.
@@ -178,7 +185,8 @@ headcrab kind's names this way.
 
 `test_mapkeys.py` checks `mapkeys.trigger_rows` on made-up entities and
 filters (object-only triggers refused, player filters, `filter_multi`, the
-`!activator` outputs). `test_routedraft.py` checks `routedraft.py`'s point
+`!activator` outputs), and `mapkeys.wire_rows` on a template's wheel and
+its door (HM-116). `test_routedraft.py` checks `routedraft.py`'s point
 placing, ordering, level change and `load` lines on small made-up lumps.
 Both run with plain `python` and need no game files.
 
@@ -204,8 +212,8 @@ Both run with plain `python` and need no game files.
 tools/entlump.py          the map reader: VPK directory, LZ4, KV3, key hashes,
                           entities and connections (also a tool of its own)
 tools/mapkeys.py          S.MAP_KEYS: looks, crates, damage, ties, triggers,
-                          fences
-tools/test_mapkeys.py     unit tests for mapkeys.py's trigger rows
+                          fences, wires
+tools/test_mapkeys.py     unit tests for mapkeys.py's trigger, fence and wire rows
 tools/randomlogic.py      RANDOM_LOGIC; also the map list and name cleaning
                           the other table makers use
 tools/storycues.py        hlamp_storycues.lua
@@ -265,3 +273,5 @@ What the tables feed: `addon/hlamp/scripts/vscripts/hlamp_main.lua`
   sequence names.
 - HM-153 (2026-12-13): this page was written as the Map tools page of the
   living docs.
+- HM-116 (2026-12-13): `mapkeys.py` added wires (a template's puzzles'
+  and buttons' outputs, for a client's copy of one).
