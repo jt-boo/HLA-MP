@@ -35,6 +35,7 @@ side.
 ```
 addon/hlamp/addoninfo.txt                         name and version
 addon/hlamp/scripts/vscripts/hlamp_main.lua       the script: everything in play not yet in a module below
+addon/hlamp/scripts/vscripts/hlamp_doors.lua      a module of it: doors, buttons and triggers
 addon/hlamp/scripts/vscripts/hlamp_mechanisms.lua a module of it: puzzles and the per-entity commands
 addon/hlamp/scripts/vscripts/hlamp_repair.lua     a module of it: the desync repair
 addon/hlamp/scripts/vscripts/hlamp_cause.lua      a module of it: who caused it (the player or the world)
@@ -74,6 +75,7 @@ addon keeps running without it.
 
 | Module | What it holds |
 |---|---|
+| `hlamp_doors.lua` | Doors, buttons and triggers (HM-30): which entities count (`DOORS`, `PRESS`, `TOUCH`), what their outputs say happened, a door's state, a button's presses and a trigger's touch put right in the other game (`applyDoor`, `applyPress`, `touchRequest`), the trigger stand-ins, and the helpers the later modules share (`hookOut`, `by`, `within`, `playerPoints`). |
 | `hlamp_mechanisms.lua` | Puzzles (HM-33): holo hacking plugs, the Combine console, the wire puzzle's paths, wheels and handles, and Combine fences (HM-92), each one state the host owns; and the per-entity commands that followed them: `hlamp_wset` (the host's state replayed), `hlamp_wmove`, `hlamp_wspawn` (with `spawnAs` and a copy's template wiring, HM-116, HM-117), `hlamp_wdo`, `hlamp_whook` and `hlamp_winfo`. `hlamp_puzzles.lua` is a research probe, not this. |
 | `hlamp_repair.lua` | The desync repair (HM-40): each shared entity's look in this game (`hlamp_wobs`, `WOBS`), `hlamp_wrevive` and `hlamp_wkill`, which put back what differs from the host's world, and `hlamp_wdesync`, which changes an entity behind the sync's back for the checks. |
 | `hlamp_npcs.lua` | Enemies (HM-32): the host's AI, a client's puppets and copies, kinds (`KINDS`), looks and clothing, what they carry and drop (HM-35, HM-77, HM-113), barnacles, pieces, ranged shots and grenades (HM-96, HM-113), scripted animations (HM-55), shots (HM-53) and thrown objects (HM-56) on enemies, with `hlamp_wnpc`, `hlamp_wss`, `hlamp_wscript`, `hlamp_wshoot`, `hlamp_wnpcthrow`, `hlamp_wlook`, `hlamp_wsethealth`, `hlamp_whurt`, `hlamp_whit`, `hlamp_wdamage`, `hlamp_wnpcinfo`, `hlamp_wnpcspawn` and `hlamp_whealth`. `hlamp_enemies.lua` is a research probe, not this. |
@@ -861,6 +863,8 @@ after a delay (`hlc_fireh`). Its lines are tagged `HLAMP 1 HLC<kind>`.
 - HM-178 (2026-12-13): puzzles (with the per-entity commands after them)
   and the desync repair moved, unchanged, into `hlamp_mechanisms.lua` and
   `hlamp_repair.lua` (P-5).
+- HM-179 (2026-12-13): doors, buttons and triggers moved, unchanged, into
+  `hlamp_doors.lua` (P-5).
 
 ## License
 

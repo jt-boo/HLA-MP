@@ -372,3 +372,5 @@ Workshop Tools, running quietly), and the plan in [P-1](../projects/P-1.md).
 - HM-178 (2026-12-13): lowered to 116 after puzzles and the desync repair
   moved into `hlamp_mechanisms.lua` and `hlamp_repair.lua`; it is under
   the limit now, and the exception stays until m2's last move.
+- HM-179 (2026-12-13): lowered to 100 after doors, buttons and triggers
+  moved into `hlamp_doors.lua`.
