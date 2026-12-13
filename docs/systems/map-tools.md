@@ -1,0 +1,267 @@
+# Map tools
+
+covers: tools/entlump.py, tools/mapkeys.py, tools/test_mapkeys.py, tools/routedraft.py, tools/test_routedraft.py, tools/storycues.py, tools/randomlogic.py, tools/campaign.py, tools/modelseqs.py
+
+## What it does
+
+VScript can't read most of what a map says about its entities: key values,
+output wiring, which triggers a player can set off. These Python tools read
+the game's own map and model files on the developer's PC and print what
+HLA-MP needs from them, either as text to read or as Lua tables the addon
+keeps. They never copy game files: only entity names, classes, places,
+model names and numbers come out.
+
+| Tool | What it prints | Used for |
+|---|---|---|
+| `entlump.py` | one map's entities (class, name, origin, named key values) and every output connection | finding which outputs a puzzle or scene fires; the reader the other tools share |
+| `mapkeys.py` | per map: looks, crates, damage, ties, triggers and fences | `--lua`: the addon's `S.MAP_KEYS` table in `hlamp_main.lua` |
+| `randomlogic.py` | per map: random choosers, what feeds them, random timers, map scripts | `--lua`: the addon's `RANDOM_LOGIC` table in `hlamp_main.lua` |
+| `storycues.py` | per map: every output wired to a story cue (scene, sound, music, speech, fade, mover, teleport) | `--lua`: the whole of `hlamp_storycues.lua` |
+| `campaign.py` | per map: starts, level changes, saves, counts of doors, puzzles, enemies, and classes the addon doesn't share yet | the tables in [docs/research/campaign.md](../research/campaign.md) |
+| `routedraft.py` | a draft chapter route in the bots' route format | a starting point for a route in `crates/bot/routes/` |
+| `modelseqs.py` | one model's animgraph, attachments and sequences, or its graph's parameters | finding the sequence names an enemy puppet can play |
+
+Usage, with `<game>` the Half-Life: Alyx install folder:
+
+```
+python tools/entlump.py "<game>/game/hlvr/maps/a2_hideout.vpk" > out.txt
+python tools/mapkeys.py "<game>/game/hlvr/maps" [map ...] [--lua | --damage]
+python tools/randomlogic.py "<game>/game/hlvr/maps" [map ...] [--lua]
+python tools/storycues.py "<game>/game/hlvr/maps" [map ...] [--lua | --counts]
+python tools/campaign.py "<game>/game/hlvr/maps" [map ...] [--chapter N | --summary]
+python tools/routedraft.py MAP [MAP ...] [--maps "<game>/game/hlvr/maps"] [--against ROUTE]
+python tools/modelseqs.py models/creatures/headcrab_black/headcrab_black.vmdl [--game DIR]
+python tools/modelseqs.py --graph animgraphs/headcrab_black.vanmgrph
+python tools/test_mapkeys.py
+python tools/test_routedraft.py
+```
+
+With no map names, the map tools read every campaign map, so their tables
+also cover maps no chapter run has visited yet. `routedraft.py` and
+`modelseqs.py` default to Steam's usual install folder.
+
+**Making the addon's tables again.** After a change to one of the three
+table makers, run it with `--lua` and paste or write the output where the
+addon keeps it:
+
+- `mapkeys.py --lua` prints the `S.MAP_KEYS = { ... }` block in
+  `addon/hlamp/scripts/vscripts/hlamp_main.lua`;
+- `randomlogic.py --lua` prints the `RANDOM_LOGIC` table in the same file;
+- `storycues.py --lua` prints all of
+  `addon/hlamp/scripts/vscripts/hlamp_storycues.lua`, which says at its top
+  that it is generated and never edited by hand.
+
+How the addon uses each table is on [The addon](../../addon/README.md) page
+("The shared world in the game") and the [Shared world](shared-world.md)
+page.
+
+## How it works
+
+### Reading a map (`entlump.py`)
+
+A map is a VPK (`game/hlvr/maps/<map>.vpk`). `read_dir` reads its directory,
+and every entity lump in it (`.vents_c`: the map's own and its templates')
+is taken out, LZ4 blocks unpacked (`lz4_block`) and the binary KV3 inside
+read (`KV3`). Each entity's key values are stored under MurmurHash2 hashes
+of their names (`murmur2`, seed `0x31415926`), so the reader names only the
+keys in its `KEYS` list (`HASHES`); the rest are left out. A tool that needs
+another key adds its hash to `entlump.HASHES` at import (as `randomlogic.py`
+and `campaign.py` do). Output connections come out as source output, target,
+input, parameter, delay and times. `lump_entities` gives each entity as
+(key values, connections); an entity whose field type the reader doesn't
+know gets `error` in its key values instead of failing the map.
+
+The other tools import this reader rather than repeat it. The
+[In-game check](check.md) has the same reader written again in Rust
+(`crates/check/src/maps.rs`), checked against the hashes this one gives.
+
+### The addon's tables (`mapkeys.py`, `randomlogic.py`, `storycues.py`)
+
+All three walk the campaign maps (`randomlogic.maps`), read each map's
+entities, and print one block per map. Names are cleaned of the `[PR#]`
+prefix templates add (`randomlogic.clean`).
+
+- **`mapkeys.py`** finds, per map:
+  - *looks*: every `trigger_look`, keyed by its brush model (the one thing
+    VScript can read that tells them apart), with its target, field of
+    view, look time, once flag and timeout;
+  - *crates*: every named `item_item_crate`'s contents, since a crate a
+    client makes without an `ItemClass` deletes itself;
+  - *damage*: every `prop_*` or `func_*` whose damage or break outputs drive
+    map logic other than its own removal (`logic_outputs`), with whether it
+    has its own damage filter; an unnamed one is keyed by its place
+    (`@x,y,z`);
+  - *ties*: every named constraint whose `OnBreak` drives map logic, what it
+    holds, and for a `phys_genericconstraint` how each axis may move;
+  - *triggers*: every `trigger_once`, `trigger_multiple` and `trigger_look`
+    a player can never set off (`no`: its spawnflags or its filter refuse a
+    player, followed through `filter_multi`, in `passes_player`), and every
+    one a player does set off whose outputs aim at `!activator`, with those
+    outputs (`trigger_rows`);
+  - *fences*: every `func_combine_barrier`, whether it starts on, and every
+    output of a named entity that turns it on, off or over (`fence_rows`).
+
+  `--damage` prints instead how many entities per map have damage or break
+  outputs that drive logic, and how a client treats each kind.
+- **`randomlogic.py`** finds the random choosers (a `logic_case` sent
+  `PickRandom` or `PickRandomShuffle`, a `logic_random_outputs`), the
+  outputs that make them pick (feeds), `logic_timer`s with a random interval,
+  and map scripts, marked random when the map's VPK holds the script and it
+  calls `Random*`. A client's game removes the choosers; the host's pick
+  arrives as state.
+- **`storycues.py`** finds every output wired to an entity whose effect a
+  player sees or hears in their own game: a choreographed scene, a sound or
+  music cue, a radio or speech line, a screen fade, a `func_movelinear`
+  part of a scene, or a `trigger_teleport` a scene turns on. A source that
+  is a `logic_auto` is marked `load` (it runs in each game at its own load).
+  `--counts` prints how many of each kind per map. In the `--lua` table
+  each wiring is one line, `source output target input param delay times
+  kind`, with the parameter percent-encoded and `-` for none.
+
+### The campaign overview (`campaign.py`)
+
+`campaign.py` knows the game's chapters (`CHAPTERS`, from the game's own
+chapter table) and reads every campaign map. Per map it prints the player
+starts, each `trigger_changelevel` with its box in the world, its landmark,
+whether the landmark stands inside the box (so a route can `change` from
+the landmark, or must fire the trigger), whether the next map has that
+landmark, and what enables a trigger that starts disabled; the saves; and
+counts of doors, puzzles, enemies, makers, scenes, hands and special
+entities. It also reads the addon's `SHARED` class prefixes and enemy
+puppet `KINDS` from `hlamp_main.lua` (`addon_tables`) and lists the
+gameplay classes the addon doesn't share yet (`UNSHARED`), those no
+chapter 2 map has (`NEW`), and enemy classes a puppet kind takes only by
+prefix (`UNTRIED`). `--summary` prints one row
+per map, the counts [docs/research/campaign.md](../research/campaign.md)
+quotes.
+
+### Drafting a route (`routedraft.py`)
+
+`routedraft.py` uses `campaign.py`'s reading of the maps and prints a DRAFT
+route in the format the [Bots and chapter runs](bots.md) page describes
+("Chapter runs"). It has never been run as is; it is edited by hand into a
+real route.
+
+- Per map, it puts a `step` and a `go` at every `trigger_once` and
+  `trigger_autosave` volume (`walk_points`). The point is the volume's
+  middle on the floor where the lump shows one (the lowest prop, item,
+  enemy or path corner standing inside it), otherwise its middle height.
+- The order starts at the player start (first map) or the landmark the
+  player arrives at, takes the nearest next point, then shortens the path
+  by swapping (2-opt, `order_points`), ending at the level change. A
+  trigger another trigger enables always comes after it (`precedence`).
+- Each map ends in a `change` line at its level change: the trigger's
+  middle on its floor, or the landmark and the trigger's name when the
+  trigger may be in the air (`change_line`). A map the map's own logic
+  loads with a `map` command, with no level change, gets `fire` and `load`
+  lines instead (`load_lines`).
+- Doors, buttons, puzzles and enemies within `NEAR` units of a step are
+  printed as `#` comments, to be turned into `fire`, `solve` or `press`
+  lines where they matter. Volumes wider than `BIG` units are left out and
+  listed in the map's header.
+
+`--against ROUTE` prints, for each `go` and `change` point of an existing
+route, the nearest draft point and how far it is, to check the draft
+against a route that works.
+
+### Models (`modelseqs.py`)
+
+`modelseqs.py` takes a model (`.vmdl_c`) or an animgraph out of the game's
+`pak01` VPK (with `entlump.read_dir`), reads its KV3 blocks (`entlump.KV3`),
+and prints its animgraph, attachments and sequences (name, `loop` for a
+looping one, and its activities), or with `--graph` the graph's parameter
+names. A puppet (a `prop_dynamic`) can only play sequence names its model
+has; [docs/research/enemies.md](../research/enemies.md) found each
+headcrab kind's names this way.
+
+### Tests
+
+`test_mapkeys.py` checks `mapkeys.trigger_rows` on made-up entities and
+filters (object-only triggers refused, player filters, `filter_multi`, the
+`!activator` outputs). `test_routedraft.py` checks `routedraft.py`'s point
+placing, ordering, level change and `load` lines on small made-up lumps.
+Both run with plain `python` and need no game files.
+
+## Limits
+
+- The tools read the game's files, so they need Half-Life: Alyx installed;
+  only the two test files run without it.
+- Key values whose names aren't in `entlump.KEYS` (or added by a tool) are
+  left out. A few entities use field types the reader skips (they print
+  `class=?` with an error); none of the puzzle entities do.
+- The tables the addon keeps are copies: a change to a tool does nothing in
+  the game until its `--lua` output is written into the addon again.
+- `routedraft.py`'s output is a draft: points are guesses from trigger
+  volumes, and doors, puzzles and enemies are only comments.
+- `campaign.py` reads `SHARED` and `KINDS` from `hlamp_main.lua` by pattern;
+  if that file is missing it reports every gameplay class as unshared.
+- No tool has a `--help`; their options are in each file's opening comment
+  and above.
+
+## Where it lives
+
+```
+tools/entlump.py          the map reader: VPK directory, LZ4, KV3, key hashes,
+                          entities and connections (also a tool of its own)
+tools/mapkeys.py          S.MAP_KEYS: looks, crates, damage, ties, triggers,
+                          fences
+tools/test_mapkeys.py     unit tests for mapkeys.py's trigger rows
+tools/randomlogic.py      RANDOM_LOGIC; also the map list and name cleaning
+                          the other table makers use
+tools/storycues.py        hlamp_storycues.lua
+tools/campaign.py         the campaign overview, map by map
+tools/routedraft.py       draft chapter routes
+tools/test_routedraft.py  unit tests for routedraft.py
+tools/modelseqs.py        a model's sequences, attachments and animgraph
+```
+
+What the tables feed: `addon/hlamp/scripts/vscripts/hlamp_main.lua`
+(`S.MAP_KEYS`, `RANDOM_LOGIC`) and
+`addon/hlamp/scripts/vscripts/hlamp_storycues.lua`, on
+[The addon](../../addon/README.md) page. Routes live in
+`crates/bot/routes/` ([Bots and chapter runs](bots.md)).
+`tools/entcompare.py` is on the [In-game check](check.md) page.
+
+## Decisions
+
+- **Read the maps offline, keep tables in the addon.** VScript can't read
+  key values or output wiring, so what the addon needs is read here once
+  and kept as Lua tables, rather than probed in the game at each load
+  (HM-48).
+- **Generated, never hand-edited.** The tables come only from `--lua`
+  output, so making them again from the maps gives the same result and a
+  hand edit can't drift from the maps.
+- **Every campaign map by default.** The tables cover the whole campaign,
+  not just the maps a run has reached, so a new chapter starts with its
+  maps' tables already in the addon.
+- **One reader, shared.** Every tool imports `entlump.py` instead of its
+  own copy; the Rust copy in the in-game check is checked against it.
+- **Names, places and numbers only.** No tool prints game files or their
+  contents beyond what the work needs, so the output can be quoted in docs
+  and committed tables.
+- **Routes are drafted, then edited.** `routedraft.py` gives a starting
+  point and a way to compare (`--against`), not a route to run unread
+  (HM-84).
+
+## History
+
+- HM-28 (2026-12-10): `entlump.py` was written to find which outputs a
+  puzzle fires, for the puzzles and physics research.
+- HM-55 (2026-12-10): `entlump.py` learned the scripted sequence key names.
+- HM-63 (2026-12-11): `randomlogic.py` and the addon's `RANDOM_LOGIC` table.
+- HM-48 (2026-12-11): `mapkeys.py` with looks and crates.
+- HM-72 (2026-12-11): `mapkeys.py` added damage and ties, and `--damage`.
+- HM-51 (2026-12-11): `storycues.py` and `hlamp_storycues.lua`.
+- HM-83 (2026-12-11): `campaign.py` and docs/research/campaign.md.
+- HM-84 (2026-12-11): `routedraft.py` and its tests.
+- HM-98 (2026-12-11): the repo moved to the top level; the tools moved with
+  it.
+- HM-90 (2026-12-12): `routedraft.py` writes `fire` and `load` lines for a
+  map the map's own logic loads.
+- HM-110 (2026-12-12): `mapkeys.py` added triggers a player can't set off,
+  and `test_mapkeys.py`.
+- HM-92 (2026-12-12): `mapkeys.py` added fences.
+- HM-94 (2026-12-12): `modelseqs.py` was added to find headcrab kinds'
+  sequence names.
+- HM-153 (2026-12-13): this page was written as the Map tools page of the
+  living docs.
