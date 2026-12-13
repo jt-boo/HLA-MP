@@ -137,7 +137,7 @@ the landmark, or must fire the trigger), whether the next map has that
 landmark, and what enables a trigger that starts disabled; the saves; and
 counts of doors, puzzles, enemies, makers, scenes, hands and special
 entities. It also reads the addon's `SHARED` class prefixes and enemy
-puppet `KINDS` from `hlamp_main.lua` (`addon_tables`) and lists the
+puppet `KINDS` (`hlamp_main.lua` and `hlamp_npcs.lua`, `addon_tables`) and lists the
 gameplay classes the addon doesn't share yet (`UNSHARED`), those no
 chapter 2 map has (`NEW`), and enemy classes a puppet kind takes only by
 prefix (`UNTRIED`). `--summary` prints one row
@@ -203,8 +203,8 @@ Both run with plain `python` and need no game files.
   the game until its `--lua` output is written into the addon again.
 - `routedraft.py`'s output is a draft: points are guesses from trigger
   volumes, and doors, puzzles and enemies are only comments.
-- `campaign.py` reads `SHARED` and `KINDS` from `hlamp_main.lua` by pattern;
-  if that file is missing it reports every gameplay class as unshared.
+- `campaign.py` reads `SHARED` from `hlamp_main.lua` and `KINDS` from
+  `hlamp_npcs.lua` by pattern; if either file is missing it reports every gameplay class as unshared.
 - No tool has a `--help`; their options are in each file's opening comment
   and above.
 

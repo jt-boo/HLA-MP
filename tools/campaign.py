@@ -93,17 +93,20 @@ SCENERY = {'func_brush', 'func_clip_interaction_layer', 'func_hlvr_nav_markup',
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAIN_LUA = os.path.join(ROOT, 'addon', 'hlamp', 'scripts', 'vscripts', 'hlamp_main.lua')
+NPCS_LUA = os.path.join(ROOT, 'addon', 'hlamp', 'scripts', 'vscripts', 'hlamp_npcs.lua')
 
 
 def addon_tables():
-    """The addon's SHARED class prefixes and its enemy puppet KINDS."""
+    """The addon's SHARED class prefixes (hlamp_main.lua) and its enemy
+    puppet KINDS (hlamp_npcs.lua)."""
     try:
         src = open(MAIN_LUA, encoding='utf-8').read()
+        npcs = open(NPCS_LUA, encoding='utf-8').read()
     except OSError:
         return (), ()
     m = re.search(r'local SHARED = \{(.*?)\n\}', src, re.S)
     shared = tuple(re.findall(r'"([a-z_0-9]+)"', m.group(1))) if m else ()
-    kinds = tuple(re.findall(r'prefix = "([a-z_0-9]+)"', src))
+    kinds = tuple(re.findall(r'prefix = "([a-z_0-9]+)"', npcs))
     return shared, kinds
 
 

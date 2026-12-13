@@ -35,6 +35,7 @@ side.
 ```
 addon/hlamp/addoninfo.txt                         name and version
 addon/hlamp/scripts/vscripts/hlamp_main.lua       the script: everything in play not yet in a module below
+addon/hlamp/scripts/vscripts/hlamp_npcs.lua       a module of it: enemies, what they carry and grenades
 addon/hlamp/scripts/vscripts/hlamp_story.lua      a module of it: story cues and the world's look each tick
 addon/hlamp/scripts/vscripts/hlamp_levels.lua     a module of it: level changes, checkpoints and respawn
 addon/hlamp/scripts/vscripts/hlamp_items.lua      a module of it: resin and weapons found in the world
@@ -69,6 +70,7 @@ addon keeps running without it.
 
 | Module | What it holds |
 |---|---|
+| `hlamp_npcs.lua` | Enemies (HM-32): the host's AI, a client's puppets and copies, kinds (`KINDS`), looks and clothing, what they carry and drop (HM-35, HM-77, HM-113), barnacles, pieces, ranged shots and grenades (HM-96, HM-113), scripted animations (HM-55), shots (HM-53) and thrown objects (HM-56) on enemies, with `hlamp_wnpc`, `hlamp_wss`, `hlamp_wscript`, `hlamp_wshoot`, `hlamp_wnpcthrow`, `hlamp_wlook`, `hlamp_wsethealth`, `hlamp_whurt`, `hlamp_whit`, `hlamp_wdamage`, `hlamp_wnpcinfo`, `hlamp_wnpcspawn` and `hlamp_whealth`. `hlamp_enemies.lua` is a research probe, not this. |
 | `hlamp_story.lua` | Story cues (HM-51), with `hlamp_wcue` and `hlamp_wact`, and the shared world's look each tick (`pollWorld`, `scanWorld`, `worldThink`, run by the think as `S.worldThink`). The cue data is `hlamp_storycues.lua`. |
 | `hlamp_levels.lua` | Level changes, checkpoints and respawn (HM-34), with `hlamp_spot`, `hlamp_tp`, `hlamp_follow`, `hlamp_mapcmd`, `hlamp_respawn` and `levelThink` (run by the think as `S.levelThink`). |
 | `hlamp_items.lua` | Resin (HM-43) and weapons found in the world (HM-91), with `hlamp_resin_add`, `hlamp_resinq`, `hlamp_wresin`, `hlamp_wtake`, `hlamp_wvanish` and `hlamp_wweapons`. |
@@ -846,6 +848,8 @@ after a delay (`hlc_fireh`). Its lines are tagged `HLAMP 1 HLC<kind>`.
 - HM-175 (2026-12-13): story cues (with the world's look each tick) and
   level changes, checkpoints and respawn moved, unchanged, into
   `hlamp_story.lua` and `hlamp_levels.lua` (P-5).
+- HM-176 (2026-12-13): enemies, what they carry and grenades moved,
+  unchanged, into `hlamp_npcs.lua` (P-5).
 
 ## License
 
