@@ -614,7 +614,7 @@ ending.
 | HM-117 | `a2_train_yard`'s console handle turned apart (found by HM-88; the client's copy of the template's console had no wiring, so its lever never deployed) | HM-89 |
 | HM-118 | `a2_headcrabs_tunnel`'s lift and shotgun-bar wheel fully turned in the client's game (found by HM-88) | HM-89 |
 | HM-120 | `npc_furniture` and `generic_actor` (scanners, scene soldiers, the strider, Olga) run their own scripted sequences in a client's game (found by HM-97; since HM-120 they are the host's, drawn by puppets) | HM-86 |
-| HM-121 | Lamar's and Linda's choreo bread and bottle go in a client's game (found by HM-97) | HM-86 |
+| HM-121 | Lamar's and Linda's choreo bread and bottle go in a client's game (found by HM-97; a template's `prop_dynamic_override` reads back as `prop_dynamic`, and the client's `prop_dynamic` of a physics model removed itself; since HM-121 a client makes it as the override) | HM-86 |
 | HM-122 | `a1_intro_world`'s TV apartment door stays 30 degrees apart after the client's game opens it by itself (found by HM-86) | HM-89 |
 | HM-123 | `a1_intro_world`'s bench guy's cola can goes in a client's game (found by HM-86) | HM-89 |
 | HM-124 | `a1_intro_world`'s opening train runs 10 to 13 units behind in the client's game (found by HM-86) | HM-89 |

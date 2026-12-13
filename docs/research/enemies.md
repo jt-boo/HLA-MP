@@ -1829,3 +1829,38 @@ HM-121), and nothing in `a1_intro_world_2`.
   client's was not looked at), and the choreo door's and
   fridge's collision while they move (the client's hidden copy stays in
   its pose at load): by eye, with a headset.
+
+## The props a scene's citizens hold (HM-121)
+
+At "the citizens sitting" a client's game lost Lamar's `choreo_bread` and
+`choreo_bottle` as soon as it made them, and each copy the desync repair
+made went again within 0.2 s, so `citizens.route` failed there in every run.
+
+### What was found
+
+- The map makes both with Lamar's template as `prop_dynamic_override`
+  (`tools/entlump.py`: `models/props/food/bread01a.vmdl` and
+  `models/props/plastic_bottle_4.vmdl`, parented to `lamar`), and an
+  override reads back as `prop_dynamic`. A client's templates are removed,
+  so the host's spawn (`hlamp_wspawn`) and the repair (`hlamp_wrevive`)
+  made each as a `prop_dynamic`, which removes itself when its model is a
+  physics model: the same as HM-120's slat blinds (s84, s85). Nothing in
+  the scene, the citizens or their puppets removed them.
+- The bench guy's cola can (`prop_colaCan`, HM-123) is a template's
+  `prop_dynamic_override` of a physics model too.
+
+### As built
+
+A client makes a `prop_dynamic` the host's game made (or one the desync
+repair makes again) as a `prop_dynamic_override`, which stays and still
+reads back as `prop_dynamic`. Its copy stands alone where the host's was
+made, as before.
+
+### Results
+
+`hlamp-bot chapter --route crates/bot/routes/citizens.route --real-time
+--quiet` (release build, 2026-12-13), plain and with `--net bad` at seeds
+971 and 972: each PASS, 11 steps in 5.2 to 5.3 minutes, no step differing,
+nothing stuck in the client's game. In the plain run's client console the
+bread and bottle are there (`WOBS ... ok=1`) at every look from their spawn
+to the end.

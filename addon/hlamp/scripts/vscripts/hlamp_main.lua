@@ -5824,8 +5824,13 @@ local function spawnAs(w, id, class, model, t, name)
         kv.sleepstate = "3"
         kv.rendermode = "10"
     end
+    -- HM-121: a prop_dynamic_override reads back as prop_dynamic, and a
+    -- prop_dynamic of a physics model removes itself within 0.2 s (Lamar's
+    -- choreo_bread and choreo_bottle, a template's prop_dynamic_override;
+    -- HM-120's slat blinds): made as the override, which stays.
+    local made = class == "prop_dynamic" and "prop_dynamic_override" or class
     w.replaying = true
-    local ok, e = pcall(SpawnEntityFromTableSynchronous, class, kv)
+    local ok, e = pcall(SpawnEntityFromTableSynchronous, made, kv)
     w.replaying = false
     if ok and valid(e) then
         if w.role == "client" and S.guarded(e) then

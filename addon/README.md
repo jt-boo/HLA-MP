@@ -152,7 +152,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 WHEALTHSET hp=<n>` | Answer to `hlamp_wsethealth` (checks). |
 | `HLAMP 3 WNADE ev=letgo\|aim\|gone ...` | Host, for reading a run's console: a grenade an enemy let go (`i`, `by` its enemy's id, `armed`, its sequence, the avatar slot it was thrown at, where), the aim given to one thrown at an avatar (`to`, its speed when let go `v` and the speed it was given `want`), and a grenade gone (`id`, `armed`, where, `by` a player or the world). Nothing reads it. |
 | `HLAMP 3 WSPAWN n=<n> i=<index> class=<class> name=<name\|-> model=<model\|-> at=<t>` | Host only, looked for once a second: a shared entity made after the map loaded. The app answers `hlamp_wid <n> <id>`, except for break pieces and ragdolls (each game's own), which get no id and are never reported. Not an item an enemy carries, nor anything an item carries (a grenade's handle): those are part of their carrier while carried (each game's enemy, or copy, makes its own), and go out the moment they are let go (a thrown grenade, what a dying enemy drops), where they are then. |
-| `HLAMP 3 WSPAWNED id=<id> ok=<0\|1>` | Answer to `hlamp_wspawn`. |
+| `HLAMP 3 WSPAWNED id=<id> ok=<0\|1>` | Answer to `hlamp_wspawn`. A `prop_dynamic` (the class a `prop_dynamic_override` reads back as) is made as a `prop_dynamic_override`, here and by `hlamp_wrevive`: a `prop_dynamic` of a physics model removes itself within 0.2 s (HM-121). |
 | `HLAMP 3 WLATE id=<id> class=<class> kinds=<door,button,trigger,puzzle>` | An entity given its id after the addon became ready (the host's spawn after `hlamp_wid`, a client's `hlamp_wspawn`, one the desync repair made again) was set up as a door, button, trigger or puzzle, the same as a listed one. Printed only when it is one of those. |
 | `HLAMP 3 WBOUND id=<id> class=<class> name=<name>` | Client: `hlamp_wspawn` found an entity of that class and name within 16 units in its own game with no id (its own template ran before its list, the host's after) and gave it the id instead of making a copy, so it keeps the map's wiring. |
 | `HLAMP 3 WOBS id=<id> ok=<0\|1> door=<-\|m\|0\|1> solved=<-\|0\|1> on=<-\|0\|1> prog=<n\|-> count=<n\|-> at=<t\|none>` | Answer to `hlamp_wobs`: how a shared entity looks in this game now, read from the game: there or gone, a door on its way (`m`), shut or open, a puzzle solved or powered, a handle's turn in thousandths, a button's presses, where a prop is (only one the host's game simulates, not held). |
@@ -796,6 +796,9 @@ after a delay (`hlc_fireh`). Its lines are tagged `HLAMP 1 HLC<kind>`.
 - HM-117 (2026-12-13): the Combine console is wired too, and a copy solved
   by the client's own hand fires its wiring: `a2_train_yard`'s console lever
   and handle deploy in the client's game.
+- HM-121 (2026-12-13): a client makes the host's `prop_dynamic` as a
+  `prop_dynamic_override`: Lamar's `choreo_bread` and `choreo_bottle` (a
+  template's overrides of physics models) stay in the client's game.
 
 ## License
 
