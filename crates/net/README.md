@@ -173,7 +173,7 @@ is on the Shared world page; this table is only their form.
 
 ### The protocol number
 
-`PROTOCOL` is 17. A host refuses a hello carrying any other number, so both
+`PROTOCOL` is 18. A host refuses a hello carrying any other number, so both
 players need the same build. Raise it whenever any message's encoding
 changes, a new message or request action included, so an older peer is
 refused with a clear reason instead of failing on an unknown tag.
@@ -264,10 +264,10 @@ The shared world's tests (`tests/world.rs`) are on the Shared world page.
   (HM-55); 13 resin: `Resin` and the `Resin` request (HM-43); 14 `Loaded`
   and `LevelWait` (HM-46); 15 the `Swing` request and the `TIED` flag
   (HM-74); 16 the second byte of an entity state and a story `cue` in it
-  (HM-51); 17 the `Loose` request and the `LOOSE` flag (HM-79).
-- HM-110 added `Act` (tag 27) without raising `PROTOCOL`, so a build from
-  before it still joins a newer host and fails on that tag the first time
-  the host sends one.
+  (HM-51); 17 the `Loose` request and the `LOOSE` flag (HM-79); 18 the
+  `Act` message (HM-110; HM-110 itself left the number at 17, and HM-167
+  raised it, so a build from before `Act` is refused at the hello instead
+  of failing on tag 27).
 - Network conditions came with HM-39; the shared-world sections that used
   to be on this page (the world, the desync digest, resin, story cues,
   level changes) moved to the Shared world page in the living docs project

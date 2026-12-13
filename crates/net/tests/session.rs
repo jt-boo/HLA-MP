@@ -233,6 +233,42 @@ fn ten_clients_exchange_poses_leave_and_rejoin_without_sharing_slots() {
     }
 }
 
+/// Sends a raw hello with `protocol` (and `tail` after it) and returns once the
+/// host has refused it, naming that protocol, and closed the connection.
+fn refused_hello(sim: &mut Sim, protocol: u16, tail: &[u8]) {
+    let mut raw = LocalClient::connect(sim.host.transport().local_addr()).unwrap();
+    let mut hello = Message::Hello {
+        protocol,
+        addon: ADDON.into(),
+        name: "new".into(),
+    }
+    .encode();
+    hello.extend_from_slice(tail);
+    let end = Instant::now() + Duration::from_secs(10);
+    let mut reason = None;
+    let mut gone = false;
+    while !gone {
+        assert!(
+            Instant::now() < end,
+            "timed out waiting for the protocol refusal"
+        );
+        sim.pump();
+        match raw.poll(Duration::from_millis(2)) {
+            Some(TransportEvent::Connected(_)) => {
+                raw.send(HOST_PEER, &hello, Reliability::Reliable).unwrap();
+            }
+            Some(TransportEvent::Packet(_, b)) => match Message::decode(&b).unwrap() {
+                Message::Refused { reason: r } => reason = Some(r),
+                m => panic!("expected a refusal, got {m:?}"),
+            },
+            Some(TransportEvent::Disconnected(_)) => gone = true,
+            None => {}
+        }
+    }
+    let reason = reason.expect("a refusal before the close");
+    assert!(reason.contains(&format!("protocol {protocol}")), "{reason}");
+}
+
 #[test]
 fn version_mismatches_are_refused_with_a_reason() {
     let mut sim = Sim::new();
@@ -269,40 +305,11 @@ fn version_mismatches_are_refused_with_a_reason() {
     assert_eq!(sim.host.players().len(), 2);
 
     // Another protocol, whose hello this version can't fully read.
-    let mut raw = LocalClient::connect(sim.host.transport().local_addr()).unwrap();
-    let mut future = Message::Hello {
-        protocol: PROTOCOL + 1,
-        addon: ADDON.into(),
-        name: "new".into(),
-    }
-    .encode();
-    future.extend_from_slice(b"fields from the future");
-    let end = Instant::now() + Duration::from_secs(10);
-    let mut reason = None;
-    let mut gone = false;
-    while !gone {
-        assert!(
-            Instant::now() < end,
-            "timed out waiting for the protocol refusal"
-        );
-        sim.pump();
-        match raw.poll(Duration::from_millis(2)) {
-            Some(TransportEvent::Connected(_)) => {
-                raw.send(HOST_PEER, &future, Reliability::Reliable).unwrap();
-            }
-            Some(TransportEvent::Packet(_, b)) => match Message::decode(&b).unwrap() {
-                Message::Refused { reason: r } => reason = Some(r),
-                m => panic!("expected a refusal, got {m:?}"),
-            },
-            Some(TransportEvent::Disconnected(_)) => gone = true,
-            None => {}
-        }
-    }
-    let reason = reason.expect("a refusal before the close");
-    assert!(
-        reason.contains(&format!("protocol {}", PROTOCOL + 1)),
-        "{reason}"
-    );
+    refused_hello(&mut sim, PROTOCOL + 1, b"fields from the future");
+    assert_eq!(sim.host.players().len(), 2);
+    // An older build: 17 is the protocol from before the `Act` message (HM-110).
+    assert_eq!(PROTOCOL, 18);
+    refused_hello(&mut sim, 17, b"");
     assert_eq!(sim.host.players().len(), 2);
     sim.assert_no_protocol_errors();
 }
