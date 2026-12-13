@@ -136,6 +136,7 @@ health, moved to the checkpoint or next to another player, host first;
 | --- | --- |
 | `crates/app/src/levels.rs` | the console line readers (`parse_changelevel`, `parse_transitioning`, `is_autosave`), the addon commands (`follow_command`, `map_command`, `tp_command`, `respawn_command`, `save_folder_command`), the game settings (`NO_DEATH`, `FREEZE`, `NO_ARRIVAL_SAVE`, `ARRIVAL_SAVE`), the timings (`HOLD_LIMIT`, `HOLD_SPARE`, `FOLLOW_AFTER`, `ARRIVAL_SAVE_BACK`), `LevelHold` and `ChangeLock`, with unit tests for each |
 | `crates/app/tests/levels.rs` | a host app and a client app, each on a fake game console, over the local transport |
+| `addon/hlamp/scripts/vscripts/hlamp_levels.lua` | the addon's side: `DOWN`, `hlamp_spot`, `hlamp_tp`, `hlamp_follow`, `hlamp_mapcmd`, `hlamp_respawn` and `levelThink` (`WAITLEVEL`), a module of `hlamp_main.lua` (P-5) |
 
 The tests (`cargo test -p hlamp`, no game or Steam needed) in
 `crates/app/tests/levels.rs` check that:

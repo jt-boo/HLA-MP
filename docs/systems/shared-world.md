@@ -306,6 +306,7 @@ and the tests.
 | `crates/net/src/digest.rs` | `digest`, `digest_with`, `differing`, `ids_in`, `unknown_goes`, `spawn_shared`, `REPAIR_TRIES` |
 | `crates/app/src/world.rs` | `WorldLink`: between the addon's world lines and the session's world messages, on host and client; `check_request`, the reach limits, `WorldStats` |
 | `crates/app/src/desync.rs` | `Obs` (a look from `hlamp_wobs`), `compare`, `revivable`, the tolerances |
+| `addon/hlamp/scripts/vscripts/hlamp_story.lua` | the addon's story cues (`WCUE`, `hlamp_wcue`, `hlamp_wact`) and the world's look each tick (`pollWorld`, `scanWorld`, `worldThink`), a module of `hlamp_main.lua` (P-5); the rest of the addon's world is still in `hlamp_main.lua`, resin and found weapons in `hlamp_items.lua` |
 
 Tests (`cargo test -p hlamp-net` and `cargo test -p hlamp`, no game or Steam
 needed):
