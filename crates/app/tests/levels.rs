@@ -192,6 +192,12 @@ impl Running {
 
 impl Drop for Running {
     fn drop(&mut self) {
+        // A failed test shows what each app said, to see why.
+        if thread::panicking() {
+            for line in self.log.lock().unwrap().iter() {
+                eprintln!("app: {line}");
+            }
+        }
         self.stop.store(true, Ordering::SeqCst);
         if let Some(t) = self.thread.take() {
             let _ = t.join();
@@ -229,6 +235,12 @@ fn pair(
         a.map().as_deref() == Some(START)
             && b.map().as_deref() == Some(START)
             && client.logged("the world is shared")
+    });
+    // HM-136: the host knows the client's game takes part, so a level change
+    // waits for it (on a busy machine its `Loaded` can come after the test
+    // has moved on).
+    wait_until("the host heard the client's game loaded", || {
+        host.logged("bob (slot 1)'s game has loaded the map")
     });
     (a, b, host, client)
 }
@@ -439,4 +451,20 @@ fn a_player_leaving_while_loading_no_longer_counts() {
         a.count(|c| c == UNFREEZE) == 1
     });
     assert!(host.logged("left while loading"));
+}
+
+#[test]
+fn a_level_change_that_never_arrives_is_an_error_line() {
+    // HM-136: when the host's level change never finishes, the app loads the
+    // map from scratch, which loses what the level change carries: an
+    // ERROR line says so.
+    let (a, _b, host, client) = pair(|c| c.map_timeout = Duration::from_millis(300), |_| {});
+    host_changes_level(&a);
+    wait_until("the error line", || {
+        host.logged("ERROR level change: could not change level to a2_pistol")
+    });
+    wait_until("the map loaded from scratch", || {
+        a.count(|c| c == format!("addon_play {NEXT}")) == 1
+    });
+    drop(client);
 }

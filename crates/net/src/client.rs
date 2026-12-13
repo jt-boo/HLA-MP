@@ -86,10 +86,16 @@ pub enum ClientEvent {
     },
     /// The host's game is changing level (HM-34): to `map` at `landmark`,
     /// its player's feet at `at`. [`Client::map`] is `map` from now on.
+    /// `from` and `gen` are the map and map generation it leaves, as they
+    /// were when the message came (HM-136): by the time the event is read,
+    /// a `Map` message that came in the same pump may already have moved
+    /// [`Client::world`] on to the new map.
     LevelChange {
         map: String,
         landmark: String,
         at: QTransform,
+        from: String,
+        gen: u32,
     },
     /// After the host's level change to map generation `gen` (HM-46): the
     /// host's game is held until the players in `waiting` (slots) have
@@ -482,7 +488,13 @@ impl<T: Transport> Client<T> {
             } => {
                 if gen == self.world.gen() {
                     self.map = Some(map.clone());
-                    out.push(ClientEvent::LevelChange { map, landmark, at });
+                    out.push(ClientEvent::LevelChange {
+                        map,
+                        landmark,
+                        at,
+                        from: self.world.map().to_string(),
+                        gen,
+                    });
                 } else {
                     self.counted(Applied::WrongGen);
                 }

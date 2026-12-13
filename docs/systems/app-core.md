@@ -202,6 +202,10 @@ The shared world's and level changes' own tests (`crates/app/tests/world.rs`,
   and respawns are wired in.
 - HM-98 (2026-12-11): the repo moved to the top level; the code moved with
   it.
+- HM-136 (2026-12-13): a client follows the host's level change by the map
+  the event says it leaves; a failed level change is an ERROR line; the host
+  logs when a player's game first takes part ("... has loaded the map:
+  level changes wait for it"). See [Level changes](levels.md).
 - HM-141 and HM-146 (2026-12-13): the "Running the app" section moved here
   from [Workspace and building](../../crates/README.md), then this page was
   written as the App core page of the living docs.

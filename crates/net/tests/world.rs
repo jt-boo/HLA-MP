@@ -620,6 +620,8 @@ fn a_level_change_comes_first_then_the_new_map_and_its_checkpoint() {
                 map: "a2_pistol".into(),
                 landmark: "@tunnels_intro_landmark".into(),
                 at,
+                from: "a2_quarantine_entrance".into(),
+                gen: old_gen,
             }],
             "client {i}"
         );
@@ -644,6 +646,50 @@ fn a_level_change_comes_first_then_the_new_map_and_its_checkpoint() {
         assert_eq!(c.world().checkpoint().map(|cp| cp.at), Some(arrived));
         assert_eq!(c.world().list().len(), 4);
     }
+}
+
+/// HM-136: a client that reads the level change and the new map in one pump
+/// (a busy machine) still learns which map and generation the host's game
+/// left, though its world has already moved on to the new map.
+#[test]
+fn a_level_change_read_with_the_new_map_says_which_map_it_leaves() {
+    let mut sim = Sim::new(Conditions::none());
+    sim.host.set_list(list(3, "a"));
+    sim.join();
+    sim.until("converged", |s| s.converged());
+    let old_gen = sim.host.world().gen();
+    sim.host.level_change(
+        "a2_pistol",
+        "@tunnels_intro_landmark",
+        QTransform::default(),
+    );
+    sim.host.new_map("a2_pistol");
+    // Only the host is pumped until both messages are surely there.
+    let end = Instant::now() + Duration::from_millis(500);
+    while Instant::now() < end {
+        sim.host_events
+            .extend(sim.host.pump(Duration::from_millis(5)));
+    }
+    let events = sim.clients[0].pump(Duration::ZERO);
+    assert_eq!(
+        sim.clients[0].world().map(),
+        "a2_pistol",
+        "both came in one pump"
+    );
+    let lc: Vec<&ClientEvent> = events
+        .iter()
+        .filter(|e| matches!(e, ClientEvent::LevelChange { .. }))
+        .collect();
+    assert_eq!(
+        lc,
+        vec![&ClientEvent::LevelChange {
+            map: "a2_pistol".into(),
+            landmark: "@tunnels_intro_landmark".into(),
+            at: QTransform::default(),
+            from: "a2_quarantine_entrance".into(),
+            gen: old_gen,
+        }]
+    );
 }
 
 /// HM-46: after a level change each client says when its game has loaded

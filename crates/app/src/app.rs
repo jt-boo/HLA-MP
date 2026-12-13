@@ -254,6 +254,10 @@ pub struct App<T: Transport> {
     /// next one go (a second after ours arrived).
     change_lock: Option<levels::ChangeLock>,
     lock_release_at: Option<Instant>,
+    /// HM-136: our game's load is a level change (the host's own, or ours
+    /// following it): should it fail, loading from scratch loses what the
+    /// level change carries, so that is an ERROR line.
+    level_load: bool,
     /// Host: a level change waits for the new map's list, then holds.
     hold_due: bool,
     /// Host: the hold after a level change while players load.
@@ -349,6 +353,7 @@ impl<T: Transport> App<T> {
             seqs: None,
             change_lock,
             lock_release_at: None,
+            level_load: false,
             hold_due: false,
             hold: None,
             with_game: BTreeSet::new(),
@@ -1081,6 +1086,7 @@ impl<T: Transport> App<T> {
     /// it may draw slots the session no longer has.
     fn running(&mut self, map: String, resync: bool, now: Instant) {
         self.state = GameState::Running(map.clone());
+        self.level_load = false;
         self.menu_seen = true;
         self.last_line = now;
         self.retry_at = None;
@@ -1414,6 +1420,7 @@ impl<T: Transport> App<T> {
         self.state = GameState::Loading(map);
         self.step = LoadStep::Play;
         self.until = now + self.cfg.map_timeout;
+        self.level_load = true;
     }
 
     /// Host (HM-46): our game has loaded and listed the map it changed level
@@ -1715,6 +1722,7 @@ impl<T: Transport> App<T> {
     fn load(&mut self, map: String, now: Instant) {
         self.say(&format!("loading {map} with the addon"));
         self.send(&format!("addon_enable {ADDON_NAME}"));
+        self.level_load = false;
         self.state = GameState::Loading(map);
         self.step = LoadStep::Enable;
         self.until = now + self.cfg.enable_timeout;
@@ -1731,12 +1739,23 @@ impl<T: Transport> App<T> {
 
     fn load_failed(&mut self, why: &str, now: Instant) {
         if let GameState::Loading(map) = &self.state {
-            let line = format!(
-                "could not load {map}: {why}; trying again in {}s",
-                self.cfg.retry.as_secs()
-            );
+            let line = if self.level_load {
+                // HM-136: the next try loads the map from scratch, which
+                // loses what a level change carries (health, ammo,
+                // inventory, the place to arrive at).
+                format!(
+                    "ERROR level change: could not change level to {map}: {why}; loading it from scratch in {}s instead, which loses what the level change carries",
+                    self.cfg.retry.as_secs()
+                )
+            } else {
+                format!(
+                    "could not load {map}: {why}; trying again in {}s",
+                    self.cfg.retry.as_secs()
+                )
+            };
             self.say(&line);
         }
+        self.level_load = false;
         self.state = GameState::Idle;
         self.retry_at = Some(now + self.cfg.retry);
         if let Some(l) = self.change_lock.as_mut() {
@@ -1876,7 +1895,12 @@ impl<T: Transport> App<T> {
                     return;
                 };
                 let gen = h.world().gen();
-                self.with_game.insert(slot);
+                if self.with_game.insert(slot) {
+                    let name = self.names_of(&[slot]);
+                    self.say(&format!(
+                        "{name}'s game has loaded the map: level changes wait for it"
+                    ));
+                }
                 if self.loaded.0 != gen {
                     self.loaded = (gen, BTreeSet::new());
                 }
@@ -2022,15 +2046,24 @@ impl<T: Transport> App<T> {
                     ));
                 }
             }
-            ClientEvent::LevelChange { map, landmark, at } => {
-                let Session::Client(c) = &self.session else {
+            ClientEvent::LevelChange {
+                map,
+                landmark,
+                at,
+                from: old,
+                gen,
+            } => {
+                if !matches!(self.session, Session::Client(_)) {
                     return;
-                };
-                let old = c.world().map().to_string();
+                }
+                // HM-136: the map and generation the host's game leaves, as
+                // they were when the message came, not the world's now: the
+                // new map's `Map` can come in the same pump and move the world
+                // on, which made our game load the map from scratch.
                 self.retry_at = None;
                 // HM-46: our game is held in the new map until the host
                 // lets everyone go.
-                self.level_from = Some(c.world().gen());
+                self.level_from = Some(gen);
                 if matches!(&self.state, GameState::Running(m) if *m == old) {
                     // Our game follows at once, unless another game on this
                     // PC is changing level: they share the files a level
@@ -2185,6 +2218,7 @@ impl<T: Transport> App<T> {
                     self.state = GameState::Loading(map);
                     self.step = LoadStep::Play;
                     self.until = now + self.cfg.map_timeout;
+                    self.level_load = true;
                 }
             }
         }

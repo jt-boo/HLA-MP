@@ -272,3 +272,7 @@ The shared world's tests (`tests/world.rs`) are on the Shared world page.
   to be on this page (the world, the desync digest, resin, story cues,
   level changes) moved to the Shared world page in the living docs project
   (HM-143).
+- HM-136: `ClientEvent::LevelChange` carries `from` and `gen`, the map and
+  map generation being left as they were when the message came, since a
+  `Map` read in the same pump moves `Client::world` on first. The wire
+  message is unchanged.

@@ -356,3 +356,6 @@ shared world in the real game.
   stuck and fails the run.
 - HM-147 (2026-12-13): this page was written as the Shared world page of
   the living docs.
+- HM-136 (2026-12-13): `crates/net/tests/world.rs` checks that a level
+  change read in the same pump as the new map still says which map it
+  leaves.

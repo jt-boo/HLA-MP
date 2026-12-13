@@ -50,7 +50,16 @@ where another game on the same PC would load it, which crashed that game.
 player to where the host's stood, then fires `ChangeLevel` on its own
 (disabled) trigger there, so the game carries the player across the same
 landmark. A client not in that map loads the new one as for any load.
-Clients always run with `sv_autosave 0`.
+Clients always run with `sv_autosave 0`. Which map the host's game leaves
+(and its map generation) comes with the `LevelChange` event itself, as it
+was when the message arrived (HM-136): on a busy machine the new map's `Map`
+message can be read in the same pump and move the client's world on first,
+which made the client load the new map from scratch instead of following.
+
+**A level change that fails.** If the game never finishes the level change
+(the map timeout, 180 s) or the addon doesn't start after it (15 s), the app
+loads the map from scratch, which loses what the level change carries. It
+says so with an `ERROR level change: ...` line.
 
 **A map that map logic loads (HM-90).** At the end of `a1_intro_world` the
 map loads the next one with a `map` command, and the game makes up the
@@ -128,7 +137,12 @@ The tests (`cargo test -p hlamp`, no game or Steam needed) in
 - games on two PCs change level together and are let go at once;
 - a map the host's map logic loads is followed with the same command (HM-90);
 - a player who never loads is left behind after the time limit;
-- a player leaving while loading no longer counts.
+- a player leaving while loading no longer counts;
+- a level change that never arrives gives an ERROR line (HM-136).
+
+Each test waits for conditions, never a fixed time, so it passes on a busy
+machine: 30 of 30 with 6 copies at once beside 16 CPU-burning processes
+(HM-136). A failed test prints what both apps said.
 
 ## Decisions
 
@@ -166,3 +180,6 @@ checkpoints and respawn (HM-34)", from the measurements in
   command (the end of `a1_intro_world`).
 - HM-148 (2026-12-13): this page was written as the Level changes page of the
   living docs.
+- HM-136 (2026-12-13): a client no longer loads the new map from scratch when
+  it reads the level change and the new map together (a busy machine); a
+  failed level change is an ERROR line.
