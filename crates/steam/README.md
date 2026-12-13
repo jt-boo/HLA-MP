@@ -1,6 +1,6 @@
-covers: crates/steam/, crates/steam-probe/
-
 # hlamp-steam: HLA-MP over Steam
+
+covers: crates/steam/, crates/steam-probe/
 
 Players connect through Steam's relay network (no port forwarding) and find
 each other through a friends-only Steam lobby. The session itself (slots,

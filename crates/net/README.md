@@ -1,6 +1,6 @@
-covers: crates/net/Cargo.toml, crates/net/src/lib.rs, crates/net/src/msg.rs, crates/net/src/host.rs, crates/net/src/client.rs, crates/net/src/transport.rs, crates/net/src/local.rs, crates/net/src/conditions.rs, crates/net/tests/session.rs
-
 # hlamp-net: the session protocol
+
+covers: crates/net/Cargo.toml, crates/net/src/lib.rs, crates/net/src/msg.rs, crates/net/src/host.rs, crates/net/src/client.rs, crates/net/src/transport.rs, crates/net/src/local.rs, crates/net/src/conditions.rs, crates/net/tests/session.rs
 
 The players' session: who is in the game, in which slot, where their head and
 hands are, which map the host is on, and the messages that carry all of it
