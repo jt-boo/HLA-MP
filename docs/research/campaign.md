@@ -609,7 +609,7 @@ ending.
 | HM-108 | `a1_intro_world_2`'s van grenade handles move only in the host's game (found by HM-90; since HM-108 a prop the host's game makes riding something sends its motion and rests: P-1, "A prop the host's game makes riding something") | HM-86 |
 | HM-115 | The client's game never finishes the level change into `a2_train_yard` (found by HM-88) | HM-89 |
 | HM-116 | `a2_drainage`'s electric door stays shut in the client's game (found by HM-88) | HM-89 |
-| HM-117 | `a2_train_yard`'s console handle turned apart (found by HM-88) | HM-89 |
+| HM-117 | `a2_train_yard`'s console handle turned apart (found by HM-88; the client's copy of the template's console had no wiring, so its lever never deployed) | HM-89 |
 | HM-118 | `a2_headcrabs_tunnel`'s lift and shotgun-bar wheel fully turned in the client's game (found by HM-88) | HM-89 |
 | HM-120 | `npc_furniture` and `generic_actor` (scanners, scene soldiers, the strider, Olga) run their own scripted sequences in a client's game (found by HM-97) | HM-86 |
 | HM-121 | Lamar's and Linda's choreo bread and bottle go in a client's game (found by HM-97) | HM-86 |

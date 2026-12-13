@@ -120,6 +120,9 @@ class WireRows(unittest.TestCase):
     def test_only_puzzles_and_buttons_are_wired(self):
         self.assertTrue(mapkeys.wired('prop_animinteractable'))
         self.assertTrue(mapkeys.wired('prop_hlvr_holo_hacking_plug'))
+        # HM-117: a2_train_yard's console comes from a template.
+        self.assertTrue(mapkeys.wired('item_combine_console'))
+        self.assertFalse(mapkeys.wired('item_hlvr_combine_console_tank'))
         self.assertFalse(mapkeys.wired('npc_zombie'))
         self.assertFalse(mapkeys.wired('logic_relay'))
 

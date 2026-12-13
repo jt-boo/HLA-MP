@@ -3464,6 +3464,12 @@ wires = {
     a2_pistol = [[
             4464_135_interactive_wheel OnCompletionA,4464_135_relay_disable,Trigger,-,0 Position,4464_139_verticaldoor_movelinear,SetPosition,-,0 OnCompletionA,4464_139_snd_rollerdoor_opened,StartSound,-,0
         ]],
+    a2_quarantine_entrance = [[
+            17670_combine_console OnCompleted,17670_combine_console_fingers_right,SetAnimation,animated_idle,0 OnCompleted,17670_combine_console_fingers_left,SetAnimation,animated_idle,0 OnBatteryPlaced,@snd_music_battery_placed,StartSound,-,0 OnCompleted,relay_shut_off_shield,Trigger,-,1 OnCompleted,save_player_removed_battery,Save,-,0 OnCompleted,block_quarantine_tunnel,Kill,-,0 OnCompleted,@snd_music_gate_open,StartSound,-,1 OnCompleted,relay_deactivate_console_upper,Trigger,-,0
+        ]],
+    a2_train_yard = [[
+            5325_3947_combine_console OnRackMissingTankOpen,train_switch_control_tank_trigger,Enable,-,0 OnRackMissingTankOpen,console_open_battery_trigger,Disable,-,0 OnTankAdded,combine_forcefield_brush,Enable,-,0 OnTankAdded,train_switch_control_override_4,Start,-,0 OnTankAdded,music_train_action_1,StartSound,-,0 OnOpened,train_switch_control_battery_relay,Trigger,-,1 OnOpened,console_open_battery_trigger,Enable,-,0 OnOpened,track_forcefield_enable_relay,Trigger,-,0 OnCompleted,console_hacked_relay,Trigger,-,0 OnTankAdded,5325_4913_combine_door_close_relay,Trigger,-,0
+        ]],
     a3_c17_processing_plant = [[
             pallet_lever OnCompletionC,pallet_logic_extend,Trigger,-,0 OnCompletionB,pallet_logic_stop,Trigger,-,0 OnCompletionA,pallet_logic_retract,Trigger,-,0
             pallet_lever_vertical OnCompletionC,pallet_logic_phys_raise,Trigger,-,0 OnCompletionB,pallet_logic_phys_stop,Trigger,-,0 OnCompletionA,pallet_logic_phys_lower,Trigger,-,0
@@ -5159,6 +5165,12 @@ local function puzzleOutput(w, id, out, params)
         -- to 1 here, and a wheel that ran back to 0.002 then read as 1, its
         -- cycle's wrap, while the host's state had its true turn).
         p.solved = true
+        -- HM-117: a client's copy of a template's puzzle has none of the
+        -- map's wiring: solved by our player's own hand (the engine fired
+        -- the output, not the addon), it fires its template's wiring here,
+        -- as the host's state, coming after, finds it solved and fires
+        -- nothing (a2_train_yard's console: its lever and handle).
+        S.fireWires(e, out, params and params.activator or nil, nil)
     end
     if w.replaying then
         return
@@ -5724,10 +5736,30 @@ end
 -- Position to its door's SetPosition).
 S.fireOut = function(e, out, act, v)
     e:FireOutput(out, act, e, v, 0)
+    S.fireWires(e, out, act, v)
+end
+
+-- HM-117: a puzzle's solved outputs, whose wiring a copy fires once: the
+-- addon's replay (S.fireOut) and the copy's own output, played by our
+-- player's hand (puzzleOutput), may both come for the same solve.
+S.WIRE_ONCE = { OnHackSuccess = true, OnCompleted = true, OnCompletionA = true }
+
+-- Fires the template's wiring (S.wireUp) of output `out` of a client's copy
+-- e, if it has any: what the map's connections would do in the host's game.
+S.fireWires = function(e, out, act, v)
     local w = W()
     local wires = w ~= nil and w.wired ~= nil and w.wired[e] or nil
     if wires == nil then
         return
+    end
+    if S.WIRE_ONCE[out] then
+        w.wiredOnce = w.wiredOnce or {}
+        local done = w.wiredOnce[e] or {}
+        if done[out] then
+            return
+        end
+        done[out] = true
+        w.wiredOnce[e] = done
     end
     for _, a in ipairs(wires) do
         if a.out == out then

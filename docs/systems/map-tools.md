@@ -102,11 +102,13 @@ prefix templates add (`randomlogic.clean`).
     output of a named entity that turns it on, off or over (`fence_rows`);
   - *wires* (HM-116): every named puzzle or button a template makes (in an
     entity lump other than the map's `default_ents`: `prop_animinteractable`,
-    `prop_hlvr_*`, `info_hlvr_*`, `func_physical_button`, `func_button`),
+    `prop_hlvr_*`, `info_hlvr_*`, `item_combine_console` (HM-117),
+    `func_physical_button`, `func_button`),
     with all its outputs (`out,target,input,param,delay`, the param
     %-quoted; `wire_rows`). A client's copy of one has none of the map's
     wiring, so the addon fires these itself (a crank wheel's `Position`
-    to its door's `SetPosition`).
+    to its door's `SetPosition`; `a2_train_yard`'s console's `OnCompleted`
+    to the relay that deploys its lever and handle).
 
   `--damage` prints instead how many entities per map have damage or break
   outputs that drive logic, and how a client treats each kind.
@@ -275,3 +277,6 @@ What the tables feed: `addon/hlamp/scripts/vscripts/hlamp_main.lua`
   living docs.
 - HM-116 (2026-12-13): `mapkeys.py` added wires (a template's puzzles'
   and buttons' outputs, for a client's copy of one).
+- HM-117 (2026-12-13): wires include the Combine console
+  (`item_combine_console`): `a2_train_yard`'s and `a2_quarantine_entrance`'s
+  come from templates.

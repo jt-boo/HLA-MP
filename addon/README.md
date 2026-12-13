@@ -571,6 +571,12 @@ page; this is the addon's part of them.
   solve, a press, `hlamp_wturn`, `hlamp_wtest`) fires those inputs too
   (`S.fireOut`), so `a2_drainage`'s `interactive_wheel2` raises its door
   in the client's game as the map's wiring does in the host's (HM-116).
+  A copy solved by the client's own player (the game fires its
+  `OnHackSuccess`, `OnCompleted` or `OnCompletionA`, not the addon) fires
+  them from the puzzle's hook; a solve's wiring fires once per copy
+  (`S.fireWires`), whichever comes first. So `a2_train_yard`'s console,
+  which the control station's template makes, deploys its lever and turns
+  its handle in the client's game too (HM-117).
 - **Combine fences.** A `func_combine_barrier` (the energy fences,
   and `a2_hideout`'s boiling water) is on or off: state the host owns (flag
   64, as a wire path), set up with the puzzles (`puz=fence` in `WINFO`).
@@ -772,6 +778,9 @@ after a delay (`hlc_fireh`). Its lines are tagged `HLAMP 1 HLC<kind>`.
 - HM-116 (2026-12-13): a client's copy of a template's puzzle or button
   fires the template's wiring (`MAP_KEYS.wires`): `a2_drainage`'s electric
   door rises in the client's game with its crank wheel.
+- HM-117 (2026-12-13): the Combine console is wired too, and a copy solved
+  by the client's own hand fires its wiring: `a2_train_yard`'s console lever
+  and handle deploy in the client's game.
 
 ## License
 

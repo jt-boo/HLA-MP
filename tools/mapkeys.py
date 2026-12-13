@@ -47,8 +47,9 @@ tools/entlump.py does) and kept in the addon as tables:
   start, then each of these outputs as it fires (hooked on its source, a
   logic_relay in every campaign map).
 - wires (HM-116): every named puzzle or button a template makes (a crank
-  wheel, a hacking plug, a button: prop_animinteractable, prop_hlvr_*,
-  info_hlvr_*, func_physical_button, func_button, in any entity lump but
+  wheel, a hacking plug, a button, a Combine console: prop_animinteractable,
+  prop_hlvr_*, info_hlvr_*, item_combine_console (HM-117),
+  func_physical_button, func_button, in any entity lump but
   the map's own), with all its outputs: output, target, input, param and
   delay. A client's game makes its own copy of one the host's template
   made (its templates are removed), and a copy has none of the map's
@@ -96,7 +97,10 @@ MAIN_LUMP = 'default_ents.vents_c'
 # HM-116: the classes of a template's entities whose outputs the addon
 # replays (puzzles, buttons): a client's copy of one has none of the map's
 # wiring, so the addon fires these rows' inputs itself.
-WIRED = ('prop_animinteractable', 'func_physical_button', 'func_button')
+# HM-117: and the Combine console (a2_train_yard's console, from the control
+# station's template: its OnCompleted deploys the lever and its handle).
+WIRED = ('prop_animinteractable', 'func_physical_button', 'func_button',
+         'item_combine_console')
 WIRED_PREFIXES = ('prop_hlvr_', 'info_hlvr_')
 
 # HM-72: outputs that a hit or a break fires.
