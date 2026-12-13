@@ -99,6 +99,9 @@ All of these names are present in the current `server.dll`. [game]
 | Move and read entities | `SetAbsOrigin`, `SetAbsAngles`, `GetAnglesAsVector`, `GetEntityIndex`, `SetEntityName`, `GetChildren`, `GetMapName` |
 | Other | `PrecacheModel`, `StartSoundEvent`, `DebugDrawText`, `LoadKeyValues`, `IncludeScript`, `DoIncludeScript` |
 
+In the game's Lua, `DoIncludeScript` is defined but `IncludeScript` is not
+(HM-170, [loading Lua from several files](lua-modules.md)).
+
 - Game event names `player_connect`, `player_spawn`, `player_activate` are in
   `server.dll`. [game]
 - `SetThink` was not found as a string (only `SetContextThink`), though
