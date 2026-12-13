@@ -400,7 +400,11 @@ page; this is the addon's part of them.
     `Open`, closed or closing `Close`, locked `Lock`, each fired only when
     the door isn't already that way (or with `force`); once both have
     settled, its door is put where the host's stopped (`SetAbsOrigin`,
-    `SetAngles`) when more than 2 off. A difference it didn't make itself
+    `SetAngles`) when more than 2 off. A closed host door with no resting
+    place stands where the map spawned it (the host sends a place only once
+    its door settles somewhere else), so the client's is put at its spawn
+    place, which it then counts as closed: a door spawned ajar, which `Close`
+    takes further in, ends where the host's is (HM-122). A difference it didn't make itself
     (not in the 3 s a replayed `Open` or `Close` moves it) is reported once
     (`WDOOR`), `by=player` when the player is within 128 units or the door's
     output had the player as activator.
