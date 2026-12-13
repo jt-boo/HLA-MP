@@ -1,7 +1,7 @@
 //! `hlamp-check`: starts the game without VR, loads the HLA-MP addon in a
 //! map, pings it over VConsole, checks the local pose line and other players'
 //! avatars, and prints PASS or FAIL. Exit code 0 on PASS,
-//! 1 on FAIL, 2 for a usage or setup problem. See `crates/README.md`.
+//! 1 on FAIL, 2 for a usage or setup problem. See `docs/systems/check.md`.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;

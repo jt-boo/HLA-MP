@@ -3,9 +3,9 @@
 //! It copies the HLA-MP addon (`addon/hlamp`) into the game's addon folder,
 //! starts Half-Life: Alyx without VR (quietly: no window, no sound), loads a
 //! map with the addon over VConsole, pings the addon and reads its answer,
-//! then closes the game it started. See `crates/README.md` for how to run it.
+//! then closes the game it started. See `docs/systems/check.md` for how to run it.
 //!
-//! - [`protocol`]: the addon's tagged console lines (`HLAMP 1 PONG ...`).
+//! - [`protocol`]: the addon's tagged console lines (`HLAMP 3 PONG ...`).
 //! - [`addon`]: copying the addon in and out of `game/hlvr_addons`.
 //! - [`game`]: starting and stopping the game.
 //! - [`maps`]: a map's entities read from its `.vpk` (HM-55: what its
