@@ -35,6 +35,8 @@ side.
 ```
 addon/hlamp/addoninfo.txt                         name and version
 addon/hlamp/scripts/vscripts/hlamp_main.lua       the script: everything in play not yet in a module below
+addon/hlamp/scripts/vscripts/hlamp_cause.lua      a module of it: who caused it (the player or the world)
+addon/hlamp/scripts/vscripts/hlamp_props.lua      a module of it: physics props
 addon/hlamp/scripts/vscripts/hlamp_npcs.lua       a module of it: enemies, what they carry and grenades
 addon/hlamp/scripts/vscripts/hlamp_story.lua      a module of it: story cues and the world's look each tick
 addon/hlamp/scripts/vscripts/hlamp_levels.lua     a module of it: level changes, checkpoints and respawn
@@ -850,6 +852,8 @@ after a delay (`hlc_fireh`). Its lines are tagged `HLAMP 1 HLC<kind>`.
   `hlamp_story.lua` and `hlamp_levels.lua` (P-5).
 - HM-176 (2026-12-13): enemies, what they carry and grenades moved,
   unchanged, into `hlamp_npcs.lua` (P-5).
+- HM-177 (2026-12-13): who caused it and physics props moved, unchanged,
+  into `hlamp_cause.lua` and `hlamp_props.lua` (P-5).
 
 ## License
 

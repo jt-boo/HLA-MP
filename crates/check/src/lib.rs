@@ -219,8 +219,8 @@ pub const LUA_LOCALS_LIMIT: usize = 150;
 // P-5 splits hlamp_main.lua into modules and removes this exception when
 // it ends (docs/projects/P-5.md, milestone m2). It was 220 when the check
 // came in (HM-171), its do-blocks' locals included; each move lowers it to
-// the new count (211 after HM-175, 168 after HM-176).
-pub const LUA_LOCALS_EXCEPTIONS: &[(&str, usize)] = &[("hlamp_main.lua", 168)];
+// the new count (211 after HM-175, 168 after HM-176, 139 after HM-177).
+pub const LUA_LOCALS_EXCEPTIONS: &[(&str, usize)] = &[("hlamp_main.lua", 139)];
 
 #[cfg(test)]
 mod tests {

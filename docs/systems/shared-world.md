@@ -307,6 +307,8 @@ and the tests.
 | `crates/app/src/world.rs` | `WorldLink`: between the addon's world lines and the session's world messages, on host and client; `check_request`, the reach limits, `WorldStats` |
 | `crates/app/src/desync.rs` | `Obs` (a look from `hlamp_wobs`), `compare`, `revivable`, the tolerances |
 | `addon/hlamp/scripts/vscripts/hlamp_story.lua` | the addon's story cues (`WCUE`, `hlamp_wcue`, `hlamp_wact`) and the world's look each tick (`pollWorld`, `scanWorld`, `worldThink`), a module of `hlamp_main.lua` (P-5); the rest of the addon's world is still in `hlamp_main.lua`, resin and found weapons in `hlamp_items.lua` |
+| `addon/hlamp/scripts/vscripts/hlamp_cause.lua` | who caused a change (`byPlayer`, `watchCauses`, `localPlayer`) and the commands that act as the player or the world (`hlamp_wtest`, `hlamp_wout`, `hlamp_wnamed`, `hlamp_wturn`), a module of `hlamp_main.lua` (P-5) |
+| `addon/hlamp/scripts/vscripts/hlamp_props.lua` | the addon's physics props (modes, `WCLAIM`, `WMOVE`, `WREST`, `hlamp_wown`, `hlamp_wride`, `hlamp_wthrow`, `hlamp_wpush`, `hlamp_wbreak`, `hlamp_wprops`, drift, ties and glass), a module of `hlamp_main.lua` (P-5) |
 | `addon/hlamp/scripts/vscripts/hlamp_npcs.lua` | the addon's enemies (`WNPC`, `hlamp_wnpc`, `KINDS`, puppets and copies, looks, what they carry, grenades, shots and throws on them), a module of `hlamp_main.lua` (P-5) |
 
 Tests (`cargo test -p hlamp-net` and `cargo test -p hlamp`, no game or Steam
