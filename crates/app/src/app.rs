@@ -2302,11 +2302,8 @@ mod tests {
     /// would turn players away for the wrong reason.
     #[test]
     fn addon_version_matches_lua() {
-        let lua = std::fs::read_to_string(
-            hlamp_check::repo_addon_dir().join("scripts/vscripts/hlamp_main.lua"),
-        )
-        .unwrap();
+        let lua = hlamp_check::addon_lua();
         let want = format!("HLAMP_VERSION = \"{ADDON_VERSION}\"");
-        assert!(lua.contains(&want), "hlamp_main.lua should say `{want}`");
+        assert!(lua.contains(&want), "the addon's Lua should say `{want}`");
     }
 }

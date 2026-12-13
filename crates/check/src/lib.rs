@@ -75,12 +75,158 @@ pub fn repo_addon_dir() -> PathBuf {
     repo_root().join("addon").join(addon::NAME)
 }
 
+/// Every Lua file of the repo's addon (`scripts/vscripts/*.lua`), as
+/// (file name, text), sorted by name, with CRLF made LF (a checkout with
+/// core.autocrlf gives CRLF line ends, HM-61). Tests that look for strings
+/// the Rust side must match read these, so moving code between the addon's
+/// files doesn't break them (P-5).
+pub fn addon_lua_files() -> Vec<(String, String)> {
+    let dir = repo_addon_dir().join("scripts").join("vscripts");
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("reading {dir:?}: {e}"))
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "lua"))
+        .collect();
+    files.sort();
+    files
+        .into_iter()
+        .map(|p| {
+            let name = p.file_name().unwrap().to_string_lossy().to_string();
+            let text = std::fs::read_to_string(&p)
+                .unwrap_or_else(|e| panic!("reading {p:?}: {e}"))
+                .replace("\r\n", "\n");
+            (name, text)
+        })
+        .collect()
+}
+
+/// All of the addon's Lua (see [`addon_lua_files`]), the files joined in
+/// name order, each ending in a line break.
+pub fn addon_lua() -> String {
+    let mut all = String::new();
+    for (_, text) in addon_lua_files() {
+        all.push_str(&text);
+        if !all.ends_with('\n') {
+            all.push('\n');
+        }
+    }
+    all
+}
+
+/// The names each top-level `local` of a Lua file declares, with the line
+/// it's on: every column-0 `local` line, outside comments and long strings.
+/// `local a, b = ...` gives two, `local function f` one. Lua refuses a chunk
+/// with more than 200 locals active at once (HM-115 hit it in
+/// `hlamp_main.lua`), and top-level locals stay active to the chunk's end.
+/// A column-0 `local` inside a column-0 `do ... end` block counts too,
+/// although Lua drops it at the block's `end`: the count errs on the safe
+/// side.
+pub fn lua_top_level_locals(text: &str) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    // The level of the long bracket we're inside (`[==[` is 2), if any.
+    let mut long: Option<usize> = None;
+    for (n, line) in text.lines().enumerate() {
+        let starts_inside = long.is_some();
+        let b = line.as_bytes();
+        let mut i = 0;
+        while i < b.len() {
+            if let Some(level) = long {
+                let close = format!("]{}]", "=".repeat(level));
+                match line[i..].find(&close) {
+                    Some(at) => {
+                        i += at + close.len();
+                        long = None;
+                    }
+                    None => break,
+                }
+                continue;
+            }
+            match b[i] {
+                b'-' if b.get(i + 1) == Some(&b'-') => {
+                    match long_open(&b[i + 2..]) {
+                        Some((level, len)) => {
+                            long = Some(level);
+                            i += 2 + len;
+                        }
+                        // A line comment: the rest of the line.
+                        None => break,
+                    }
+                }
+                b'[' => match long_open(&b[i..]) {
+                    Some((level, len)) => {
+                        long = Some(level);
+                        i += len;
+                    }
+                    None => i += 1,
+                },
+                q @ (b'"' | b'\'') => {
+                    i += 1;
+                    while i < b.len() && b[i] != q {
+                        i += if b[i] == b'\\' { 2 } else { 1 };
+                    }
+                    i += 1;
+                }
+                _ => i += 1,
+            }
+        }
+        if starts_inside {
+            continue;
+        }
+        let Some(rest) = line.strip_prefix("local") else {
+            continue;
+        };
+        if !rest.starts_with([' ', '\t']) {
+            continue;
+        }
+        let rest = rest.trim_start();
+        if let Some(f) = rest.strip_prefix("function") {
+            if f.starts_with([' ', '\t']) {
+                let name = f.trim_start();
+                let end = name
+                    .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .unwrap_or(name.len());
+                out.push((n + 1, name[..end].to_string()));
+                continue;
+            }
+        }
+        let names = rest.split(['=', '-']).next().unwrap_or("");
+        for name in names.split(',') {
+            let name = name.trim();
+            if !name.is_empty() {
+                out.push((n + 1, name.to_string()));
+            }
+        }
+    }
+    out
+}
+
+/// A Lua long bracket opening at the start of `b` (`[[`, `[=[`, ...): its
+/// level and length.
+fn long_open(b: &[u8]) -> Option<(usize, usize)> {
+    if b.first() != Some(&b'[') {
+        return None;
+    }
+    let level = b[1..].iter().take_while(|&&c| c == b'=').count();
+    (b.get(1 + level) == Some(&b'[')).then_some((level, level + 2))
+}
+
+/// An addon Lua file fails the locals check at this many top-level locals,
+/// well under Lua's 200 so a file has room to grow.
+pub const LUA_LOCALS_LIMIT: usize = 150;
+
+/// Files allowed more top-level locals than [`LUA_LOCALS_LIMIT`], each at
+/// most its count here, so it can shrink but not grow.
+// P-5 splits hlamp_main.lua into modules and removes this exception when
+// it ends (docs/projects/P-5.md, milestone m2). 220 is its count when the
+// check came in (HM-171), its do-blocks' locals included.
+pub const LUA_LOCALS_EXCEPTIONS: &[(&str, usize)] = &[("hlamp_main.lua", 220)];
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn lua() -> String {
-        std::fs::read_to_string(repo_addon_dir().join("scripts/vscripts/hlamp_main.lua")).unwrap()
+        addon_lua()
     }
 
     /// The repo is found at run time, from below it, and a folder outside
@@ -119,7 +265,63 @@ mod tests {
     #[test]
     fn addon_protocol_matches() {
         let want = format!("HLAMP_PROTOCOL = {}", protocol::PROTOCOL);
-        assert!(lua().contains(&want), "hlamp_main.lua should say `{want}`");
+        assert!(lua().contains(&want), "the addon's Lua should say `{want}`");
+    }
+
+    /// Top-level locals are counted by name, and comments and long strings
+    /// don't count.
+    #[test]
+    fn lua_top_level_locals_are_counted_by_name() {
+        let text = "\
+local a, b = 1, 2
+local function f() end
+local c -- a comment, d
+local e = \"x--[[\" -- not a long comment
+local g
+  local nested = 1
+-- local commented = 1
+--[[
+local in_comment = 1
+]]
+s = [==[
+local in_string = 1
+]==] local h = 1
+locals = 1
+local\tk = { a = 1 }
+";
+        let names: Vec<String> = lua_top_level_locals(text)
+            .into_iter()
+            .map(|(_, n)| n)
+            .collect();
+        assert_eq!(names, ["a", "b", "f", "c", "e", "g", "k"]);
+    }
+
+    /// No addon Lua file comes near Lua's limit of 200 locals in a chunk
+    /// (HM-115: one more top-level local in hlamp_main.lua stopped the addon
+    /// from starting). A file fails at 150; the exceptions can't grow.
+    #[test]
+    fn addon_lua_files_stay_under_the_locals_limit() {
+        let files = addon_lua_files();
+        assert!(files.iter().any(|(f, _)| f == "hlamp_main.lua"));
+        let mut over = Vec::new();
+        for (file, text) in &files {
+            let count = lua_top_level_locals(text).len();
+            let allowed = LUA_LOCALS_EXCEPTIONS
+                .iter()
+                .find(|(f, _)| f == file)
+                .map_or(LUA_LOCALS_LIMIT - 1, |&(_, n)| n);
+            if count > allowed {
+                over.push(format!(
+                    "{file} has {count} top-level locals (allowed {allowed})"
+                ));
+            }
+        }
+        assert!(
+            over.is_empty(),
+            "too many top-level locals (Lua refuses a chunk past 200; move \
+             locals into a table such as S, or into another file): {}",
+            over.join(", ")
+        );
     }
 
     /// The version the addon prints is the one in its addoninfo.txt.

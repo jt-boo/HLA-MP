@@ -12143,11 +12143,12 @@ mod tests {
     #[test]
     fn found_weapon_classes_match_the_addon() {
         // The addon's S.WEAPON and is_found_weapon name the same classes.
-        let lua = std::fs::read_to_string(
-            hlamp_check::repo_root().join("addon/hlamp/scripts/vscripts/hlamp_main.lua"),
-        )
-        .unwrap();
-        let start = lua.find("S.WEAPON = {").expect("S.WEAPON in the addon");
+        // S.WEAPON, in whichever addon Lua file holds it.
+        let (_, lua) = hlamp_check::addon_lua_files()
+            .into_iter()
+            .find(|(_, text)| text.contains("S.WEAPON = {"))
+            .expect("S.WEAPON in the addon's Lua");
+        let start = lua.find("S.WEAPON = {").unwrap();
         let block = &lua[start..start + lua[start..].find('}').unwrap()];
         let classes: Vec<&str> = block
             .lines()

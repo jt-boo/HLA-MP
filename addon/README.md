@@ -717,6 +717,12 @@ after a delay (`hlc_fireh`). Its lines are tagged `HLAMP 1 HLC<kind>`.
 - `cargo test` checks that `HLAMP_PROTOCOL` matches the Rust side's
   `PROTOCOL`, that `HLAMP_VERSION` matches `addonversion` in
   `addoninfo.txt`, and that the world flags (`WF_*`) match the session's.
+  These tests read every Lua file here, so it doesn't matter which file
+  holds a line.
+- `cargo test` also fails when a Lua file here has 150 or more top-level
+  locals (Lua refuses a chunk past 200); `hlamp_main.lua` may keep its
+  current count until it is split (P-5). See the
+  [In-game check](../docs/systems/check.md), "The locals limit".
 - The [In-game check](../docs/systems/check.md) installs the addon, starts
   the game without VR and checks the tagged lines, poses and avatars.
 - [Bots and chapter runs](../docs/systems/bots.md) drive two games with the

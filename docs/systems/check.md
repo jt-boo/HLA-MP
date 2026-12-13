@@ -243,6 +243,28 @@ stays, a model isn't loaded or hands come without VR. `tests/fmt.rs` fails
 `cargo test --workspace` when the workspace isn't formatted
 (`cargo fmt --all --check`). Each module has its own unit tests.
 
+**Tests that read the addon's Lua.** `addon_lua_files()` and `addon_lua()`
+(`lib.rs`) read every `addon/hlamp/scripts/vscripts/*.lua` file, sorted,
+with CRLF made LF. The tests that look for strings the Rust side must match
+use them, so code can move between the addon's files (P-5) without breaking
+them: `HLAMP_PROTOCOL` and `HLAMP_VERSION` (`lib.rs`, and the app's
+`addon_version_matches_lua`), the `WF_*`, `G_*` and `A_*` numbers and the
+`SHARED` list (`world.rs`), and `S.WEAPON` (hlamp-bot's
+`found_weapon_classes_match_the_addon`). A block such as `SHARED` is found in
+whichever file holds it. `addon_commands_are_registered_once` checks no
+console command is registered twice across the files.
+
+**The locals limit.** Lua refuses a chunk with more than 200 locals active
+at once; one more top-level local in `hlamp_main.lua` once stopped the addon
+from starting (HM-115). `addon_lua_files_stay_under_the_locals_limit` counts
+each addon Lua file's top-level locals (`lua_top_level_locals`: every name a
+column-0 `local` line declares, outside comments and long strings; one in a
+column-0 `do` block counts too, to err on the safe side) and fails at 150,
+naming the file and its count. `LUA_LOCALS_EXCEPTIONS` lets `hlamp_main.lua`
+keep its count when the check came in (220) but not grow; P-5 removes the
+exception when the split ends. Over the limit: move locals into a table such
+as `S`, or into another file.
+
 ## Limits
 
 - It needs the real game, Steam running and signed in, and the PC it runs on;
@@ -273,7 +295,7 @@ stays, a model isn't loaded or hands come without VR. `tests/fmt.rs` fails
 | `crates/check/src/protocol.rs` | The addon's tagged lines, poses and avatar commands. |
 | `crates/check/src/world.rs` | The world lines and world commands. |
 | `crates/check/src/maps.rs` | A map's entities from its `.vpk`, and its scripted sequences. |
-| `crates/check/src/lib.rs` | The modules, and finding the repo and the addon. |
+| `crates/check/src/lib.rs` | The modules, finding the repo and the addon, reading the addon's Lua files, and the locals check. |
 | `crates/check/examples/entdump.rs` | The `entdump` research tool. |
 | `crates/check/tests/fake_game.rs` | The check against the fake console. |
 | `crates/check/tests/fmt.rs` | The workspace formatting test. |
@@ -332,3 +354,5 @@ Workshop Tools, running quietly), and the plan in [P-1](../projects/P-1.md).
   [Workspace and building](../../crates/README.md).
 - HM-150 (2026-12-13): this page was written as the In-game check page of the
   living docs.
+- HM-171 (2026-12-13): the tests that read the addon's Lua read every addon
+  Lua file, and a check guards Lua's locals limit.

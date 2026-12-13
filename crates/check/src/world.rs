@@ -1204,12 +1204,8 @@ mod tests {
     /// The addon's flag numbers are the session's.
     #[test]
     fn flag_numbers_match_lua() {
-        let lua = std::fs::read_to_string(
-            crate::repo_addon_dir().join("scripts/vscripts/hlamp_main.lua"),
-        )
-        .unwrap()
-        // A checkout with core.autocrlf gives CRLF line ends (HM-61).
-        .replace("\r\n", "\n");
+        // Every addon Lua file, CRLF made LF (HM-61).
+        let lua = crate::addon_lua();
         for (name, v) in [
             ("REMOVED", flags::REMOVED),
             ("OPEN", flags::OPEN),
@@ -1223,7 +1219,7 @@ mod tests {
             let want = format!("WF_{name} = {v}\n");
             assert!(
                 lua.contains(&want),
-                "hlamp_main.lua should say `{}`",
+                "the addon's Lua should say `{}`",
                 want.trim()
             );
         }
@@ -1237,7 +1233,7 @@ mod tests {
             let want = format!("local G_{name} = {v}\n");
             assert!(
                 lua.contains(&want),
-                "hlamp_main.lua should say `{}`",
+                "the addon's Lua should say `{}`",
                 want.trim()
             );
         }
@@ -1254,7 +1250,7 @@ mod tests {
             let want = format!("A_{name} = {v}\n");
             assert!(
                 lua.contains(&want),
-                "hlamp_main.lua should say `{}`",
+                "the addon's Lua should say `{}`",
                 want.trim()
             );
         }
@@ -1264,16 +1260,15 @@ mod tests {
     /// the outputs [`output_flags`] turns into the ON flag.
     #[test]
     fn fences_match_lua() {
-        let lua = std::fs::read_to_string(
-            crate::repo_addon_dir().join("scripts/vscripts/hlamp_main.lua"),
-        )
-        .unwrap()
-        .replace("\r\n", "\n");
-        let shared = lua
-            .split("local SHARED = {")
-            .nth(1)
-            .and_then(|s| s.split("\n}").next())
-            .expect("hlamp_main.lua has its SHARED list");
+        let lua = crate::addon_lua();
+        // The SHARED list, in whichever addon file holds it.
+        let shared = crate::addon_lua_files()
+            .into_iter()
+            .find_map(|(_, text)| {
+                let rest = text.split("local SHARED = {").nth(1)?;
+                Some(rest.split("\n}").next()?.to_string())
+            })
+            .expect("the addon's Lua has its SHARED list");
         assert!(shared.contains("\"func_combine_barrier\""));
         for out in ["OnFenceOn", "OnFenceOff"] {
             assert!(
