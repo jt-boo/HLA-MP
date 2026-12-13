@@ -2,64 +2,167 @@
 
 covers: crates/app/Cargo.toml, crates/app/src/main.rs, crates/app/src/cli.rs, crates/app/src/launcher.rs, crates/app/src/window.rs, crates/app/src/setup.rs
 
-> This page starts from the sections that were moved here from
-> [Workspace and building](../../crates/README.md); it doesn't cover the whole
-> part yet.
+## What it does
 
-## The launcher (`hlamp`)
+The launcher is everything between a player clicking **Host a game** or
+**Join** and playing. It is the `hlamp` program players run: a small window
+that connects to the other players over Steam, finds Half-Life: Alyx, puts the
+HLA-MP addon into it, starts the game in VR, loads the map and then shows who
+is connected. `hlamp launch` does the same from the command line, which is how
+the checks drive it without a screen.
 
-Run `hlamp` with no arguments for the launcher window:
+Run `hlamp` with no arguments for the window:
 
 - **Your name** (empty: your Steam name).
-- **Start at**: the host's map, from a drop-down list
-  (`launcher::START_MAPS`: chapter 1's start, then chapter 2's three maps,
-  the chapter m3 shares; a `--map` given to `hlamp launch` that isn't one of
-  them is added and picked). The status log's first line for a host is
-  `host: starting at <map>`.
-- **Everyone gets all resin found** (next to **Host a game**, on by
-  default; HM-43): every player gets all the resin anyone stores; off,
-  whoever stores it keeps it. `--resin everyone|first` for `hlamp launch
-  --host`. The status log says `host: resin: <setting>`.
-- **Host a game**: starts Steam (as Half-Life: Alyx, App ID 546560, or
-  `HLAMP_STEAM_APP_ID`), waits for the relay network, makes a friends-only
-  lobby and shows its **join code** with a **Copy code** button and an
-  **Invite friends (Steam)** button (Steam's invite dialog: you pick who gets
-  an invite; it may not open, since our app has no Steam overlay).
-- **Join**: paste a join code, or **Wait for a Steam invite** (an invite you
-  accept in Steam while the launcher runs; whether invites reach the app is
-  checked at the m2 gate).
-- Then, either way: finds the game, installs or updates the addon in
-  `game/hlvr_addons/hlamp`, starts the game **in VR** with
-  `-console -vconsole -vconport 29000 -novid`, waits for its console, loads
-  the map with the addon (the host's **Start at** map, `a1_intro_world`
-  unless another is picked; a joining player loads the host's map) and shows **Steam**, **Game**, **Session**,
-  the **players** (slot, name, ping to the host) and a log. **Leave** ends
-  the session; the game stays open.
+- **Host a game**: starts Steam (as Half-Life: Alyx, App ID 546560, or the
+  App ID in `HLAMP_STEAM_APP_ID`), waits for the relay network, makes a
+  friends-only lobby and shows its **join code** with a **Copy code** button
+  and an **Invite friends (Steam)** button (Steam's invite dialog: you pick
+  who gets an invite; it may not open, since the app has no Steam overlay).
+  - **Everyone gets all resin found** (next to the button, on by default):
+    every player gets all the resin anyone stores; off, whoever stores it
+    keeps it.
+  - **Start at**: the host's map, from a drop-down list: chapter 1's start
+    (`a1_intro_world`), then chapter 2's three maps (`a2_quarantine_entrance`,
+    `a2_pistol`, `a2_hideout`), the chapter the shared-world milestone covers.
+    A `--map` given to `hlamp launch` that isn't one of them is added to the
+    list and picked.
+- **Join**: paste a join code and click **Join**, or click **Wait for a Steam
+  invite** and accept an invite in Steam while the launcher runs.
+- Then, either way, the window shows **Steam**, **Game** and **Session**
+  status lines, the join code (a host), the **players** (slot, name, ping to
+  the host) and a log. **Leave** ends the session (the button says
+  "Leaving..." until it has); the game stays open. Once a launch has ended the
+  status box says `Ended: <why>` and the button says **Back**, which returns
+  to Host / Join. Closing the window also leaves the session.
 
-A game that is already running is used as it is (it needs `-vconsole
--vconport 29000`), and its addon isn't replaced under it.
+How the player gets `hlamp` and plays a chapter with it is in the
+[Player guide](../guide.md); the zip they download is the
+[Player bundle](bundle.md).
 
-**Finding the game.** Steam's folder comes from the registry
-(`HKCU\Software\Valve\Steam`, `SteamPath`); `steamapps/libraryfolders.vdf`
-lists the library folders and what each holds; the one with App ID 546560 is
-tried first, in the folder its `appmanifest_546560.acf` names, then the usual
-`steamapps/common/Half-Life Alyx` in every library and the default install
-folder. `--game-dir` overrides it.
+## How it works
 
-**The addon** comes from `addon/hlamp` next to `hlamp.exe` (the bundle
-players get), else from this repo. It is copied only when its files differ.
+### One launch, in three steps
 
-**Builds.** Steam is behind the cargo feature `steam`, off by default so
-`cargo test` needs no Steam; players' builds use
-`cargo build --release -p hlamp --features steam` and need `steam_api64.dll`
-next to `hlamp.exe`. The window is the default feature `gui`: plain Win32
-controls through `windows-sys`, which builds with the GNU toolchain as it is
-(egui's current Windows crates need `dlltool.exe` on the PATH there).
+`launcher::run` takes a `Plan` (host or join, transport, name, map, VR or
+not, and the check options below) and runs it to the end on its own thread:
 
-### `hlamp launch`: the same without clicking
+1. **Connect.**
+   - Steam: start the Steam API, wait up to 30 s for the relays, then make a
+     friends-only lobby (a host, 20 s) or join one by code or by an accepted
+     invite (20 s), and connect to the host over the relays (20 s,
+     `hlamp_steam::messages::CONNECT_TIMEOUT`). With an empty name, the
+     player's Steam name is used. The lobby, join codes and transport are the
+     [Steam](../../crates/steam/README.md) part.
+   - Local transport (checks only): a loopback socket, `LocalHost` listening
+     on `--listen` (default 127.0.0.1:27100) or `LocalClient` connecting to
+     `--join-addr`. Steam is then "not used".
+2. **The game** (`prepare_game`): find its folder, install or update the
+   addon, and start the game unless it is already running.
+3. **Play.** The [App core](app-core.md) bridges the game and the session: it
+   waits for the game's console, loads the map with the addon (the host's
+   map; a joining player loads the host's map, see
+   [Level changes](levels.md)) and draws everyone else. Four times a second
+   the launcher copies its state into the status: the game (waiting for the
+   console, in the menu, loading or playing a map, and while a level change
+   holds everyone, who is still loading), the session (`hosting, N players`,
+   `joined as player N` or `waiting for the host to let us in`) and the
+   player list.
 
-`hlamp launch` does what the buttons do, at once, in the window or with
-`--no-window` in the terminal, for checks:
+The launch ends when the player clicks Leave (or closes the window), the
+session ends, the game it started closes, or `--secs` runs out. A host then
+leaves its Steam lobby. Whatever went wrong before playing ends the launch
+with `failed: <why>`, which the window shows and `hlamp launch --no-window`
+turns into a failing exit code.
+
+### Finding the game (`setup.rs`)
+
+Steam's folder comes from the registry (`reg query
+HKCU\Software\Valve\Steam /v SteamPath`), else `C:\Program Files
+(x86)\Steam`. `steamapps/libraryfolders.vdf` lists the library folders and the
+App IDs each holds (read by a small VDF parser in `setup.rs`). The library
+with App ID 546560 is tried first, in the folder its
+`steamapps/appmanifest_546560.acf` names (`installdir`), then
+`steamapps/common/Half-Life Alyx` in every other library, then the default
+install folder. A folder counts when it holds the game's `hlvr.exe`. If none
+does, the error lists every folder it looked in and says to install the game
+or pass `--game-dir`. `--game-dir` overrides the search; a folder given there
+without the game fails at once.
+
+### The addon
+
+The addon comes from `--addon DIR` when given, else from `addon/hlamp` next
+to `hlamp.exe` (the bundle players get), else from this repo's `addon/hlamp`
+(a developer build); a folder counts when it has `addoninfo.txt`. It goes
+into `game/hlvr_addons/hlamp`:
+
+- not there yet: installed (`addon installed`);
+- the same files already there: left alone (`addon up to date`);
+- different files: replaced (`addon updated`), unless the game is already
+  running, when replacing files under it would break it. Then it is left
+  alone, and the status says to close the game and start again to update it.
+
+`--remove-addon` takes it out again when the launch ends (for checks).
+
+### Starting the game
+
+In VR the game starts as a normal process with only the console link added
+(VR is the game's default): `-console -vconsole -vconport 29000 -novid`
+(another port with `--vconport`). A VR game is left running when the launch
+ends.
+
+With `--novr` (checks) the game starts the way the
+[In-game check](check.md) starts it (`hlamp_check::game::Launch`): quiet by
+default (hidden desktop, no window, sound or focus), or shown with `--show`,
+or as `hlamp-check mode` last said. The launcher closes a game it started this
+way when the launch ends: it turns the addon off, sends `quit`, and ends the
+process if the game hasn't quit within 30 s.
+
+A game that is already running is used as it is. It needs to have been
+started with `-vconsole -vconport 29000` for the app to reach its console
+(the [Console link](console-link.md)).
+
+### The window (`window.rs`)
+
+Plain Win32 controls through `windows-sys` 0.59: edit boxes, buttons, a
+check box, a drop-down list, a list box and a read-only log. The launch runs
+on its own thread; the window reads the launch's `Status` every 250 ms and
+sends it `Cmd::Invite` (the Invite button) or `Cmd::Stop` (Leave, or closing
+the window). Started by double-click, `hlamp` lets go of the console window
+Windows gave it, so a player sees only the launcher; started from a terminal,
+the terminal keeps its console.
+
+### The status log
+
+Every status change is also a line, stamped with seconds since the start:
+on standard output with `--no-window` (or `hlamp launch` with the window), in
+`--status-log FILE` when given, and in the window's log (the newest 400 to 500
+lines). The lines are:
+
+- `host: starting at <map>` and `host: resin: <setting>` (a host);
+- `steam: ...`, `game: ...` and `session: ...`, each written only when it
+  changes;
+- `players: 0 host (0 ms, you), 1 bot_1 (3 ms)`, written when someone comes
+  or goes, or their ping is first measured (the host times every player's
+  round trip once a second and shares the list; see
+  [Session protocol](../../crates/net/README.md));
+- the App core's own lines, as `app: ...`;
+- `finished: <why>` at the end.
+
+A check can follow a whole run from this file, without a screen.
+
+### The command line (`cli.rs`, `main.rs`)
+
+`hlamp --help` prints the full usage. There are three ways to run it:
+
+- `hlamp` alone: the window, nothing started.
+- `hlamp launch [options]`: one launch started at once, in the window, or with
+  `--no-window` in the terminal.
+- `hlamp host` / `hlamp join ADDR`: the App core alone over the local
+  transport, with the game already running and nothing found, installed or
+  started. Its options are on the [App core](app-core.md) page.
+
+`hlamp launch` does what the buttons do:
 
 ```
 hlamp launch --host [--map M]          host (Steam)
@@ -69,21 +172,32 @@ hlamp launch --host --transport local [--listen 127.0.0.1:27100]
 hlamp launch --join-addr 127.0.0.1:27100 --transport local
 ```
 
-Other options: `--name`, `--novr` (start the game without VR, quietly as the
-checks do: no window, sound or focus; `--show` to watch it), `--game-dir`,
-`--addon`, `--vconport N`, `--no-window`, `--status-log FILE` (every status
-line also goes to FILE), `--secs N` (stop after N seconds),
-`--resin everyone|first` (a host: how resin is shared, HM-43),
-`--hold-limit SECS` (a host: how long a level change waits for players
-still loading, default 90, HM-46) and
-`--remove-addon` (take the addon out at the end). A `--novr` game is closed
-when the launch ends; a VR game is left running.
+Other options:
 
-The status log has one line per change: `host: starting at <map>` (a
-host), `steam: ...`, `game: ...`,
-`session: ...`, `players: 0 host (0 ms, you), 1 bot_1 (3 ms)` (written when
-someone comes or goes, or their ping is first measured), the app core's own
-lines (`app: ...`) and `finished: <why>`. A one-PC check with a bot:
+| Option | What it does |
+| --- | --- |
+| `--name NAME` | your name (default: your Steam name; `player` on the local transport) |
+| `--map MAP` | host only: the map to start at (default `a1_intro_world`) |
+| `--resin everyone\|first` | host only: how resin is shared (default everyone) |
+| `--hold-limit SECS` | host only: how long a level change waits for players still loading (default 90) |
+| `--novr` | start the game without VR, as the checks do |
+| `--show` / `--quiet` | with `--novr` only: watch this run, or keep it hidden (`--copy I/N` is also taken, as in `hlamp-check`) |
+| `--game-dir DIR` | the game's folder (default: found through Steam) |
+| `--addon DIR` | the addon to install (default: `addon/hlamp` next to `hlamp`) |
+| `--vconport N` | the console port to start the game with (default 29000) |
+| `--no-window` | no window: status goes to the terminal |
+| `--status-log FILE` | also write every status line to FILE |
+| `--secs N` | stop after N seconds |
+| `--remove-addon` | take the addon out of the game at the end |
+
+Mistakes are refused with a message and the usage, exit code 2: more than
+one of `--host`, `--join`, `--join-invite`, `--join-addr`; none of them;
+`--join-addr` without `--transport local`, or a code or invite with it;
+`--map`, `--resin` or `--hold-limit` without `--host` (a joining player loads
+the host's map and follows the host's settings); `--show` or `--quiet`
+without `--novr`; a `--map` with spaces or `;` in it.
+
+A one-PC check with a bot:
 
 ```
 hlamp launch --host --transport local --listen 127.0.0.1:27150 --novr --quiet \
@@ -91,5 +205,85 @@ hlamp launch --host --transport local --listen 127.0.0.1:27150 --novr --quiet \
 hlamp-bot join 127.0.0.1:27150 --count 1 --seconds 12   # once the log says "game: playing"
 ```
 
-Pings: the host times every player's round trip once a second and shares the
-list (session protocol 2, `crates/net/README.md`).
+### Builds (`Cargo.toml`)
+
+The package is `hlamp`: the library `hlamp_app` (the launcher, the App core
+and the rest) and the binary `hlamp`. Two cargo features:
+
+- `gui` (on by default): the window, through `windows-sys`. Windows only; a
+  build without it has `hlamp launch --no-window` and `host` / `join` only.
+- `steam` (off by default, so `cargo test` needs no Steam): connects through
+  Steam (`hlamp-steam/steam`). Players' builds use
+  `cargo build --release -p hlamp --features steam` and need
+  `steam_api64.dll` next to `hlamp.exe`. A build without it fails a Steam
+  launch with "this hlamp was built without Steam".
+
+How the workspace builds is on [Workspace and building](../../crates/README.md).
+
+## Limits
+
+- **Windows only** for the window and for finding the game (the registry,
+  `hlvr.exe`).
+- **Steam invites** reach the app only while the launcher runs and waits for
+  one, and the Invite friends dialog may not open, since the app has no Steam
+  overlay.
+- **The start maps** are chapter 1's start and chapter 2's maps; other maps
+  need `hlamp launch --host --map`.
+- **An already running game** keeps the addon it has loaded, even when
+  `hlamp` brings a newer one; the player has to close the game and start
+  again.
+- **The status log in the window** keeps only the newest lines (it drops the
+  oldest 100 once there are more than 500).
+- **`hlamp host` / `hlamp join`** use the local transport only; Steam comes
+  only with `hlamp launch` and the window.
+
+## Where it lives
+
+| File | What's in it |
+| --- | --- |
+| `crates/app/src/main.rs` | the `hlamp` program: picks the window, `launch`, or `host` / `join`; hides the console on double-click |
+| `crates/app/src/cli.rs` | `USAGE`, `parse_launch` (`hlamp launch`), `parse` (`host` / `join`), and their tests |
+| `crates/app/src/launcher.rs` | `Plan`, `Status`, `Cmd`, `Reporter` (status and log), `START_MAPS`, `run`, the Steam and local connects, `prepare_game` and the play loop |
+| `crates/app/src/window.rs` | the Win32 window and its tests (it runs hidden in tests and closes by itself) |
+| `crates/app/src/setup.rs` | finding Steam and the game (VDF parsing), `ensure_addon`, the game's start options |
+| `crates/app/Cargo.toml` | the package, its `gui` and `steam` features and dependencies |
+
+Tests: `cargo test -p hlamp` runs the parsers' tests (`cli.rs`), the status
+and failure tests (`launcher.rs`: a local launch with no game fails clearly,
+codes need Steam), the game lookup and addon tests on temporary folders
+(`setup.rs`) and the window's (a hidden window runs a launch, the host starts
+at the picked map, the start map list). None needs Steam or the game.
+
+## Decisions
+
+- **Plain Win32 instead of a GUI crate.** eframe/egui was tried first, but
+  its Windows crates (`windows-link`) need `dlltool.exe` on the PATH under the
+  GNU toolchain, which a plain Rust install doesn't have. `windows-sys` 0.59
+  links through import libraries that ship with the crate, so `cargo build`
+  just works. The window is small, so native controls cost little code and
+  look like any Windows tool.
+- **Steam behind a feature.** `cargo test` and the checks run with no Steam
+  client and no `steam_api64.dll`; only players' builds turn it on.
+- **One launch path for the window and the command line.** Both build a
+  `Plan` and call `launcher::run`, and every status change is a log line, so
+  the checks exercise what players click without a screen.
+- **The addon is never replaced under a running game,** since swapping files
+  a running game has loaded breaks it.
+- **A VR game is left running, a `--novr` game is closed.** Players keep
+  their game when a session ends; checks clean up after themselves.
+
+## History
+
+- HM-19 (2026-12-10): the launcher window, `hlamp launch`, finding the game,
+  installing the addon, and pings in the player list.
+- HM-37 (2026-12-10): the host picks where to start (**Start at**).
+- HM-55 (2026-12-10): `hlamp host` finds the game folder too, for the maps'
+  scripted sequences.
+- HM-43 (2026-12-11): **Everyone gets all resin found** and `--resin`.
+- HM-46 (2026-12-11): `--hold-limit`, and the game status says who is still
+  loading during a level change.
+- HM-98 (2026-12-11): the repo moved to the top level; the code moved with
+  it.
+- HM-141 and HM-145 (2026-12-13): the launcher sections moved here from
+  [Workspace and building](../../crates/README.md), then this page was
+  written as the Launcher page of the living docs.
