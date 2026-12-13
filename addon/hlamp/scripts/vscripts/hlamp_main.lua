@@ -11946,13 +11946,53 @@ end, "HLA-MP: move our player", 0)
 -- disabled trigger refuses the console's `changelevel`, but still takes
 -- the input), or, with no trigger there, by the console's `changelevel`.
 -- Answers FOLLOW how=trigger|console.
+--
+-- HM-115: the host's player isn't always in the trigger: map logic can
+-- fire it (a relay), and a2_drainage's to_trainyard was fired with the
+-- player at its landmark, about 160 units outside its box. With no trigger
+-- around the place, the trigger nearest the landmark (by name) is the one,
+-- else the nearest to the place. The console's `changelevel` is only for a
+-- map with no level change trigger at all: a disabled trigger refuses it,
+-- and the game reads a landmark starting with @ as broken map options, so
+-- the level change never finishes (the map timeout, then a load from
+-- scratch that loses what the level change carries). The helpers are
+-- inside the command: the main chunk is at Lua's limit of 200 locals.
 Convars:RegisterCommand("hlamp_follow", function(_, x, y, z, yaw, map, landmark)
     local at = Vector(tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0)
+    -- How far point p is outside trigger e's box (turned with it).
+    local function boxGap(e, p)
+        local ok, gap = pcall(function()
+            local l = e:TransformPointWorldToEntity(p)
+            local lo, hi = e:GetBoundingMins(), e:GetBoundingMaxs()
+            local dx = math.max(lo.x - l.x, 0, l.x - hi.x)
+            local dy = math.max(lo.y - l.y, 0, l.y - hi.y)
+            local dz = math.max(lo.z - l.z, 0, l.z - hi.z)
+            return math.sqrt(dx * dx + dy * dy + dz * dz)
+        end)
+        return ok and gap or math.huge
+    end
+    local all = Entities:FindAllByClassname("trigger_changelevel")
     local trigger = nil
-    for _, e in ipairs(Entities:FindAllByClassname("trigger_changelevel")) do
+    for _, e in ipairs(all) do
         if within(e, at + Vector(0, 0, 8), 16) then
             trigger = e
             break
+        end
+    end
+    if trigger == nil then
+        local from = at
+        if landmark ~= nil and landmark ~= "" and landmark ~= "-" then
+            local m = Entities:FindByName(nil, landmark)
+            if m ~= nil then
+                from = m:GetAbsOrigin()
+            end
+        end
+        local bestGap = math.huge
+        for _, e in ipairs(all) do
+            local g = boxGap(e, from)
+            if g < bestGap then
+                trigger, bestGap = e, g
+            end
         end
     end
     S.atLevel = trigger -- not a wait: we are leaving

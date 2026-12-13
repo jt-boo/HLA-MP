@@ -49,7 +49,14 @@ where another game on the same PC would load it, which crashed that game.
 `hlamp_follow X Y Z YAW MAP LANDMARK` (`follow_command`): the addon moves its
 player to where the host's stood, then fires `ChangeLevel` on its own
 (disabled) trigger there, so the game carries the player across the same
-landmark. A client not in that map loads the new one as for any load.
+landmark. When no trigger is within 16 units of that place (map logic fired
+it, or the host's player stood at a landmark outside it, as at
+`a2_drainage`'s `to_trainyard`), the addon fires the trigger nearest the
+landmark entity, or else the one nearest the place (HM-115). The console's
+`changelevel` is used only in a map with no level change trigger: a disabled
+trigger refuses it, and the game reads a landmark starting with `@` as
+broken map options, so that level change never finished. A client not in
+that map loads the new one as for any load.
 Clients always run with `sv_autosave 0`. Which map the host's game leaves
 (and its map generation) comes with the `LevelChange` event itself, as it
 was when the message arrived (HM-136): on a busy machine the new map's `Map`
@@ -183,3 +190,6 @@ checkpoints and respawn (HM-34)", from the measurements in
 - HM-136 (2026-12-13): a client no longer loads the new map from scratch when
   it reads the level change and the new map together (a busy machine); a
   failed level change is an ERROR line.
+- HM-115 (2026-12-13): a client follows a level change whose trigger isn't
+  where the host's player stood (the trigger nearest the landmark), so
+  `a2_drainage` into `a2_train_yard` carries what it should.
