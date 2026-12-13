@@ -1,5 +1,7 @@
 # HLA-MP
 
+covers: README.md
+
 > **Work in progress:** HLA-MP is not thoroughly tested yet. Expect bugs, and
 > expect things to change.
 
@@ -25,9 +27,14 @@ join and play a chapter. HLA-MP never copies or ships any game files.
 | --- | --- |
 | `crates/` | The desktop app, in Rust: a cargo workspace (`Cargo.toml` is at the top of the repo). The `hlamp` launcher, the console link to the game, the session over Steam, the in-game check and the bots that test without a headset. See [crates/README.md](crates/README.md). |
 | `addon/` | The in-game half, in Lua (VScript): the `hlamp` addon the app installs into the game. See [addon/README.md](addon/README.md). |
-| `tools/` | Python helpers: the player bundle (`make_bundle.py`), map and route tools for the automated chapter runs. |
-| `docs/` | The player guide, the project plans (`docs/projects/`) and research notes (`docs/research/`). |
+| `tools/` | Python helpers: the player bundle (`make_bundle.py`), map and route tools that make the addon's per-map tables and the routes for automated chapter runs, and small probes. See the [docs map](docs/README.md) for each one's page. |
+| `docs/` | The [docs map](docs/README.md) (one line per part of the project, with its page), the player guide, pages on how each part works (`docs/systems/`), and, as history, earlier project plans (`docs/projects/`) and research notes (`docs/research/`). |
 | `reference/kcom/` | Kiwi's Co-Op Mod, which HLA-MP is a rewrite of, kept unchanged as a reference. |
+
+## Docs for developers
+
+Start at the [docs map](docs/README.md): it lists every part of the project,
+what it does, the paths it covers and the page that says how it works now.
 
 ## Building and testing
 
@@ -41,7 +48,7 @@ No game, headset or network is needed. Building the app, the player bundle
 and the checks that run the real game are described in
 [crates/README.md](crates/README.md).
 
-## Where it comes from: KCOM
+## History: where it comes from (KCOM)
 
 HLA-MP started as a fork of [Kiwi's Co-Op Mod for Half-Life:
 Alyx](https://github.com/TeamPopplio/KCOM) (KCOM) v3.1.0.0, by KiwifruitDev,
