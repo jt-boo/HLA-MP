@@ -346,7 +346,17 @@ fire hardly any wired outputs (`coup_gate`'s `_OnOpen`, once).
   `Open` or `Close` is fired only when the door isn't already that way (and
   the game ignores it anyway). Once both doors have settled, the client's is
   put where the host's stopped (`SetAngles`), which also fixes a door that
-  swung the other way (`OpenAwayFrom`) or was pushed only part way. Locked
+  swung the other way (`OpenAwayFrom`) or was pushed only part way. The
+  host sends where its door stopped only once it settled somewhere other
+  than where the map put it, so a closed host door with no resting place is
+  at its spawn place, and the client's is put there (HM-122). That matters
+  for a door the map spawns ajar (`spawnpos` 3, such as `a1_intro_world`'s
+  `tv_apartment_exterior_door`, spawned at yaw -70 and closed at -100):
+  `Close` takes it 30 degrees past where the host's still stands, and the
+  game's `OnFullyClosed` makes that the client's new "closed", so without
+  the placement both games call the door closed while it stands 30 degrees
+  apart, and the desync repair (which compares open or closed) never sees
+  it. Once placed, the client counts the host's place as closed. Locked
   can't be read, so the host's game counts a door as locked when a player
   found it locked (`OnLockedUse`) and unlocked once it opens; every game
   starts with the map's own locks, and what unlocks a door (a padlock shot

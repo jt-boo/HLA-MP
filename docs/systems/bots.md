@@ -674,6 +674,8 @@ host's stands); what differs is looked at again twice, 3 s apart, before it
 counts, and up to three times more while a prop that differs hasn't settled
 in the host's game yet (it stands away from its last rest there: moved again
 just before the look, so its new rest hasn't reached the client; HM-50).
+A place that differs is printed with both games' positions and angles
+(HM-122: a door differs by its turn alone).
 A prop the client's game is playing back from the host's samples (HM-76: a
 prop still moving in the host's game, afloat say) is compared with the
 host's place at the client's playback time, 100 ms behind, not with the

@@ -4667,7 +4667,9 @@ S.setupKind = function(w, id, e, feed, n)
     end
     if prefixed(class, DOORS) then
         local t = transformOf(e)
-        w.door[id] = { base = t, last = t, away = 0, still = DOOR_STILL,
+        -- spawn: where the map put it, in every game (HM-122: base moves
+        -- to where the door last closed, spawn never does).
+        w.door[id] = { base = t, spawn = t, last = t, away = 0, still = DOOR_STILL,
             dir = 0, inner = "closed", locked = false, sent = 0, sentAt = t }
         for _, out in ipairs(DOOR_OUTPUTS) do
             hookOut(w, e, out, function(params) doorOutput(w, id, out, params) end)
@@ -4770,6 +4772,14 @@ local function applyDoor(w, id, e, flags, old, rest, force)
         fire(e, "Unlock")
         d.locked = false
     end
+    -- HM-122: the host sends where its door stopped only once it settled
+    -- away from where the map put it (doorLook), so a closed door with no
+    -- place is still at its spawn place. That isn't always where Close
+    -- leaves ours: a door the map spawns ajar (spawnpos 3, a1_intro_world's
+    -- tv_apartment_exterior_door) closes 30 degrees further in.
+    if rest == nil and not open then
+        rest = d.spawn
+    end
     d.rest = (not has(flags, WF_MOVING)) and rest or nil
     d.asked = nil
 end
@@ -4858,6 +4868,11 @@ local function doorLook(w, id, e, d)
             e:SetAngles(d.rest[4], d.rest[5], d.rest[6])
         end)
         w.replaying = false
+        if not has(known, WF_OPEN) then
+            -- HM-122: the host's closed door is closed here too, wherever
+            -- our door's own Close left it (it is measured from base).
+            d.base = d.rest
+        end
         d.last, d.away = d.rest, apart(d.rest, d.base)
     end
 end

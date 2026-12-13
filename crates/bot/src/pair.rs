@@ -8734,7 +8734,12 @@ impl Rig<'_> {
                                 "{d:.2} apart at the client's playback time (host's then {:?} {:?}, client {:?} {:?})",
                                 w.pos, w.ang, y.pos, y.ang
                             ),
-                            (None, None) => format!("{d:.2} apart (host {:?}, client {:?})", x.pos, y.pos),
+                            // HM-122: with the angles, since a door differs
+                            // by its turn alone.
+                            (None, None) => format!(
+                                "{d:.2} apart (host {:?} {:?}, client {:?} {:?})",
+                                x.pos, x.ang, y.pos, y.ang
+                            ),
                         });
                         if prop && host_rest.is_some_and(|r| apart(&x, &r) > LATE_SAME) {
                             settling += 1;
