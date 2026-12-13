@@ -3991,6 +3991,16 @@ local function assign(w, e, id)
     if S.newNpc ~= nil and S.kindOf(w.classOf[id]) ~= nil then
         S.newNpc(w, id, e)
     end
+    -- HM-113 (host): a grenade an enemy let go is watched by its id until
+    -- it goes (S.nadeGone).
+    local nd = w.nades and w.nades[e]
+    if nd ~= nil then
+        w.nadeId = w.nadeId or {}
+        w.nadeId[id] = nd
+        if nd.thrower ~= nil then
+            nd.thrower.last = id
+        end
+    end
     if w.ready and S.setupLate ~= nil then
         local ok, err = pcall(S.setupLate, w, id, e)
         if not ok then
@@ -5492,6 +5502,19 @@ Convars:RegisterCommand("hlamp_wset", function(_, idText, flagsText, hpText, cou
     local ok, err = pcall(function()
         -- With force (HM-40's repair) an entity the host has gone is removed
         -- even if this game was told so before and kept it.
+        if w.role == "client" and has(flags, WF_BROKEN) and not has(old.flags, WF_BROKEN)
+            and S.isNade(w.classOf[id]) then
+            S.nadeBoom(w, id, e, rest) -- HM-113: the host's grenade exploded
+            if not has(flags, WF_REMOVED) then
+                w.gone[id] = true
+                w.byId[id] = nil
+                if w.prop ~= nil then
+                    w.prop[id] = nil
+                end
+                UTIL_Remove(e)
+                return
+            end
+        end
         if has(flags, WF_REMOVED) and (force or not has(old.flags, WF_REMOVED)) then
             w.gone[id] = true
             w.byId[id] = nil
@@ -5499,7 +5522,10 @@ Convars:RegisterCommand("hlamp_wset", function(_, idText, flagsText, hpText, cou
                 -- the host's enemy died (HM-32), unless its health did;
                 -- HM-97: a citizen still alive was removed by the map
                 S.npcDie(w, id, true)
-                S.moveChildren(e, nil) -- HM-35: it drops what it carried
+                -- HM-35: it drops what it carried. HM-113: but what the
+                -- host's world has no id for (what a template's enemy
+                -- carries) goes: the host's enemy's own, let go, is shared.
+                S.dropKids(w, e)
             end
             S.weaponFromHost(w, id) -- HM-91: someone took it; ours too
             UTIL_Remove(e)
@@ -5677,6 +5703,21 @@ local function spawnAs(w, id, class, model, t, name)
         end
         assign(w, e, id)
         w.known[id] = { flags = 0 }
+        if w.role == "client" and S.isNade(class) and w.prop ~= nil and w.prop[id] ~= nil then
+            -- HM-113: a grenade the host's enemy let go waits frozen where
+            -- it was let go for the host's motion (falling by itself, it
+            -- left the host's path before the first sample came). A grenade
+            -- has no DisableMotion: its body went on falling under the
+            -- samples and showed through between them (a run saw two of 57
+            -- samples on the floor 500 units off the path), so it is held
+            -- on a still anchor of ours, as an enemy holds the one it
+            -- carries, and placed there.
+            S.setMotion(e, false)
+            pcall(S.nadeHold, e)
+            w.prop[id].frozen = true
+            w.prop[id].nade = true
+            w.prop[id].placedAt = Time()
+        end
         return e
     end
     return nil
@@ -5938,7 +5979,10 @@ Convars:RegisterCommand("hlamp_wobs", function(_, all)
         while e ~= nil do
             if not w.seen[e] then
                 w.seen[e] = true
-                if listable(e) and w.idOf[e] == nil then
+                -- HM-113: what an enemy's copy carries, and an item's own
+                -- parts (a grenade's handle), are each game's own while
+                -- carried: not reported.
+                if listable(e) and w.idOf[e] == nil and not S.enemyItem(e) then
                     unknown = unknown + 1
                     local name = e:GetName()
                     local model = e:GetModelName()
@@ -7574,7 +7618,13 @@ local function propsLook(w, now)
             -- asleep (woken, a prop creeps where the owner's had settled).
             p.enableAt = nil
             setAt(e, p.rest)
-            if not p.frozen then
+            if p.nade then
+                -- HM-113: a grenade's copy stays frozen at the host's places
+                -- (let go, it rolled off a rail's rest by itself).
+                setMotion(e, false)
+                p.frozen = true
+                p.placedAt = now
+            elseif not p.frozen then
                 setMotion(e, true)
                 fire(e, "Sleep")
             end
@@ -7702,7 +7752,10 @@ local function propsLook(w, now)
                 end
             elseif not p.riding then
                 if p.frozen then
-                    if p.mode == "host" and not p.parked and now - p.placedAt > FOLLOW_WAIT then
+                    -- HM-113: a grenade's copy (p.nade) has no rest to go back
+                    -- to (only where it was let go): it stays at its last
+                    -- sample until the host's rest or explosion comes.
+                    if p.mode == "host" and not p.parked and not p.nade and now - p.placedAt > FOLLOW_WAIT then
                         S.stir(w, id, "wait", "back", t) -- HM-101
                         putBack(e, p, now) -- no samples came
                         t = transformOf(e)
@@ -8428,6 +8481,10 @@ local KINDS = {
         prefix = "npc_combine_s", reach = 400, dmg = 7, attack = "b_firing", ranged = true,
         shots = 2, shotEvery = 0.35, burst = 1.2, rest = 2.0,
         fire = "CombineSMG.Fire", fireEvery = 0.12,
+        -- HM-113: it throws a grenade at an avatar it is after, its first
+        -- `first` s into the chase and then every `every` s, from `from`
+        -- units or more; b_throw_grenade is held `hold` s (s79, s80).
+        grenade = { first = 4, every = 12, from = 120, hold = 1.5 },
         head = "eyes", body = "chest",
         loops = { [A_ATTACK] = true },
         params = {
@@ -8684,6 +8741,29 @@ S.moveChildren = function(e, to)
         end
     end
     return n
+end
+
+-- HM-113 (client): the host's enemy died; its copy e drops what it carried
+-- that the host's world has (by id: a map-placed enemy's clip, HM-35), and
+-- removes the items it carries that the host's world doesn't (a template's
+-- enemy's, made with it in each game): the host's enemy's own, let go,
+-- comes as a shared spawn (S.nadeTick). Anything else is let go as before.
+S.dropKids = function(w, e)
+    local ok, kids = pcall(function() return e:GetChildren() end)
+    if not ok or type(kids) ~= "table" then
+        return
+    end
+    for _, c in pairs(kids) do
+        if valid(c) then
+            local okC, class = pcall(function() return c:GetClassname() end)
+            if w.idOf[c] == nil and okC and type(class) == "string" and string.sub(class, 1, 5) == "item_" then
+                w.dropGone = (w.dropGone or 0) + 1
+                UTIL_Remove(c)
+            else
+                pcall(function() c:SetParent(nil, "") end)
+            end
+        end
+    end
 end
 
 local function setCopyHealth(n, hp)
@@ -9322,6 +9402,390 @@ S.clearShot = function(e, feet)
     return not tr.hit or tr.pos == nil or (tr.pos - to):Length() < 32
 end
 
+-- ---- HM-113: what enemies carry, and grenades ----
+-- Probes s77 to s80 (docs/research/enemies.md, "Grenades (HM-113)"): a
+-- grunt carries a frag grenade (item_hlvr_grenade_frag, with its handle,
+-- a prop_physics, as the grenade's child) and a clip, all its children. A
+-- throw makes a new grenade in its hand (its handle falls free at once),
+-- let go about a second later; armed (sequence vr_grenade_arm_idle), it
+-- explodes 5 to 8 s after it was made and is gone. A dead grunt drops what
+-- it carries (and a throw it hadn't finished, armed).
+--
+-- An item an enemy carries, and anything an item carries (a grenade's
+-- handle), is part of its carrier while it is carried: no shared spawn
+-- (each game's enemy, or copy, carries its own). The host's addon watches
+-- it, and the moment it is let go (thrown, or dropped at a death) it is a
+-- shared spawn and then a shared prop (host id, motion, rests).
+S.enemyItem = function(e)
+    local okC, class = pcall(function() return e:GetClassname() end)
+    if not okC or type(class) ~= "string" then
+        return false
+    end
+    local item = string.sub(class, 1, 5) == "item_"
+    local cur = e
+    for depth = 1, 4 do
+        local ok, par = pcall(function() return cur:GetMoveParent() end)
+        if not ok or not valid(par) then
+            return false
+        end
+        local okP, pc = pcall(function() return par:GetClassname() end)
+        pc = okP and pc or ""
+        if depth == 1 and string.sub(pc, 1, 5) == "item_" then
+            return true -- part of an item
+        end
+        if not item then
+            return false
+        end
+        if S.kindOf(pc) ~= nil then
+            return true
+        end
+        local okN, name = pcall(function() return par:GetName() end)
+        if okN and type(name) == "string" and string.sub(name, 1, 10) == "hlamp_pup_" then
+            return true
+        end
+        cur = par
+    end
+    return false
+end
+
+-- The enemy (host) whose chain of move parents holds e, or nil.
+S.holderOf = function(e)
+    local cur = e
+    for _ = 1, 4 do
+        local ok, par = pcall(function() return cur:GetMoveParent() end)
+        if not ok or not valid(par) then
+            return nil
+        end
+        local okP, pc = pcall(function() return par:GetClassname() end)
+        if okP and S.kindOf(pc) ~= nil then
+            return par
+        end
+        cur = par
+    end
+    return nil
+end
+
+S.isNade = function(class)
+    return type(class) == "string" and string.sub(class, 1, 17) == "item_hlvr_grenade"
+end
+
+-- Whether grenade e shows armed (vr_grenade_arm_idle; a carried one plays
+-- vr_grenade_unarmed_idle).
+S.nadeArmed = function(e)
+    local ok, seq = pcall(function() return e:GetSequence() end)
+    seq = ok and tostring(seq) or ""
+    return string.find(seq, "arm", 1, true) ~= nil and string.find(seq, "unarm", 1, true) == nil
+end
+
+-- Host: enemy n throws a grenade (its graph's b_throw_grenade, held for
+-- the kind's `hold` seconds): at the avatar of `slot` when given (aimed
+-- once it is let go), else wherever its own AI throws it.
+S.throwAt = function(n, slot, now)
+    local g = n.kind.grenade or { hold = 1.5, every = 12 }
+    setGraph(n.copy, "b_throw_grenade", true)
+    n.throwing = { slot = slot, offAt = now + g.hold, keepUntil = now + g.hold + 1.5 }
+    n.nextThrow = now + (g.every or 12)
+end
+
+-- Host: the enemy entry whose entity is e, and its id.
+S.npcByEntity = function(w, e)
+    for id, n in pairs(w.npc) do
+        if n.copy == e then
+            return n, id
+        end
+    end
+    return nil, nil
+end
+
+S.NADE_SHORT = 0.1
+
+-- Client: holds a grenade's copy on our still anchor (made at the world's
+-- origin, unturned, so the copy's place on it is its place in the world).
+S.nadeHold = function(e)
+    if not valid(S.nadeAnchor) then
+        S.nadeAnchor = SpawnEntityFromTableSynchronous("info_target", {
+            targetname = "hlamp_nadeanchor",
+            origin = "0 0 0",
+        })
+    end
+    local t = transformOf(e)
+    e:SetParent(S.nadeAnchor, "")
+    setAt(e, t)
+end
+-- Host: a grenade let go at an avatar flies to its feet. Its speed when
+-- let go is read from its first two places (a physics item's GetVelocity
+-- reads 0), and an impulse makes up the difference to a lob that lands
+-- there in `t` seconds.
+S.nadeAim = function(w, e, a, now)
+    local p = e:GetAbsOrigin()
+    if a.p0 == nil then
+        a.p0, a.t0 = p, now
+        return false
+    end
+    local dt = now - a.t0
+    if dt < 0.03 then
+        return false
+    end
+    local f = avatarFeet(a.slot)
+    if f == nil then
+        return true
+    end
+    local g = Convars:GetFloat("sv_gravity") or 800
+    if g <= 0 then
+        g = 800
+    end
+    local v = (p - a.p0) / dt
+    v = Vector(v.x, v.y, v.z - g * dt / 2) -- its speed now, not in the middle
+    -- A lob (up, then down onto the avatar) that lands short of its feet by
+    -- S.NADE_SHORT of the way: a grenade rolls on after it lands.
+    local d = f - p
+    local flat = math.sqrt(d.x * d.x + d.y * d.y)
+    d = Vector(d.x * (1 - S.NADE_SHORT), d.y * (1 - S.NADE_SHORT), d.z)
+    local t = math.max(0.7, math.min(1.6, 0.6 + flat / 800))
+    local want = Vector(d.x / t, d.y / t, d.z / t + g * t / 2)
+    pcall(function() e:ApplyAbsVelocityImpulse(want - v) end)
+    a.aimed = { x = f.x, y = f.y, z = f.z }
+    emit("WNADE", { { "ev", "aim" }, { "i", e:GetEntityIndex() }, { "slot", a.slot },
+        { "to", string.format("%.0f,%.0f,%.0f", f.x, f.y, f.z) },
+        { "v", string.format("%.0f,%.0f,%.0f", v.x, v.y, v.z) },
+        { "want", string.format("%.0f,%.0f,%.0f", want.x, want.y, want.z) } })
+    return true
+end
+
+-- Host: a shared spawn's WSPAWN line (scanWorld, and an enemy's item let go).
+S.spawnReport = function(w, e)
+    w.nextN = w.nextN + 1
+    w.byN[w.nextN] = e
+    local name = e:GetName()
+    local model = e:GetModelName()
+    emit("WSPAWN", {
+        { "n", w.nextN },
+        { "i", e:GetEntityIndex() },
+        { "class", e:GetClassname() },
+        { "name", (name ~= nil and name ~= "") and name or "-", 128 },
+        { "model", (model ~= nil and model ~= "") and model or "-", 160 },
+        { "at", fmt(transformOf(e)) },
+    })
+end
+
+-- Host: the grenade counts of enemy `id` (kept after it dies): thrown,
+-- exploded, blast hits on other players, its last grenade's id.
+S.nadeStat = function(w, id)
+    w.nadeStats = w.nadeStats or {}
+    local st = w.nadeStats[id]
+    if st == nil then
+        st = { thrown = 0, blasts = 0, hits = 0 }
+        w.nadeStats[id] = st
+    end
+    return st
+end
+
+-- Host: e, just shared, is a grenade let go by enemy entity `by` (or
+-- false/nil: unknown): watched from now until it goes, and aimed when its
+-- enemy threw it at an avatar.
+S.nadeLetGo = function(w, e, by, now)
+    if not S.isNade(e:GetClassname()) then
+        return
+    end
+    local n, nid = nil, nil
+    if by and valid(by) then
+        n, nid = S.npcByEntity(w, by)
+    end
+    local th = n and n.throwing
+    if th ~= nil and th.used then
+        th = nil -- that throw's grenade went already
+    end
+    local nd = { by = nid, armed = S.nadeArmed(e) or th ~= nil, pos = e:GetAbsOrigin(), madeAt = now }
+    w.nades = w.nades or {}
+    w.nades[e] = nd
+    if n ~= nil and (th ~= nil or nd.armed) then
+        nd.thrower = S.nadeStat(w, nid)
+        nd.thrower.thrown = nd.thrower.thrown + 1
+    end
+    if th ~= nil then
+        if th.slot ~= nil then
+            nd.aim = { slot = th.slot }
+        end
+        th.used = true -- (its graph's b_throw_grenade is cleared at offAt)
+    end
+    local okS, seq = pcall(function() return e:GetSequence() end)
+    emit("WNADE", { { "ev", "letgo" }, { "i", e:GetEntityIndex() }, { "by", nid or "-" },
+        { "armed", nd.armed and 1 or 0 }, { "seq", okS and tostring(seq) or "-", 64 },
+        { "aim", nd.aim and nd.aim.slot or "-" }, { "at", fmt(transformOf(e)) } })
+end
+
+-- Host, every NPC_POLL: throws ending, carried items let go, thrown
+-- grenades aimed and watched until they explode.
+S.nadeTick = function(w, now)
+    w.held = w.held or {}
+    for _, n in pairs(w.npc) do
+        if n.kind.grenade ~= nil and valid(n.copy) then
+            -- A grenade just made in its hand is watched from its first
+            -- look (scanWorld, once a second, could first see it thrown).
+            local okK, kids = pcall(function() return n.copy:GetChildren() end)
+            for _, k in pairs(okK and type(kids) == "table" and kids or {}) do
+                if valid(k) and not w.seen[k] and listable(k) and S.enemyItem(k) then
+                    w.seen[k] = true
+                    w.held[k] = n.copy
+                end
+            end
+        end
+        local th = n.throwing
+        if th ~= nil then
+            if th.offAt ~= nil and now >= th.offAt then
+                th.offAt = nil
+                if valid(n.copy) then
+                    setGraph(n.copy, "b_throw_grenade", false)
+                end
+            end
+            if now >= th.keepUntil then
+                n.throwing = nil
+            end
+        end
+    end
+    w.held = w.held or {}
+    for e, by in pairs(w.held) do
+        if not valid(e) then
+            w.held[e] = nil
+        elseif S.enemyItem(e) then
+            w.held[e] = S.holderOf(e) or by -- still carried: who holds it
+        else
+            -- Let go: shared from now on.
+            w.held[e] = nil
+            S.spawnReport(w, e)
+            S.nadeLetGo(w, e, by, now)
+        end
+    end
+    for e, nd in pairs(w.nades or {}) do
+        if not valid(e) then
+            w.nades[e] = nil -- gone before its id came (pollWorld has those)
+        else
+            nd.pos = e:GetAbsOrigin()
+            nd.t = transformOf(e)
+            if not nd.armed and S.nadeArmed(e) then
+                nd.armed = true
+            end
+            if nd.aim ~= nil and not nd.aim.done then
+                nd.aim.done = S.nadeAim(w, e, nd.aim, now)
+            end
+        end
+    end
+end
+
+-- Host: grenade `id` went (pollWorld). Armed and not taken by a player, it
+-- exploded: every game shows the explosion (the OnBreak event: BROKEN, then
+-- REMOVED), and its blast hurts each other player's avatar within the
+-- radius with nothing in the world between, as the game's frag grenade
+-- would (sk_npc_dmg_fraggrenade 75 at its centre, falling off to none at
+-- sk_fraggrenade_radius 175), once (WNPCHIT with the grenade's id).
+S.NADE_DMG = 75
+S.NADE_RADIUS = 175
+S.nadeGone = function(w, id, e)
+    local nd = w.nadeId and w.nadeId[id]
+    if nd == nil then
+        return
+    end
+    w.nadeId[id] = nil
+    emit("WNADE", { { "ev", "gone" }, { "id", id }, { "armed", nd.armed and 1 or 0 },
+        { "pos", string.format("%.1f,%.1f,%.1f", nd.pos.x, nd.pos.y, nd.pos.z) },
+        { "by", S.causedBy(id) and "player" or "world" } })
+    if not nd.armed or S.causedBy(id) then
+        return
+    end
+    -- Where it exploded goes out first as its rest, so a client whose copy
+    -- is still on its way (late samples) explodes it there too.
+    local pr = w.prop and w.prop[id]
+    if nd.t ~= nil and (pr == nil or pr.rest == nil or fmt(nd.t) ~= fmt(pr.rest)) then
+        if pr ~= nil then
+            pr.rest = nd.t
+        end
+        emit("WREST", { { "id", id }, { "at", fmt(nd.t) } })
+    end
+    emit("WEVENT", { { "id", id }, { "out", "OnBreak" }, { "by", "world" } })
+    local st = nd.thrower -- its enemy's counts (kept after its death)
+    if st ~= nil then
+        st.blasts = st.blasts + 1
+        st.at = nd.pos
+    end
+    local dmg = tonumber(Convars:GetFloat("sk_npc_dmg_fraggrenade")) or S.NADE_DMG
+    local radius = tonumber(Convars:GetFloat("sk_fraggrenade_radius")) or S.NADE_RADIUS
+    if dmg <= 0 then
+        dmg = S.NADE_DMG
+    end
+    if radius <= 0 then
+        radius = S.NADE_RADIUS
+    end
+    -- From a little above where it lay (a grenade in a rail's gutter still
+    -- reaches someone on the platform above), to the avatar's knees, chest
+    -- or eyes: blocked only when the world is in the way of all three.
+    local at = nd.pos + Vector(0, 0, 16)
+    for slot, _ in pairs(S.slots) do
+        local f = avatarFeet(slot)
+        if f ~= nil then
+            local chest = f + Vector(0, 0, EYE * 0.75)
+            local d = (chest - at):Length()
+            if d < radius then
+                local clear = false
+                for _, h in ipairs({ 12, EYE * 0.75, EYE }) do
+                    local to = f + Vector(0, 0, h)
+                    local tr = { startpos = at, endpos = to, mask = FLOOR_MASK }
+                    local okT = pcall(TraceLine, tr)
+                    if not okT or not tr.hit or tr.pos == nil or (tr.pos - to):Length() < 16 then
+                        clear = true
+                        break
+                    end
+                end
+                local hurt = math.floor(dmg * (1 - d / radius) + 0.5)
+                if clear and hurt > 0 then
+                    emit("WNPCHIT", { { "slot", slot }, { "id", id }, { "dmg", hurt } })
+                    if st ~= nil then
+                        st.hits = st.hits + 1
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- Client: the host's grenade `id` exploded (BROKEN): the explosion here at
+-- our copy (or the host's place, when the state carries it), with no
+-- damage of its own (env_explosion, spawnflags 1: s80);
+-- the blast's damage on our player is the host's (hlamp_whurt).
+S.nadeBoom = function(w, id, e, rest)
+    if not valid(e) then
+        return
+    end
+    local p = e:GetAbsOrigin()
+    if rest ~= nil and rest[3] ~= nil then
+        p = Vector(rest[1], rest[2], rest[3]) -- where the host's exploded
+    end
+    local ok, x = pcall(SpawnEntityFromTableSynchronous, "env_explosion", {
+        origin = string.format("%.3f %.3f %.3f", p.x, p.y, p.z),
+        spawnflags = "1", iMagnitude = tostring(S.NADE_DMG), iRadiusOverride = tostring(S.NADE_RADIUS),
+        targetname = "hlamp_boom",
+    })
+    if ok and valid(x) then
+        w.seen[x] = true -- ours alone
+        fire(x, "Explode")
+        w.booms = (w.booms or 0) + 1
+        w.lastBoom = id
+        w.boomAt = p
+    end
+end
+
+-- hlamp_wnpcthrow <id> [slot] (checks, host): the host's enemy throws a
+-- grenade now: at that slot's avatar, or wherever its own AI throws it.
+Convars:RegisterCommand("hlamp_wnpcthrow", function(_, idText, slotText)
+    local w = W()
+    local n = w.npc[tonumber(idText) or -1]
+    if w.role ~= "host" or n == nil or not valid(n.copy) then
+        emit("WNPCTHROW", { { "id", idText or "-" }, { "ok", 0 } })
+        return
+    end
+    S.throwAt(n, tonumber(slotText), Time())
+    emit("WNPCTHROW", { { "id", idText }, { "ok", 1 } })
+end, "HLA-MP: the host's enemy throws a grenade (checks)", 0)
+
 -- Host, every CHASE_LOOK: which enemies go after another player.
 local function chaseLook(w, now)
     local me = localPlayer()
@@ -9355,6 +9819,10 @@ local function chaseLook(w, now)
                 if n.chase == nil or n.chase.slot ~= best then
                     stopChase(n)
                     n.chase = { slot = best, next = 0 }
+                    if n.kind.grenade ~= nil then
+                        -- HM-113: its first grenade comes a while into the chase
+                        n.nextThrow = math.max(n.nextThrow or 0, now + n.kind.grenade.first)
+                    end
                 end
                 local c = n.chase
                 local t = chaseTarget(w, best, n.kind.flyAt ~= nil)
@@ -9381,6 +9849,15 @@ local function chaseLook(w, now)
                             or (goal - c.sentAt):Length() > CHASE_AGAIN then
                             sendAfter(w, id, n, best, t, now)
                         end
+                    elseif not c.attacking and now >= (c.rest or 0) and n.kind.grenade ~= nil
+                        and now >= (n.nextThrow or 0) and n.throwing == nil
+                        and c.dist >= n.kind.grenade.from then
+                        -- HM-113: now and then a grenade at the avatar instead
+                        -- of a burst (S.throwAt; aimed once let go, S.nadeAim).
+                        local dir = feet[best] - at
+                        e:SetAngles(0, math.deg(math.atan2(dir.y, dir.x)), 0)
+                        S.throwAt(n, best, now)
+                        c.rest = now + n.kind.grenade.hold + (n.kind.rest or ATTACK_REST)
                     elseif not c.attacking and now >= (c.rest or 0) then
                         -- Within reach: face it and attack.
                         local dir = feet[best] - at
@@ -9583,6 +10060,10 @@ S.npcLook = function(w, now)
     end
     if w.role == "host" then
         S.shotTick(w)
+        local okN, errN = pcall(S.nadeTick, w, now) -- HM-113
+        if not okN then
+            emit("ERROR", { { "where", "nades" }, { "what", errN } })
+        end
         npcSend(w, now)
         if now >= w.nextChase then
             w.nextChase = now + CHASE_LOOK
@@ -10674,6 +11155,16 @@ Convars:RegisterCommand("hlamp_wlook", function(_, idText, text)
     end
 end, "HLA-MP: the host's look for an enemy", 0)
 
+-- hlamp_wsethealth <hp> (checks, HM-113): sets our player's health.
+Convars:RegisterCommand("hlamp_wsethealth", function(_, hpText)
+    local p = localPlayer()
+    local hp = tonumber(hpText)
+    if p ~= nil and hp ~= nil then
+        pcall(function() p:SetHealth(hp) end)
+    end
+    emit("WHEALTHSET", { { "hp", (p and health(p)) or "-" } })
+end, "HLA-MP: set our player's health (checks)", 0)
+
 -- hlamp_whurt <amount> <id>: the host's enemy id hit our player.
 Convars:RegisterCommand("hlamp_whurt", function(_, amountText, idText)
     local w = W()
@@ -10684,11 +11175,18 @@ Convars:RegisterCommand("hlamp_whurt", function(_, amountText, idText)
     end
     local n = w.npc[tonumber(idText)]
     local by = (n and valid(n.copy)) and n.copy or player
+    -- HM-113: the blast of the host's grenade (its id): blast damage
+    local nade = n == nil and S.isNade(w.classOf[tonumber(idText) or -1])
     local before = health(player)
-    local info = CreateDamageInfo(by, by, Vector(0, 0, 0), player:GetAbsOrigin(), amount, 4)
+    local info = CreateDamageInfo(by, by, Vector(0, 0, 0), player:GetAbsOrigin(), amount, nade and 64 or 4)
     local ok, err = pcall(function() player:TakeDamage(info) end)
     DestroyDamageInfo(info)
     w.hurts = w.hurts + 1
+    if nade then
+        w.blastHurts = (w.blastHurts or 0) + 1
+        w.lastBlast = string.format("%s:%d:%s>%s", idText, amount, tostring(before or "-"),
+            tostring(health(player) or "-"))
+    end
     S.hurtAt = Time() -- HM-101: what our player touches now is the attack's doing
     emit("WHURT", { { "id", idText or "-" }, { "dmg", amount }, { "before", before or "-" },
         { "hp", health(player) or "-" }, { "ok", ok and 1 or 0 } })
@@ -10831,6 +11329,17 @@ Convars:RegisterCommand("hlamp_wnpcinfo", function(_, idText)
         -- HM-96: gunfire (host: shots the addon had it fire at other
         -- players' avatars; client: its gun's sounds the puppet made).
         { "fired", n and (n.fired or 0) or "-" },
+        -- HM-113: grenades (host: thrown by it, exploded, blast hits on
+        -- other players, its last grenade's id, where its last one
+        -- exploded; client: explosions shown, blasts that hurt our player,
+        -- the last as id:dmg:before>after, where the last explosion was).
+        { "nades", w.role == "host" and (function()
+            local st = S.nadeStat(w, id)
+            return string.format("%d,%d,%d,%s,%s", st.thrown, st.blasts, st.hits, tostring(st.last or "-"),
+                st.at and string.format("%.1f;%.1f;%.1f", st.at.x, st.at.y, st.at.z) or "-")
+        end)()
+            or string.format("%d,%d,%s,%s", w.booms or 0, w.blastHurts or 0, w.lastBlast or "-",
+                w.boomAt and string.format("%.1f;%.1f;%.1f", w.boomAt.x, w.boomAt.y, w.boomAt.z) or "-") },
         -- HM-55: the scripted animation (host: the script it sent; client:
         -- the name its puppet plays for the host's script, and how many ms
         -- after the host's enemy began its action the puppet began it),
@@ -11190,6 +11699,9 @@ local function pollWorld(w)
             if not w.gone[id] and not w.stripped[id]
                 and not has(k.flags, WF_REMOVED) and not has(k.flags, WF_BROKEN) then
                 w.gone[id] = true
+                if w.role == "host" and w.nadeId ~= nil then
+                    S.nadeGone(w, id, e) -- HM-113: a grenade exploded
+                end
                 w.known[id] = { flags = k.flags + WF_REMOVED, hp = k.hp }
                 local wp = w.weapon and w.weapon[id]
                 if wp ~= nil and wp.given == nil and not S.weaponTaken(w, id) then
@@ -11254,19 +11766,14 @@ local function scanWorld(w)
             local okP, par = pcall(function() return e:GetMoveParent() end)
             local clothing = okP and valid(par) and S.kindOf(par:GetClassname()) ~= nil
                 and S.isClothing ~= nil and S.isClothing(e, par)
-            if listable(e) and not clothing and not (S.resinFromBackpack ~= nil and S.resinFromBackpack(e)) then
-                w.nextN = w.nextN + 1
-                w.byN[w.nextN] = e
-                local name = e:GetName()
-                local model = e:GetModelName()
-                emit("WSPAWN", {
-                    { "n", w.nextN },
-                    { "i", e:GetEntityIndex() },
-                    { "class", e:GetClassname() },
-                    { "name", (name ~= nil and name ~= "") and name or "-", 128 },
-                    { "model", (model ~= nil and model ~= "") and model or "-", 160 },
-                    { "at", fmt(transformOf(e)) },
-                })
+            if listable(e) and not clothing and S.enemyItem(e) then
+                -- HM-113: carried by an enemy (or part of an item): shared
+                -- only once it is let go (S.nadeTick)
+                w.held = w.held or {}
+                w.held[e] = S.holderOf(e) or false
+            elseif listable(e) and not clothing and not (S.resinFromBackpack ~= nil and S.resinFromBackpack(e)) then
+                S.spawnReport(w, e)
+                S.nadeLetGo(w, e, nil, Time()) -- HM-113: a grenade first seen loose
             end
         end
         e = Entities:Next(e)

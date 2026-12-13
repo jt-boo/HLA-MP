@@ -1,0 +1,36 @@
+# HM-113: what a grunt's grenade throw makes. s72's fight (a grunt at
+# 1900,131 and zombies at 2200 to 2300), with every grenade watched each
+# 0.1 s (hle_nades: its class, name, parent, owner, place, health), game
+# events, the zombies' health; then the grunt killed by damage, to see what
+# it drops.
+map a2_train_yard
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd setpos 1700 131 40
+cmd hle_cvar sk_npc_dmg_fraggrenade sk_plr_dmg_fraggrenade sk_fraggrenade_radius
+cmd hle_events
+cmd hle_spawnabs cs npc_combine_s 1900 131 30 0
+wait 2
+cmd hle_nades 60
+cmd hle_watchgraph b_throw_grenade b_firing
+cmd hle_watch 4 cs
+wait 3
+cmd hle_spawnabs z2 npc_zombie 2250 200 30 180
+cmd hle_spawnabs z3 npc_zombie 2250 60 30 180
+cmd hle_spawnabs z4 npc_zombie 2300 131 30 180
+cmd hle_spawnabs z5 npc_zombie 2350 200 30 180
+cmd hle_spawnabs z6 npc_zombie 2350 60 30 180
+wait 25
+cmd hle_class npc_zombie
+cmd hle_class npc_grenade_frag
+cmd hle_class item_hlvr_grenade_frag
+cmd hle_watch 1
+cmd hle_damage cs 500
+wait 4
+cmd hle_near 1900 131 60 300
+cmd hle_class item_hlvr_grenade_frag
+wait 2

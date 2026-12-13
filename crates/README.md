@@ -1001,12 +1001,29 @@ Then:
    client's avatar and shoot it, with the client's puppet within 12 units
    of the host's path on average and 48 at worst, playing only its kind's
    names, its firing heard there, and the shots must hurt the client's
-   player;
-4. the client's shots (8 each) must kill it in as many as its health over 8
-   gives (70: nine), each shot one request; the client's puppet goes and a
-   ragdoll falls there; every item the host's grunt drops (a new `item_*`
-   within 160 units of where it died) must be in the client's game within
-   24 units.
+   player (HM-113: god mode goes on for the client's player as soon as they
+   do, as a grenade and the shots could kill it);
+3b. (HM-113) once no grenade of its own is in the air, the client's player
+   is put back to 100 health and the host's game makes the grunt throw a
+   grenade at the client's avatar (`hlamp_wnpcthrow <id> <slot>`). The
+   grenade must be shared once let go (an id in both games), the client's
+   copy must stay on the host's grenade's path (16 units on average, 64 at
+   worst, over the 1.5 s before each sample, from when the copy starts
+   playing the host's motion; how far behind it was is reported), it must
+   come to rest within 120 units of the avatar's feet, explode in the host's
+   game and be shown exploding in the client's game within 4 units of the
+   host's place, and its blast must hurt the client's player exactly once;
+3c. (HM-113) the host's game makes a second zombie at 2250,200,10 and,
+   1.5 s later, the grunt throw a grenade wherever its own AI throws it
+   (`hlamp_wnpcthrow <id>`); the zombie is removed once the grenade is in
+   the air (it could kill the grunt). The grenade must be shared, followed
+   and shown exploding as in 3b;
+4. the client's shots (8 each) must kill it in as many as its health (at
+   the start of this step: a blast may have hurt it) over 8 gives (70:
+   nine), each shot one request; the client's puppet goes and a ragdoll
+   falls there; every item the host's grunt drops (a new `item_*` within
+   160 units of where it died) must be in the client's game within 24
+   units (HM-113: its grenade is shared once dropped).
 
 **`--thrown`** (HM-56; with `--world`, `--map a2_pistol`) checks thrown
 objects on enemies. The host's game makes a zombie (`check_thrown` at

@@ -1,0 +1,56 @@
+# HM-113: (1) whether a script can make a grunt throw: b_throw_grenade set
+# on an idle grunt with no enemy, then on one fighting a zombie, every
+# grenade watched (hle_nades); (2) an explosion a client's game could show
+# without hurting anything: env_explosion with spawnflags 1 (no damage) by a
+# zombie and the player (god off), then one without the flag to compare.
+map a2_train_yard
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd setpos 1700 131 40
+cmd hle_events
+cmd hle_spawnabs cs npc_combine_s 1900 131 30 0
+wait 3
+cmd hle_nades 120
+cmd hle_watchgraph b_throw_grenade b_firing
+cmd hle_watch 4 cs
+cmd hle_try cs SetGraphParameterBool b_throw_grenade true
+wait 2
+cmd hle_try cs SetGraphParameterBool b_throw_grenade false
+wait 6
+cmd hle_class item_hlvr_grenade_frag
+cmd hle_spawnabs z2 npc_zombie 2250 200 30 180
+wait 3
+cmd hle_try cs SetGraphParameterBool b_throw_grenade true
+wait 2
+cmd hle_try cs SetGraphParameterBool b_throw_grenade false
+wait 7
+cmd hle_class item_hlvr_grenade_frag
+cmd hle_hp z2
+cmd hle_watch 1
+cmd hle_damage cs 500
+cmd hle_damage z2 500
+wait 2
+cmd god
+cmd setpos 1500 600 40
+cmd hle_spawnabs z9 npc_zombie 1560 600 30 180
+wait 2
+cmd hle_hp z9
+cmd hle_hp 1
+cmd hle_spawnabs bx1 env_explosion 1560 600 40 0 spawnflags 1 iMagnitude 75 iRadiusOverride 175
+wait 0.5
+cmd hle_fire bx1 Explode
+wait 1
+cmd hle_hp z9
+cmd hle_hp 1
+cmd hle_class env_explosion
+cmd hle_spawnabs bx2 env_explosion 1560 600 40 0 iMagnitude 75 iRadiusOverride 175
+wait 0.5
+cmd hle_fire bx2 Explode
+wait 1
+cmd hle_hp z9
+cmd hle_hp 1
+wait 1

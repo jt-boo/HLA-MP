@@ -1482,7 +1482,7 @@ release build, plain and with `--net bad`; both passed (the last runs; the
 | its gun heard at the avatar | 20 times (14) |
 | client's shots to kill (8 each) | 9, as in one game, each one request |
 | puppet gone after the killing shot | 44 (178) ms, a ragdoll there |
-| drops | none in either game |
+| drops | none in either game (since HM-113 its carried grenade is shared once dropped: "Grenades (HM-113)") |
 
 Earlier runs failed on the check itself, each fixed there: a grunt and a
 zombie made far from the host's player never fought (the host's player now
@@ -1500,10 +1500,7 @@ unnamed `prop_dynamic` gone in the client's game on arrival (HM-114).
 
 ### Not checked yet
 
-- **Grenades** (HM-113): the host's grunt threw one at the zombie (the
-  code came through), but its grenades aren't shared: the host's world
-  doesn't list a grunt's carried items, and each client's copy carries its
-  own. A thrown grenade flies and explodes only in the host's game.
+- **Grenades**: shared since HM-113, see "Grenades (HM-113)" below.
 - The muzzle flash: the puppet fires no effect, only the sound. For the
   gate (HM-89) to judge in VR, with how the puppet looks firing
   (`combatidle` is its aim, without recoil) and whether its gun points at
@@ -1521,6 +1518,125 @@ unnamed `prop_dynamic` gone in the client's game on arrival (HM-114).
   each needs its own names before its chapter's runs.
 - Grunts the map makes in a chapter run with players fighting them: the
   chapter 3 route (HM-88).
+
+## Grenades (HM-113)
+
+A grunt carries a frag grenade and throws one at what it fights. Until
+HM-113 the host's grenades were half shared: the host's world sent the
+grunt's carried items out as spawns (the grenade, its handle, the clip), so
+each client made loose duplicates beside its own copy, which carried its
+own (reported as made by itself, the handles then removed as desync). A
+thrown grenade flew and exploded in the host's game only.
+
+### What a throw makes
+
+Probes s77 to s80 in `docs/research/enemies-runs/` (`a2_train_yard`, run on
+2026-12-12, with the probe's `hle_nades` watch):
+
+- **Carried:** `item_hlvr_grenade_frag` `<name>_attacheditem_0` (sequence
+  `vr_grenade_unarmed_idle`), the grunt its parent, with a `prop_physics`
+  `grenade_handle` as its child; sometimes an energy gun clip
+  (`_attacheditem_1`).
+- **A throw** makes a new `item_hlvr_grenade_frag` in the grunt's hand
+  (parent the grunt, sequence `vr_grenade_arm_idle`), and a new handle that
+  falls free at once (a pin pulled). About 1 s later the grenade is let go
+  (its parent cleared), flies 300 to 400 units, rests, and explodes 5 to 8 s
+  after it was made (s79 about 6 s, s80 8.1 s): it is simply gone, with
+  nothing made in its place and no game event (`entity_hurt`,
+  `hegrenade_detonate` and the probe's other events stayed quiet).
+- **Throwing on demand:** the graph parameter `b_throw_grenade` set to true
+  by a script makes the grunt throw even with no enemy (s80). In a natural
+  throw it stayed true about 1.5 s (s79).
+- **A dead grunt** drops its carried grenade unarmed; one that dies in the
+  middle of a throw drops it armed, and it explodes (s77). A reload drops a
+  `prop_physics_override` `combine_smg_clip` (not handled yet).
+- **Values:** `sk_npc_dmg_fraggrenade` 75, `sk_plr_dmg_fraggrenade` 125,
+  `sk_fraggrenade_radius` 175.
+- **`env_explosion`** with spawnflags 1 (no damage) shows the explosion and
+  plays its sound; the probe's zombie and player were not hurt by it (s80).
+
+### How it is shared
+
+- **Carried items are part of their carrier.** An item whose parents lead to
+  an enemy (or a client's puppet), and anything an item carries (the
+  handle), is not listed and not sent as a spawn; each game's enemy, or
+  copy, makes its own. The host watches them (`held`); the moment one is let
+  go (thrown, or dropped by a dying grunt) it goes out as a shared spawn
+  where it is, and from then on it is a shared prop like any other: the
+  host's motion and rests. On a client a copy's own carried items are never
+  reported as made by itself, and when a copy is removed the items it
+  carries that have no id are removed with it (the host's own go out as
+  spawns when its grunt drops them).
+- **The client's copy of a thrown grenade** is held still on an anchor of
+  ours where it was let go and placed at the host's samples: a grenade has
+  no `DisableMotion`, and its body kept falling under the samples (a run saw
+  two of 57 samples on the floor 500 units off the path before it was held).
+  It never goes back to a rest of its own.
+- **The explosion.** When the host's grenade is gone while armed and no
+  player caused it, the host sends where it was as its last rest and then
+  `OnBreak` (BROKEN in its state). A client's copy of a grenade that breaks
+  explodes there: an `env_explosion` with spawnflags 1 (sight and sound, no
+  damage of its own), then the copy is removed.
+- **Blast damage** is the host's: each avatar within the radius (175) that
+  the explosion can see (knees, chest or eyes, from a little above where it
+  lay) is hit for 75 less by distance, sent as `WNPCHIT` with the grenade's
+  id; the client's player takes it as blast damage (`hlamp_whurt`, damage
+  type 64). The amounts are the game's NPC grenade values; what a VR
+  player takes from a real grenade is not measured.
+- **Throws at a player.** The addon's grunt chase throws one at the avatar it
+  chases (4 s into a chase, then at most every 12 s, from 120 units or more):
+  `b_throw_grenade` for 1.5 s. The grunt's own aim is for its own enemies;
+  once let go, the host gives the grenade the speed for a lob that lands
+  just short of the avatar's feet (flight 0.7 to 1.6 s by distance). At
+  zombies its own AI throws as before.
+
+### Results
+
+`hlamp-bot pair --world --grunts --map a2_train_yard` (`crates/README.md`,
+steps 3b and 3c), plain:
+
+> made to throw one at the client's avatar, grenade 1355 flew 145 units and
+> rested 80 from the avatar's feet, the client's copy within 0.2 units of
+> the host's path on average (8.5 at worst, 57 samples, up to 188 ms
+> behind) and last seen 1.4 from it; it exploded 8.6 s after the throw
+> began, shown in the client's game 0.0 units from where the host's did,
+> and its blast hurt the client's player once: 37 (72 -> 35); fighting a
+> second zombie it threw a grenade (made to, `hlamp_wnpcthrow`): grenade
+> 1358 shared 1.5 s after, it flew 304 units, the client's copy within 0.6
+> units of the host's path on average (26.6 at worst, 55 samples, up to
+> 196 ms behind) ... it exploded 8.6 s after the throw began and the
+> client's game showed it 0.0 units from where the host's did; ... drops in
+> both games: item_hlvr_grenade_frag 1361 (0.0 apart)
+
+With `--net bad`:
+
+> made to throw one at the client's avatar, grenade 1357 flew 146 units and
+> rested 82 from the avatar's feet, the client's copy within 0.8 units of
+> the host's path on average (22.4 at worst, 55 samples, up to 284 ms
+> behind) and last seen 1.3 from it; it exploded 8.5 s after the throw
+> began, shown in the client's game 0.0 units from where the host's did,
+> and its blast hurt the client's player once: 36 (58 -> 22); ... grenade
+> 1360 shared 1.4 s after, it flew 347 units, the client's copy within 0.3
+> units of the host's path on average (5.3 at worst, 52 samples, up to
+> 1470 ms behind) ... the client's game showed it 0.0 units from where the
+> host's did; ... drops in both games: item_hlvr_grenade_frag 1361 (0.0
+> apart)
+
+Before the copy was held on an anchor the worst was 76 to 185 units (its
+body showing through between samples). Of the other failed runs, most
+were the world step's stuck `prop_dynamic` (HM-114); twice (once plain,
+once with `--net bad`) the grunt was still at the first zombie's spot 10 s
+after that fight, so the client's player wasn't the nearest for step 3.
+
+### Not checked yet
+
+- How the explosion looks and sounds in VR, and the damage a VR player takes
+  (the runs have no headset).
+- The client's copy of a thrown grenade keeps the copy's own look (unarmed,
+  with its own handle), not the host's armed one.
+- A reload's dropped clip (`combine_smg_clip`) is not shared.
+- Grenades of the other soldier kinds (chapters 4 to 11), and grenades in a
+  chapter run (the chapter 3 route).
 
 ## Citizens (HM-97)
 

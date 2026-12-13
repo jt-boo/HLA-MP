@@ -1591,8 +1591,92 @@ Convars:RegisterCommand("hle_hash", function(_, name, value)
         .. " ok=" .. tostring(ok) .. " err=" .. tostring(err) .. " after=" .. tostring(get(e, "GetMaterialGroupHash")))
 end, "HM-65: set and read back a material group hash", 0)
 
+-- hle_nades <secs>: HM-113. Every 0.1 s until secs pass, one HLENADE line
+-- per entity whose class or name holds "grenade" (an enemy's carried frag
+-- and its handle, a thrown one): index, class, name, move parent, place,
+-- health, whether it moves by itself; HLENADENEW and HLENADEGONE when one
+-- appears or goes. (Watches only; it changes nothing.)
+local nades = { untilT = 0, last = {}, nextT = 0, base = {} }
+local function nadeList()
+    local out = {}
+    local e = Entities:First()
+    while e ~= nil do
+        local okC, class = pcall(function() return e:GetClassname() end)
+        local okN, name = pcall(function() return e:GetName() end)
+        class = okC and class or "?"
+        name = okN and name or ""
+        if string.find(class, "grenade", 1, true) or string.find(name, "grenade", 1, true) then
+            out[e] = true
+        elseif nades.all and not nades.base[e] then
+            out[e] = true -- `all`: anything made since the watch began
+        end
+        e = Entities:Next(e)
+    end
+    return out
+end
+local function nadeText(e)
+    local okP, par = pcall(function() return e:GetMoveParent() end)
+    local pName = "-"
+    if okP and valid(par) then
+        pName = tostring(par:GetClassname()) .. "/" .. tostring(par:GetName())
+    end
+    local okO, owner = pcall(function() return e:GetOwner() end)
+    local oName = "-"
+    if okO and valid(owner) then
+        oName = tostring(owner:GetClassname()) .. "/" .. tostring(owner:GetName())
+    end
+    return "t=" .. f2(Time()) .. " i=" .. e:GetEntityIndex() .. " class=" .. tostring(e:GetClassname())
+        .. " name=" .. tostring(e:GetName()) .. " parent=" .. pName .. " owner=" .. oName
+        .. " pos=" .. v3(e:GetAbsOrigin()) .. " hp=" .. tostring(get(e, "GetHealth"))
+        .. " model=" .. tostring(get(e, "GetModelName"))
+end
+local function nadeTick(now)
+    if now >= nades.untilT or now < nades.nextT then
+        return
+    end
+    nades.nextT = now + 0.1
+    local cur = nadeList()
+    for e in pairs(cur) do
+        if not nades.last[e] then
+            emit("HLENADENEW", nadeText(e))
+        end
+    end
+    for e in pairs(nades.last) do
+        if not cur[e] then
+            emit("HLENADEGONE", "t=" .. f2(now) .. " valid=" .. tostring(valid(e)))
+        end
+    end
+    for e in pairs(cur) do
+        if valid(e) then
+            local okP, par = pcall(function() return e:GetMoveParent() end)
+            if not (okP and valid(par)) then
+                emit("HLENADE", nadeText(e))
+            end
+        end
+    end
+    nades.last = cur
+end
+Convars:RegisterCommand("hle_nades", function(_, secs, all)
+    nades.untilT = Time() + (tonumber(secs) or 10)
+    nades.nextT = 0
+    nades.all = all == "all"
+    nades.base = {}
+    if nades.all then
+        local e = Entities:First()
+        while e ~= nil do
+            nades.base[e] = true
+            e = Entities:Next(e)
+        end
+    end
+    nades.last = nadeList()
+    for e in pairs(nades.last) do
+        emit("HLENADENEW", nadeText(e))
+    end
+end, "HM-113: watch grenades (carried and thrown) for secs", 0)
+
 thisEntity:SetContextThink("hle_think56", function()
     local now = Time()
+    pcall(nadeTick, now)
     local ok, err = pcall(trackTick, now)
     if not ok then
         emit("HLEERR", "what=track err=" .. tostring(err))

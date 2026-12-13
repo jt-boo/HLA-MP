@@ -560,6 +560,10 @@ struct NpcInfo {
     /// HM-96: gunfire (host: shots the addon had it fire at other players'
     /// avatars; client: its gun's sounds the puppet made).
     fired: u32,
+    /// HM-113: grenades (host: `thrown,blasts,blast hits,last grenade id`
+    /// for this enemy; client: `explosions shown,blasts that hurt its
+    /// player,last blast as id:dmg:before>after`).
+    nades: String,
     #[allow(dead_code)]
     chase: String,
     #[allow(dead_code)]
@@ -577,6 +581,35 @@ struct NpcInfo {
     /// many it was given (for failure messages).
     #[allow(dead_code)]
     swant: String,
+}
+
+/// HM-113: one grenade the host's grunt threw ([`Rig::grunt_nade`]).
+#[derive(Debug)]
+struct NadeRun {
+    id: u32,
+    /// Seconds from the throw command to the grenade shared.
+    thrown_s: f32,
+    /// How far it went from its first sample to its rest.
+    flew: f32,
+    /// The client's copy from the host's path: on average, at worst, and
+    /// how many samples; how far apart they rested, and where the host's.
+    mean: f32,
+    worst: f32,
+    samples: usize,
+    /// How far behind the host's grenade the client's copy was at worst
+    /// (ms): the age of the host's place nearest each client sample.
+    lag: u128,
+    rest: f32,
+    rest_at: [f32; 3],
+    /// How far apart it exploded in the two games.
+    boom: f32,
+    /// Seconds from the throw command to the host's grenade gone.
+    fuse_s: f32,
+    #[allow(dead_code)]
+    lost_ms: u128,
+    /// `nades` before and after (host's for the grunt, client's).
+    host: (String, String),
+    client: (String, String),
 }
 
 /// HM-94: where the crabs step puts things in `a2_headcrabs_tunnel` (the
@@ -683,6 +716,16 @@ const GRUNT_SEQS: [&str; 6] = [
 /// (units): on average, and at worst.
 const GRUNT_MEAN: f32 = 12.0;
 const GRUNT_WORST: f32 = 48.0;
+/// HM-113: how far the client's copy of a thrown grenade may be from the
+/// host's path (on average, at worst, from when the copy starts playing the
+/// host's motion; [`path_errors`]), and how far apart it may explode in the
+/// two games (the host sends where it exploded as its last rest).
+const NADE_MEAN: f32 = 16.0;
+const NADE_WORST: f32 = 64.0;
+const NADE_BOOM: f32 = 4.0;
+/// HM-113: how far from the client's avatar's feet a grenade the host's
+/// grunt threw at it may come to rest (its blast reaches 175).
+const NADE_NEAR: f32 = 120.0;
 /// Where the enemy step puts things in `a2_pistol` (open floor near the
 /// player's start, measured in HM-27's and HM-32's runs): the zombie the
 /// host's game makes, and where the client's player waits for it.
@@ -953,6 +996,58 @@ fn follow_errors(host: &[(Instant, [f32; 3])], client: &[(Instant, [f32; 3])]) -
         errs.push(e);
     }
     errs
+}
+
+/// HM-113: how far each of the client's samples of a fast object (a thrown
+/// grenade) is from the host's path over the 1.5 s before it, and how far
+/// behind it was at worst (ms: the age of the nearest point of that path).
+/// A projectile covers [`follow_errors`]' half second in a few hundred
+/// units, so a client a little late on a bad network would read as off the
+/// path; here lateness is reported apart from the path.
+fn path_errors(host: &[(Instant, [f32; 3])], client: &[(Instant, [f32; 3])]) -> (Vec<f32>, u128) {
+    let dist = |a: &[f32; 3], b: &[f32; 3]| {
+        ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+    };
+    let window = Duration::from_millis(1500);
+    let mut errs = Vec::new();
+    let mut lag = 0u128;
+    for (tc, at) in client {
+        let recent: Vec<&(Instant, [f32; 3])> = host
+            .iter()
+            .filter(|(th, _)| *th <= *tc && tc.duration_since(*th) <= window)
+            .collect();
+        if recent.is_empty() {
+            continue;
+        }
+        let mut best = (f32::INFINITY, Duration::ZERO);
+        for p in &recent {
+            let d = dist(&p.1, at);
+            if d < best.0 {
+                best = (d, tc.duration_since(p.0));
+            }
+        }
+        for w in recent.windows(2) {
+            let (a, b) = (w[0].1, w[1].1);
+            let ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+            let len2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
+            if len2 > 0.0 {
+                let k =
+                    (((at[0] - a[0]) * ab[0] + (at[1] - a[1]) * ab[1] + (at[2] - a[2]) * ab[2])
+                        / len2)
+                        .clamp(0.0, 1.0);
+                let q = [a[0] + ab[0] * k, a[1] + ab[1] * k, a[2] + ab[2] * k];
+                let d = dist(&q, at);
+                if d < best.0 {
+                    let age = tc.duration_since(w[0].0).as_secs_f32()
+                        - (w[1].0.duration_since(w[0].0).as_secs_f32() * k);
+                    best = (d, Duration::from_secs_f32(age.max(0.0)));
+                }
+            }
+        }
+        errs.push(best.0);
+        lag = lag.max(best.1.as_millis());
+    }
+    (errs, lag)
 }
 
 fn fail(step: &'static str, reason: impl Into<String>) -> Failure {
@@ -1734,6 +1829,7 @@ impl Rig<'_> {
             deathms: t.get("deathms").and_then(|v| v.parse().ok()),
             pieces: t.get("pieces").and_then(|v| v.parse().ok()),
             fired: t.get("fired").and_then(|v| v.parse().ok()).unwrap_or(0),
+            nades: t.get("nades").unwrap_or("-").to_string(),
             chase: t.get("chase").unwrap_or("-").to_string(),
             script: t.get("script").unwrap_or("-").to_string(),
             slag: t.get("slag").and_then(|v| v.parse().ok()),
@@ -5735,11 +5831,21 @@ impl Rig<'_> {
             GRUNT_HOST2[1],
             GRUNT_HOST2[2] + LIFT
         ));
-        let g = self
-            .npc_info(0, id, step, opts)?
-            .at
-            .map(|a| a.pos)
-            .unwrap_or(GRUNT_AT);
+        // HM-113: it may still be on its way back from where it ran (a
+        // grenade of its own in the fight): up to 10 s for it to be nearer
+        // the client's spot.
+        let until = Instant::now() + Duration::from_secs(10);
+        let g = loop {
+            let g = self
+                .npc_info(0, id, step, opts)?
+                .at
+                .map(|a| a.pos)
+                .unwrap_or(GRUNT_AT);
+            if dist(&g, &GRUNT_CLIENT) + 32.0 <= dist(&g, &GRUNT_HOST2) || Instant::now() >= until {
+                break g;
+            }
+            self.run(step, Duration::from_millis(500))?;
+        };
         if dist(&g, &GRUNT_CLIENT) + 32.0 > dist(&g, &GRUNT_HOST2) {
             return Err(fail(
                 step,
@@ -5791,6 +5897,11 @@ impl Rig<'_> {
                 next_health = now + Duration::from_millis(500);
                 let (hp, hurts) = self.player_health(1, step, opts)?;
                 if hurts > hurts0 {
+                    if hurt.is_none() {
+                        // HM-113: no more harm once it is shown (a grenade
+                        // and its shots could kill the client's player).
+                        self.players[1].app.command("sv_cheats 1;god");
+                    }
                     hurt = Some((hp, hurts - hurts0));
                 }
             }
@@ -5802,9 +5913,6 @@ impl Rig<'_> {
                 break;
             }
             self.run(step, Duration::from_millis(100))?;
-        }
-        if hurt.is_some() {
-            self.players[1].app.command("sv_cheats 1;god");
         }
         let heard = self
             .npc_info(1, id, step, opts)?
@@ -5874,10 +5982,118 @@ impl Rig<'_> {
             errs.len()
         ));
         self.say(&format!("grunts: {}", said[1]));
+        // 3b. HM-113: a grenade at the client's avatar: it lands by the
+        // avatar, explodes in both games, and its blast hurts the client's
+        // player once. First no grenade of its own still in the air.
+        let num = |s: &str, i: usize| -> u32 {
+            s.split(',')
+                .nth(i)
+                .and_then(|x| x.parse().ok())
+                .unwrap_or(0)
+        };
+        let until = Instant::now() + Duration::from_secs(12);
+        loop {
+            let h = self.npc_info(0, id, step, opts)?.nades;
+            if num(&h, 0) <= num(&h, 1) || Instant::now() >= until {
+                break;
+            }
+            self.run(step, Duration::from_millis(200))?;
+        }
+        let slot = self.players[1]
+            .app
+            .slot()
+            .ok_or_else(|| fail(step, "the client has no slot"))?;
+        self.players[1]
+            .app
+            .command("sv_cheats 1;god;hlamp_wsethealth 100");
+        self.run(step, Duration::from_millis(300))?;
+        let g2 = self.grunt_nade(id, Some(slot), None, step, opts)?;
+        self.players[1].app.command("sv_cheats 1;god");
+        let near = dist(&g2.rest_at, &GRUNT_CLIENT);
+        let blasts = num(&g2.client.1, 1).saturating_sub(num(&g2.client.0, 1));
+        let last = g2.client.1.split(',').nth(2).unwrap_or("-").to_string();
+        // id:dmg:before>after
+        let mut parts = last.split(':');
+        let bid = parts.next().and_then(|x| x.parse::<u32>().ok());
+        let bdmg = parts
+            .next()
+            .and_then(|x| x.parse::<i32>().ok())
+            .unwrap_or(0);
+        let (before, after) = parts
+            .next()
+            .and_then(|x| x.split_once('>'))
+            .map(|(a, b)| (a.parse::<i32>().ok(), b.parse::<i32>().ok()))
+            .unwrap_or((None, None));
+        if near > NADE_NEAR {
+            return Err(fail(
+                step,
+                format!(
+                    "the grenade the host's grunt threw at the client's avatar rested {near:.0} units from it, at {:?}",
+                    g2.rest_at
+                ),
+            ));
+        }
+        if blasts != 1
+            || bid != Some(g2.id)
+            || bdmg <= 0
+            || !matches!((before, after), (Some(a), Some(b)) if b < a)
+        {
+            return Err(fail(
+                step,
+                format!(
+                    "grenade {} exploded {near:.0} units from the client's avatar; its blast hurt the client's player {blasts} time(s) (last: {last}; grenades: the grunt's {} -> {})",
+                    g2.id, g2.host.0, g2.host.1
+                ),
+            ));
+        }
+        said.push(format!(
+            "made to throw one at the client's avatar, grenade {} flew {:.0} units and rested {near:.0} from the avatar's feet, the client's copy within {:.1} units of the host's path on average ({:.1} at worst, {} samples, up to {} ms behind) and last seen {:.1} from it; it exploded {:.1} s after the throw began, shown in the client's game {:.1} units from where the host's did, and its blast hurt the client's player once: {bdmg} ({} -> {})",
+            g2.id,
+            g2.flew,
+            g2.mean,
+            g2.worst,
+            g2.samples,
+            g2.lag,
+            g2.rest,
+            g2.fuse_s,
+            g2.boom,
+            before.unwrap_or(0),
+            after.unwrap_or(0)
+        ));
+        self.say(&format!("grunts: {}", said[2]));
+        // 3c. HM-113: a grenade while a second zombie is near (after the
+        // avatar's: thrown first, it moved the grunt from where step 3
+        // needs it): shared once let go, on the same path in both games,
+        // exploding in both.
+        let _z2 = self.spawn_enemy_at(
+            "npc_zombie",
+            "check_grunt_zombie2",
+            GRUNT_ZOMBIE,
+            step,
+            opts,
+        )?;
+        self.run(step, Duration::from_millis(1500))?;
+        // The zombie goes once the grenade is in the air (it could kill
+        // the grunt before the rest of the check).
+        let g1 = self.grunt_nade(
+            id,
+            None,
+            Some("ent_fire check_grunt_zombie2 Kill"),
+            step,
+            opts,
+        )?;
+        said.push(format!(
+            "fighting a second zombie it threw a grenade (made to, `hlamp_wnpcthrow`): grenade {} shared {:.1} s after, it flew {:.0} units, the client's copy within {:.1} units of the host's path on average ({:.1} at worst, {} samples, up to {} ms behind) and was last seen {:.1} from it; it exploded {:.1} s after the throw began and the client's game showed it {:.1} units from where the host's did (grenades: the grunt's {} -> {}, the client's {} -> {})",
+            g1.id, g1.thrown_s, g1.flew, g1.mean, g1.worst, g1.samples, g1.lag, g1.rest, g1.fuse_s, g1.boom,
+            g1.host.0, g1.host.1, g1.client.0, g1.client.1
+        ));
+        self.say(&format!("grunts: {}", said[3]));
         // 4. Killed by the client's shots; what it drops.
         self.run(step, Duration::from_millis(500))?;
         let items_before: BTreeSet<u32> = self.items_in(0);
         let mut hp = self.npc_info(0, id, step, opts)?.hp;
+        // HM-113: from its health now (a grenade's blast may have hurt it).
+        let full = hp.unwrap_or(full);
         let mut shots = 0u32;
         let mut hps = Vec::new();
         let mut misses = 0;
@@ -6009,6 +6225,253 @@ impl Rig<'_> {
             if drops.is_empty() { "none".to_string() } else { drops.join(", ") }
         ));
         Ok(format!("grunts: {}", said.join("; ")))
+    }
+
+    /// HM-113: the host's grunt `id` throws a grenade (`hlamp_wnpcthrow`, at
+    /// `slot`'s avatar when given). The grenade must be shared once let go
+    /// (an id in both games; then `then` goes to the host's game), the
+    /// client's copy must follow the host's
+    /// path and rest where the host's did, and when the host's explodes the
+    /// client's game must show it (its copy gone, an explosion shown).
+    /// Returns what was measured.
+    fn grunt_nade(
+        &mut self,
+        id: u32,
+        slot: Option<u8>,
+        then: Option<&str>,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<NadeRun, Failure> {
+        let field =
+            |s: &str, i: usize| -> String { s.split(',').nth(i).unwrap_or("-").to_string() };
+        let num = |s: &str, i: usize| -> u32 { field(s, i).parse().unwrap_or(0) };
+        let h0 = self.npc_info(0, id, step, opts)?.nades;
+        let c0 = self.npc_info(1, id, step, opts)?.nades;
+        let cmd = match slot {
+            Some(s) => format!("hlamp_wnpcthrow {id} {s}"),
+            None => format!("hlamp_wnpcthrow {id}"),
+        };
+        let t = self.ask(0, &cmd, "WNPCTHROW", None, step, opts.reply)?;
+        if t.get("ok") != Some("1") {
+            return Err(fail(step, format!("the host's game refused `{cmd}`")));
+        }
+        // Let go and shared: the host's count goes up and its id comes.
+        let t0 = Instant::now();
+        let nid = loop {
+            let h = self.npc_info(0, id, step, opts)?.nades;
+            if num(&h, 0) > num(&h0, 0) {
+                if let Ok(n) = field(&h, 3).parse::<u32>() {
+                    if field(&h0, 3) != n.to_string() {
+                        break n;
+                    }
+                }
+            }
+            if t0.elapsed() > Duration::from_secs(6) {
+                return Err(fail(
+                    step,
+                    format!("the host's grunt threw no shared grenade within 6 s of `{cmd}` (its grenades: {h0} -> {h})"),
+                ));
+            }
+            self.run(step, Duration::from_millis(50))?;
+        };
+        let thrown_s = t0.elapsed().as_secs_f32();
+        if let Some(cmd) = then {
+            self.players[0].app.command(cmd);
+        }
+        let mut host_samples: Vec<(Instant, [f32; 3])> = Vec::new();
+        let mut client_samples: Vec<(Instant, [f32; 3])> = Vec::new();
+        let mut host_gone = None;
+        let mut client_seen = false;
+        let t1 = Instant::now();
+        while t1.elapsed() < Duration::from_secs(14) {
+            let h = self.prop_info(0, nid, step, opts)?;
+            let c = self.prop_info(1, nid, step, opts)?;
+            let now = Instant::now();
+            if let Some(a) = h.at.filter(|_| h.valid) {
+                host_samples.push((now, a.pos));
+            } else if host_gone.is_none() {
+                host_gone = Some(now);
+            }
+            if let Some(a) = c.at.filter(|_| c.valid) {
+                client_seen = true;
+                client_samples.push((now, a.pos));
+            }
+            if host_gone.is_some()
+                && (!c.valid || now.duration_since(host_gone.unwrap()) > opts.reply)
+            {
+                break;
+            }
+            self.run(step, Duration::from_millis(60))?;
+        }
+        let Some(gone_at) = host_gone else {
+            return Err(fail(
+                step,
+                format!(
+                    "the host's grenade {nid} never exploded in 14 s ({} samples)",
+                    host_samples.len()
+                ),
+            ));
+        };
+        if !client_seen {
+            return Err(fail(
+                step,
+                format!("the client's game never had the host's grenade {nid}"),
+            ));
+        }
+        let c = self.prop_info(1, nid, step, opts)?;
+        if c.valid {
+            return Err(fail(
+                step,
+                format!(
+                    "the host's grenade {nid} exploded but the client's copy is still there: {c:?}"
+                ),
+            ));
+        }
+        let dist = |a: &[f32; 3], b: &[f32; 3]| {
+            ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+        };
+        let lost = client_samples
+            .last()
+            .map(|s| s.0.saturating_duration_since(gone_at).as_millis())
+            .unwrap_or(0);
+        // From when the client's copy starts playing the host's motion: until
+        // then it waits where it was made (the spawn and the first samples
+        // come apart on a bad network), which is lateness, not a path.
+        let first = client_samples.first().map(|s| s.1);
+        let start = client_samples
+            .iter()
+            .position(|s| first.is_some_and(|f| dist(&f, &s.1) > 0.5))
+            .map(|i| i.saturating_sub(1))
+            .unwrap_or(0);
+        let (errs, lag) = path_errors(&host_samples, &client_samples[start..]);
+        if errs.is_empty() {
+            return Err(fail(
+                step,
+                format!("no samples of grenade {nid} from both games"),
+            ));
+        }
+        let worst = errs.iter().copied().fold(0.0f32, f32::max);
+        let mean = errs.iter().sum::<f32>() / errs.len() as f32;
+        let rest_h = host_samples.last().map(|s| s.1).unwrap_or([0.0; 3]);
+        let rest_c = client_samples.last().map(|s| s.1).unwrap_or([0.0; 3]);
+        let rest = dist(&rest_h, &rest_c);
+        let flew = host_samples
+            .first()
+            .map(|s| dist(&s.1, &rest_h))
+            .unwrap_or(0.0);
+        if worst > NADE_WORST || mean > NADE_MEAN {
+            let tail = |v: &[(Instant, [f32; 3])]| {
+                v.iter()
+                    .rev()
+                    .take(4)
+                    .map(|(t, p)| {
+                        format!(
+                            "{:+.2}s {:.1},{:.1},{:.1}",
+                            t.saturating_duration_since(gone_at).as_secs_f32()
+                                - gone_at.saturating_duration_since(*t).as_secs_f32(),
+                            p[0],
+                            p[1],
+                            p[2]
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            };
+            return Err(fail(
+                step,
+                format!(
+                    "the client's copy of grenade {nid} followed the host's path within {mean:.1} units on average, {worst:.1} at worst ({} samples, up to {lag} ms behind); last seen {rest:.1} from it (the host's last samples: {}; the client's: {}; the worst: {})",
+                    errs.len(),
+                    tail(&host_samples),
+                    tail(&client_samples),
+                    {
+                        let k = errs
+                            .iter()
+                            .enumerate()
+                            .fold((0, 0.0f32), |b, (i, e)| if *e > b.1 { (i, *e) } else { b })
+                            .0;
+                        let (tc, pc) = client_samples[start + k];
+                        let near: Vec<String> = host_samples
+                            .iter()
+                            .filter(|(th, _)| {
+                                th.saturating_duration_since(tc) < Duration::from_millis(400)
+                                    && tc.saturating_duration_since(*th) < Duration::from_millis(1600)
+                            })
+                            .map(|(th, p)| {
+                                format!(
+                                    "{:+.2}s {:.0},{:.0},{:.0}",
+                                    th.saturating_duration_since(tc).as_secs_f32()
+                                        - tc.saturating_duration_since(*th).as_secs_f32(),
+                                    p[0],
+                                    p[1],
+                                    p[2]
+                                )
+                            })
+                            .collect();
+                        format!(
+                            "client sample {} of {} at {:.0},{:.0},{:.0}, {:.2} s after the first; the host's around it: {}",
+                            start + k,
+                            client_samples.len(),
+                            pc[0],
+                            pc[1],
+                            pc[2],
+                            tc.saturating_duration_since(t1).as_secs_f32(),
+                            near.join("; ")
+                        )
+                    }
+                ),
+            ));
+        }
+        // Shown exploding in the client's game, and counted by the host.
+        let until = Instant::now() + opts.reply;
+        let (h1, c1) = loop {
+            let h = self.npc_info(0, id, step, opts)?.nades;
+            let c = self.npc_info(1, id, step, opts)?.nades;
+            if num(&c, 0) > num(&c0, 0) && num(&h, 1) > num(&h0, 1) {
+                break (h, c);
+            }
+            // (once both counted, where each exploded is compared below)
+            if Instant::now() >= until {
+                return Err(fail(
+                    step,
+                    format!("grenade {nid} went in both games, but the explosion wasn't shared: the host's count {h0} -> {h}, the client's {c0} -> {c}"),
+                ));
+            }
+            self.run(step, Duration::from_millis(100))?;
+        };
+        let place = |s: &str, i: usize| -> Option<[f32; 3]> {
+            let p: Vec<f32> = field(s, i)
+                .split(';')
+                .filter_map(|x| x.parse().ok())
+                .collect();
+            (p.len() == 3).then(|| [p[0], p[1], p[2]])
+        };
+        let boom = match (place(&h1, 4), place(&c1, 3)) {
+            (Some(a), Some(b)) => dist(&a, &b),
+            _ => f32::INFINITY,
+        };
+        if boom > NADE_BOOM {
+            return Err(fail(
+                step,
+                format!("grenade {nid} exploded {boom:.1} units apart in the two games (the host's grenades {h1}, the client's {c1})"),
+            ));
+        }
+        Ok(NadeRun {
+            boom,
+            id: nid,
+            thrown_s,
+            flew,
+            mean,
+            worst,
+            samples: errs.len(),
+            lag,
+            rest,
+            rest_at: rest_h,
+            fuse_s: gone_at.duration_since(t0).as_secs_f32(),
+            lost_ms: lost,
+            host: (h0, h1),
+            client: (c0, c1),
+        })
     }
 
     /// HM-96: the ids of game `i`'s shared items (`item_*`) not removed.

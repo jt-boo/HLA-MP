@@ -1,0 +1,34 @@
+# HM-113: s77 saw b_throw_grenade once but no grenade leave the grunt.
+# Here a group of zombies farther off (2500 to 2600), so the grunt has a
+# reason to throw, everything new watched each 0.1 s (hle_nades ... all:
+# what a throw makes, whatever its class), for 60 s; then the grunt killed.
+map a2_train_yard
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd setpos 1700 131 40
+cmd hle_events
+cmd hle_spawnabs cs npc_combine_s 1900 131 30 0
+wait 2
+cmd hle_watchgraph b_throw_grenade b_firing
+cmd hle_watch 10 cs
+cmd hle_spawnabs z2 npc_zombie 2500 180 30 180
+cmd hle_spawnabs z3 npc_zombie 2500 90 30 180
+cmd hle_spawnabs z4 npc_zombie 2550 131 30 180
+cmd hle_spawnabs z5 npc_zombie 2600 180 30 180
+cmd hle_spawnabs z6 npc_zombie 2600 90 30 180
+cmd hle_spawnabs z7 npc_zombie 2550 40 30 180
+cmd hle_spawnabs z8 npc_zombie 2550 220 30 180
+wait 1
+cmd hle_nades 70 all
+wait 60
+cmd hle_class npc_zombie
+cmd hle_class item_hlvr_grenade_frag
+cmd hle_watch 1
+cmd hle_damage cs 500
+wait 8
+cmd hle_class item_hlvr_grenade_frag
+wait 2
