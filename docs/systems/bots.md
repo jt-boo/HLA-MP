@@ -139,8 +139,13 @@ list the map's shared entities and the client must match them to the host's
 list; then a prop both games have is removed in the host's game (`ent_fire
 <name> kill` when it has a name only it has, otherwise `hlamp_wdo <id>
 remove`), and the client's game must lose it (`hlamp_winfo`), with nothing
-coming back: no request from the client, nothing applied in the host's game,
-and the entity changed once in the host's world.
+coming back: no request from the client for that entity, and the entity
+changed once in the host's world (so nothing was applied to it). Requests for
+other entities don't count (HM-185, as HM-59): the map keeps playing, and on
+`a2_quarantine_entrance` the host reaches its first checkpoint about when the
+step ends, which moves the client's player into a trigger whose touch goes to
+the host as a request. The pass line names any such request ("asked about
+other things meanwhile").
 
 Then the authority step (HM-41): a prop both games have, more than 512 units
 from the client player, gets `OnUser1` hooked in both games

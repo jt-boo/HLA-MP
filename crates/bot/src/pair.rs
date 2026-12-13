@@ -9421,16 +9421,29 @@ impl Rig<'_> {
             self.players[0].app.world_stats(),
         );
         let ver = self.players[0].app.world().get(id).map_or(0, |e| e.ver);
-        if after.0.requests != before.0.requests || after.1.applied != before.1.applied {
+        // HM-185 (as HM-59): only requests for the removed entity count. The
+        // map keeps playing meanwhile: on a2_quarantine_entrance the host
+        // reaches its first checkpoint about now, the client's player is
+        // moved into a trigger there and its touch goes to the host as a
+        // request of its own. Anything the host applied to the removed
+        // entity shows in its version, checked below.
+        let asked = after.0.asked_for(id) - before.0.asked_for(id);
+        if asked != 0 {
             return Err(fail(
                 step,
                 format!(
-                    "something came back: the client sent {} request(s), the host applied {}",
-                    after.0.requests - before.0.requests,
-                    after.1.applied - before.1.applied
+                    "something came back: the client sent {asked} request(s) for entity {id} ({})",
+                    after.0.asked.get(&id).map_or("", |a| a.1.as_str())
                 ),
             ));
         }
+        let others: Vec<String> = after
+            .0
+            .asked
+            .iter()
+            .filter(|(k, a)| **k != id && a.0 > before.0.asked_for(**k))
+            .map(|(k, a)| format!("{k} ({})", a.1))
+            .collect();
         if ver != ver0 + 1 {
             return Err(fail(
                 step,
@@ -9441,8 +9454,16 @@ impl Rig<'_> {
             ));
         }
         let echoes = after.0.echoes - before.0.echoes;
+        let others = if others.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "; the client's player asked about other things meanwhile: {}",
+                others.join(", ")
+            )
+        };
         Ok(format!(
-            "world: {listed} listed, {} matched; entity {id} removed in the host game was removed in the client game, nothing came back ({echoes} echo(es) stopped by the client app)",
+            "world: {listed} listed, {} matched; entity {id} removed in the host game was removed in the client game, nothing came back ({echoes} echo(es) stopped by the client app{others})",
             m.matched
         ))
     }
