@@ -2,17 +2,31 @@
 
 covers: crates/app/src/lib.rs, crates/app/src/app.rs, crates/app/tests/players.rs, crates/app/tests/two_apps.rs
 
-> This page starts from the sections that were moved here from
-> [Workspace and building](../../crates/README.md); it doesn't cover the whole
-> part yet.
+## What it does
 
-## Running the app (`hlamp`)
+The App core is the part of `hlamp` that runs while players play. Each player
+runs one copy next to their own game. It connects that game's developer
+console to the session with the other players, and then, over and over:
 
-`hlamp` bridges the local game and a session. One player hosts, the others
-join; each runs their own copy next to their own game (started with
-`-vconsole`, so the console link is open). For now players connect over the
-local transport (loopback sockets, for testing on one PC); over Steam,
-players use the [launcher](launcher.md).
+- sends this player's head and hands to everyone else;
+- draws every other player in this game as an avatar, moving 30 times a
+  second, adding one when a player joins and removing it when they leave;
+- puts the game in the right map with the HLA-MP addon running: the host's
+  chosen map, or on a client whatever map the host is in;
+- keeps going when the game's console drops or the game restarts;
+- reports what goes wrong in the game (dropped commands, an addon of another
+  version) as log lines instead of hiding them;
+- hands the rest of the shared game to the parts that do it: the shared
+  world (props, enemies, doors, desync repair) and level changes,
+  checkpoints and respawns. Those parts are their own lines on
+  [the map](../README.md) (Shared world, Level changes); the App core calls
+  them at the right moments.
+
+Players never start the App core by hand: the [Launcher](launcher.md) builds
+one after it has connected to the session and started the game, and shows
+its log lines and player list. For tests and local play, `hlamp host` and
+`hlamp join` run the App core alone over the local transport (loopback
+sockets, for testing on one PC), next to a game started with `-vconsole`:
 
 ```
 cargo run --release -p hlamp -- host --map a1_intro_world --name alice
@@ -21,116 +35,173 @@ cargo run --release -p hlamp -- join 127.0.0.1:27100 --name bob --vconport 29001
 
 Options: `--name NAME`, `--vconport N` or `--console ADDR` (the game's
 VConsole, default 127.0.0.1:29000), `--transport local`, and for `host`
-`--listen ADDR` (default 127.0.0.1:27100) and `--map MAP`. It prints one
-line per thing that happens (connected, who joined, map loads, dropped
-commands) and runs until closed.
+`--listen ADDR` (default 127.0.0.1:27100) and `--map MAP`. The rest of the
+command line (`--resin`, `--hold-limit`, the game folder) is on the
+[Launcher](launcher.md) page. It prints one line per thing that happens
+(connected, who joined, map loads, dropped commands) and runs until closed.
 
-What it does, over and over:
-- reads the addon's `POSE` lines (30 a second) and sends them to the session;
-- writes the other players' newest poses to the game at most 30 times a
-  second, every moved player in one console packet (`hlamp_pose` commands
-  joined with `;`, the format HM-12 measured);
-- adds an avatar (`hlamp_add`) when a player joins and removes it
-  (`hlamp_remove`) when they leave, and takes all of them out when it stops;
-- loads the wanted map with the addon when the game isn't in it
-  (`addon_enable hlamp`, `addon_play <map>`, then starting the script, as
-  `hlamp-check` does): the host's `--map`, or on a client the host's map.
-  Without `--map` the host uses whatever map its addon reports, and clients
-  follow when it changes;
-- survives the console dropping: on every reconnect it pings the addon. An
-  answer means only the link dropped, so the avatars are put back in line;
-  no answer means the game restarted, so the map is loaded again and the
-  avatars added once the addon starts. If the addon goes quiet for 5 seconds
-  it pings again;
-- reports `Command buffer full` and `Command too long` from the game instead
-  of hiding them;
-- shares the world (HM-29, `app/src/world.rs`): after each map load it asks
-  the addon for the shared entities (`hlamp_wlist`). On the host that list
-  starts a new map generation in the session, and the addon's reports
-  (gone, health, outputs, moving props, new entities) become the entities'
-  states, sent to everyone once; a client's request is applied to the host's
-  game (`hlamp_wdo`). A client matches its list to the host's, gives its
-  addon the host's ids (`hlamp_wids`), writes every host state into its game
-  (`hlamp_wset`, `hlamp_wspawn`) and moving props at the pose beat
-  (`hlamp_wmove`); what its game reports goes to the host as a request only
-  when it differs from the host's state, so nothing echoes. The log says how
-  many entities were listed and matched, and the host logs each client's
-  match summary.
-- finds and repairs desyncs (HM-40, `app/src/desync.rs`): every 2 s the
-  host sends a digest of its world; a client's app then asks its addon how
-  every shared entity looks in its game (`hlamp_wobs`), compares that with
-  the host's state, and asks the host for the buckets that differ. The host
-  sends those states again and each named entity as a restate, and the
-  client puts its game back: a door opened or shut, a prop parked at the
-  host's rest, an entity the host has gone removed, a prop or enemy its game
-  lost made again. Enemies and physics objects its game made by itself are
-  removed (break pieces, ragdolls, items and its player's own things stay).
-  Each is logged with the entity, the field and both values (`desync #n:
-  ...`, `repaired entity ...`), and counted in the app's world stats
-  (`desyncs`, `repaired`, `revived`, `unknown_removed`, `unrepaired`; on the
-  host `repair_asks`, `repair_sent`). One entity is repaired at most 3 times
-  a map. HM-119: none is given up silently. One still different after
-  that, one its game can't make again (logic, a door), and one its game
-  could not make again (`WREVIVED ok=0`) is stuck for the map: one
-  `ERROR desync: entity N (class name) is stuck: ...` line with both values
-  and what was tried, kept in `stuck_log`, and still reported in the digest
-  reply (and asked for again) about every 30 s. HM-82: an id its game has no entity for is repaired too: one its
-  game lost before the id came (`our game's ... went before it had its
-  id`), and the host's matching leftovers that can be made again; a look
-  pass that doesn't report such an id counts it gone.
-- follows level changes, checkpoints and respawns (HM-34,
-  `app/src/levels.rs`; the rules are in `docs/projects/P-1.md`, "Level
-  changes, checkpoints and respawn"): when the host's game changes level
-  (its `Changelevel` line) the host tells everyone at once and starts the
-  addon again in the new map; a client in the old map moves its player to
-  where the host's stood and changes level the same way (`hlamp_follow`),
-  so it keeps its health, ammo and inventory. HM-90: map logic that loads
-  a map with a `map` command (a `point_clientcommand`, as at the end of
-  `a1_intro_world`) makes the game change level with a landmark it makes
-  up, `<from>_to_<to>`, that no map has, and keeps the addon; a client
-  follows that one by sending the same command the same way
-  (`hlamp_mapcmd`: through the map's own `point_clientcommand`), since its
-  console's `map` (or a `point_clientcommand` the addon makes) loads the
-  map from scratch without the addon, and its `changelevel` refuses that
-  landmark. HM-46: it starts at once,
-  unless another game on the same PC is changing level: games on one PC
-  share files a level change goes through, so they take turns through a
-  lock file next to the game's saves (`save/hlamp_levelchange.lock`), each
-  holding it until a second after its game has arrived. Once the host's
-  game has loaded and listed the new map it is held still (`host_timescale
-  0`) until every other player's game has loaded it (`Loaded`), or
-  `--hold-limit` seconds (90) pass; a client's game that loads first is
-  held the same way; then the host says go (`LevelWait`) and every game
-  goes on at once. A player who leaves while loading no longer counts, one
-  who is too late joins as a late joiner does, and bots (no game) are
-  never waited for. The window's Game line says who is still loading.
-  Clients' games never make the
-  game's own save after a level change (`sv_autosave 0`), and the host's
-  turns it off while changing level and back on 4 s after everyone has
-  loaded (that save crashed a client's game following into the same map);
-  the host's app marks the arrival as a checkpoint itself. Each game saves in
-  `save/hlamp_<slot>` while in a session, never over the player's own
-  saves. The host's autosaves are
-  checkpoints (`hlamp_spot`, then `Checkpoint` to everyone): every other
-  player is moved there (`hlamp_tp`), and a client arriving in a map is put
-  at the checkpoint or next to the host. Every game runs `sv_cheats
-  1;buddha 1`, so a player's health stops at 1: the addon says `DOWN`, and
-  the app brings the player back with full health at the checkpoint or
-  next to another player (`hlamp_respawn`). No game loads a save, so
-  nobody else's world changes. When the host's game loads a map by itself
-  (a save loaded from its menu), the host starts the addon again there and
-  that map becomes everyone's.
+## How it works
 
-`cargo test -p hlamp` runs two and more app instances, each on its own fake
-game console, in one session over the local transport: poses crossing
-between the games, join and leave, the client loading and following the
-host's map, console drops and game restarts; and (`app/tests/world.rs`) a
-host and a client sharing the world over a bad network: matching, a removal
-and a health change reaching the client, a client's removal and damage going
-through the host, and no echo even from an addon that reports replayed
-changes.
+One `App` owns two links: a [console link](console-link.md) to the local game
+(which reconnects by itself) and one side of the
+[session](../../crates/net/README.md), either the `Host` or a `Client`.
+`App::host` and `App::join` make it; `App::run` calls `App::step` until the
+session ends or it is told to stop, then `App::shutdown`.
 
-For checks, `App::tap_console` sees every line the game prints and
-`App::command` sends a command through the app (the game takes one console
-client at a time, and the app is it); `App::stats` counts the console packets
-and commands the app wrote and the drops the game reported.
+**One step.** Each `step` reads every line the game printed, pumps the
+session (waiting a few milliseconds for it), reads the game again, and then
+runs the timers: loading, probing, the level change's hold and the pose
+write.
+
+**What the app knows about the game** is a `GameState`:
+
+- `Offline`: the console isn't connected (the game isn't running yet, or the
+  link dropped).
+- `Probing`: just connected; the app sent `hlamp_ping` and waits up to 3 s for
+  the addon's `PONG`.
+- `Idle`: connected, but the addon isn't running (the main menu, or another
+  map).
+- `Loading(map)`: loading that map with the addon.
+- `Running(map)`: the addon runs in that map.
+
+**Loading a map.** Whenever the game is `Idle`, or `Running` in the wrong
+map, and the game has finished loading at least one map (the main menu
+counts), the app loads the wanted map in three steps, as the
+[In-game check](check.md) does: `addon_enable hlamp` (waiting up to 10 s for
+"Addon 'hlamp' enabled", then going on anyway), `addon_play <map>` (waiting
+up to 180 s for the game's "has joined the game" line), then the command that
+starts the addon's script (waiting up to 15 s for its `HELLO`). A step that
+times out is logged and tried again 10 s later. The wanted map is the host's
+`--map`; without one, the host takes whatever map its addon says `HELLO`
+from, and a client takes the host's map from the session. When the host's
+game loads a map by itself (a save from its menu, a reload), the host starts
+the addon again there and that map becomes everyone's.
+
+**When the addon is running** (`running`): every avatar is added
+(`hlamp_add`), and after a reconnect every slot not in the session is
+removed first; every player's newest pose is marked to be written; on the
+host a fresh addon starts a new map generation in the session; the shared
+world is listed (`hlamp_wlist`); the map's scripted sequences are sent; and
+the game is set up for play (nobody dies, its own save folder
+`save/hlamp_<slot>`, the autosave rules), as Level changes says.
+
+**Poses out.** The addon prints a `POSE` line for this player's head and
+hands about 30 times a second. The app reads it and gives it to the session:
+the host sets its own pose, a client sends it once it has a slot.
+
+**Poses in and avatars.** A player joining (`Joined`) adds an avatar slot and
+a player leaving (`Left`) removes it; the `hlamp_add` / `hlamp_remove`
+command goes to the game at once if the addon runs, or when it next starts.
+Slots past what the addon draws (`MAX_SLOT`) are logged and skipped. Each
+incoming pose replaces that player's last one and marks them as moved.
+
+**The pose write** keeps a steady beat of `Config::pose_interval` (30 a
+second, the rate HM-12 measured as safe for the console). On each beat the
+newest pose of every player that moved becomes one `hlamp_pose` command, and
+all of them go in as few console packets as possible, together with the
+shared world's moving props for that beat (at most
+`world::COMMANDS_PER_PACKET` commands to a packet). Each write is due one
+interval after the last one was due, so a late wake-up doesn't lower the
+rate; after a gap longer than an interval the beat starts again from now
+instead of catching up in a burst. A player who didn't move isn't written.
+
+**Console drops and game restarts.** On every (re)connect the app pings the
+addon. A `PONG` means only the link dropped: the addon survived, so the
+avatars are put back in line and the shared world kept. No answer means the
+game is fresh: the map is loaded again and the avatars added once the addon
+says `HELLO`. While running, if the addon prints nothing for 5 s (and the
+game isn't held still for a level change), the app pings again.
+
+**What the game says wrong.** "Command buffer full" and "Command too long"
+are counted (`ConsoleStats::dropped`) and logged, at most once every 5 s. An
+addon whose protocol differs from the app's is warned about once and its
+lines ignored; one whose `HELLO` names another version than `ADDON_VERSION`
+is warned about once. The session host turns away a player whose app has
+another version.
+
+**The session ending.** A client that the host turns away, or whose
+connection to the host is gone, ends the app with that reason. On
+`shutdown` the app lets go of a game it held still, releases the level
+change lock, takes every avatar out of the game, and a client says bye to
+the host.
+
+**Other players' rows.** `App::players` lists everyone in the session by
+slot, this player included once it has one, with their round trip to the
+host (the host's own is 0). The launcher's player list shows these.
+
+**For checks.** `App::tap_console` sees every line the game prints (the game
+takes one console client at a time, and the app is it), `App::command` sends
+a command through the app, and `App::stats` counts the console packets and
+commands the app wrote and the drops the game reported. `App::state`,
+`App::avatars`, `App::world_stats` and the hold accessors let the
+[bots and chapter runs](bots.md) wait for the right moment.
+
+## Limits
+
+- **One console client.** The game takes one VConsole client at a time, so
+  while the app runs nothing else can talk to the game except through
+  `App::command` and `App::tap_console`.
+- **`hlamp host` / `hlamp join`** use the local transport only; Steam comes
+  only through the [Launcher](launcher.md).
+- **Avatars only up to `MAX_SLOT`**, the slots the addon draws.
+- **30 pose writes a second** at most, by design: the console can't carry
+  much more alongside everything else.
+- **No answer is not a crash report.** When the addon doesn't answer, the
+  app assumes the game restarted and loads the map again; a game stuck in a
+  menu is loaded over once its first map has loaded.
+
+## Where it lives
+
+| File | What's in it |
+| --- | --- |
+| `crates/app/src/lib.rs` | the library `hlamp_app`: its modules and what it exports (`App`, `Config`, `ConsoleStats`, `ConsoleTap`, `GameState`, `PlayerRow`, `Session`, `ADDON_VERSION`, `WorldStats`) |
+| `crates/app/src/app.rs` | `App` and `Config`: the console lines, the session events, loading, probing, the pose write and the calls into the shared world, level changes and resin; a test that `ADDON_VERSION` equals the addon's |
+
+Tests (`cargo test -p hlamp`, no game or Steam needed):
+
+- `crates/app/tests/two_apps.rs`: two or three apps, each on its own fake
+  game console, in one session over the local transport: a pose on one
+  console becomes a `hlamp_pose` on the other, join and leave add and remove
+  slots, the client loads the host's map and follows it, a console drop and a
+  game restart recover, a quiet addon is asked again, dropped commands are
+  reported, and poses are written 30 times a second.
+- `crates/app/tests/players.rs`: both sides list everyone with their ping,
+  with consoles that never answer, and a leaving guest is taken off the
+  host's list.
+
+The shared world's and level changes' own tests (`crates/app/tests/world.rs`,
+`crates/app/tests/levels.rs`) belong to those parts.
+
+## Decisions
+
+- **The app drives the game through its console only.** No injected code and
+  no files the game reads while running: the addon prints tagged lines and
+  takes console commands, so the same app works with any copy of the game.
+- **A fixed beat for poses,** not a write per incoming pose: the console
+  drops commands when flooded, and one packet per beat with every moved
+  player in it is what HM-12 measured as safe.
+- **Ask, don't guess, after a reconnect.** The ping tells a dropped link from
+  a restarted game, so a surviving addon keeps its avatars and world, and a
+  fresh one gets the map loaded again.
+- **Everything goes through `step`.** One thread, one loop, no locks: the
+  launcher, `hlamp host` / `join`, the bots' pair check and chapter runs and
+  the tests all drive the same
+  `App`, so checks exercise what players run.
+- **Problems are logged, never hidden** (dropped commands, version and
+  protocol mismatches), so a broken session says why.
+
+## History
+
+- HM-16 (2026-12-10): the App core bridges the game's console and the
+  session: poses, avatars, loading the map, console drops.
+- HM-19 (2026-12-10): the launcher runs the App core, and the player list
+  shows pings (`players.rs`).
+- HM-23 (2026-12-10): pose writes keep a steady 30-a-second beat.
+- HM-29, HM-30, HM-31, HM-41 (2026-12-10): the shared world is wired in.
+- HM-34, HM-46, HM-90 (2026-12-10 to 2026-12-12): level changes, checkpoints
+  and respawns are wired in.
+- HM-98 (2026-12-11): the repo moved to the top level; the code moved with
+  it.
+- HM-141 and HM-146 (2026-12-13): the "Running the app" section moved here
+  from [Workspace and building](../../crates/README.md), then this page was
+  written as the App core page of the living docs.

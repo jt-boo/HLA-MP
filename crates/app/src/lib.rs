@@ -19,7 +19,7 @@
 //! - [`cli`]: the command line (`hlamp`, `hlamp launch`, `hlamp host`,
 //!   `hlamp join`).
 //!
-//! See `crates/README.md`, "The launcher" and "Running the app".
+//! See `docs/systems/app-core.md` and `docs/systems/launcher.md`.
 
 pub mod app;
 pub mod cli;
