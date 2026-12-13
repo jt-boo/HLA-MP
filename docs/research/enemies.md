@@ -1737,3 +1737,95 @@ opening stood 1.7 to 20 units behind in the client's game, as
   look is compared as text, exactly).
 - `a1_intro_world_2`'s 8 citizens and the train yard's one: the chapter 1
   and 3 routes (HM-86, HM-88).
+
+## Scripted props and stand-ins (HM-120)
+
+Chapter 1 is full of `npc_furniture` (79 in `a1_intro_world`, its
+templates' included: scanners, scene cops, the strider and its cable,
+dropships and the helicopter, pigeons, bikes, the fridge, the slat blinds,
+a choreo door) and `generic_actor` (10: Olga, a snark; 17 in
+`a1_intro_world_2`, among them the van's grenade scanner). They have no AI:
+they play the map's scripted sequences. Before this, a client's game ran
+its own copies of those sequences, started by its own scenes and relays:
+in `crates/bot/routes/citizens.route` (plain, before the change) both of
+the client's `alley_scanner_03` were removed by their sequence's end
+(`OnEndSequence -> Kill`) while the host's still flew, and the desync
+repair could not make an `npc_furniture` again; three more (`scanner_01`,
+a biker's bike, a walker) were gone in the client's game for a few seconds
+before the host's.
+
+### What a script can do with one (probes s81, s82)
+
+- **Reading it.** Origin and angles stay where the sequence put it, while
+  the animation moves the bones: a vista scanner's eyes were 2,000 units
+  from its origin in mid-flight (s81). Health reads 1000. `GetSequence`
+  and `GetCycle` read what plays only on models without an animgraph (the
+  strider's cable: `strider_choreo_vista_wirework_cable`, cycle 0.17; a
+  bike); a scanner reads `russellscanner_idle` and a citizen-model
+  furniture `idle_subtle`, cycle 0, whatever plays, as HM-97 found for
+  citizens.
+- **Playing a sequence on the entity itself: no.** The `SetAnimation`
+  input changed nothing; Lua `ResetSequence` and `SetSequence` change the
+  name `GetSequence` reads but the eyes never move and the cycle stays 0
+  (s82, the courtyard's background scanner and the pigeons).
+
+So a client draws each one with a puppet, as for citizens.
+
+### As built
+
+- `npc_furniture` and `generic_actor` are enemy classes
+  (`hlamp_net::enemies::is_enemy`), so the app sends their scripted
+  sequences to the addon with the enemies' (`a1_intro_world`: 127, of
+  which 26 pose citizens), a client's addon removes its own copies, and the
+  host's sequences go out as each one's script (HM-55). `generic_actor`
+  is now a shared class.
+- In the addon they are a **scene kind** (`KINDS`, `scene = true`):
+  passive (never sent after anyone; a removal by the map leaves no ragdoll),
+  with no animation codes; its idle is what its own entity plays when its
+  puppet is made, read with `GetSequence`.
+- **Never a carrier.** What rides one (the van's grenade and handle on
+  `scanner_grenade`) stays HM-108's riding prop: it is not handed to the
+  puppet, and an item on one is still a shared spawn.
+- **Not bone merged.** A client's copy is hidden and moved with its puppet
+  instead: bone merging `a1_intro_world`'s slat blinds
+  (`curtains_choreo_rigged_slats`) onto its puppet closed the game within
+  5 s (s83: every other `npc_furniture` and the snark merged fine).
+- **The puppet is a `prop_dynamic_override`.** A `prop_dynamic` of the
+  slat blinds removed itself within 0.2 s, whatever its key values (s84,
+  s85); a `prop_dynamic_override` stays and plays the blinds' sequence by
+  `SetAnimation`, as it does the scanner's. Enemies' puppets are still
+  `prop_dynamic`.
+
+### Results
+
+`hlamp-bot chapter --route crates/bot/routes/citizens.route --real-time
+--quiet` (release build, 2026-12-13): 11 steps in 5.2 minutes (3.8
+before: every living enemy, now up to 57, is asked about at each step).
+No `npc_furniture` or `generic_actor` differs at any step: up to 57
+living enemies compared as puppets (scanners, cops, pigeons, bikes,
+citizens), 109 scripted actions and 41 scripted poses sent by the host,
+56 puppets looking like the host's. The run still fails, on Lamar's and
+Linda's bread and bottle only (HM-121).
+
+`hlamp-bot runs --route crates/bot/routes/citizens.route --real-time
+--quiet`: plain and with `--net bad` at seeds 971 and 972, 11 steps each in
+6.1 to 6.5 minutes. In all three, no `npc_furniture` or `generic_actor`
+differs at any step; each fails on one step, the bread and bottle stuck in
+the client's game (HM-121).
+
+`hlamp-bot chapter --route crates/bot/routes/chapter1.route --real-time
+--quiet` (plain), for what sharing `generic_actor` could change in
+`a1_intro_world_2` (the van's scanner and its grenades, HM-108): 42 steps
+in 17.6 minutes (12.9 in HM-86's run, for the same reason), the same 8
+steps differing on the same three things as HM-86's plain run (the TV
+apartment's door, HM-122; the cola can, HM-123; the bread and bottle,
+HM-121), and nothing in `a1_intro_world_2`.
+
+### Not checked yet
+
+- A scene's gestures and a sequence's own effects in a client's game (its
+  particles, such as Olga's bakery scan, fired by the sequence's script
+  events in the host's game; whether a story cue carries them to the
+  client's was not looked at), and the choreo door's and
+  fridge's collision while they move (the client's hidden copy stays in
+  its pose at load): by eye, with a headset.

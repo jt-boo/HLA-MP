@@ -1,0 +1,15 @@
+# HM-120 (s83): a client's game closed 1.5 s after its world was shared
+# once npc_furniture and generic_actor had puppets. Here, in one game, each
+# one gets a puppet and is hidden and bone merged onto it, every step
+# announced first, so the last line names a step that crashes the game.
+map a1_intro_world
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+wait 5
+cmd hle_furnpup merge
+wait 5
+cmd hle_furn
+wait 2

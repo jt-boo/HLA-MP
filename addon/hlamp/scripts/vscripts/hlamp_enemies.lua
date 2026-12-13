@@ -1411,6 +1411,135 @@ Convars:RegisterCommand("hle_cits", function()
     emit("HLECITDONE", "t=" .. f2(Time()) .. " n=" .. n)
 end, "HM-97: citizens with what can be read of them", 0)
 
+-- HM-120: hle_furn [name]: every npc_furniture and generic_actor (or those
+-- named): place, angles, health, what its sequence and cycle read, its
+-- model, its move parent and how far its eyes are from its origin (a body
+-- that animates moves them).
+Convars:RegisterCommand("hle_furn", function(_, only)
+    local n = 0
+    for _, class in ipairs({ "npc_furniture", "generic_actor" }) do
+        for _, e in ipairs(Entities:FindAllByClassname(class)) do
+            if only == nil or only == "" or e:GetName() == only then
+                n = n + 1
+                local par = get(e, "GetMoveParent")
+                local okA, idx = try(e, "ScriptLookupAttachment", "eyes")
+                local eye = "-"
+                if okA and idx ~= nil and idx > 0 then
+                    eye = v3(e:GetAttachmentOrigin(idx) - e:GetAbsOrigin())
+                end
+                emit("HLEFURN", "t=" .. f2(Time()) .. " i=" .. e:GetEntityIndex() .. " class=" .. class
+                    .. " name=" .. tostring(e:GetName()) .. " pos=" .. v3(e:GetAbsOrigin())
+                    .. " ang=" .. v3(e:GetAnglesAsVector())
+                    .. " hp=" .. tostring(get(e, "GetHealth")) .. " alive=" .. tostring(get(e, "IsAlive"))
+                    .. " seq=" .. tostring(get(e, "GetSequence")) .. " cycle=" .. tostring(get(e, "GetCycle"))
+                    .. " dur=" .. tostring(get(e, "ActiveSequenceDuration"))
+                    .. " parent=" .. (valid(par) and (par:GetClassname() .. "/" .. tostring(par:GetName())) or "-")
+                    .. " eye=" .. eye .. " model=" .. tostring(get(e, "GetModelName")))
+            end
+        end
+    end
+    emit("HLEFURNDONE", "t=" .. f2(Time()) .. " n=" .. n)
+end, "HM-120: npc_furniture and generic_actor with what can be read of them", 0)
+
+-- HM-120: hle_furnseq <name> <how> <sequence>: plays a named sequence on
+-- the entities named, by Lua (`how` = set: SetSequence, reset:
+-- ResetSequence) or by an input (`how` = SetAnimation and the like).
+Convars:RegisterCommand("hle_furnseq", function(_, name, how, seq)
+    for _, e in ipairs(Entities:FindAllByName(name or "")) do
+        local ok, err
+        if how == "set" then
+            ok, err = try(e, "SetSequence", seq)
+        elseif how == "reset" then
+            ok, err = try(e, "ResetSequence", seq)
+        elseif how == "cycle" then
+            ok, err = try(e, "SetCycle", tonumber(seq) or 0)
+        elseif how == "rate" then
+            ok, err = try(e, "SetPlaybackRate", tonumber(seq) or 1)
+        else
+            ok, err = pcall(function() DoEntFireByInstanceHandle(e, how, seq or "", 0, nil, nil) end)
+        end
+        emit("HLEFURNSEQ", "t=" .. f2(Time()) .. " i=" .. e:GetEntityIndex() .. " how=" .. tostring(how)
+            .. " seq=" .. tostring(seq) .. " ok=" .. tostring(ok) .. " err=" .. tostring(err)
+            .. " now=" .. tostring(get(e, "GetSequence")))
+    end
+end, "HM-120: play a sequence on npc_furniture by Lua or an input", 0)
+
+-- HM-120: hle_furnpup <what>: a client's puppets for every npc_furniture
+-- and generic_actor, step by step, each step announced before it is done
+-- (a step that crashes the game is the last line): `pup` makes a
+-- prop_dynamic of its model where it stands, `hide` also hides the entity,
+-- `merge` also bone merges the entity onto its puppet. `from` and `to`:
+-- only those from to to in this walk (1 is the first).
+Convars:RegisterCommand("hle_furnpup", function(_, what, from, to)
+    local k = 0
+    from, to = tonumber(from) or 1, tonumber(to) or math.huge
+    for _, class in ipairs({ "npc_furniture", "generic_actor" }) do
+        for _, e in ipairs(Entities:FindAllByClassname(class)) do
+            k = k + 1
+            if k < from or k > to then
+                goto continue
+            end
+            local tag = e:GetEntityIndex() .. " " .. class .. " " .. tostring(e:GetName()) .. " "
+                .. tostring(get(e, "GetModelName"))
+            emit("HLEFURNPUP", "step=pup " .. tag)
+            local p, a = e:GetAbsOrigin(), e:GetAnglesAsVector()
+            local ok, pup = pcall(SpawnEntityFromTableSynchronous, "prop_dynamic", {
+                model = e:GetModelName(),
+                origin = string.format("%.3f %.3f %.3f", p.x, p.y, p.z),
+                angles = string.format("%.3f %.3f %.3f", a.x, a.y, a.z),
+                solid = "2",
+                DefaultAnim = tostring(get(e, "GetSequence") or ""),
+            })
+            emit("HLEFURNPUP", "step=pupdone ok=" .. tostring(ok and valid(pup)) .. " " .. tag)
+            if ok and valid(pup) and (what == "hide" or what == "merge") then
+                pcall(function() e:SetRenderAlpha(0) end)
+            end
+            if ok and valid(pup) and what == "merge" then
+                emit("HLEFURNPUP", "step=merge " .. tag)
+                local okM = pcall(function() e:FollowEntity(pup, true) end)
+                emit("HLEFURNPUP", "step=mergedone ok=" .. tostring(okM) .. " " .. tag)
+            end
+            ::continue::
+        end
+    end
+    emit("HLEFURNPUPDONE", "what=" .. tostring(what))
+end, "HM-120: puppets for npc_furniture, step by step", 0)
+
+-- HM-120: hle_furnpup2 <name> <tag> [key value ...]: a puppet as the
+-- addon makes one (a prop_dynamic of the named entity's model where it
+-- stands, named hle_pup_<tag>; `_class X` for another class) with the key
+-- values given; hle_pupthere
+-- <tag> says whether it is still there.
+Convars:RegisterCommand("hle_furnpup2", function(_, name, tag, ...)
+    local e = Entities:FindByName(nil, name or "")
+    if not valid(e) then
+        emit("HLEFURNPUP2", "tag=" .. tostring(tag) .. " none")
+        return
+    end
+    local p, a = e:GetAbsOrigin(), e:GetAnglesAsVector()
+    local kv = {
+        targetname = "hle_pup_" .. tostring(tag),
+        model = e:GetModelName(),
+        origin = string.format("%.3f %.3f %.3f", p.x, p.y, p.z),
+        angles = string.format("%.3f %.3f %.3f", a.x, a.y, a.z),
+    }
+    local args = { ... }
+    for i = 1, #args - 1, 2 do
+        kv[args[i]] = args[i + 1]
+    end
+    local class = kv._class or "prop_dynamic" -- `_class X`: another class
+    kv._class = nil
+    local ok, pup = pcall(SpawnEntityFromTableSynchronous, class, kv)
+    emit("HLEFURNPUP2", "tag=" .. tostring(tag) .. " ok=" .. tostring(ok and valid(pup))
+        .. " seq=" .. tostring(ok and valid(pup) and get(pup, "GetSequence")) .. " src=" .. tostring(get(e, "GetSequence")))
+end, "HM-120: one puppet with chosen key values", 0)
+
+Convars:RegisterCommand("hle_pupthere", function(_, tag)
+    local pup = Entities:FindByName(nil, "hle_pup_" .. tostring(tag))
+    emit("HLEPUPTHERE", "tag=" .. tostring(tag) .. " there=" .. tostring(valid(pup))
+        .. (valid(pup) and (" seq=" .. tostring(get(pup, "GetSequence"))) or ""))
+end, "HM-120: whether a puppet hle_furnpup2 made is there", 0)
+
 ---------------------------------------------------------------------------
 -- The frame think
 

@@ -1,0 +1,26 @@
+# HM-120 (s84): a client's puppet of a1_intro_world's slat blinds
+# (rigged_slat_curtain_blinds) was missing in the chapter run while every
+# other npc_furniture had one. Here puppets of it are made as the addon
+# makes them, with one key value left out at a time, and looked for again.
+map a1_intro_world
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+wait 5
+cmd hle_furn rigged_slat_curtain_blinds
+cmd hle_furnpup2 rigged_slat_curtain_blinds full solid 2 health 100000 DefaultAnim curtain_blind_closed_act_idle
+cmd hle_furnpup2 rigged_slat_curtain_blinds nohealth solid 2 DefaultAnim curtain_blind_closed_act_idle
+cmd hle_furnpup2 rigged_slat_curtain_blinds noanim solid 2 health 100000
+cmd hle_furnpup2 rigged_slat_curtain_blinds bare
+wait 2
+cmd hle_pupthere full
+cmd hle_pupthere nohealth
+cmd hle_pupthere noanim
+cmd hle_pupthere bare
+wait 5
+cmd hle_pupthere full
+cmd hle_pupthere nohealth
+cmd hle_pupthere noanim
+cmd hle_pupthere bare

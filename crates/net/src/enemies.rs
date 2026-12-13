@@ -124,7 +124,12 @@ pub fn shot_text(s: &crate::world::Shot) -> (String, String) {
 /// (`npc_vr_citizen_male`, `_female`) are shared the same way though they
 /// don't fight (a passive kind: never sent after a player): a client's own
 /// citizens walked their own scripted sequences and one was removed there by
-/// its sequence's end while the host's still stood. The addon's `KINDS` has
+/// its sequence's end while the host's still stood. HM-120: so are the
+/// scripted props and stand-ins (`npc_furniture`: scanners, scene cops, the
+/// strider, dropships, pigeons, bikes; `generic_actor`: Olga, the van's
+/// scanner): no AI, but their scripted sequences ran in each game by
+/// themselves and removed some there early; a script can't play a sequence
+/// on one (probe s82), so a puppet plays the host's. The addon's `KINDS` has
 /// a puppet kind for each.
 const ENEMIES: &[&str] = &[
     "npc_zombie",
@@ -132,6 +137,8 @@ const ENEMIES: &[&str] = &[
     "npc_manhack",
     "npc_combine_s",
     "npc_vr_citizen",
+    "npc_furniture",
+    "generic_actor",
 ];
 
 /// Whether entities of `class` are shared as enemies (HM-32): the host's
@@ -479,7 +486,8 @@ mod tests {
         assert!(is_enemy("npc_combine_s"));
         assert!(is_enemy("npc_vr_citizen_male"));
         assert!(is_enemy("npc_vr_citizen_female"));
-        assert!(!is_enemy("npc_furniture"));
+        assert!(is_enemy("npc_furniture"));
+        assert!(is_enemy("generic_actor"));
         assert!(!is_enemy("npc_barnacle"));
         assert!(!is_enemy("npc_bullseye"));
         assert!(!is_enemy("prop_physics"));

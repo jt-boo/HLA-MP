@@ -1,0 +1,41 @@
+# HM-120 (s82): can a script play a named sequence on an npc_furniture itself?
+# On furniture there at load: the courtyard's background scanner (an
+# animgraph model with eyes: they move when it animates), the pigeons and
+# the strider's cable (no graph: GetSequence reads what plays). By the
+# SetAnimation input, by Lua ResetSequence and by Lua SetSequence.
+map a1_intro_world
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+wait 3
+cmd hle_furn courtyard_scanner_bg
+wait 1
+cmd hle_furn courtyard_scanner_bg
+cmd hle_furnseq courtyard_scanner_bg SetAnimation intro_courtyard_guys_bg_scanner
+cmd hle_furnseq citizen_pigeon_02 SetAnimation Idle03
+cmd hle_furnseq cable SetAnimation strider_choreo_vista_wirework_cable_post_idle
+cmd hle_furnseq citizen_pigeon_01 reset Idle02
+cmd hle_furnseq citizen_pigeon_03 set Idle01
+wait 1
+cmd hle_furn courtyard_scanner_bg
+cmd hle_furn citizen_pigeon_01
+cmd hle_furn citizen_pigeon_02
+cmd hle_furn citizen_pigeon_03
+cmd hle_furn cable
+wait 1
+cmd hle_furn courtyard_scanner_bg
+cmd hle_furn citizen_pigeon_01
+cmd hle_furn citizen_pigeon_03
+wait 2
+cmd hle_furn courtyard_scanner_bg
+cmd hle_furn citizen_pigeon_01
+cmd hle_furn citizen_pigeon_03
+cmd hle_furnseq courtyard_scanner_bg reset intro_courtyard_guys_bg_scanner
+wait 1
+cmd hle_furn courtyard_scanner_bg
+wait 1
+cmd hle_furn courtyard_scanner_bg
+wait 2
+cmd hle_furn courtyard_scanner_bg

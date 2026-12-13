@@ -165,6 +165,15 @@ it writes every state the host has into its game (`hlamp_wset`,
   the host applies it at the same place on its own enemy, scaled for that
   part. The client's copy is kept far above the host's health, so it never
   dies by itself.
+- **Scripted props and stand-ins** (HM-120): `npc_furniture` (scanners,
+  scene cops, the strider, dropships, pigeons, bikes) and `generic_actor`
+  (Olga, the van's scanner) are shared as enemies of a passive "scene"
+  kind. They have no AI, only the map's scripted sequences, so only the
+  host's sequences run and a client's puppet plays them by name, as for
+  citizens (HM-97); a script can't play a sequence on the entity itself.
+  A client's hidden copy is moved with the puppet, never bone merged onto
+  it (merging one model closed the game), and what rides one (a van
+  grenade) stays HM-108's riding prop, never carried.
 - **The host's enemies and other players.** The host's addon sends an enemy
   after another player's avatar when that avatar is the nearest player; a
   hit on it goes to that player's game only (`hlamp_whurt`), which owns its
@@ -258,7 +267,13 @@ and the tests.
   wrong, every game shows it; a client can't overrule the host.
 - **Only listed classes are shared.** Entities the addon doesn't list stay
   each game's own; enemy sharing covers zombies, headcrabs, manhacks,
-  Combine grunts and citizens (`is_enemy`).
+  Combine grunts, citizens and the scripted props and stand-ins
+  (`npc_furniture`, `generic_actor`) (`is_enemy`).
+- **A scene puppet shows the host's scripted sequences only.** A
+  choreographed scene's gestures on a citizen, scanner or Olga, and a
+  sequence's own effects (its particles, its sounds' timing), are each
+  game's own or not shown; the scene kind's idle is the client entity's
+  own when the host's plays no sequence.
 - **A client's entities must match the host's map.** Leftovers from
   matching are reported, never guessed, and stay unshared.
 - **Removals can't be undone by force.** A thing gone in a client's game
@@ -364,6 +379,8 @@ shared world in the real game.
   it.
 - HM-92, HM-95, HM-96, HM-97 (2026-12-12): Combine fences, manhacks,
   Combine grunts and citizens are shared.
+- HM-120 (2026-12-13): scripted props and stand-ins (`npc_furniture`,
+  `generic_actor`) are shared: puppets play the host's sequences.
 - HM-110 (2026-12-12): a client's player can't set off object-only triggers
   or hurt the host's player.
 - HM-119 (2026-12-12): a difference the repair gives up on is named as

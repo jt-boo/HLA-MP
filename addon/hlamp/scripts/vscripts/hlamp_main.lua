@@ -758,6 +758,9 @@ local SHARED = {
     "trigger_", "logic_", "math_", "npc_", "point_template",
     "env_entity_maker", "item_", "info_hlvr_", "func_combine_barrier",
     "point_training_gravity_gloves",
+    -- HM-120: scripted stand-ins (Olga, the van's scanner), shared as a
+    -- scene kind (KINDS), as npc_furniture is
+    "generic_actor",
 }
 
 -- What a client's game must not run by itself (rule 4): triggers that move
@@ -3972,7 +3975,8 @@ S.carrier = function(e)
         return nil
     end
     local okC, class = pcall(function() return parent:GetClassname() end)
-    if okC and S.kindOf ~= nil and S.kindOf(class) ~= nil then
+    local k = okC and S.kindOf ~= nil and S.kindOf(class) or nil
+    if k ~= nil and not k.scene then
         return parent
     end
     local okN, name = pcall(function() return parent:GetName() end)
@@ -8647,6 +8651,24 @@ local KINDS = {
             [A_RUN] = "run_n",
         },
     },
+    -- HM-120: scripted props and stand-ins (npc_furniture: scanners, scene
+    -- cops, the strider, dropships, pigeons, bikes; generic_actor: Olga, the
+    -- van's scanner). No AI: they only play the map's scripted sequences,
+    -- which run in the host's game alone (HM-55's sharing), and a script
+    -- can't play a sequence on one (probe s82: SetAnimation does nothing,
+    -- ResetSequence names it but never moves it), so a puppet plays the
+    -- host's by name. A scene kind's idle is what its own entity plays when
+    -- its puppet is made (each has its own model); it is never a carrier
+    -- (HM-77: what rides it is HM-108's). A client's map-placed one is
+    -- replaced by a sleeping copy as an enemy is, but the copy is never
+    -- bone merged onto the puppet: merging a1_intro_world's slat blinds
+    -- (curtains_choreo_rigged_slats) closed the game (probe s83).
+    {
+        prefix = "npc_furniture", passive = true, scene = true, params = {}, anims = {},
+    },
+    {
+        prefix = "generic_actor", passive = true, scene = true, params = {}, anims = {},
+    },
     {
         prefix = "npc_zombie", reach = 72, dmg = 10, attack = "b_melee",
         -- HM-53: the attachments that mark its head and body, and the skill
@@ -9198,6 +9220,9 @@ local function playAnim(n, code)
     end
     n.anim = code
     local name = n.kind.anims[code] or n.kind.anims[A_IDLE]
+    if name == nil then
+        return -- HM-120: a scene kind whose own idle couldn't be read
+    end
     if LOOPS[code] or (n.kind.loops ~= nil and n.kind.loops[code]) then
         fire(n.puppet, "SetDefaultAnimation", name)
     end
@@ -9254,6 +9279,12 @@ local function newNpc(w, id, e)
     if kind == nil then
         return
     end
+    if kind.scene then
+        -- HM-120: its idle is what its own entity plays now.
+        local okS, seq = pcall(function() return e:GetSequence() end)
+        kind = setmetatable({ anims = { [A_IDLE] = (okS and type(seq) == "string" and seq ~= "") and seq or nil } },
+            { __index = kind })
+    end
     local n = { kind = kind, copy = e, anim = nil, sent = -1, hits = 0 }
     w.npc[id] = n
     w.npcName[id] = e:GetName()
@@ -9271,7 +9302,10 @@ local function newNpc(w, id, e)
     pcall(function() e:SetRenderAlpha(0) end)
     local p = e:GetAbsOrigin()
     local a = e:GetAnglesAsVector()
-    local ok, pup = pcall(SpawnEntityFromTableSynchronous, "prop_dynamic", {
+    -- HM-120: a scene kind's puppet is a prop_dynamic_override: a
+    -- prop_dynamic of a1_intro_world's slat blinds removed itself within
+    -- 0.2 s, whatever its key values (probes s84, s85).
+    local ok, pup = pcall(SpawnEntityFromTableSynchronous, kind.scene and "prop_dynamic_override" or "prop_dynamic", {
         targetname = "hlamp_pup_" .. id,
         model = e:GetModelName(),
         origin = string.format("%.3f %.3f %.3f", p.x, p.y, p.z),
@@ -9287,7 +9321,9 @@ local function newNpc(w, id, e)
         -- turns and lifts the copy's own origin), what it holds goes to
         -- the puppet where it is now: it stayed on the copy and hung 18
         -- units off the zombie's hand, near the floor.
-        S.carryOn(e, pup, n)
+        if not kind.scene then
+            S.carryOn(e, pup, n) -- HM-120: what rides a scene kind is HM-108's
+        end
         S.shootable(w, id, n)
     end
     -- HM-52: the copy is hidden, but clothing its model attached is drawn
@@ -9583,8 +9619,8 @@ S.enemyItem = function(e)
         if not item then
             return false
         end
-        if S.kindOf(pc) ~= nil then
-            return true
+        if S.kindOf(pc) ~= nil and not S.kindOf(pc).scene then
+            return true -- HM-120: what rides a scene kind is HM-108's
         end
         local okN, name = pcall(function() return par:GetName() end)
         if okN and type(name) == "string" and string.sub(name, 1, 10) == "hlamp_pup_" then
@@ -9604,7 +9640,7 @@ S.holderOf = function(e)
             return nil
         end
         local okP, pc = pcall(function() return par:GetClassname() end)
-        if okP and S.kindOf(pc) ~= nil then
+        if okP and S.kindOf(pc) ~= nil and not S.kindOf(pc).scene then
             return par
         end
         cur = par
@@ -10899,7 +10935,9 @@ end
             end
         end
         pcall(function() n.puppet:RedirectOutput("OnTakeDamage", "HLAMP_SHOT", n.puppet) end)
-        if valid(n.copy) then
+        -- HM-120: a scene kind's copy isn't merged (it crashed one, s83);
+        -- it is moved with the puppet instead (hlamp_wnpc).
+        if valid(n.copy) and not n.kind.scene then
             n.merged = pcall(function() n.copy:FollowEntity(n.puppet, true) end)
         end
     end

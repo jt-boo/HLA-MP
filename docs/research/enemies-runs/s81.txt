@@ -1,0 +1,68 @@
+# HM-120 (s81): chapter 1's npc_furniture and generic_actor in one game. What a
+# script reads of them (hle_furn: place, health, sequence, cycle), whether a
+# named sequence can be played on one by a script (scanner_01 to _04, the
+# vista scanners, idle at load), and what the alley's scanners, cops and
+# Olga read through a1_intro_world's courtyard and alley (the citizens
+# route's walk).
+map a1_intro_world
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+wait 5
+cmd hle_furn
+cmd hle_furnseq scanner_01 reset vista_path_01
+cmd hle_furnseq scanner_02 set vista_path_02
+cmd hle_furnseq scanner_03 SetAnimation vista_path_03
+cmd hle_furnseq scanner_04 reset vista_path_04
+cmd hle_furnseq scanner_04 cycle 0.5
+wait 1
+cmd hle_furn scanner_01
+cmd hle_furn scanner_02
+cmd hle_furn scanner_03
+cmd hle_furn scanner_04
+wait 3
+cmd hle_furn scanner_01
+cmd hle_furn scanner_02
+cmd hle_furn scanner_03
+cmd hle_furn scanner_04
+wait 41
+cmd hle_furn
+cmd setpos 900 -1811 -338
+wait 6
+cmd hle_furn
+cmd setpos 889 -1583 -308
+wait 10
+cmd hle_furn
+cmd setpos 1071 -1655 -338
+wait 8
+cmd setpos 1080 -1480 -338
+wait 8
+cmd hle_furn
+cmd setpos 1352 -1392 -304
+wait 4
+cmd hle_furn alley_scanner_03
+wait 4
+cmd hle_furn alley_scanner_03
+cmd setpos 1248 -1351 -332
+wait 4
+cmd hle_furn alley_scanner_03
+wait 4
+cmd hle_furn
+cmd setpos 1219 -1239 -330
+wait 3
+cmd hle_furn alley_scanner_03
+wait 3
+cmd hle_furn alley_scanner_03
+wait 4
+cmd hle_furn
+cmd setpos 1260 -1303 -402
+wait 8
+cmd hle_furn
+cmd setpos 1440 -1074 -384
+wait 8
+cmd hle_furn
+cmd setpos 1444 -917 -384
+wait 15
+cmd hle_furn

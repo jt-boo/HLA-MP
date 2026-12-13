@@ -1,0 +1,30 @@
+# HM-120 (s85): s84's puppets of the slat blinds (prop_dynamic) were all
+# gone 2 s after they were made, whatever their key values; a first try of
+# other classes (prop_physics_override, prop_animinteractable, cycler at
+# once) closed the game within 2 s, with the prop_dynamic_override one still
+# there at 0.2 s. Here prop_dynamic_override alone, with and without the
+# addon's key values, and whether it plays the blinds' sequence.
+map a1_intro_world
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+wait 5
+cmd hle_furnpup2 rigged_slat_curtain_blinds over _class prop_dynamic_override
+cmd hle_furnpup2 rigged_slat_curtain_blinds overfull _class prop_dynamic_override solid 2 health 100000 DefaultAnim curtain_blind_closed_act_idle
+cmd hle_furnpup2 courtyard_scanner_bg scanover _class prop_dynamic_override DefaultAnim intro_courtyard_guys_bg_scanner_start_idle
+wait 2
+cmd hle_pupthere over
+cmd hle_pupthere overfull
+cmd hle_pupthere scanover
+cmd hle_furnseq hle_pup_overfull SetAnimation curtain_blind_open_to_close
+cmd hle_furnseq hle_pup_scanover SetAnimation intro_courtyard_guys_bg_scanner
+wait 1
+cmd hle_pupthere overfull
+cmd hle_pupthere scanover
+wait 5
+cmd hle_pupthere over
+cmd hle_pupthere overfull
+cmd hle_pupthere scanover
+wait 2

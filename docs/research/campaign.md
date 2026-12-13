@@ -360,11 +360,13 @@ block, the Combine stop), `a1_intro_world_2` (Russell's lab, the train).
 - **Combine fences:** 4 in `a1_intro_world`.
 
 **Not shared yet:** the pistol for every player
-(HM-91); `npc_furniture` and `generic_actor`, 96 and 5 of
-`a1_intro_world`'s scripted sequences, 1 and 17 of `a1_intro_world_2`'s:
-a client's game runs its own (HM-120). **Citizens** are the host's since
+(HM-91). **Citizens** are the host's since
 HM-97: puppets of the host's citizens, their scripted sequences only the
-host's (`citizens.route`; `docs/research/enemies.md`, "Citizens (HM-97)"). **Route instructions missing:** firing a pickup's, the
+host's (`citizens.route`; `docs/research/enemies.md`, "Citizens (HM-97)").
+So are `npc_furniture` and `generic_actor` since HM-120 (96 and 5 of
+`a1_intro_world`'s scripted sequences, 1 and 17 of `a1_intro_world_2`'s):
+puppets that play the host's sequences (`docs/research/enemies.md`,
+"Scripted props and stand-ins (HM-120)"). **Route instructions missing:** firing a pickup's, the
 training's, the headset's and the hands-up listener's outputs (HM-93).
 **Found by HM-90's runs** (every run): in `a1_intro_world_2`, the
 playground carousel turned differently in each game (HM-107) and the van's
@@ -611,7 +613,7 @@ ending.
 | HM-116 | `a2_drainage`'s electric door stays shut in the client's game (found by HM-88) | HM-89 |
 | HM-117 | `a2_train_yard`'s console handle turned apart (found by HM-88; the client's copy of the template's console had no wiring, so its lever never deployed) | HM-89 |
 | HM-118 | `a2_headcrabs_tunnel`'s lift and shotgun-bar wheel fully turned in the client's game (found by HM-88) | HM-89 |
-| HM-120 | `npc_furniture` and `generic_actor` (scanners, scene soldiers, the strider, Olga) run their own scripted sequences in a client's game (found by HM-97) | HM-86 |
+| HM-120 | `npc_furniture` and `generic_actor` (scanners, scene soldiers, the strider, Olga) run their own scripted sequences in a client's game (found by HM-97; since HM-120 they are the host's, drawn by puppets) | HM-86 |
 | HM-121 | Lamar's and Linda's choreo bread and bottle go in a client's game (found by HM-97) | HM-86 |
 | HM-122 | `a1_intro_world`'s TV apartment door stays 30 degrees apart after the client's game opens it by itself (found by HM-86) | HM-89 |
 | HM-123 | `a1_intro_world`'s bench guy's cola can goes in a client's game (found by HM-86) | HM-89 |
