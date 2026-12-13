@@ -261,7 +261,7 @@ each addon Lua file's top-level locals (`lua_top_level_locals`: every name a
 column-0 `local` line declares, outside comments and long strings; one in a
 column-0 `do` block counts too, to err on the safe side) and fails at 150,
 naming the file and its count. `LUA_LOCALS_EXCEPTIONS` lets `hlamp_main.lua`
-keep its current count (220 when the check came in, 116 after HM-178) but
+keep its current count (220 when the check came in, 36 after HM-180) but
 not grow; each P-5 move lowers it, and P-5 removes the exception when the
 split ends. Over the limit: move locals into a table such
 as `S`, or into another file.
@@ -374,3 +374,5 @@ Workshop Tools, running quietly), and the plan in [P-1](../projects/P-1.md).
   the limit now, and the exception stays until m2's last move.
 - HM-179 (2026-12-13): lowered to 100 after doors, buttons and triggers
   moved into `hlamp_doors.lua`.
+- HM-180 (2026-12-13): lowered to 36 after the shared world moved into
+  `hlamp_world.lua`.

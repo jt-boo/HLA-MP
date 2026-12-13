@@ -35,7 +35,7 @@ pub const ANG_SCALE: f32 = 100.0;
 pub const NO_OWNER: u8 = 255;
 
 /// [`EntState::flags`] bits. The addon uses the same numbers (`WF_*` in
-/// `hlamp_main.lua`; a test keeps them equal).
+/// `hlamp_world.lua`; a test keeps them equal).
 pub mod flags {
     /// Gone from the world (killed, picked up for good, broken apart).
     pub const REMOVED: u16 = 1;

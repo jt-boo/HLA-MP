@@ -18,7 +18,7 @@ entity lumps (as tools/entlump.py does) and prints, for each map:
     python tools/randomlogic.py "<game>/game/hlvr/maps" [map ...]
     python tools/randomlogic.py "<game>/game/hlvr/maps" --lua
 
---lua prints the RANDOM_LOGIC table the addon keeps (hlamp_main.lua):
+--lua prints the RANDOM_LOGIC table the addon keeps (hlamp_world.lua):
 the choosers a client removes, and the feeds a client reports, by map.
 Only entity names are printed, never game files.
 """

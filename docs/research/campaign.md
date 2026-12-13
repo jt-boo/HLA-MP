@@ -31,7 +31,7 @@ and prints, per map, the lines this doc quotes:
 - `DOORS`, `PUZZLES`, `ENEMIES`, `MAKERS`, `SCENES`, `HANDS`, `SPECIAL`:
   counts by kind (below).
 - `UNSHARED`: gameplay classes that the addon's `SHARED` class prefixes
-  (`hlamp_main.lua`) don't match, and enemy classes with no puppet kind
+  (`hlamp_world.lua`) don't match, and enemy classes with no puppet kind
   (`KINDS`). `UNTRIED`: enemy classes a puppet kind takes only by its
   prefix (`npc_headcrab_runner` by `npc_headcrab`), which no run has seen.
 - `NEW`: gameplay classes no chapter 2 map has (chapter 2 is the chapter

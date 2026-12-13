@@ -64,7 +64,7 @@ tools/entlump.py does) and kept in the addon as tables:
 --lua prints them as the addon keeps them (S.MAP_KEYS.looks,
 S.MAP_KEYS.crates, S.MAP_KEYS.damage, S.MAP_KEYS.ties,
 S.MAP_KEYS.triggers, S.MAP_KEYS.fences and S.MAP_KEYS.wires in
-hlamp_main.lua). --damage prints, map by map, how many entities' damage or
+hlamp_world.lua). --damage prints, map by map, how many entities' damage or
 break outputs drive map logic, and how a client treats each kind
 (docs/research/chapter.md, "Damage and constraint breaks"). Only
 entity names, model names and numbers are printed, never game files.

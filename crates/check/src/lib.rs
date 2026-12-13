@@ -220,9 +220,9 @@ pub const LUA_LOCALS_LIMIT: usize = 150;
 // it ends (docs/projects/P-5.md, milestone m2). It was 220 when the check
 // came in (HM-171), its do-blocks' locals included; each move lowers it to
 // the new count (211 after HM-175, 168 after HM-176, 139 after HM-177,
-// 116 after HM-178, 100 after HM-179; under the limit now, but kept until
-// m2's last move).
-pub const LUA_LOCALS_EXCEPTIONS: &[(&str, usize)] = &[("hlamp_main.lua", 100)];
+// 116 after HM-178, 100 after HM-179, 36 after HM-180; under the limit now,
+// but kept until m2's last move).
+pub const LUA_LOCALS_EXCEPTIONS: &[(&str, usize)] = &[("hlamp_main.lua", 36)];
 
 #[cfg(test)]
 mod tests {

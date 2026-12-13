@@ -35,6 +35,7 @@ side.
 ```
 addon/hlamp/addoninfo.txt                         name and version
 addon/hlamp/scripts/vscripts/hlamp_main.lua       the script: everything in play not yet in a module below
+addon/hlamp/scripts/vscripts/hlamp_world.lua      a module of it: the shared world (shared classes, map keys, ids, the listing)
 addon/hlamp/scripts/vscripts/hlamp_doors.lua      a module of it: doors, buttons and triggers
 addon/hlamp/scripts/vscripts/hlamp_mechanisms.lua a module of it: puzzles and the per-entity commands
 addon/hlamp/scripts/vscripts/hlamp_repair.lua     a module of it: the desync repair
@@ -51,7 +52,7 @@ addon/hlamp/scripts/vscripts/hlamp_puzzles.lua    a puzzle and physics research 
 addon/hlamp/scripts/vscripts/hlamp_cues.lua       a story cue research probe, only for research runs
 ```
 
-`hlamp_main.lua` also holds the per-map tables the map tools make
+`hlamp_world.lua` holds the per-map tables the map tools make
 (`MAP_KEYS` from `tools/mapkeys.py --lua`, `RANDOM_LOGIC` from
 `tools/randomlogic.py --lua`); `hlamp_storycues.lua` is made by
 `tools/storycues.py --lua` and is never edited by hand.
@@ -75,6 +76,7 @@ addon keeps running without it.
 
 | Module | What it holds |
 |---|---|
+| `hlamp_world.lua` | The shared world (HM-29): the flag bits (`WF_*`), the classes HLA-MP shares (`SHARED`) and what a client's game must not run by itself (`CLIENT_DISABLE`, `CLIENT_REMOVE`, `RANDOM_LOGIC`), the per-map key tables (`S.MAP_KEYS`), the world state (`S.world`, `W`, `assign`), listing the shared entities (`hlamp_wlist`, `WENT`, `WLIST`), a client's guards and held constraints, and the commands that give ids and start the reports (`hlamp_wids`, `hlamp_wready`, `hlamp_wid`); at its end, the constants and helpers the later modules take from it. |
 | `hlamp_doors.lua` | Doors, buttons and triggers (HM-30): which entities count (`DOORS`, `PRESS`, `TOUCH`), what their outputs say happened, a door's state, a button's presses and a trigger's touch put right in the other game (`applyDoor`, `applyPress`, `touchRequest`), the trigger stand-ins, and the helpers the later modules share (`hookOut`, `by`, `within`, `playerPoints`). |
 | `hlamp_mechanisms.lua` | Puzzles (HM-33): holo hacking plugs, the Combine console, the wire puzzle's paths, wheels and handles, and Combine fences (HM-92), each one state the host owns; and the per-entity commands that followed them: `hlamp_wset` (the host's state replayed), `hlamp_wmove`, `hlamp_wspawn` (with `spawnAs` and a copy's template wiring, HM-116, HM-117), `hlamp_wdo`, `hlamp_whook` and `hlamp_winfo`. `hlamp_puzzles.lua` is a research probe, not this. |
 | `hlamp_repair.lua` | The desync repair (HM-40): each shared entity's look in this game (`hlamp_wobs`, `WOBS`), `hlamp_wrevive` and `hlamp_wkill`, which put back what differs from the host's world, and `hlamp_wdesync`, which changes an entity behind the sync's back for the checks. |
@@ -366,7 +368,7 @@ page; this is the addon's part of them.
   `npc_template_maker`, `point_template` and `env_entity_maker` (after they
   are listed, so the ids still match, and never reported as gone). The
   host's game runs them, and what they do comes as state. It also
-  removes the map's random pickers (`RANDOM_LOGIC` in `hlamp_main.lua`,
+  removes the map's random pickers (`RANDOM_LOGIC` in `hlamp_world.lua`,
   made by `tools/randomlogic.py --lua`: each `logic_case` sent
   `PickRandom` or `PickRandomShuffle`, each `logic_timer` with a random
   interval, any `logic_random_outputs`), so only the host's game picks;
@@ -865,6 +867,9 @@ after a delay (`hlc_fireh`). Its lines are tagged `HLAMP 1 HLC<kind>`.
   `hlamp_repair.lua` (P-5).
 - HM-179 (2026-12-13): doors, buttons and triggers moved, unchanged, into
   `hlamp_doors.lua` (P-5).
+- HM-180 (2026-12-13): the shared world (the flags, the shared classes, the
+  map tables, ids and the listing) moved, unchanged, into `hlamp_world.lua`
+  (P-5).
 
 ## License
 

@@ -92,15 +92,15 @@ SCENERY = {'func_brush', 'func_clip_interaction_layer', 'func_hlvr_nav_markup',
            'npc_bullseye', 'npc_enemyfinder', 'npc_crow', 'func_dry_erase_board'}
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MAIN_LUA = os.path.join(ROOT, 'addon', 'hlamp', 'scripts', 'vscripts', 'hlamp_main.lua')
+WORLD_LUA = os.path.join(ROOT, 'addon', 'hlamp', 'scripts', 'vscripts', 'hlamp_world.lua')
 NPCS_LUA = os.path.join(ROOT, 'addon', 'hlamp', 'scripts', 'vscripts', 'hlamp_npcs.lua')
 
 
 def addon_tables():
-    """The addon's SHARED class prefixes (hlamp_main.lua) and its enemy
+    """The addon's SHARED class prefixes (hlamp_world.lua) and its enemy
     puppet KINDS (hlamp_npcs.lua)."""
     try:
-        src = open(MAIN_LUA, encoding='utf-8').read()
+        src = open(WORLD_LUA, encoding='utf-8').read()
         npcs = open(NPCS_LUA, encoding='utf-8').read()
     except OSError:
         return (), ()

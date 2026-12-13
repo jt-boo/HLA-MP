@@ -14,8 +14,8 @@ model names and numbers come out.
 | Tool | What it prints | Used for |
 |---|---|---|
 | `entlump.py` | one map's entities (class, name, origin, named key values) and every output connection | finding which outputs a puzzle or scene fires; the reader the other tools share |
-| `mapkeys.py` | per map: looks, crates, damage, ties, triggers, fences and wires | `--lua`: the addon's `S.MAP_KEYS` table in `hlamp_main.lua` |
-| `randomlogic.py` | per map: random choosers, what feeds them, random timers, map scripts | `--lua`: the addon's `RANDOM_LOGIC` table in `hlamp_main.lua` |
+| `mapkeys.py` | per map: looks, crates, damage, ties, triggers, fences and wires | `--lua`: the addon's `S.MAP_KEYS` table in `hlamp_world.lua` |
+| `randomlogic.py` | per map: random choosers, what feeds them, random timers, map scripts | `--lua`: the addon's `RANDOM_LOGIC` table in `hlamp_world.lua` |
 | `storycues.py` | per map: every output wired to a story cue (scene, sound, music, speech, fade, mover, teleport) | `--lua`: the whole of `hlamp_storycues.lua` |
 | `campaign.py` | per map: starts, level changes, saves, counts of doors, puzzles, enemies, and classes the addon doesn't share yet | the tables in [docs/research/campaign.md](../research/campaign.md) |
 | `routedraft.py` | a draft chapter route in the bots' route format | a starting point for a route in `crates/bot/routes/` |
@@ -45,7 +45,7 @@ table makers, run it with `--lua` and paste or write the output where the
 addon keeps it:
 
 - `mapkeys.py --lua` prints the `S.MAP_KEYS = { ... }` block in
-  `addon/hlamp/scripts/vscripts/hlamp_main.lua`;
+  `addon/hlamp/scripts/vscripts/hlamp_world.lua`;
 - `randomlogic.py --lua` prints the `RANDOM_LOGIC` table in the same file;
 - `storycues.py --lua` prints all of
   `addon/hlamp/scripts/vscripts/hlamp_storycues.lua`, which says at its top
@@ -137,7 +137,7 @@ the landmark, or must fire the trigger), whether the next map has that
 landmark, and what enables a trigger that starts disabled; the saves; and
 counts of doors, puzzles, enemies, makers, scenes, hands and special
 entities. It also reads the addon's `SHARED` class prefixes and enemy
-puppet `KINDS` (`hlamp_main.lua` and `hlamp_npcs.lua`, `addon_tables`) and lists the
+puppet `KINDS` (`hlamp_world.lua` and `hlamp_npcs.lua`, `addon_tables`) and lists the
 gameplay classes the addon doesn't share yet (`UNSHARED`), those no
 chapter 2 map has (`NEW`), and enemy classes a puppet kind takes only by
 prefix (`UNTRIED`). `--summary` prints one row
@@ -203,7 +203,7 @@ Both run with plain `python` and need no game files.
   the game until its `--lua` output is written into the addon again.
 - `routedraft.py`'s output is a draft: points are guesses from trigger
   volumes, and doors, puzzles and enemies are only comments.
-- `campaign.py` reads `SHARED` from `hlamp_main.lua` and `KINDS` from
+- `campaign.py` reads `SHARED` from `hlamp_world.lua` and `KINDS` from
   `hlamp_npcs.lua` by pattern; if either file is missing it reports every gameplay class as unshared.
 - No tool has a `--help`; their options are in each file's opening comment
   and above.
@@ -225,7 +225,7 @@ tools/test_routedraft.py  unit tests for routedraft.py
 tools/modelseqs.py        a model's sequences, attachments and animgraph
 ```
 
-What the tables feed: `addon/hlamp/scripts/vscripts/hlamp_main.lua`
+What the tables feed: `addon/hlamp/scripts/vscripts/hlamp_world.lua`
 (`S.MAP_KEYS`, `RANDOM_LOGIC`) and
 `addon/hlamp/scripts/vscripts/hlamp_storycues.lua`, on
 [The addon](../../addon/README.md) page. Routes live in
