@@ -167,8 +167,15 @@ def license_text():
 
 
 def readme_text():
-    guide = open(GUIDE, encoding="utf-8").read().strip()
-    return guide + "\n"
+    # Players get the guide without the docs' bookkeeping: the covers:
+    # header and the History heading are for the repo's living docs.
+    guide = open(GUIDE, encoding="utf-8").read()
+    guide = guide.split("\n## History", 1)[0]
+    lines = [l for l in guide.splitlines() if not l.startswith("covers:")]
+    text = "\n".join(lines)
+    while "\n\n\n" in text:
+        text = text.replace("\n\n\n", "\n\n")
+    return text.strip() + "\n"
 
 
 def expected_files():

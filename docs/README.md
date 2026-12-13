@@ -11,7 +11,7 @@ it is, and the paths it covers. Pages under `systems/` say how a part works now.
 ## Using HLA-MP
 
 - [Project overview](../README.md): what HLA-MP is, where it stands and how the repository is laid out. covers: `README.md`
-- [Player guide](guide.md): how a player installs HLA-MP, hosts or joins a game and plays a chapter, what is shared and what goes wrong.
+- [Player guide](guide.md): how a player installs HLA-MP, hosts or joins a game and plays a chapter, what is shared and what goes wrong. covers: `docs/guide.md`
 
 ## The desktop app (Rust)
 

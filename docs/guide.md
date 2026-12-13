@@ -1,4 +1,6 @@
-# HLA-MP player guide (first draft)
+# HLA-MP player guide
+
+covers: docs/guide.md
 
 > **Work in progress:** HLA-MP is not thoroughly tested yet. Expect bugs, and
 > expect things to change.
@@ -133,7 +135,7 @@ The host's game decides; everyone else's game follows it.
   nobody is given the same resin twice, even after a crash or a restart.
   The host can turn this off by unticking **Everyone gets all resin found**
   next to **Host a game** (or `--resin first`): then whoever stores a piece
-  keeps it, as before.
+  keeps it.
 - **Weapons you find.** When anyone picks up a weapon lying in the world
   (the pistol at Russell's lab, the shotgun in the tunnel, and later the
   SMG), it is gone for everyone and every player gets that weapon in their
@@ -196,7 +198,10 @@ the game's cheats on, so Steam achievements don't count during a session.
   first tried in VR now. Tell whoever gave you HLA-MP what went wrong, with
   the **Log**.
 - **Only chapter 2 is shared fully.** Other chapters load and you see each
-  other, but their doors, enemies and puzzles have not been checked.
+  other, but their doors, enemies and puzzles have not been checked from
+  start to end. Combine soldiers (from chapter 3 on) are run by the host's
+  game like the other enemies, and the grenades they throw fly, explode and
+  hurt in every game alike, but this was only checked in `a2_train_yard`.
 - **Small differences can appear** (for example nailed wooden boards in
   `a2_pistol` that fall in one game only, or crank wheels after a level
   change). HLA-MP checks every few seconds and puts most of them back to how
@@ -263,3 +268,16 @@ The game's own files were never changed, so nothing else needs undoing.
 
 HLA-MP is a rewrite of Kiwi's Co-Op Mod (KCOM) by KiwifruitDev, MIT
 licensed. The licenses are in `LICENSE.txt`.
+
+## History
+
+This guide ships in the player zip as `README.txt` (built by
+`tools/make_bundle.py`, which leaves out the `covers:` line and this
+History heading). It was first written with the bundle (HM-20) for
+two players seeing each other, and grew with what became shared: picking
+where to start and playing chapter 2 (HM-37), shots at enemies (HM-53),
+resin for everyone, which used to go only to whoever stored it (HM-43),
+level changes that wait for every player (HM-46), weapons found in the
+world (HM-91, HM-111), object-only triggers (HM-110) and the
+work-in-progress note (HM-106). Combine soldiers' grenades came with
+HM-113.
