@@ -1,5 +1,7 @@
 # Steam networking, lobbies and the App ID question
 
+history: see crates/steam/README.md
+
 Research for P-1 (see `docs/projects/P-1.md`), ticket HM-3. Desk research only:
 nothing here initialised the Steam API or ran anything under the user's Steam
 account. Keep this doc current: HM-7 (the App ID probe) should correct it with

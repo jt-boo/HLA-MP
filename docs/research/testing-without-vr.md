@@ -1,5 +1,7 @@
 # Running and checking Half-Life: Alyx without a headset
 
+history: see docs/systems/check.md
+
 What HM-4 found by actually running the game on the development PC
 (2026-12-09, game build 10946, Windows 11, Steam client running and signed in,
 no headset plugged in, SteamVR not running). Every answer below comes from a

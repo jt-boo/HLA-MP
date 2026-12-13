@@ -1,5 +1,7 @@
 # KCOM: how it works and what broke
 
+history: see README.md
+
 Research for P-1 (see `docs/projects/P-1.md`), ticket HM-2. KCOM (Kiwi's
 Co-Op Mod, by KiwifruitDev, MIT license) is the reference for what the game
 allows. This doc describes the v3.1.0.0 code in this repo, part by part, so the

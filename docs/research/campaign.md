@@ -1,5 +1,7 @@
 # The campaign, map by map: what each chapter needs from a chapter run
 
+history: see docs/systems/map-tools.md
+
 Research for P-2 (HM-83). P-2 runs every chapter of Half-Life: Alyx through
 `hlamp-bot chapter` with a route, so it needs to know, for every campaign
 map: where a route starts, where its level changes are and how to fire

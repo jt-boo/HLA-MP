@@ -1,5 +1,7 @@
 # Half-Life: Alyx modding: what the game allows
 
+history: see addon/README.md
+
 Research for P-1 (see `docs/projects/P-1.md`), ticket HM-1. Every later ticket
 builds on these facts, so each one says where it comes from. Keep this doc
 current as later work learns more.

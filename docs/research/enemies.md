@@ -1,5 +1,7 @@
 # Enemies on clients: can a client's game show the host's enemies?
 
+history: see docs/systems/shared-world.md
+
 Research for P-1 m3 (see `docs/projects/P-1.md`, "m3 plan" and the
 Decisions entry "Enemies are kept in sync"), ticket HM-27. The design asks
 for every player to see the same enemies: the host's AI decides, and every

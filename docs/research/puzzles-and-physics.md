@@ -1,5 +1,7 @@
 # Puzzles and physics objects: what can be shared, and how
 
+history: see docs/systems/shared-world.md
+
 Research for P-1 m3 (see `docs/projects/P-1.md`, "m3 plan"), ticket HM-28.
 The design asks for puzzles to be shared (solved by one player, solved for
 everyone, and watched while it happens where possible) and for physics

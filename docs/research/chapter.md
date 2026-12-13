@@ -1,5 +1,7 @@
 # Chapter 2 and entity ids every game agrees on
 
+history: see docs/systems/shared-world.md
+
 Research for P-1 m3 (see `docs/projects/P-1.md`, "m3 plan"), ticket HM-26.
 It answers two questions before the world is shared:
 
