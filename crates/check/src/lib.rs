@@ -324,6 +324,39 @@ local\tk = { a = 1 }
         );
     }
 
+    /// Every module hlamp_main.lua loads (`S.include("name")`, P-5) is a
+    /// file in the addon, loaded once: a missing one would only show in the
+    /// game, as an ERROR where=module line.
+    #[test]
+    fn addon_modules_loaded_by_main_exist() {
+        let files = addon_lua_files();
+        let main = &files
+            .iter()
+            .find(|(f, _)| f == "hlamp_main.lua")
+            .expect("hlamp_main.lua")
+            .1;
+        let mut names = Vec::new();
+        for line in main.lines() {
+            if let Some(rest) = line.strip_prefix("S.include(\"") {
+                names.push(rest.split('"').next().unwrap().to_string());
+            }
+        }
+        assert!(
+            names.iter().any(|n| n == "hlamp_items"),
+            "hlamp_main.lua should load hlamp_items"
+        );
+        for (i, name) in names.iter().enumerate() {
+            assert!(
+                files.iter().any(|(f, _)| *f == format!("{name}.lua")),
+                "hlamp_main.lua loads {name}, but scripts/vscripts/{name}.lua isn't there"
+            );
+            assert!(
+                !names[..i].contains(name),
+                "hlamp_main.lua loads {name} twice"
+            );
+        }
+    }
+
     /// The version the addon prints is the one in its addoninfo.txt.
     #[test]
     fn addon_version_matches_addoninfo() {

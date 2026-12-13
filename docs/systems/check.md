@@ -265,6 +265,12 @@ keep its count when the check came in (220) but not grow; P-5 removes the
 exception when the split ends. Over the limit: move locals into a table such
 as `S`, or into another file.
 
+**Modules load.** `addon_modules_loaded_by_main_exist` reads each
+`S.include("name")` line in `hlamp_main.lua` (P-5's modules, see
+[The addon](../../addon/README.md), "Modules") and fails when
+`scripts/vscripts/<name>.lua` isn't there or a module is loaded twice: in
+the game a missing module shows only as an `ERROR where=module` line.
+
 ## Limits
 
 - It needs the real game, Steam running and signed in, and the PC it runs on;
@@ -356,3 +362,5 @@ Workshop Tools, running quietly), and the plan in [P-1](../projects/P-1.md).
   living docs.
 - HM-171 (2026-12-13): the tests that read the addon's Lua read every addon
   Lua file, and a check guards Lua's locals limit.
+- HM-173 (2026-12-13): a test checks that every module `hlamp_main.lua`
+  loads is a file in the addon.
