@@ -931,7 +931,10 @@ its own games started and closed as `chapter` does:
 - Every other option (`--bots`, `--fast`, `--real-time`, `--quiet`,
   `--game-dir` and the rest of `chapter`'s) goes to each run as is, checked
   once before the first run as `chapter` reads them, so a mistyped one
-  (`--fats 4`) is a usage problem (exit 2) before any game starts;
+  (`--fats 4`) is a usage problem (exit 2) before any game starts (P-6-F-9:
+  every `hlamp-bot` usage problem prints the error, the five-line synopsis
+  and "Run `hlamp-bot --help` for every option.", not the whole help;
+  `--help` or `-h` anywhere, as in `hlamp-bot pair --help`, prints it all);
   `--net` is refused, since the command sets it, and so is `--app-log`:
   each run's apps' log goes beside its results file, with the same name
   ending `.log` (`chapter3-plain.log`, HM-218). The console output is

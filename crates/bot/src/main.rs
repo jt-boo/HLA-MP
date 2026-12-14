@@ -274,25 +274,37 @@ the full setting, seed included.
 
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    if wants_help(&argv) {
+        print!("{USAGE}");
+        return ExitCode::SUCCESS;
+    }
     match argv.first().map(String::as_str) {
         Some("join") => join(&argv[1..]),
         Some("check") => check(&argv[1..]),
         Some("pair") => pair(&argv[1..], false, None),
         Some("chapter") => pair(&argv[1..], true, None),
         Some("runs") => runs(&argv[1..]),
-        Some("-h" | "--help") => {
-            print!("{USAGE}");
-            ExitCode::SUCCESS
-        }
-        _ => {
-            eprintln!("{USAGE}");
-            ExitCode::from(2)
-        }
+        Some(other) => usage_error(&format!("unknown command {other}")),
+        None => usage_error("no command given"),
     }
 }
 
+/// `-h` or `--help` anywhere (`hlamp-bot --help`, `hlamp-bot pair --help`)
+/// prints the full help; nothing else does (P-6-F-9).
+fn wants_help(argv: &[String]) -> bool {
+    argv.iter().any(|a| a == "-h" || a == "--help")
+}
+
+/// What a usage problem prints: the error, the short synopsis and where the
+/// full help is, not the whole 200-line help, which buried the one useful
+/// line (P-6-F-9).
+fn usage_error_text(e: &str) -> String {
+    let synopsis = USAGE.split("\n\n").next().unwrap_or("");
+    format!("hlamp-bot: {e}\n{synopsis}\nRun `hlamp-bot --help` for every option.")
+}
+
 fn usage_error(e: &str) -> ExitCode {
-    eprintln!("hlamp-bot: {e}\n\n{USAGE}");
+    eprintln!("{}", usage_error_text(e));
     ExitCode::from(2)
 }
 
@@ -1354,6 +1366,21 @@ mod tests {
             ]
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// P-6-F-9: a usage problem prints the error, the five-line synopsis and
+    /// a pointer to --help, never the whole help text.
+    #[test]
+    fn a_usage_error_is_short_and_points_to_help() {
+        let text = usage_error_text("unknown option --fats");
+        assert!(text.starts_with("hlamp-bot: unknown option --fats\nusage: hlamp-bot join"));
+        assert!(text.ends_with("Run `hlamp-bot --help` for every option."));
+        assert!(text.lines().count() <= 8, "{text}");
+        assert!(!text.contains("--route FILE"));
+        assert!(USAGE.lines().count() > 100);
+        assert!(wants_help(&args(&["pair", "--bots", "2", "--help"])));
+        assert!(wants_help(&args(&["-h"])));
+        assert!(!wants_help(&args(&["pair", "--bots", "2"])));
     }
 
     #[test]
