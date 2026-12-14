@@ -172,7 +172,9 @@ checked against it.
   `triggers` (triggers and player checks), `player` (the player's own
   systems), `editor` (never changes in play) and `unsorted`. Whole names
   (`EXACT`) win over prefixes (`PREFIXES`, first match); a class no rule
-  knows is `unsorted`, never dropped.
+  knows is `unsorted`, never dropped. A ticket that researches an unsorted
+  class adds it to its kind (HM-274: `save_photogrammetry_anchor` is
+  `editor`), so chapters 1 to 3 have none left.
 - **One-off scripted entities** (`scripted`): per map, the named entities
   of the classes in `SCRIPTED` (trains, movers, rotators, scenes, scripted
   sequences, schedules, furniture and actors, thrusters, aim targets,

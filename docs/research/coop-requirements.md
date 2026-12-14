@@ -690,122 +690,846 @@ choreographed scenes, scripted sequences, furniture and actors, and the
 animated props the logic drives. Each map's one-off scripted entities are
 in the inventory's `SCRIPTED` lines.
 
-- `env_physexplosion` (a1_intro_world)
-- `func_brush` (a1_intro_world)
-- `func_movelinear` (a1_intro_world)
-- `func_rotating` (a1_intro_world)
-- `func_tracktrain` (a1_intro_world)
-- `generic_actor` (a1_intro_world)
-- `ghost_speaker` (a1_intro_world)
-- `info_target` (a1_intro_world)
-- `logic_auto` (a1_intro_world)
-- `logic_branch` (a1_intro_world)
-- `logic_case` (a1_intro_world)
-- `logic_choreographed_scene` (a1_intro_world)
-- `logic_collision_pair` (a1_intro_world)
-- `logic_compare` (a1_intro_world)
-- `logic_gameevent_listener` (a1_intro_world)
-- `logic_relay` (a1_intro_world)
-- `logic_timer` (a1_intro_world)
-- `math_counter` (a1_intro_world)
-- `npc_furniture` (a1_intro_world)
-- `path_corner` (a1_intro_world)
-- `point_aimat` (a1_intro_world)
-- `point_template` (a1_intro_world)
-- `prop_dynamic` (a1_intro_world)
-- `prop_dynamic_override` (a1_intro_world)
-- `scripted_sequence` (a1_intro_world)
-- `worldspawn` (a1_intro_world)
-- `logic_branch_listener` (a1_intro_world_2)
-- `path_track` (a1_intro_world_2)
-- `phys_thruster` (a1_intro_world_2)
-- `aiscripted_schedule` (a2_pistol)
-- `logic_npc_counter_aabb` (a2_pistol)
-- `phys_ragdollmagnet` (a2_pistol)
+**Evidence used.** As for the kinds above: "map data" is the eight maps'
+entity lumps, templates included (`tools/inventory.py`'s reader, run on
+2026-12-14; counts, key values and which classes send which inputs);
+"random logic" is [chapter.md](chapter.md), "Random map logic (HM-63)";
+"story cues" is [chapter.md](chapter.md), "Story cues (HM-51)", and
+[Shared world](../systems/shared-world.md), "Story cues"
+(`tools/storycues.py` names the cue classes: scenes, sounds, music,
+speech, fades, `func_movelinear` and `trigger_teleport`); "leftovers" are
+the m1 compare's differences in [P-7.md](../projects/P-7.md), "What is meant
+to differ (HM-270)" and "The gate's second run (HM-265)". **Rule 4**
+([chapter.md](chapter.md), "Doors, buttons and triggers (HM-30)"): a
+client's game disables its `trigger_once`, `trigger_multiple`,
+`trigger_look`, `trigger_autosave` and `trigger_changelevel`, and removes
+its `logic_autosave`, makers, `point_template`s and random pickers. Its
+other logic entities stay, but run only when something in that game fires
+them: a `logic_auto` at load, a replayed button press (HM-30), a wheel's
+`Position` output (HM-33), a story cue the host started (HM-51), the
+game's own listeners and sound volumes. So the *Alone* line of most logic
+is "no": what fires it runs in the host's game only.
+
+#### `logic_relay`
+
+- **First in:** `a1_intro_world` (112); 645 in the batch, 72 to 115 a map.
+  The inventory's timed relays are the ones with a delayed output.
+- **State:** enabled or disabled (`Disable` 111 times, `Enable` 31), and
+  outputs still waiting on their delay (`CancelPending` 29). Nothing a
+  player sees; it is the switchboard: 2,430 `OnTrigger` outputs.
+- **Changed by:** map logic. `Trigger` comes from other relays (304),
+  constraints breaking (171), `trigger_multiple` (91) and `trigger_once`
+  (83), props' damage and break outputs (74), random cases (41), scenes
+  (39), looks (31) and zombies' deaths (21). 10 fire `OnSpawn` at load.
+- **Alone:** no. Almost everything that fires one is host-only logic
+  (rule 4; constraint breaks since HM-72; random cases since HM-63), so a
+  client's relay stays still while the host's runs. The leftovers show the
+  result: particles, sparks, `func_brush` window blocks and Russell's
+  headset that the host's relays make and the client's game lacks. A relay
+  fired in both games (an `OnSpawn` one, one behind a replayed press) does
+  the same in each.
+- **Need:** Shared, host decides. It runs in the host's game; what it
+  changes reaches everyone as the state of those entities, or as story
+  cues.
+- **Built:** for HM-282.
+
+#### `logic_auto`
+
+- **First in:** `a1_intro_world` (12); in every map, 62 in the batch.
+  Outputs: `OnMapSpawn` 97, `OnNewGame` 8, `OnMapTransition` 1.
+- **State:** none after it fires.
+- **Changed by:** the map loading.
+- **Alone:** yes for what it sets once (fog, a branch's start value, a
+  template disabled, the gloves' power `SetGrabbityGlovePowerLevel 0` on
+  `!player` in both chapter 1 maps). No for what it starts that then runs
+  on the game's own clock: `a2_quarantine_entrance`'s sends the train's
+  mover `SetPosition 1` 1 s after load, so a game that loads later runs
+  its train later (leftovers: `@traincar_movelinear` and the 23
+  `train_arrival_props` about 1,490 units apart; RQ-28). Which output
+  fires also depends on how the game arrived: `OnNewGame` (a fresh load,
+  as a late joiner does) against `OnMapTransition` (a level change);
+  `a2_quarantine_entrance`'s `OnNewGame` sets `!player`'s health to 48.
+- **Need:** Each game alone for load-time setup. What it starts on a clock
+  (a mover, a scene) is a story cue the host times (story cues' "At load"
+  column: 18 in the campaign).
+- **Built:** for HM-282.
+
+#### `logic_branch`, `logic_branch_listener`, `logic_compare`, `math_counter`
+
+- **First in:** `a1_intro_world` (31 branches, 6 compares, 9 counters);
+  `logic_branch_listener` in `a1_intro_world_2` (`carousel_branch_listener`)
+  and `a2_train_yard`. In the batch: 61 branches (48 start false), 2
+  listeners, 6 compares (all `a1_intro_world`'s radio, `205_4130_station_*`
+  min and max), 58 counters (most count to 2 or 3).
+- **State:** a value nobody sees that decides later outputs: true or
+  false, a number, all branches true.
+- **Changed by:** buttons (`func_physical_button` 29 to branches, 18 to
+  counters), hand poses (16), animated props' damage (20: the shootable
+  car parts' counters), triggers (`trigger_multiple` 27 to counters),
+  scenes (16), zombies' deaths (10), a wheel (`prop_animinteractable` sets
+  the radio compares), the hands-up listener.
+- **Alone:** no. Story cues: `a1_intro_world`'s elevator branch
+  `205_8032_button_branch` is set only by the host's `elevator_trigger`,
+  so the client's replayed button press found it false and its player
+  never rode. HM-30: a client's press the host refuses has already moved
+  that game's counters a step ahead.
+- **Need:** Shared, host decides. Only the host's values count; a client's
+  copies must never decide anything shared.
+- **Built:** for HM-282.
+
+#### `logic_case`
+
+- **First in:** `a1_intro_world` (14); 66 in the batch.
+- **State:** none of its own beyond a shuffle's order; it picks one of up
+  to 8 outputs.
+- **Changed by:** `PickRandomShuffle` (65) and `PickRandom` (26), from
+  scripted sequences (29), timers (19), props' damage (19: the nailed
+  boards), counters (12); `InValue` (14) picks by a value.
+- **Alone:** no for the random ones (random logic: in `a2_pistol` a board
+  broke in one game and fell in the other); an `InValue` case follows what
+  sends it.
+- **Need:** Shared, host decides: only the host's game picks; a client's
+  player's hit that makes one pick is a request (random logic, `feed`).
+- **Built:** for HM-282 (HM-63).
+
+#### `logic_timer`
+
+- **First in:** `a1_intro_world` (9); 65 in the batch. 57 start disabled;
+  41 use a random interval.
+- **State:** on or off, time to the next `OnTimer` (143 outputs: nags,
+  sparks, the train's shakes, walkers).
+- **Changed by:** `Enable` and `Disable` from relays (87), scenes (27),
+  triggers (27), the toner puzzle (9).
+- **Alone:** no: random intervals differ in each game (random logic), and
+  the rest are turned on by host-only logic, each on its own clock.
+- **Need:** Shared, host decides: the host's timer; its results arrive as
+  state and story cues.
+- **Built:** for HM-282 (HM-63 removes a client's random ones).
+
+#### `logic_choreographed_scene`
+
+- **First in:** `a1_intro_world` (35); 134 in the batch, in
+  `a1_intro_world_2` (40), `a2_hideout` (28), `a2_train_yard` (30) and one
+  in `a2_quarantine_entrance` (`vcd_arrival`).
+- **State:** playing or not and where in it: its actors' lines, gestures
+  and looks, and outputs at set moments (`OnStart` 33, `OnCompletion` 45,
+  `OnTrigger1` to `13` about 150).
+- **Changed by:** `Start` (133) and `Cancel` (48) from relays (93), random
+  cases (42: the nags), `trigger_once` (35), looks, a picked-up pistol and
+  Russell's headset.
+- **Alone:** no. Story cues: before HM-51 a client's own trigger started
+  `vcd_arrival` at its own moment; the host's `OnTrigger` outputs then
+  stopped the train and turned the teleport on in the host's game only.
+- **Need:** Shared, host decides: a story cue (the host starts it, every
+  game plays it on its own entity), and its outputs run in the host's
+  game only.
+- **Question:** an actor that looks at or talks to "the player" (scenes
+  such as `lcs_stair_crosser_player_lookat`,
+  `lcs_window_olga_lookat_player`) turns to the host's player in the
+  host's game. Whom should it face in a client's game: the host's avatar,
+  or that game's own player?
+- **Built:** for HM-282 (HM-51).
+
+#### `scripted_sequence`, `aiscripted_schedule`
+
+- **First in:** `scripted_sequence` in `a1_intro_world` (128 of the
+  batch's 220); `aiscripted_schedule` in `a2_pistol` (`ss_room_headcrab`),
+  30 in the batch (dark tunnel zombies, headcrab rushes, manhacks,
+  soldiers).
+- **State:** an actor's or enemy's scripted move and animation; a
+  sequence's script events fire outputs (`OnScriptEvent01` to `08`, about
+  100), `OnBeginSequence` 67, `OnEndSequence` 139.
+- **Changed by:** `BeginSequence` (145) and `MoveToPosition` (45) from
+  relays (64), templates (48), random cases (27), scenes (22), triggers and
+  looks; `StartSchedule` (22).
+- **Alone:** no. Only the host's actors and enemies follow them
+  (leftovers rule: "orders only the host's enemies follow (rule 4)"). Their
+  script events change other things in the host's game only: the street
+  strider's `ss_strider_enters_street_to_welding_spot` sends
+  `SetAnimation` to the `vfx_footstep_animated_object` props (cracked roof
+  tiles and concrete) and starts their dust and debris, and the leftovers
+  show those props' sequences differing (98 lines in chapter 1).
+- **Need:** Shared, host decides. The pose goes out with the enemy or
+  actor ([Shared world](../systems/shared-world.md), "Enemies"; "A scene
+  puppet shows the host's scripted sequences only"); what its script
+  events change must reach everyone as state or cues. Enemies in depth
+  are HM-276 and HM-277.
+- **Built:** for HM-282.
+
+#### `npc_furniture`, `generic_actor`, `ghost_speaker`
+
+- **First in:** `a1_intro_world` (79 of the batch's 88 `npc_furniture`;
+  10 `generic_actor`, 2 `ghost_speaker`); 58 `generic_actor`s in the batch,
+  36 in `a1_intro_world_2`. Furniture: background citizens (27), scanners
+  (15), metrocops (14), bikes, prisoner transports, pigeons, the
+  construction striders, a dropship. Actors: Combine soldiers for scenes
+  (17), Olga, Eli, the vortigaunt, scanners, `van_animation_prop` and the
+  van's crew. `ghost_speaker`: `205_4130_handheld_radio` and
+  `heist_monitors`, voices with no body, no wiring.
+- **State:** place, animation (sequences, or an animation graph's
+  parameters: `SetAnimGraphParameter` 116 times on actors), drawn or not
+  (`Alpha`), skin, alive or gone (`Kill` 85 on furniture, 67 of them from
+  sequences when a walker reaches its end). 9 actors fire `OnDeath`.
+- **Changed by:** scripted sequences and scenes, relays and triggers (all
+  host-only), templates that make them.
+- **Alone:** no. The leftovers: chapter 1's flybys and striders (HM-184),
+  puppets hundreds of units off their host actor (`scanner_04` 1,060,
+  `citizen_talking_walker_01` 927), and `a1_intro_world_2`'s van crash
+  (462 lines: `van_street_prop`, `van_animation_prop`, the driver and
+  soldier). `ghost_speaker`: yes, it has no state; the scene speaking
+  through it is the cue.
+- **Need:** Shared, host decides (enemy sharing's scene kinds, `is_enemy`
+  in [Shared world](../systems/shared-world.md)'s "Limits");
+  `ghost_speaker` each game alone.
+- **Built:** for HM-282 (HM-120, HM-184).
+
+#### `prop_dynamic`, `prop_dynamic_override`
+
+- **First in:** `a1_intro_world` (152 and 29); 422 and 262 in the batch,
+  177 parented. Pigeons (35), the street's weeds and trees, the winch
+  panel's 16 buttons, stunsticks, the van's 120 `van_street_prop` pieces,
+  the 23 `train_arrival_props`, the tunnel blockers, elevator lights,
+  console doors, `balcony_ladder`, the `vfx_footstep_animated_object`s.
+- **State:** which animation and where in it, skin, body group, colour,
+  drawn or not, parent, there or gone. 60 fire `OnTakeDamage`: the
+  shootable cars' tyres, headlights, bonnets and grilles in
+  `a1_intro_world`.
+- **Changed by:** map logic: `SetAnimation` 202, `Skin` 80, `Kill` 51,
+  `SetBodyGroup` 49, `SetDefaultAnimation` 22, `Color` 20, `SetParent`,
+  from relays (245), branches (52), triggers (40), counters (28), random
+  cases (22), looks (22), sequences' script events, and
+  `trigger_detect_bullet_fire` (9: the rats). A player's shot on a
+  damage-wired one.
+- **Alone:** no where logic drives it. Leftovers: the van scene, the
+  opening train's props, the footstep props, the stunsticks and batons
+  loose in the client's game, `choreo_bottle` and `choreo_bread`, and
+  `balcony_ladder`'s sequence (13 lines): `balcony_ladder_relay` (fired by
+  `balcony_ladder_counter`, which a `trigger_once` and the end of a scanner
+  scene count) plays its `drone_zap`, and its `OnAnimationDone` turns on
+  the climb `balcony_ladder_volume`, so a ladder that never drops in a
+  client's game is a climb that never opens there. Yes for the many with
+  no wiring; their idle loops are out of phase, which the leftovers rules
+  accept (pigeons, rats).
+- **Need:** Shared, host decides for every one map logic animates,
+  re-skins, parents or kills (sequence and cycle, skin, body group,
+  parent, gone); a player's shot on a damage-wired one is a request
+  (HM-72's list); unwired idle props each game alone.
+- **Built:** for HM-282 (HM-121).
+
+#### `func_movelinear`, `func_rotating`, `func_tracktrain`, `path_track`
+
+- **First in:** `a1_intro_world` (7 movers, 4 rotating drums, the
+  refuge elevator's `979_328_elev_base_ent`); `path_track` in
+  `a1_intro_world_2` (`van_rear_path1` to `4`, for `van_rear_tracktrain`).
+  23 movers in the batch: the train world `@traincar_movelinear`, the fake
+  elevators' doors, `van_divider`, lockers, vertical doors, the hanging
+  zombie and the vortigaunt wheel in `a2_headcrabs_tunnel`. 6
+  `func_rotating`: laundry drums (toggled by their `isPowered` branches)
+  and two unwired rotators in `a2_hideout`.
+- **State:** place along its path, moving or not, speed; a drum spinning
+  or not. Movers fire `OnFullyOpen` and `OnFullyClosed` (31).
+- **Changed by:** `Open` 17, `SetPosition` 17, `Close` 14 from relays
+  (32), wheels (9, `prop_animinteractable`'s `Position`), `logic_auto` (3),
+  scenes and timers. In `a2_headcrabs_tunnel`, `hl_vr_accessibility`
+  (single-controller mode, a player's own setting; HM-275) sends the
+  hanging zombie's and the vortigaunt wheel's movers
+  `SetMoveDistanceFromEnd 128`. The van's train
+  `StartForward` and `Stop` from relays.
+- **Alone:** no. The opening train (RQ-28) and the van (P-7.md) differ in
+  the leftovers. A mover driven by a shared wheel follows the same
+  `Position` in each game (HM-33) and stays the same.
+- **Need:** Shared, host decides: where it is. Movers are a story cue
+  today (the host's input replayed); a late joiner needs the place.
+- **Question:** single-controller mode is one player's setting; it
+  changes movers every player shares. Whose setting counts?
+- **Built:** for HM-282 (HM-33, HM-51).
+
+#### `func_brush`
+
+- **First in:** `a1_intro_world` (11); 88 in the batch, 14 parented:
+  clips that block the way (`elevator_clip_brush`, `teleport_clip`,
+  `russell_entry_window_clip`, `traincar_door_clip`), the van's road
+  (`van_road_brush`), screen covers (`screen_off_*`), sound blockers
+  (`*_snd_*_blocksound`), window blocks (`brush_block_window`,
+  `russell_window_glass`).
+- **State:** there or gone, solid or not, drawn or not.
+- **Changed by:** `Enable` (32), `Disable` (27), `Kill` (18) from relays
+  (45), triggers (15), branches (9), sequences, scenes and a console.
+- **Alone:** no: what changes them is host-only logic. Leftovers: the
+  window blocks are among the things the host's logic changes that the
+  client's game lacks (`func_brush` lines in both gate runs).
+- **Need:** Shared, host decides. A clip that blocks the way is also a
+  player check: it stops every player in its game, so it must be open in
+  each game when the host's is.
+- **Built:** for HM-282.
+
+#### `point_template`
+
+- **First in:** `a1_intro_world` (53); 268 in the batch.
+- **State:** none of its own; `ForceSpawn` (283) makes its entities
+  (`OnEntitySpawned` 226): walkers, scanners, ammo, crates, enemies'
+  helpers, panels.
+- **Changed by:** relays (141), random cases (45), triggers (68), scenes,
+  timers, looks.
+- **Alone:** no: a client's game removes them (rule 4) and makes the
+  host's spawns itself (`hlamp_wspawn`); HM-48's crate showed a spawn
+  made with too little.
+- **Need:** Shared, host decides.
+- **Built:** for HM-282 (HM-48).
+
+#### `env_physexplosion`, `phys_thruster`, `phys_ragdollmagnet`, `logic_collision_pair`
+
+- **First in:** `env_physexplosion` in `a1_intro_world` (29 in the batch:
+  the `*_explosion_open_door` pushes that knock doors open, the headcrab
+  tease boxes, the cardboard, the train wreck); `phys_thruster` in
+  `a1_intro_world_2` (3; `a2_headcrabs_tunnel`'s
+  `explosion_flashlight_guy_a` and `_b`, fired by a random case);
+  `phys_ragdollmagnet` in `a2_pistol` (3: pull a dying zombie's or
+  headcrab's body to a spot); `logic_collision_pair` in `a1_intro_world`
+  (96, most in `a2_pistol`, `a2_headcrabs_tunnel` and `a2_drainage`).
+- **State:** none a player sees; they push props and bodies or let two
+  things collide.
+- **Changed by:** `Explode` (24, from relays, triggers, sequences),
+  `Activate`, `Enable`, `EnableCollisions` (42, 38 of them from a
+  constraint's `OnBreak`: a nailed board that comes loose starts to touch
+  its frame).
+- **Alone:** no: what fires them is host-only, and a push lands
+  differently in each game's physics.
+- **Need:** Shared, host decides: they run in the host's game, and what
+  they move reaches everyone as the props' state (HM-31) or the
+  constraint breaks HM-72 shares. `phys_ragdollmagnet`: each game alone,
+  since every game keeps its own ragdolls ([Shared
+  world](../systems/shared-world.md), "The desync digest").
+- **Built:** for HM-282.
+
+#### `info_target`, `path_corner`, `point_aimat`, `worldspawn`
+
+- **First in:** `a1_intro_world`: 138 `info_target`s (9 parented), 226
+  `path_corner`s (the Xen floaters', pigeons' and cats' paths), one
+  `point_aimat` (`205_2724_aimcam`, the security camera), one `worldspawn`
+  a map.
+- **State:** a place, or the map's own settings. A target is where a
+  teleport lands, a scene looks or a look trigger points.
+- **Changed by:** nothing in play but one `Kill`, and the parent of a
+  parented target.
+- **Alone:** yes: map data shows nothing in play moves them but one
+  `Kill` and their parents.
+- **Need:** Each game alone.
+- **Built:** for HM-282.
+
+#### `logic_gameevent_listener`
+
+- **First in:** `a1_intro_world` (2); 17 in the batch. Events: a gesture
+  (`player_gestured`, the bird), `weapon_switch`, `item_pickup` (ammo),
+  `player_released_by_barnacle`, `player_shoot_weapon`, the pistol's round
+  chambered and clip inserted, the shotgun's, `barnacle_grabbed_zombie`,
+  `game_option_changed`.
+- **State:** on or off.
+- **Changed by:** the game's own player doing the thing; `Enable` (16)
+  from relays, triggers and items.
+- **Alone:** no. An event is that game's own player's: in the host's game
+  only the host's player fires them. They move the tutorials on
+  (`pistol_chambered_listener` turns on `gate_ammo_trigger`;
+  `ammo_insert_listener` ends a hint and starts Russell's next line), let
+  Russell react to a wave of the bird gesture, and in `a2_train_yard` a
+  gunshot resumes `eli_rescue_4`. A client's player doing the same fires
+  only the client's copy, whose outputs are host-only logic there.
+- **Need:** Needs a decision.
+- **Question:** whose action moves a tutorial or a scene on: the host's
+  player only (today), any player (a client's event sent as a request),
+  or every player each their own (hints per player)?
+- **Built:** for HM-282.
+
+#### `logic_npc_counter_aabb`
+
+- **First in:** `a2_pistol` (3; one in `a2_headcrabs_tunnel`), all named
+  `zombie_counter*`.
+- **State:** on or off; it counts zombies in a box and reports the
+  nearest one's distance to the player (`OnMinPlayerDist1`), which sets the
+  music's drums (`snd_opvar_set`).
+- **Changed by:** the sound boxes the player walks into
+  (`snd_opvar_set_aabb` `OnEnter`, `OnExit`), and the zombies' places.
+- **Alone:** no, the player differs in each game, but only the music
+  changes.
+- **Need:** Per player: each game's music follows its own player.
+- **Built:** for HM-282.
 
 ### Sound and effects (HM-274)
 
 Sounds and soundscapes, particles, lights, fog and post-processing, screens
-and world text, fades and shakes.
+and world text, fades and shakes. Evidence as for map logic above.
 
-- `env_cubemap_fog` (a1_intro_world)
-- `env_fade` (a1_intro_world)
-- `env_gradient_fog` (a1_intro_world)
-- `env_sky` (a1_intro_world)
-- `env_spark` (a1_intro_world)
-- `env_spherical_vignette` (a1_intro_world)
-- `env_volumetric_fog_controller` (a1_intro_world)
-- `env_volumetric_fog_volume` (a1_intro_world)
-- `func_monitor` (a1_intro_world)
-- `info_dynamic_shadow_hint_box` (a1_intro_world)
-- `info_hlvr_offscreen_particle_texture` (a1_intro_world)
-- `info_offscreen_movie_texture` (a1_intro_world)
-- `info_offscreen_panorama_texture` (a1_intro_world)
-- `info_particle_system` (a1_intro_world)
-- `info_particle_target` (a1_intro_world)
-- `light_environment` (a1_intro_world)
-- `light_omni` (a1_intro_world)
-- `light_ortho` (a1_intro_world)
-- `light_spot` (a1_intro_world)
-- `point_camera` (a1_intro_world)
-- `point_clientui_world_panel` (a1_intro_world)
-- `point_entity_fader` (a1_intro_world)
-- `point_render_attr_curve` (a1_intro_world)
-- `point_soundevent` (a1_intro_world)
-- `post_processing_volume` (a1_intro_world)
-- `skybox_reference` (a1_intro_world)
-- `snd_event_alignedbox` (a1_intro_world)
-- `snd_event_param` (a1_intro_world)
-- `snd_event_point` (a1_intro_world)
-- `snd_opvar_set_aabb` (a1_intro_world)
-- `snd_opvar_set_obb` (a1_intro_world)
-- `snd_opvar_set_point` (a1_intro_world)
-- `snd_soundscape` (a1_intro_world)
-- `snd_stack_save` (a1_intro_world)
-- `xen_flora_animatedmover` (a1_intro_world)
-- `env_shake` (a1_intro_world_2)
-- `env_wind` (a1_intro_world_2)
-- `path_particle_rope` (a1_intro_world_2)
-- `env_soundscape` (a2_quarantine_entrance)
-- `func_precipitation` (a2_quarantine_entrance)
-- `info_dynamic_shadow_hint` (a2_pistol)
-- `point_worldtext` (a2_pistol)
-- `snd_opvar_set` (a2_pistol)
-- `hl_vr_texture_based_animatable` (a2_hideout)
+#### `point_soundevent`, `snd_event_point`
+
+- **First in:** `a1_intro_world` (39 and 57); 269 and 469 in the batch.
+  Sound names: the breakable boards' strain and nail release (19 each),
+  the player's own arm and body foley, roll-up doors, rats; looping hums
+  (72), Combine lanterns (36), vents. Music is `snd_music_*`. 22 start on
+  spawn.
+- **State:** playing or not.
+- **Changed by:** `StartSound` (485) and `StopSound` (107) from relays
+  (265), constraints breaking (57), random cases, `trigger_once` (73),
+  timers, hand poses (22), sound boxes (34), `trigger_changelevel` (8, the
+  end of a map).
+- **Alone:** yes for loops that start with the map; no for the rest,
+  started by host-only logic. Story cues: the host's game started 524
+  cues on `chapter2.route` and the client's played all 524, within about
+  20 ms.
+- **Need:** Shared, host decides when it starts and stops (a story cue);
+  each game plays it. Loops that start with the map, each game alone.
+- **Built:** for HM-282 (HM-51).
+
+#### `snd_event_alignedbox`, `snd_event_param`, `snd_opvar_set`, `snd_opvar_set_aabb`, `snd_opvar_set_obb`, `snd_opvar_set_point`, `snd_soundscape`, `env_soundscape`, `snd_stack_save`
+
+- **First in:** `a1_intro_world`, but `snd_opvar_set` in `a2_pistol` and
+  `env_soundscape` in `a2_quarantine_entrance`. In the batch: 137 boxes
+  that spread a sound (condensers, Combine screens, tree rustle), 17
+  params (the radio's music and static levels, `205_4130_param_*`; tree
+  rustle), 5 opvar sets (the drums), 23 + 121 + 94 opvar volumes (music
+  zones, inside or outside under a skylight), 16 + 14 soundscapes, one
+  `snd_stack_save` a map.
+- **State:** the mix a listener hears: which soundscape, mixer values,
+  sound parameters.
+- **Changed by:** where the listener stands (the volumes fire `OnEnter`
+  and `OnExit` 60 times, starting sounds and turning the zombie counters
+  on); map logic for some: the radio's params from a `logic_case` (16),
+  boxes started by relays (41), `SetDisabledValue` from triggers (38).
+- **Alone:** no, by design: each game mixes for its own player's place.
+  The volumes aren't disabled by rule 4, so their outputs run in each
+  game for its own player; they reach only sounds. What map logic sets
+  (the radio's stations) follows host-only logic.
+- **Need:** Per player for the mix and the volumes; the values map logic
+  sets: Shared, host decides (as cues).
+- **Built:** for HM-282.
+
+#### `env_fade`
+
+- **First in:** `a1_intro_world` (11); 26 in the batch.
+- **State:** the player's view fading to a colour and back (0.1 to 8 s,
+  held up to 10 s).
+- **Changed by:** `Fade` (25) from relays (16), `trigger_multiple` (8),
+  a `logic_auto`.
+- **Alone:** no: started by host-only logic. Story cues: a fade is a cue,
+  so every game fades when the host's does.
+- **Need:** Per player (it is in the player's own headset), started by
+  the host's cue.
+- **Question:** many fades go with a teleport of "the player"
+  (`205_2653_elevator_fade_out`, `refuge_fade`, `van_fade`): should a
+  fade reach only the players that teleport moves (see `point_teleport`)?
+- **Built:** for HM-282 (HM-51).
+
+#### `env_shake`, `env_spherical_vignette`
+
+- **First in:** `env_spherical_vignette` in `a1_intro_world` (4);
+  `env_shake` in `a1_intro_world_2` (11: the train's rumblers and stop
+  shake, the train wreck; 72 to 512 units round).
+- **State:** the view shaking, the comfort vignette's opacity.
+- **Changed by:** `StartShake` (10) from relays and timers (some random:
+  `traincar_move_timer`); vignette settings from relays (6).
+- **Alone:** no: started by host-only logic, and neither class is a story
+  cue, so a client's view doesn't shake or darken.
+- **Need:** Per player (the player's own view; a shake only near its
+  place), started by the host's logic as a cue.
+- **Built:** for HM-282.
+
+#### `info_particle_system`, `info_particle_target`, `env_spark`, `path_particle_rope`
+
+- **First in:** `a1_intro_world` (56 particles, 6 targets, one spark);
+  `path_particle_rope` in `a1_intro_world_2`. In the batch: 421 particle
+  systems (159 start on), 13 targets, 18 sparks, 48 ropes (cables drawn as
+  particles, no wiring). Effects: wood and plaster impacts for the
+  boards, drips, leaves, sparks, beams and scans.
+- **State:** running or not; a target's parent (`SetParent` from
+  sequences: the cable-break beams and the vortigaunt's beam).
+- **Changed by:** `Start` (177), `Stop` (33), `StopPlayEndCap` (14) from
+  relays (70), templates (58), triggers (37), sequences (27), cases,
+  timers; sparks from relays, sequences and timers.
+- **Alone:** yes for those that start on and the ropes; no for the rest.
+  Leftovers: "Things the host's map logic makes that the client's game
+  lacks: `info_particle_system` beams and scans, `env_spark`". HM-30 left
+  these local.
+- **Need:** Shared, host decides when it starts and stops (a cue), each
+  game draws it; those that start on, each game alone.
+- **Built:** for HM-282.
+
+#### `light_omni`, `light_spot`, `light_ortho`, `light_environment`
+
+- **First in:** `a1_intro_world`; 599 omni, 314 spot, 37 ortho, 7 sun
+  lights in the batch.
+- **State:** on or off, brightness.
+- **Changed by:** `TurnOn`, `TurnOff`, `SetLightEnabled` (about 80) from
+  relays (61), timers, scenes, the toner and hacking puzzles, the
+  flashlight; the elevators' flicker. Ortho and sun lights: nothing.
+- **Alone:** yes for the unwired ones; no for the rest (story cues: the
+  elevator's flicker never ran in the client's game before HM-51's
+  cues, and lights still aren't cues).
+- **Need:** Shared, host decides on or off for wired lights; the rest
+  each game alone.
+- **Built:** for HM-282.
+
+#### `env_cubemap_fog`, `env_gradient_fog`, `env_volumetric_fog_controller`, `env_volumetric_fog_volume`, `env_sky`, `env_wind`, `func_precipitation`, `post_processing_volume`, `info_dynamic_shadow_hint`, `info_dynamic_shadow_hint_box`
+
+- **First in:** `a1_intro_world`; `env_wind` in `a1_intro_world_2`,
+  `func_precipitation` (the rain) in `a2_quarantine_entrance`,
+  `info_dynamic_shadow_hint` in `a2_pistol`. One fog and sky set a map,
+  122 fog volumes, 26 post-processing volumes, 56 shadow hints.
+- **State:** the look of the air and the picture, applied where the
+  viewer's head is.
+- **Changed by:** nothing in play, except 7 inputs from relays: the fog
+  volume `van_street_volume` parented to the van (`van_animation_prop`),
+  and the van and crash blur volumes turned on, off and removed.
+- **Alone:** yes, except those 7: map data has no other input to them.
+- **Need:** Each game alone (post-processing per player by where the head
+  is); the van's and crash's: Shared, host decides.
+- **Built:** for HM-282.
+
+#### `skybox_reference`
+
+- **First in:** `a1_intro_world`; one a map but `a2_headcrabs_tunnel`.
+- **State:** where the 3D skybox sits and what it hangs on.
+- **Changed by:** `SetParent` (4), `ClearParent`, and `point_teleport`s
+  (5) from relays: the skybox rides with the van, the trains and the
+  train wreck.
+- **Alone:** no. Leftovers: `@skybox_reference` 2,855 units apart before
+  the level change into the train, parented to `van_animation_prop` in the
+  host's game and nothing in the client's.
+- **Need:** Shared, host decides (place and parent).
+- **Built:** for HM-282.
+
+#### `func_monitor`, `point_camera`, `info_offscreen_movie_texture`, `info_offscreen_panorama_texture`, `info_hlvr_offscreen_particle_texture`, `point_clientui_world_panel`, `point_worldtext`
+
+- **First in:** `a1_intro_world`; `point_worldtext` in `a2_pistol`. Three
+  monitors and four cameras: the security camera in `a1_intro_world`, and
+  Russell's lab, where `camera_player` is parented to `hmd_avatar` (the
+  player's own headset) and shown on `monitor_player`. 4 movie textures
+  (Combine screens), the heist plan panel `panel_heist`, 4 screen-off
+  effects, 7 world panels (the subject panels; `a2_train_yard`'s
+  mission-fail panels), one world text (`text_zombie_opens_door`, a note
+  "zombie busts open door", no wiring).
+- **State:** what a screen shows, on or off.
+- **Changed by:** relays (CSS classes, `Play`, `Enable`, `Kill`),
+  branches, Russell's scenes, the template that makes the lab's camera.
+- **Alone:** no for the driven ones (host-only logic); the world text yes.
+- **Need:** Shared, host decides what each screen shows; the world text
+  each game alone; the lab's player camera per player.
+- **Question:** Russell's lab monitor shows the player's own headset
+  view: each game its own player (per player), or the host's on every
+  screen?
+- **Built:** for HM-282.
+
+#### `point_entity_fader`, `point_render_attr_curve`
+
+- **First in:** `a1_intro_world` (4 faders, 1 curve: the title logo);
+  2 curves in `a2_train_yard` (`12681_160_depressed_attr`,
+  `_excited_attr`).
+- **State:** a fade or a material value running over time.
+- **Changed by:** `Start` from relays.
+- **Alone:** no: host-only logic starts them.
+- **Need:** Shared, host decides when it starts (a cue); each game runs
+  it.
+- **Built:** for HM-282.
+
+#### `hl_vr_texture_based_animatable`
+
+- **First in:** `a2_hideout` (`star_card_standin`,
+  `vort_pod_card_standin`, the cardboard show); `a2_train_yard`
+  (`smokestack_dest`, `tunnel_block_dest`: the train wreck's destruction).
+- **State:** an animation baked into a texture, played or not, there or
+  gone.
+- **Changed by:** `Start` from triggers, a scene and
+  `train_destruction_relay` (2.2 s and 11 s after it), `Kill`.
+- **Alone:** no: host-only logic starts it.
+- **Need:** Shared, host decides.
+- **Built:** for HM-282.
+
+#### `xen_flora_animatedmover`
+
+- **First in:** `a1_intro_world` (10); 28 in the batch: Xen floaters,
+  pigeons and cats on `path_corner`s.
+- **State:** place along its path.
+- **Changed by:** its own clock; no wiring.
+- **Alone:** no, each runs on its own clock; the leftovers rules accept it
+  ("scenery on each game's clock").
+- **Need:** Each game alone.
+- **Built:** for HM-282.
 
 ### Triggers and player checks (HM-274)
 
 Triggers, filters, teleports and traversal volumes, look and hands-up
-listeners, autosaves, landmarks and level changes.
+listeners, autosaves, landmarks and level changes. Evidence as for map
+logic above, with [chapter.md](chapter.md)'s "Doors, buttons and triggers
+(HM-30)" for who may set off a trigger (HM-110 for filters and
+`!activator`) and [Level changes](../systems/levels.md) for level changes
+and saves.
 
-- `filter_activator_class` (a1_intro_world)
-- `filter_activator_model` (a1_intro_world)
-- `filter_activator_name` (a1_intro_world)
-- `filter_damage_type` (a1_intro_world)
-- `filter_multi` (a1_intro_world)
-- `func_clip_interaction_layer` (a1_intro_world)
-- `info_teleport_magnet` (a1_intro_world)
-- `logic_autosave` (a1_intro_world)
-- `logic_handsup_listener` (a1_intro_world)
-- `point_teleport` (a1_intro_world)
-- `trigger_look` (a1_intro_world)
-- `trigger_multiple` (a1_intro_world)
-- `trigger_once` (a1_intro_world)
-- `trigger_teleport` (a1_intro_world)
-- `trigger_traversal_invalid_spot` (a1_intro_world)
-- `trigger_traversal_modifier` (a1_intro_world)
-- `trigger_traversal_tp_interrupt` (a1_intro_world)
-- `info_landmark` (a1_intro_world_2)
-- `trigger_changelevel` (a1_intro_world_2)
-- `trigger_detect_bullet_fire` (a1_intro_world_2)
-- `trigger_hurt` (a1_intro_world_2)
-- `trigger_player_out_of_ammo` (a1_intro_world_2)
-- `trigger_push` (a1_intro_world_2)
-- `trigger_transition` (a1_intro_world_2)
-- `trigger_autosave` (a2_quarantine_entrance)
-- `trigger_resource_analyzer` (a2_quarantine_entrance)
-- `trigger_lerp_object` (a2_headcrabs_tunnel)
-- `trigger_traversal_no_teleport` (a2_headcrabs_tunnel)
+**What "the player" means in the host's game.** The game is single
+player: `!player` and every player check (a touch with the "clients"
+flag, a look, hands up, a game event) mean that game's own player. In the
+host's game that is the host's player. A client's player sets off the
+host's touch and look triggers through a request, and the host's
+`!activator` is then the client's stand-in (HM-110). But outputs aimed at
+`!player` still reach the host's player, whoever set the trigger off. In
+this batch: 35 `point_teleport`s (below), `relay_stun_player`'s
+`ShockForTime`, `van_crash_relay`'s `SetHealth 48`,
+`relay_give_gravity_gloves`'s haptic pulse, `exit_platform_relay`'s
+`givevortenergyhint`, and `a2_drainage`'s 88 explosive props whose
+`OnHealthChanged` sends `PerformFakeExplosiveDeath` to the player (the
+gas-filled room's fail state). The player's own state is HM-275's.
+
+#### `trigger_once`, `trigger_multiple`
+
+- **First in:** `a1_intro_world` (50 and 42); 237 and 277 in the batch, 25
+  parented.
+- **State:** on or off, gone once fired (`trigger_once`), who is inside.
+- **Changed by:** a player walking in (209 `trigger_once`s and 182
+  `trigger_multiple`s take only players), physics objects (109 take them,
+  76 through a filter: wheels, batteries, ammo, the shotgun's cable jam),
+  enemies (14); `Enable`, `Disable` and `Kill` from map logic.
+  Outputs: `OnTrigger` 754, `OnStartTouch` 185, `OnEndTouch` 86; 31 aim at
+  `!activator` (`Kill` 26).
+- **Alone:** no: host-only logic (rule 4). Today a touch by any player
+  fires it: the client's player's walk-in is a request, the host checks
+  the avatar is inside (16 units spare) and the trigger is on, then fires
+  it; a filter that refuses players is refused (HM-110); `!activator`
+  outputs go to that client's game alone.
+- **Need:** Shared, a player causes it (any player's touch).
+- **Question:** a trigger that shuts the way back once the first player
+  walks in (a door closed, a clip turned on): should it wait for every
+  player, or leave the rest to be moved to the next checkpoint?
+- **Built:** for HM-282 (HM-30, HM-110).
+
+#### `trigger_look`
+
+- **First in:** `a1_intro_world` (14); 61 in the batch. Most look for
+  0.5 s; 10 time out (`OnTimeout`) after 1.5 to 23 s.
+- **State:** on or off, gone once fired.
+- **Changed by:** a player inside looking at its target; `Enable`,
+  `Disable`, `Kill`. Outputs: `OnTrigger` 72, `OnStartLook` 31: lines,
+  relays, sequences, templates.
+- **Alone:** no: HM-48 found a client's copy firing and removing itself
+  in that game only (`trigger_mural_far`). Since then it is host-only, and
+  any player's look is a request.
+- **Need:** Shared, a player causes it (any player's look).
+- **Built:** for HM-282 (HM-48).
+
+#### `point_teleport`
+
+- **First in:** `a1_intro_world` (11); 48 in the batch. 35 move
+  `!player`: 21 are the makers' debug and dev skips, and the rest are
+  play: `a1_intro_world`'s `elevator_teleport` (a `trigger_multiple`'s
+  `OnStartTouch`), `refuge_teleport`, `teleport_player_elevator`,
+  `title_crawl_teleport` (at load); `a1_intro_world_2`'s
+  `van_start_teleport` and `teleport_van`; `a2_quarantine_entrance`'s
+  `traincar_border_teleport` (stepping off the moving car); six
+  `teleport_player_away_from_zombie`s (`a2_pistol` 4, `a2_headcrabs_tunnel`,
+  `a2_drainage`: a trigger in front of a wall a zombie bursts through puts
+  the player back out of its way); `a2_train_yard`'s
+  `mission_fail_teleport`. 5 move `@skybox_reference`, 7 move named
+  actors (`gary`, `jozef`, the vortigaunt, the background train), one
+  puts a reviver into a power unit (`TeleportEntity`).
+- **State:** none of its own; it moves its target.
+- **Changed by:** `Teleport` from relays (20) and `trigger_multiple`s
+  (15), `logic_auto` (2).
+- **Alone:** no. It isn't a story cue, so it runs in the host's game
+  only, where `!player` is the host's player: a scene's teleport moves
+  only the host. When a client's player walks into
+  `elevator_clip_trigger` or a `teleport_clip_in_front_of_zombies`
+  trigger, the host's game fires it for that client, and by the wiring
+  its teleport moves the host's player (not yet seen in a game; suggested
+  as RQ-31).
+- **Need:** Needs a decision for those that move `!player`; the skybox,
+  actor and reviver ones: Shared, host decides.
+- **Question:** a teleport the map aims at "the player": move every
+  player (the elevator and van rides, the refuge), only the player who set
+  it off (out of a zombie's way, off the moving car), or each game its own
+  player at load (the title crawl)?
+- **Built:** for HM-282.
+
+#### `trigger_teleport`
+
+- **First in:** `a1_intro_world` (`@teleport_elevator_trigger`, the fake
+  elevator's ride); `traincar_teleport` in `a1_intro_world_2` and
+  `a2_quarantine_entrance`, `teleport_trainwreck_trigger` in
+  `a2_train_yard`. 4 in the batch, all taking players and physics.
+- **State:** on or off; it moves whoever stands in it to its destination.
+- **Changed by:** `Enable` from relays (4).
+- **Alone:** the move is each game's own (only that game's player is a
+  real player there); turning it on is host-only logic, now a story cue,
+  so each game's copy turns on with the host's and moves its own player.
+  Story cues: `elevator.route` and `arrival.route` ended both players 6
+  to 7 units from the end point.
+- **Need:** Per player (each game moves its own player), turned on by the
+  host's cue.
+- **Question:** a player not standing in the elevator or train car when
+  it turns on stays behind. Bring them along, or leave them to the next
+  checkpoint?
+- **Built:** for HM-282 (HM-51).
+
+#### `trigger_changelevel`, `trigger_transition`, `info_landmark`
+
+- **First in:** `a1_intro_world_2` (2, 1, 1); 18, 13 and 13 in the batch.
+  `a1_intro_world` leaves by a `map` command instead (HM-90).
+- **State:** none a player sees; the level change itself. 8
+  `OnChangeLevel` outputs play the end-of-map sounds.
+- **Changed by:** a player walking in, a relay's `ChangeLevel` (1).
+- **Alone:** no. [Level changes](../systems/levels.md): a client's are off
+  (rule 4) and its player who walks in waits (`WAITLEVEL`); the host's
+  player's level change takes everyone, each arriving where the host's
+  player did.
+- **Need:** Shared, host decides (the host's player leads); the levels
+  page's "Decisions" keep it so.
+- **Built:** for HM-282 (HM-34, HM-46, HM-90).
+
+#### `logic_autosave`, `trigger_autosave`
+
+- **First in:** `logic_autosave` in `a1_intro_world` (14 in the batch);
+  `trigger_autosave` in `a2_quarantine_entrance` (18).
+- **State:** a save; it holds nothing a player sees.
+- **Changed by:** `Save` (27) and `SaveDangerous` (2) from triggers,
+  relays, a console, a counter; a player walking into a
+  `trigger_autosave`.
+- **Alone:** no: a client's are removed or off (rule 4). [Level
+  changes](../systems/levels.md): the host's autosave is the checkpoint,
+  and every other player is moved to where the host's player stands.
+- **Need:** Shared, host decides.
+- **Built:** for HM-282 (HM-34).
+
+#### `trigger_hurt`
+
+- **First in:** `a1_intro_world_2` (`street_hurt_trigger`, 3); 22 in the
+  batch, 16 in `a2_train_yard` (`train_fail_hurt_trigger_1` to `6`,
+  `mission_fail_hurt_trigger`). 18 deal 500 damage (a kill), most as
+  crush; 21 take players, 13 of them NPCs too.
+- **State:** on or off.
+- **Changed by:** `Enable` (12), `Disable`, `Kill` from relays.
+- **Alone:** no. Rule 4 doesn't disable them, so each game's hurts its own
+  player, but the relays that turn them on run in the host's game only:
+  a start-off one never turns on in a client's game, and a client's
+  player walks through the train yard's fail zone unhurt.
+- **Need:** Per player (each game hurts its own player); on or off:
+  Shared, host decides. With nobody dying ([Level
+  changes](../systems/levels.md)), a kill brings the player down and back.
+- **Question:** the train yard's mission fail (hurt, `mission_fail_teleport`
+  and the fail panels): when one player fails it, does every player
+  restart it?
+- **Built:** for HM-282.
+
+#### `trigger_push`, `trigger_lerp_object`
+
+- **First in:** `trigger_push` in `a1_intro_world_2` (5:
+  `ammo_push_trigger`, `car_ammo_push_trigger`, `gg_gnome_push_trigger`;
+  physics objects only, through filters, speed 400, no wiring);
+  `trigger_lerp_object` in `a2_headcrabs_tunnel`
+  (`9658_118_powerunit_trigger_battery`, parented: draws an item into the
+  power unit's socket, `OnLerpStarted`, `OnLerpFinished`).
+- **State:** on or off; what they move.
+- **Changed by:** a physics object entering; the lerp's `Enable` and
+  `Disable` from the power unit's relays (opened, closed, reviver in or
+  out).
+- **Alone:** no: each game pushes or pulls its own copy of a shared prop.
+- **Need:** Shared: the push follows the host (the pushed prop's state,
+  HM-31); the lerp is a player's doing (an item a client's player brings
+  is a request, as for `item_hlvr_prop_battery` above).
+- **Built:** for HM-282.
+
+#### `trigger_detect_bullet_fire`
+
+- **First in:** `a1_intro_world_2` (`russell_window_bullet_trigger`); 7 in
+  `a2_quarantine_entrance`, the rats (`19551_shoot_scare_rat_*`,
+  `_kill_rat_*`).
+- **State:** on, or gone once fired.
+- **Changed by:** a shot through it (`OnDetectedBulletFire` 24: a rat
+  startles or dies, Russell's line at the window).
+- **Alone:** no: it runs in every game (HM-30 left it local), and only the
+  shooter's game sees the shot.
+- **Need:** Shared, a player causes it (a shot into it is a request; the
+  host's game fires it).
+- **Built:** for HM-282.
+
+#### `trigger_player_out_of_ammo`
+
+- **First in:** `a1_intro_world_2` (`gate_ammo_trigger`); 8 in the batch.
+- **State:** on or off.
+- **Changed by:** the game's own player running out of ammo inside it
+  (`OnPlayerOutOfAmmo` 15: a random case spawns an ammo template near the
+  player, Russell's line); `Enable` (18), mostly from picked-up clips.
+- **Alone:** no: it checks that game's own player; random logic: "A
+  client's out-of-ammo hint spawns nothing" (its case and templates are
+  removed).
+- **Need:** Needs a decision.
+- **Question:** when a client's player runs dry there, should the host
+  spawn the ammo (and is it for that player only)? Ties to question 8 of
+  the touch list.
+- **Built:** for HM-282.
+
+#### `trigger_resource_analyzer`
+
+- **First in:** `a2_quarantine_entrance`; 11 in the batch, none named, no
+  inputs. One is wired: `a2_pistol`'s `OnStartTouch` spawns a template
+  (`4539_point_template_*`). One key the reader can't name; what the game
+  reads in it isn't in the map data (by its name, the supplies a player
+  carries).
+- **State:** on or off.
+- **Changed by:** a player entering.
+- **Alone:** no for the wired one: it runs in every game (HM-30), but a
+  client's template is removed, so only the host's player's entry spawns
+  the supplies.
+- **Need:** Shared, a player causes it (the wired one: any player's entry
+  as a request); the rest per player.
+- **Built:** for HM-282.
+
+#### `trigger_traversal_invalid_spot`, `trigger_traversal_modifier`, `trigger_traversal_no_teleport`, `trigger_traversal_tp_interrupt`, `info_teleport_magnet`, `func_clip_interaction_layer`
+
+- **First in:** `a1_intro_world`; `trigger_traversal_no_teleport` in
+  `a2_headcrabs_tunnel`. In the batch: 231 spots a teleport may not land,
+  15 climbs (ladders, vents, windows: `balcony_ladder_volume`,
+  `563_vent_traversal`, `russell_entry_window_traversal`), 3 no-teleport
+  volumes, 8 teleport interrupts (`trigger_prevent_teleport`,
+  `trigger_hc_interrupt`), 16 teleport magnets, 44 interaction clips (24
+  `ammo_interaction_layer`s in `a1_intro_world_2`,
+  `trainyard_console_layer`).
+- **State:** on or off; each shapes how the game's own player moves,
+  teleports, climbs and reaches.
+- **Changed by:** `Enable` and `Disable` (about 12) from triggers,
+  relays, a wheel and an animation's end (the balcony ladder); `Kill`;
+  `ReleasePlayer` and `OnTPInterrupted` (1).
+- **Alone:** yes for the unwired ones; the wired ones follow host-only
+  logic (a client's balcony climb stays shut, see `prop_dynamic`). HM-30
+  left the interrupts local.
+- **Need:** Per player (each game applies them to its own player); on or
+  off: Shared, host decides.
+- **Built:** for HM-282.
+
+#### `logic_handsup_listener`
+
+- **First in:** `a1_intro_world` (`listener_hands_up`: the hallway, where
+  the Combine order hands up; `OnHandsUp` and `OnHandsDown` set the
+  `logic_hands_up` branches, which pick `vcd_hands_up_true` or `_false`);
+  `a1_intro_world_2` (`listener_wave`: Russell reacts to a wave).
+- **State:** on or off; whether the hands are up.
+- **Changed by:** the game's own player's hands; `Enable` and `Disable`
+  from the hallway's scenes and sequence.
+- **Alone:** no: the host's game reads the host's player's hands only.
+- **Need:** Needs a decision.
+- **Question:** in the hallway, whose hands count: the host's (today),
+  any player's, or every player's?
+- **Built:** for HM-282.
+
+#### `filter_activator_class`, `filter_activator_model`, `filter_activator_name`, `filter_damage_type`, `filter_multi`
+
+- **First in:** `a1_intro_world`; 38, 6, 39, 23 and 4 in the batch.
+  Classes: VR hands (13), physics props, batteries, ragdolls, the
+  headset avatar (`prop_hmd_avatar`), a pigeon. Names: `!player` (3),
+  named props and doors. Damage: bullets only (15, most of them the
+  padlocks), blast (4).
+- **State:** none; each says who may set off a trigger or hurt a thing.
+- **Changed by:** nothing in play.
+- **Alone:** yes: map data sends filters no input.
+- **Need:** Each game alone. A `!player` name filter passes only the
+  host's player in the host's game; HM-110 judges a client's touch by the
+  filter from the map data (`tools/mapkeys.py` counts `!player` as a
+  player).
+- **Built:** for HM-282 (HM-110).
 
 ### The player's own systems (HM-275)
 
@@ -824,13 +1548,6 @@ saves and checkpoints, level changes, Alyx's voice lines and hints.
 - `hl_vr_accessibility` (a1_intro_world_2)
 - `point_training_gravity_gloves` (a1_intro_world_2)
 - `point_player_speak` (a2_quarantine_entrance)
-
-### Unsorted (HM-274)
-
-Classes no kind rule knows yet. The ticket that researches one moves it
-into its kind (and adds the class to that kind in `tools/inventory.py`).
-
-- `save_photogrammetry_anchor` (a1_intro_world)
 
 ### Design questions and person-only checks
 
@@ -888,6 +1605,57 @@ gate hand them to the user.
    their hand?
 8. Putting on Russell's headset as the client's player.
 
+**Map logic, sound, effects and triggers (HM-274): design questions**
+
+1. An actor that looks at or talks to "the player": whom does it face in
+   a client's game, the host's avatar or that game's own player?
+   (`logic_choreographed_scene`)
+2. Whose action moves a tutorial or a scene on (a chambered round, an
+   inserted clip, a wave, a gunshot): the host's player only, any player,
+   or every player their own? (`logic_gameevent_listener`)
+3. Single-controller mode is one player's setting but changes movers both
+   share: whose setting counts? (`func_movelinear`)
+4. A fade that goes with a teleport of "the player": fade only the players
+   the teleport moves? (`env_fade`)
+5. Russell's lab monitor shows the player's own headset view: each game
+   its own player, or the host's on every screen? (`func_monitor`)
+6. A trigger that shuts the way back when the first player walks in: wait
+   for every player, or leave the rest to the next checkpoint?
+   (`trigger_once`, `trigger_multiple`)
+7. A teleport aimed at "the player": move every player (elevator and van
+   rides, the refuge), only the one who set it off (out of a zombie's way,
+   off the moving car), or each game its own at load (the title crawl)?
+   (`point_teleport`)
+8. A player not in the elevator or train car when its teleport turns on:
+   bring them along, or leave them to the next checkpoint?
+   (`trigger_teleport`)
+9. The train yard's mission fail: when one player fails it, does every
+   player restart it? (`trigger_hurt`)
+10. A client's player running out of ammo in an out-of-ammo spot: should
+    the host spawn the ammo, and for whom? (`trigger_player_out_of_ammo`)
+11. In the hallway's "hands up", whose hands count: the host's, any
+    player's, or every player's? (`logic_handsup_listener`)
+
+**Map logic, sound, effects and triggers (HM-274): checks only a person
+can do**
+
+1. A fade, a shake and the train tunnel's vignette in the client's
+   headset: do they come at the right moment and feel right? (Shakes and
+   the vignette aren't cues today, so this is also a check of what is
+   missing.)
+2. Sound in the client's game: the radio's stations in `a1_intro_world`,
+   the drums that rise as zombies come near in `a2_pistol`'s train cars,
+   indoor and outdoor mixes under the skylights. Do they follow the
+   client's own player?
+3. The hallway's "hands up" with the client's player raising their hands
+   while the host's don't (and the other way round): what happens, and
+   does it make sense?
+4. Climbing, teleport landing spots and ladders for the client's player:
+   do the climbs open when the host's logic opens them (the balcony ladder
+   in `a1_intro_world_2`)?
+5. Watching the van crash and the opening train from the client's
+   headset: is the scene and the skybox where it should be?
+
 ## Nothing to replicate
 
 Classes that never change in play and that no player can see change: the
@@ -900,3 +1668,7 @@ its own copy from the same map.
 - `env_cubemap_box`: a baked reflection.
 - `info_visibility_box`: data for the map compiler's visibility; nothing
   in play reads it.
+- `save_photogrammetry_anchor`: two in chapter 1 (`balcony_anchor`,
+  `van_anchor`), with no wiring and only a name; nothing in play sends
+  them an input or reads them in the map's logic, so nothing about them
+  changes.

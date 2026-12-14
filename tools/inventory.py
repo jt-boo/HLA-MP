@@ -59,7 +59,8 @@ KINDS = OrderedDict([
 EXACT = {
     'editor': ('info_notepad', 'env_cubemap', 'env_cubemap_box',
                'env_combined_light_probe_volume', 'env_light_probe_volume',
-               'light_importance_volume', 'info_visibility_box'),
+               'light_importance_volume', 'info_visibility_box',
+               'save_photogrammetry_anchor'),
     'player': ('info_player_start', 'info_hlvr_equip_player', 'point_hlvr_strip_player',
                'point_hlvr_player_input_modifier', 'logic_playerproxy', 'point_clientcommand',
                'hl_vr_accessibility', 'point_training_gravity_gloves', 'point_player_speak',
