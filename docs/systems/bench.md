@@ -52,8 +52,12 @@ connection itself is the [Console link](console-link.md).
 has `os.clock`) and registers its `hlamp_b_*` commands; the list is in
 [the addon](../../addon/README.md), "The measuring script". Its lines are
 tagged like the addon's (`HLAMP <protocol> <TAG> key=value ...`), with its
-own protocol number 1. Its counters live in the global `HLAMP_BENCH`, so a
-second `ent_create` still sees them.
+own protocol number 1. Its counters live in `HLAMP_BENCH`, which lands in the
+script entity's own scope, not in `_G` (see
+[Lua modules](../research/lua-modules.md)), so a second `ent_create` starts
+with fresh counters. Nothing relies on them surviving: the tool sends
+`ent_create` once, the script zeroes them when it loads, and every rate step
+zeroes them again with `hlamp_b_reset`.
 
 **A rate step** (`Bench::rate_phase`): zero the script's counters
 (`hlamp_b_reset`, answered by `BRESET`), wait 200 ms and drain the console, then

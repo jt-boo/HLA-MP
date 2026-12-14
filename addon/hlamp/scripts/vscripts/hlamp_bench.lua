@@ -25,8 +25,9 @@ local function clock()
     return nil
 end
 
--- Counters, zeroed by hlamp_b_reset. They live in a global so a second
--- ent_create (a new scope) still sees the same numbers.
+-- Counters, zeroed on load and by hlamp_b_reset. HLAMP_BENCH lands in this
+-- entity's scope, not _G, so a second ent_create starts with fresh ones
+-- (docs/research/lua-modules.md); hlamp-bench sends ent_create only once.
 HLAMP_BENCH = HLAMP_BENCH or {}
 local B = HLAMP_BENCH
 
