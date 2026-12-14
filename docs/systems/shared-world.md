@@ -321,7 +321,9 @@ Tests (`cargo test -p hlamp-net` and `cargo test -p hlamp`, no game or Steam
 needed):
 
 - `crates/net/tests/world.rs`: host and clients over the local transport.
-  Clients converge on a good and a bad simulated network; a request comes
+  Clients converge on a good and a bad simulated network (the bad one
+  must really lose and reorder packets); each of their 600 scripted rounds
+  lasts about 1 ms, pumped without a timed wait; a request comes
   back as the host's result; another generation's request is dropped; each
   change reaches a client once; a restate and a hurt go to one player only;
   only the owner's motion goes through; level changes, checkpoints and
@@ -405,3 +407,8 @@ shared world in the real game.
   leaves the host's without a partner.
 - HM-182 (2026-12-13): the files table names the module that holds resin
   and found weapons (`hlamp_items.lua`) and the core modules.
+- HM-223 (2026-12-14): the convergence tests' scripted rounds pump
+  without a timed wait, since a 1 ms wait lasts a 15 ms timer tick on
+  Windows: the bad-network test went from 19 s to 2 s, the good one from
+  9 s to under 1 s. The bad-network test also checks that packets were
+  lost and reordered.

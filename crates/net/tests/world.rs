@@ -75,6 +75,25 @@ impl Sim {
         }
     }
 
+    /// One scripted round: about 1 ms of wall time, spent pumping without
+    /// a timed wait. A 1 ms timed wait lasts a whole timer tick on Windows
+    /// (about 15 ms), which made 600 rounds take 9 s instead of 0.6 s
+    /// (HM-223); the shaped network's delays still span many rounds.
+    fn round(&mut self) {
+        let end = Instant::now() + Duration::from_millis(1);
+        loop {
+            let ev = self.host.pump(Duration::ZERO);
+            self.host_events.extend(ev);
+            for c in &mut self.clients {
+                c.pump(Duration::ZERO);
+            }
+            if Instant::now() >= end {
+                break;
+            }
+            std::thread::yield_now();
+        }
+    }
+
     fn until(&mut self, what: &str, mut done: impl FnMut(&Sim) -> bool) {
         let end = Instant::now() + Duration::from_secs(20);
         while !done(self) {
@@ -196,9 +215,24 @@ fn converges_under(net: Conditions, seed: u64) {
         if round == 400 {
             sim.join(); // joins in the middle of it all
         }
-        sim.pump();
+        sim.round();
     }
     sim.until("every client on the host's world", |s| s.converged());
+    if !net.is_none() {
+        // The network really was bad: what the clients received was lost
+        // and reordered on the way.
+        let mut lost = 0;
+        let mut reordered = 0;
+        for c in &mut sim.clients {
+            let st = c.transport().net_stats().expect("shaped");
+            lost += st.lost;
+            reordered += st.reordered;
+        }
+        assert!(
+            lost > 0 && reordered > 0,
+            "lost {lost}, reordered {reordered}"
+        );
+    }
     assert!(!sim.host.world().entries().is_empty());
     assert_eq!(sim.host.world().map(), "a2_pistol");
     for c in &sim.clients {
