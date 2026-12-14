@@ -2099,6 +2099,32 @@ Convars:RegisterCommand("hle_sinsum", function(_, name)
         .. " dmax=" .. f2(s.dmax or 0) .. " alive=" .. tostring(valid(s.e) and get(s.e, "IsAlive")))
 end, "HM-297: a stand-in's hits so far", 0)
 
+-- hle_sinrenudge <enemy> <schedule> [delay]: HM-298. Every time the enemy
+--   fires OnLostEnemy (a headcrab does on each leap), StartSchedule is fired
+--   at the aiscripted_schedule <schedule> delay seconds later (default 1),
+--   which can set its enemy back to the stand-in (schedule 3). HLESINNUDGE
+--   lines for each lost enemy and found enemy.
+Convars:RegisterCommand("hle_sinrenudge", function(_, name, sched, delay)
+    local e, sc = byName(name), byName(sched)
+    if e == nil or sc == nil then
+        emit("HLEERR", "what=sinrenudge name=" .. tostring(name) .. " sched=" .. tostring(sched))
+        return
+    end
+    delay = tonumber(delay) or 1
+    local scope = e:GetOrCreatePrivateScriptScope()
+    scope.HLESIN_Lost = function()
+        local ok = valid(sc) and pcall(DoEntFireByInstanceHandle, sc, "StartSchedule", "", delay, nil, nil)
+        emit("HLESINNUDGE", "t=" .. f2(Time()) .. " name=" .. name .. " lost=1 fired=" .. tostring(ok))
+    end
+    scope.HLESIN_Found = function()
+        emit("HLESINNUDGE", "t=" .. f2(Time()) .. " name=" .. name .. " found=1")
+    end
+    local ok1 = pcall(function() e:RedirectOutput("OnLostEnemy", "HLESIN_Lost", e) end)
+    local ok2 = pcall(function() e:RedirectOutput("OnFoundEnemy", "HLESIN_Found", e) end)
+    emit("HLESINNUDGE", "name=" .. name .. " sched=" .. sched .. " delay=" .. f2(delay)
+        .. " hooked=" .. tostring(ok1 and ok2))
+end, "HM-298: set an enemy's enemy again after each OnLostEnemy", 0)
+
 thisEntity:SetContextThink("hle_think297", function()
     local now = Time()
     for name, s in pairs(SIN.list) do

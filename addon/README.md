@@ -779,7 +779,10 @@ entities and apply them (never `SetRelationship`), `hle_sinpath <name>
 stand-in (`HLESIN`: place, health, how far its own AI moved it, its goal)
 and each enemy (`HLESINE`: distance, a line of sight `los`, its nav goal
 and how far that is from the stand-in, and the `hle_watchgraph`
-parameters); `hle_sinsum` totals the hits. Its lines are tagged `HLAMP 1 HLE<kind>`.
+parameters); `hle_sinsum` totals the hits. `hle_sinrenudge <enemy>
+<schedule> [delay]` (HM-298) fires `StartSchedule` at an `aiscripted_schedule`
+each time the enemy fires `OnLostEnemy` (a headcrab does on every leap), so a
+schedule 3 can give it the stand-in back as its enemy (`HLESINNUDGE`). Its lines are tagged `HLAMP 1 HLE<kind>`.
 
 ### The puzzle and physics research probe (`hlamp_puzzles.lua`)
 

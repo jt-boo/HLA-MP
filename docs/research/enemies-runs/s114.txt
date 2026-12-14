@@ -1,0 +1,22 @@
+# HM-298 (s114): a2_headcrabs_tunnel's floor around the start and the
+# armored headcrabs' fence, to place s115 to s118: hle_scan rows from x 1200
+# to 2700 and y 1400 to 2300, every 50 units, at the start's height (-127);
+# where the fence bullseyes and the map's armored headcrabs are; and whether
+# a citizen can be made here at all.
+map a2_headcrabs_tunnel
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_info player
+cmd hle_scan 1200 1400 2700 2300 50 -127
+cmd hle_class npc_bullseye
+cmd hle_class npc_headcrab_armored
+cmd hle_class npc_headcrab
+cmd hle_class ai_relationship
+cmd hle_class trigger_once
+cmd hle_spawnasync cit npc_vr_citizen_male 2196 1990 -120 0
+wait 6
+cmd hle_info cit
+cmd echo HM298DONE
+expect 10 HM298DONE

@@ -2031,3 +2031,111 @@ pushed it; not settled.
   `ai_relationship` by class that must be applied again for zombies made
   later, held on the avatar every tick, padded health read for hits of 20
   with the zombie as attacker. The recipe for all kinds is HM-301's.
+
+### The four headcrabs (HM-298)
+
+Probes s111 to s119 in `docs/research/enemies-runs/`, run on 2026-12-14 in
+quiet no-VR games with HM-297's stand-in (a citizen, `npc_vr_citizen_male`,
+padded to 100,000 health, neutral to every headcrab kind and the player by
+`ai_relationship`, held by `SetAbsOrigin`; from s113 on also unseen,
+`rendermode 10`, and not solid). The classic headcrab in `a2_pistol` (s111
+to s113, at HM-297's spot, 450,650); all four kinds in
+`a2_headcrabs_tunnel` (s114 to s119), the only map of the three where the
+armored, poison and fast ones have their animgraphs (HM-94's s57). Its
+hallway (floor -127 along y 1700, x 1200 to 2100) was mapped by s114.
+`a2_drainage` wasn't used: its one classic headcrab is the same class s111
+to s113 measured. Every run finished; nothing closed the game.
+
+New in the probe: `hle_sinrenudge` (addon/README.md), which, each time an
+enemy fires `OnLostEnemy`, fires an `aiscripted_schedule` with schedule 3
+(set the goal entity as enemy; no move and no attack of ours) at it 1 s
+later.
+
+**Short answer.** Every kind takes the citizen stand-in once its class is
+told to hate it (`ai_relationship`, subject the class, target the stand-in's
+name, rank 99): it notices it by sight, shows its threat display and leaps
+at it with its own attack, and a leap that lands takes **10**. None of them
+chases a moving stand-in on foot, and after a leap a headcrab often loses
+or keeps its enemy without leaping again, so the stand-in alone gives a
+headcrab one or a few leaps, not a fight. That holds for all four; the
+fast headcrab, which doesn't walk in this game (HM-94), gets only its first
+leap.
+
+| Kind | Notices (sight) | Leaps | Hits, damage | Chases a moving stand-in | Runs |
+| --- | --- | --- | --- | --- | --- |
+| classic (`npc_headcrab`) | yes, within 0.3 to 3 s of the relationship, out to 250 units; not on its own (s111's first 15 s: a headcrab doesn't hate a citizen unless told) | yes: 1 to 5 each per run; in `a2_pistol` it backed away and leapt again (s112, s113); in the hallway one leap, then it sat (s115, s118) | 10 hits in s112 and s113, **10** each (`sk_headcrab_melee_dmg` is 10 for the player too); many leaps missed (the deliberate miss, below) | no: never set a goal towards it while it walked (s111, s113, s115, s118) | s111, s112, s113, s115, s117, s118, s119 |
+| armored (`npc_headcrab_armored`) | yes (s115, s118) | 1 or 2 per run, the second after a nudge (s115) | 1 hit of **10** (s115), its second leap | no | s115, s116, s117, s118 |
+| poison (`npc_headcrab_black`) | yes (s115, s118) | 2 in s115 (one after a nudge), 1 in s118 | **none landed** in 4 leaps, so its bite on the stand-in wasn't measured (the requirements give 20 against an NPC, `sk_headcrab_poison_npc_damage`, and 25 that comes back slowly against the player) | no (it has no walk parameters; s115, s118) | s115, s117, s118, s119 |
+| fast (`npc_headcrab_fast`) | yes, at once (s115, s118) | its first leap, at once from 250 and 150 units | 1 hit of **10** in each of s115 and s118 | no: it walks on the spot (`b_walking`, a goal, no movement, as HM-94), then never leapt again, though 27 units away (s115) | s115, s117, s118 |
+
+**What each leap does.** `b_threat_display`, then `b_ranged_attack` for
+about 1.5 s, then the headcrab flies: for 1 to 5 s while airborne and
+landing its health reads 0 and its animgraph parameters `nil`, and then it
+is itself again where it landed. The hit is read in the same tick as the
+stand-in's `OnDamaged`, with the headcrab as activator
+(`npc_headcrab:hc1`); no `entity_hurt` or `npc_hurt` event named it.
+
+- **The deliberate miss** (`hl_headcrab_deliberate_miss_chance` 0.6): most
+  leaps flew past or over the stand-in, even held still (s111: 35 units off
+  at head height, landed 100 beyond). Setting it to 0 in s112 came after the
+  headcrabs had stopped leaping, so it showed nothing;
+  `hl_headcrab_deliberate_miss_chance_decrement` isn't a command in this
+  build. Whether the misses count down as the requirements say is open.
+- **Losing the enemy.** In s111 to s113 every leap fired `OnLostEnemy` as
+  it began; in s115 only the armored one's second leap did, in s118 only
+  the fast one's. In `a2_pistol` a headcrab often found it again
+  by itself within 4 to 6 s (`OnFoundEnemy`, s112, s113) and leapt again; in
+  the hallway none did. In s118 the leaps didn't fire `OnLostEnemy` at all,
+  and still no headcrab leapt a second time. So the second leap depends on
+  something these runs didn't isolate (the place's nav mesh is the likeliest:
+  in `a2_pistol` it walked back before leaping again, in the hallway it
+  never set a goal).
+- **The nudge.** One schedule 3 brought a second leap from the armored and
+  poison headcrabs (s115) and from all three classic ones (s113: 4 more hits
+  in 20 s). Fired every 3 s (s117) it stopped every leap: each
+  `StartSchedule` restarts the headcrab's schedule. Fired only after
+  `OnLostEnemy` (s118, s119) it rarely had anything to answer.
+- **The face hug.** `b_hug_player_face` never went true in any run, and no
+  headcrab stuck to the stand-in: the face hug is the player's alone
+  (`ACT_HEADCRAB_FACE_HUG_PLAYER`), so a hug on a client's player is m4's
+  and can't come from the stand-in.
+- **Sound.** One combat sound at the stand-in (s112, `ai_sound` type 1, 2000
+  units) after the headcrabs had stopped did nothing.
+- **s119, behind the fence** (where the map's own armored headcrabs walk):
+  a classic and a poison headcrab 150 units from the stand-in, both told to
+  hate it, never noticed it in 80 s (no `OnFoundEnemy`, no threat display).
+  One of the map's two fence `npc_bullseye`s (1116,1819) stands on the line
+  between them; why they didn't notice wasn't settled.
+
+### The armored headcrabs' fence intro (s116)
+
+The no-VR player set into the map's two triggers (1660 1696, 1363 1712)
+made the intro's four armored headcrabs and started its sequences, with a
+stand-in held in the hallway in front of the fence (1450,1720). As the map
+plays it, `9658_headcrab_fence_leaper` ends on the fence (1120,1728, 50
+units up, `headcrab_classic_idle_b`), `9658_headcrab_fence_lock` on the lock
+(`headcrab_classic_jumpattack_facesucker_02`), and the two
+`9658_misc_armor_hc_1` walk to the bullseyes (1104,1828 and 1104,1841).
+Told then to hate the stand-in at rank 99, below the bullseyes' 10000, none
+of the four moved in 30 s and the stand-in took nothing. So a stand-in
+doesn't take the intro's leaps away from the bullseyes; the intro plays as
+in single player.
+
+### What broke, and what is left (headcrabs)
+
+- **No crash** in nine runs, with `ai_relationship`s on all four classes and
+  schedule 3 fired up to 76 times in one run (s117).
+- **One headcrab stuck**: s115's classic headcrab, after its one leap
+  missed and it landed against the hallway's wall, read health 0 and no animgraph for the 45 s left of the run, at
+  1726,1772; it never came back to itself.
+- **For HM-301 and m2:** the stand-in gives a headcrab its own notice,
+  threat display and leap, and its leap's hit (10, the player's value too),
+  for all four kinds. What the stand-in doesn't give: a chase on foot, a
+  second leap where the headcrab can't walk back, and the face hug. A
+  schedule 3 after `OnLostEnemy` gets some second leaps but not reliably,
+  and never on a timer. Headcrabs likely need the existing scripted chase
+  kept to bring them to a client (HM-301 to decide), with the leap and its
+  hit left to the AI once in range.
+- **Not measured:** the poison bite on a stand-in (no leap landed); whether
+  the deliberate miss counts down; which of two stand-ins a headcrab picks
+  (HM-301).

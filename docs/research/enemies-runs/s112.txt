@@ -1,0 +1,53 @@
+# HM-298 (s112): s111's headcrab leapt once at the stand-in, missed (the
+# deliberate miss), lost its enemy on landing and never took it again,
+# though it faced the stand-in in clear sight. Here: two headcrabs, the
+# relationship by class applied again after the first leaps (does that bring
+# the enemy back?), then the deliberate miss turned off
+# (hl_headcrab_deliberate_miss_chance 0) and applied again (does a leap
+# land, and for how much?), then a combat sound at the stand-in.
+map a2_pistol
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd hle_spawnasync cit npc_vr_citizen_male 450 650 340 270
+wait 6
+cmd hle_standin cit 100000
+cmd hle_sinneutral cit npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinpath cit 0 450 650 340
+cmd hle_spawnasync hc1 npc_headcrab 450 450 336 90
+cmd hle_spawnasync hc2 npc_headcrab 500 740 340 240
+wait 2
+cmd hle_outputs hc1
+cmd hle_outputs hc2
+cmd hle_watchgraph b_walking b_running b_ranged_attack b_hug_player_face b_threat_display
+cmd hle_sinwatch 4 cit hc1 hc2
+cmd hle_sinrel npc_headcrab cit 1 99
+cmd echo HM298HATE
+wait 20
+cmd hle_sinsum cit
+cmd hle_sinrel npc_headcrab cit 1 99
+cmd echo HM298AGAIN
+wait 15
+cmd hle_sinsum cit
+cmd hl_headcrab_deliberate_miss_chance 0
+cmd hl_headcrab_deliberate_miss_chance_decrement 0
+cmd hle_sinrel npc_headcrab cit 1 99
+cmd echo HM298NOMISS
+wait 20
+cmd hle_sinsum cit
+cmd hle_spawnabs snd1 ai_sound 450 650 350 0 soundtype 1 volume 2000 duration 5
+wait 1
+cmd hle_fire snd1 EmitAISound
+cmd echo HM298SOUND
+wait 15
+cmd hle_sinsum cit
+cmd hle_info hc1
+cmd hle_info hc2
+cmd hle_sinwatch 0
+cmd echo HM298DONE
+expect 10 HM298DONE

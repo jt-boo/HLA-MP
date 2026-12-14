@@ -1,0 +1,59 @@
+# HM-298 (s116): the armored headcrabs' fence intro with a stand-in near.
+# The map's two triggers (1660 1696, then 1363 1712) make the armored
+# headcrabs, tell them to hate two npc_bullseyes behind the fence (rank
+# 10000) and start their scripted leaps at the fence and its lock. The
+# no-VR player is set into each trigger. A citizen stand-in (unseen, not
+# solid, neutral) is held in the hallway where a player stands, 1450,1720.
+# 20 s as the map plays it (the stand-in not yet hated: the map's own
+# leaps), then every armored headcrab told to hate the stand-in by class
+# (rank 99, below the bullseyes' 10000) for 30 s: do the scripted leaps
+# still happen, and does any headcrab come for the stand-in?
+map a2_headcrabs_tunnel
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd hle_spawnasync cit npc_vr_citizen_male 1450 1720 -120 180 rendermode 10
+wait 6
+cmd hle_standin cit 100000 1
+cmd hle_sinneutral cit npc_headcrab npc_headcrab_armored npc_headcrab_black npc_headcrab_fast player
+cmd hle_sinpath cit 0 1450 1720 -125
+cmd setpos 1660 1696 -120
+wait 2
+cmd setpos 1363 1712 -120
+wait 3
+cmd setpos 2196 1990 -120
+cmd hle_class npc_headcrab_armored
+cmd hle_class scripted_sequence
+cmd echo HM298MAP
+wait 5
+cmd hle_class npc_headcrab_armored
+wait 5
+cmd hle_class npc_headcrab_armored
+wait 5
+cmd hle_class npc_headcrab_armored
+wait 5
+cmd hle_class npc_headcrab_armored
+cmd hle_sinsum cit
+cmd hle_sinrel npc_headcrab_armored cit 1 99
+cmd echo HM298HATE
+wait 5
+cmd hle_class npc_headcrab_armored
+wait 5
+cmd hle_class npc_headcrab_armored
+wait 5
+cmd hle_class npc_headcrab_armored
+wait 5
+cmd hle_class npc_headcrab_armored
+wait 5
+cmd hle_class npc_headcrab_armored
+wait 5
+cmd hle_class npc_headcrab_armored
+cmd hle_sinsum cit
+cmd hle_class npc_bullseye
+cmd echo HM298DONE
+expect 10 HM298DONE

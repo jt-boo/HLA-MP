@@ -1,0 +1,55 @@
+# HM-298 (s113): the classic headcrab and a stand-in kept as m2 would keep
+# it (rendermode 10, not solid). In s111 and s112 every leap fired
+# OnLostEnemy and a headcrab took its enemy again only sometimes, then sat
+# by the stand-in. Three headcrabs, hate by class, 25 s on their own; then
+# each is given the stand-in as its enemy by an aiscripted_schedule that
+# only sets the enemy (schedule 3: no move, no attack of ours), 20 s; then
+# again while the stand-in walks, 25 s. Does a nudge bring the leaps back?
+map a2_pistol
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd hle_spawnasync cit npc_vr_citizen_male 450 650 340 270 rendermode 10
+wait 6
+cmd hle_standin cit 100000 1
+cmd hle_sinneutral cit npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinpath cit 0 450 650 340
+cmd hle_spawnasync hc1 npc_headcrab 450 450 336 90
+cmd hle_spawnasync hc2 npc_headcrab 500 740 340 240
+cmd hle_spawnasync hc3 npc_headcrab 420 500 336 70
+wait 2
+cmd hle_outputs hc1
+cmd hle_outputs hc2
+cmd hle_outputs hc3
+cmd hle_watchgraph b_walking b_running b_ranged_attack b_hug_player_face b_threat_display
+cmd hle_sinwatch 4 cit hc1 hc2 hc3
+cmd hle_sinrel npc_headcrab cit 1 99
+cmd echo HM298HATE
+wait 25
+cmd hle_sinsum cit
+cmd hle_spawnabs sa1 aiscripted_schedule 450 450 336 0 m_iszEntity hc1 goalent cit schedule 3 forcestate 3 interruptability 0
+cmd hle_spawnabs sa2 aiscripted_schedule 500 740 340 0 m_iszEntity hc2 goalent cit schedule 3 forcestate 3 interruptability 0
+cmd hle_spawnabs sa3 aiscripted_schedule 420 500 336 0 m_iszEntity hc3 goalent cit schedule 3 forcestate 3 interruptability 0
+wait 1
+cmd ent_fire sa1 StartSchedule
+cmd ent_fire sa2 StartSchedule
+cmd ent_fire sa3 StartSchedule
+cmd echo HM298NUDGE
+wait 20
+cmd hle_sinsum cit
+cmd hle_sinpath cit 100 450 650 340 650 700 340 650 450 340
+cmd ent_fire sa1 StartSchedule
+cmd ent_fire sa2 StartSchedule
+cmd ent_fire sa3 StartSchedule
+cmd echo HM298WALK
+wait 25
+cmd hle_sinsum cit
+cmd hle_info hc1
+cmd hle_sinwatch 0
+cmd echo HM298DONE
+expect 10 HM298DONE

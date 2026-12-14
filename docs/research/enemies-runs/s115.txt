@@ -1,0 +1,118 @@
+# HM-298 (s115): each headcrab kind against a citizen stand-in in
+# a2_headcrabs_tunnel, where the armored, poison and fast ones first appear
+# (made in a2_pistol they have no animgraph, HM-94's s57). The hallway s114
+# mapped (floor -127 along y 1700 from x 1200 to 2100). The stand-in, kept
+# as m2 would keep it (rendermode 10, not solid, neutral to every headcrab
+# kind), held at 1700,1710; one headcrab at a time 250 east of it, facing
+# it, its kind told to hate the stand-in by class. Per kind: 15 s held, 20 s
+# with the stand-in walking along the hallway at 100 units a second, then 15
+# s walking after an aiscripted_schedule that only sets the enemy (s113's
+# nudge). Classic, armored, poison, fast.
+map a2_headcrabs_tunnel
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd setpos 2196 1990 -120
+cmd hle_spawnasync cit npc_vr_citizen_male 1700 1710 -120 0 rendermode 10
+wait 6
+cmd hle_standin cit 100000 1
+cmd hle_sinneutral cit npc_zombie npc_headcrab npc_headcrab_armored npc_headcrab_black npc_headcrab_fast npc_combine_s player
+cmd hle_sinpath cit 0 1700 1710 -125
+cmd hle_watchgraph b_walking b_running b_ranged_attack b_hug_player_face b_threat_display b_panicking
+# classic
+cmd hle_spawnasync hc npc_headcrab 1950 1710 -120 180
+wait 2
+cmd hle_outputs hc
+cmd hle_sinrel npc_headcrab cit 1 99
+cmd hle_sinwatch 4 cit hc
+cmd echo HM298CLASSIC
+wait 15
+cmd hle_sinsum cit
+cmd hle_sinpath cit 100 1700 1710 -125 1300 1710 -125 2050 1710 -125
+cmd echo HM298CLASSICWALK
+wait 20
+cmd hle_sinsum cit
+cmd hle_spawnabs sc aiscripted_schedule 1950 1710 -120 0 m_iszEntity hc goalent cit schedule 3 forcestate 3 interruptability 0
+wait 1
+cmd ent_fire sc StartSchedule
+cmd echo HM298CLASSICNUDGE
+wait 15
+cmd hle_sinsum cit
+cmd hle_sinwatch 0
+cmd ent_fire hc kill
+cmd hle_sinpath cit 0 1700 1710 -125
+wait 2
+# armored
+cmd hle_spawnasync ha npc_headcrab_armored 1950 1710 -120 180
+wait 2
+cmd hle_outputs ha
+cmd hle_sinrel npc_headcrab_armored cit 1 99
+cmd hle_sinwatch 4 cit ha
+cmd echo HM298ARMORED
+wait 15
+cmd hle_sinsum cit
+cmd hle_sinpath cit 100 1700 1710 -125 1300 1710 -125 2050 1710 -125
+cmd echo HM298ARMOREDWALK
+wait 20
+cmd hle_sinsum cit
+cmd hle_spawnabs sa aiscripted_schedule 1950 1710 -120 0 m_iszEntity ha goalent cit schedule 3 forcestate 3 interruptability 0
+wait 1
+cmd ent_fire sa StartSchedule
+cmd echo HM298ARMOREDNUDGE
+wait 15
+cmd hle_sinsum cit
+cmd hle_sinwatch 0
+cmd ent_fire ha kill
+cmd hle_sinpath cit 0 1700 1710 -125
+wait 2
+# poison
+cmd hle_spawnasync hb npc_headcrab_black 1950 1710 -120 180
+wait 2
+cmd hle_outputs hb
+cmd hle_sinrel npc_headcrab_black cit 1 99
+cmd hle_sinwatch 4 cit hb
+cmd echo HM298POISON
+wait 15
+cmd hle_sinsum cit
+cmd hle_sinpath cit 100 1700 1710 -125 1300 1710 -125 2050 1710 -125
+cmd echo HM298POISONWALK
+wait 20
+cmd hle_sinsum cit
+cmd hle_spawnabs sb aiscripted_schedule 1950 1710 -120 0 m_iszEntity hb goalent cit schedule 3 forcestate 3 interruptability 0
+wait 1
+cmd ent_fire sb StartSchedule
+cmd echo HM298POISONNUDGE
+wait 15
+cmd hle_sinsum cit
+cmd hle_sinwatch 0
+cmd ent_fire hb kill
+cmd hle_sinpath cit 0 1700 1710 -125
+wait 2
+# fast
+cmd hle_spawnasync hf npc_headcrab_fast 1950 1710 -120 180
+wait 2
+cmd hle_outputs hf
+cmd hle_sinrel npc_headcrab_fast cit 1 99
+cmd hle_sinwatch 4 cit hf
+cmd echo HM298FAST
+wait 15
+cmd hle_sinsum cit
+cmd hle_sinpath cit 100 1700 1710 -125 1300 1710 -125 2050 1710 -125
+cmd echo HM298FASTWALK
+wait 20
+cmd hle_sinsum cit
+cmd hle_spawnabs sf aiscripted_schedule 1950 1710 -120 0 m_iszEntity hf goalent cit schedule 3 forcestate 3 interruptability 0
+wait 1
+cmd ent_fire sf StartSchedule
+cmd echo HM298FASTNUDGE
+wait 15
+cmd hle_sinsum cit
+cmd hle_info cit
+cmd hle_sinwatch 0
+cmd echo HM298DONE
+expect 10 HM298DONE
