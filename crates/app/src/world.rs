@@ -443,6 +443,20 @@ pub fn check_stale(world: &World, id: u32, ver: u32, action: &Action) -> Result<
     Ok(())
 }
 
+/// HM-243: whether a played-back prop's place and velocity are what was
+/// last written to our game, so need not be written again. The place must
+/// be within 0.01 units (and degrees), the speed within 1 unit a second,
+/// and a stop always counts as a change: a last place that lands next to
+/// the one before still writes the speed 0, or our game keeps the prop
+/// moving at the last segment's speed.
+fn same_shown(old: &(Transform, [f32; 3]), at: &Transform, vel: [f32; 3]) -> bool {
+    let still = |v: &[f32; 3]| v.iter().all(|x| x.abs() < 1e-3);
+    let dv =
+        ((old.1[0] - vel[0]).powi(2) + (old.1[1] - vel[1]).powi(2) + (old.1[2] - vel[2]).powi(2))
+            .sqrt();
+    apart(&old.0, at) < 0.01 && dv < 1.0 && still(&old.1) == still(&vel)
+}
+
 /// How far apart two transforms are: the larger of the distance and the
 /// biggest angle difference.
 fn apart(a: &Transform, b: &Transform) -> f32 {
@@ -513,7 +527,9 @@ pub struct WorldLink {
     follow: BTreeMap<u32, Playback>,
     clock: Clock,
     /// What was last written to our game per followed prop.
-    shown: BTreeMap<u32, Transform>,
+    /// Its place and its velocity (HM-243: a stop is written even when the
+    /// place hardly moved).
+    shown: BTreeMap<u32, (Transform, [f32; 3])>,
     /// HM-76: the last seconds of each followed prop's places written to
     /// our game, by playback time (host ms); on the host, of the samples it
     /// sent, by tick. For checks: a moving prop is compared at the
@@ -1312,9 +1328,9 @@ impl WorldLink {
                 let same = self
                     .shown
                     .get(&id)
-                    .is_some_and(|old| apart(old, &sh.at) < 0.01);
+                    .is_some_and(|old| same_shown(old, &sh.at, sh.vel));
                 if !same {
-                    self.shown.insert(id, sh.at);
+                    self.shown.insert(id, (sh.at, sh.vel));
                     self.trails
                         .entry(id)
                         .or_default()
@@ -2365,6 +2381,32 @@ mod tests {
 
     fn tagged(line: &str) -> Tagged {
         parse(line).unwrap()
+    }
+
+    #[test]
+    fn a_stop_next_to_the_last_place_is_still_written() {
+        // HM-243: the last segment moved at 92 units a second, and the
+        // playback's final place lands within 0.01 units of the one before.
+        let at = |x: f32| Transform {
+            pos: [x, 0.0, 0.0],
+            ang: [0.0; 3],
+        };
+        let moving = (at(10.0), [92.0, 0.0, 0.0]);
+        assert!(
+            !same_shown(&moving, &at(10.005), [0.0; 3]),
+            "the stop is written although the place hardly moved"
+        );
+        // Once still, the same place and speed 0 need no write again.
+        let still = (at(10.005), [0.0; 3]);
+        assert!(same_shown(&still, &at(10.005), [0.0; 3]));
+        assert!(same_shown(&still, &at(10.009), [0.0; 3]));
+        // Moving on at about the same speed and place: nothing new to write.
+        assert!(same_shown(&moving, &at(10.002), [92.4, 0.0, 0.0]));
+        // A big change of speed is written; so is a move of 0.01 or more.
+        assert!(!same_shown(&moving, &at(10.002), [40.0, 0.0, 0.0]));
+        assert!(!same_shown(&moving, &at(10.02), [92.0, 0.0, 0.0]));
+        // A start from still is written too.
+        assert!(!same_shown(&still, &at(10.005), [0.5, 0.0, 0.0]));
     }
 
     #[test]

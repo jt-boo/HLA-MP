@@ -141,7 +141,11 @@ it writes every state the host has into its game (`hlamp_wset`,
   carry it on with its velocity for at most `EXTRAPOLATE_MS` (200 ms), then
   hold it. Small corrections blend in; jumps over `SNAP_UNITS` (32) are
   taken at once (`Playback`). `Trail` and `check_shown` let tests measure how
-  closely the shown path follows the sent one.
+  closely the shown path follows the sent one. Each beat a played-back
+  prop's place and velocity are written to the game only when they changed:
+  the place by 0.01 units or more, the speed by 1 unit a second or more, or
+  the prop stopped or started (HM-243: a stop whose place lands next to the
+  last one is still written, so the game doesn't keep it moving).
 
 ### Enemies
 
