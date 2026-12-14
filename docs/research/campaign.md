@@ -302,7 +302,8 @@ first appear in chapter 5 and aren't in `SHARED`.
   whoever picks one up, every player is given it and the host's game runs
   its `OnPlayerPickup` once; `hlamp_wtake <id|name>` stands in for the
   pickup (trip mines stay items like grenades).
-- Later: electrified water (`func_electrified_volume`, 5), the piano
+- Later: electrified traps (`func_electrified_volume`, 5; wire traps in
+  chapters 5 and 6, HM-287), the piano
   (`hlvr_piano`, 5 and 11), distance autosaves (`logic_distance_autosave`,
   7: a client's game doesn't remove them as it does `logic_autosave`), the
   vault's tractor-beam console (`hlvr_vault_tractor_beam_console`, 10),
@@ -2066,13 +2067,13 @@ throughout (an `npc_maker` of 37 poison headcrabs in
 three maps), and in `a3_hotel_street` Combine soldiers (6 grunts, 4
 captains, 2 chargers) and 2 manhacks. **Puzzles:** wire puzzles, sphere
 trace and point-match hacks, crafting stations, `func_button`s, 2
-batteries; the piano (`a3_hotel_lobby_basement`); electrified water
-(`a3_hotel_street`). Xen bloaters (17, 9) and grenade plants. The SMG
+batteries; the piano (`a3_hotel_lobby_basement`); electrified wire traps
+(`a3_hotel_street`, HM-287: not water). Xen bloaters (17, 9) and grenade plants. The SMG
 (`item_hlvr_weapon_rapidfire`) is found in `a3_hotel_interior_rooftop`,
 trip mines in `a3_hotel_street`. 10 traversal points in
 `a3_hotel_interior_rooftop`. **Not shared yet:** Revivers, the headcrab
 variants, Combine soldiers, manhacks, Xen plants, the piano, electrified
-water; the unnamed triggers need a stand place. (The SMG is a found weapon
+wire traps; the unnamed triggers need a stand place. (The SMG is a found weapon
 for everyone since HM-91, not yet run.)
 
 ## Chapter 6: Arms Race
@@ -2080,7 +2081,7 @@ for everyone since HM-91, not yet run.)
 `a3_c17_processing_plant`. 7 starts; level change to `a3_distillery`
 (`landmark_processing_to_distillery_trigger`: fire); 12 checkpoints; 40
 doors; 2 wire puzzles (11 paths), 3 sphere-trace hacks, 2 crafting stations,
-4 handles, 4 physical buttons, 2 batteries, electrified water. **Enemies:**
+4 handles, 4 physical buttons, 2 batteries, an electrified wire trap. **Enemies:**
 5 grunts, 4 captains, 3 chargers, 5 suppressors, 2 manhacks, 13 zombies, 5
 poison headcrabs, 16 barnacles. 106 hand poses, 9 traversal points.
 

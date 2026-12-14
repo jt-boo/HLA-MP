@@ -211,7 +211,8 @@ checked against it.
     gives).
   - `info_hlvr_equip_player`'s weapon and gear keys (`rapidfire`, ...):
     what a map start gives the player.
-  - `trigger_hurt` `damagetype` (256 is shock: the electrified water);
+  - `trigger_hurt` `damagetype` (256 is shock: the electrified wire
+    traps from chapter 5 on);
     `logic_gameevent_listener` `gameeventitem` (which game event the map
     waits for).
 

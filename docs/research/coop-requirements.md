@@ -4683,32 +4683,382 @@ map data (a player's own action, or host-only logic) before any run.
 
 ### Map logic and scripted machinery (HM-287)
 
-- `env_entity_maker` (a3_station_street): placeholder; HM-287.
-- `ghost_actor` (a3_hotel_street): placeholder; HM-287.
-- `logic_gameevent_listener` `gameeventitem=player_grabbed_by_barnacle`
-  (a3_hotel_lobby_basement): placeholder; HM-287.
-- `logic_gameevent_listener` `gameeventitem=prop_reviver_heart`
-  (a3_hotel_lobby_basement): placeholder; HM-287.
+The logic classes new in chapters 4 to 6, and the game-event listeners
+that listen for something new. Chapters 1 to 3's entries for this kind
+still hold, rule 4 included: a client's game doesn't run the story.
+
+**Evidence used.** The six maps' entity lumps, templates included
+(`tools/inventory.py`'s reader, run on 2026-12-14, with the keys the reader
+can't name matched by their hashes: `entitytemplate`, `postspawnspeed`,
+`postspawndirectionvariance`, `start_enabled`, `damagetype`,
+`iMagnitude`, ...): "map data" below. Spawnflags are read as the reader
+prints them (`t37:` then the flag bytes, lowest first: `10000000` is 16).
+What today's mod does to a class on a client is cited from
+hlamp_world.lua only where an *Alone* line needs it (`CLIENT_REMOVE`). No
+pair run was needed: every *Alone* line below is decided by map data.
+
+#### `env_entity_maker`
+
+- **First in:** `a3_station_street` (chapter 4), once:
+  `locker_grenade_maker`, the grenade locker by the wandering zombie's
+  room. Also `a3_c17_processing_plant` (3: `dumpster_bhc_debris_maker_1`
+  to `_3`). 4 in the batch.
+- **State:** none of its own; `ForceSpawn` makes a copy of its template's
+  entities at the maker's place, and can fling them (`postspawnspeed`). The locker's has spawnflag 16 ("don't spawn while
+  the player is looking"); the dumpster's have none.
+- **Changed by:** map logic. The locker: `wander_zombie_trigger_setup_room`
+  (`trigger_once`) spawns its 5 grenades once through
+  `locker_grenade_template` directly; when they have all left the locker
+  (`locker_grenade_trigger`, `OnEndTouchAll`), `locker_grenade_timer_attempt_spawn`
+  sends `ForceSpawn` every 0.5 s until the maker manages one
+  (`OnEntitySpawned` turns the timer off), so the locker refills itself,
+  each time out of the player's sight, until breaking the shield's
+  padlock (`cshield_access_relay_start`) kills the maker and the timer.
+  The dumpster: `dumpster_bhc_relay_begin_emerge` (fired by a
+  `trigger_once`) has all three makers spawn the same template
+  (`dumpster_bhc_debris_template_1`, one prop), flung at 150, 96 and 115
+  units a second, as the black headcrabs climb out.
+- **Alone:** no: map data shows every `ForceSpawn` comes from host-only
+  logic (a `trigger_once`, a relay, a timer a trigger starts), and the
+  locker's "not while looking" reads that game's own player's view. A
+  client's game removes its makers (`CLIENT_REMOVE` in hlamp_world.lua,
+  rule 4).
+- **Need:** Shared, host decides. **Which game spawns:** only the host's;
+  a maker is a `point_template` spawn at another place, so a client's game
+  must get the host's spawns as for a template (`point_template`'s entry),
+  but at the maker's place and with its fling. **Who owns the result:**
+  the host's game, as any prop nobody holds (Shared world, "Physics
+  props"); a grenade from the locker becomes a player's when they take it.
+  Two things a client's copy must cope with: one template spawned several
+  times gives several entities of one name (the dumpster's three, and a
+  new set of the locker's 5 grenades each refill), and "not while the
+  player is looking" means the host's player only.
+- **Question:** the locker refills while the host's player looks away,
+  so a client's player watching it may see 5 grenades appear. Should the
+  maker wait until no player looks (every avatar's view), or is the host's
+  enough?
+- **Built:** left for HM-294.
+
+#### `ghost_actor`
+
+- **First in:** `a3_hotel_street` (chapter 5), once: `elevator_choreo_anim`,
+  an unseen actor (`models/props/choreo/ghost_actor.vmdl`) that carries the
+  substation's elevator car. The car's door (`elev_anim_door`,
+  `prop_animinteractable` `model=combine_elevator_car` above) is parented
+  to it.
+- **State:** its place and animation, and so the car's: waiting below
+  (`substation_2019_blocking_elevator_raise_pre_idle`), rising, at the top
+  (`_post_idle`).
+- **Changed by:** `ss_elevator_move` (`scripted_sequence`, playing
+  `substation_elevator_raise_full` on it), which
+  `relay_vort_substation_catwalk` begins 41.5 s after it fires (map data;
+  a `_debug` relay does the same after 1 s).
+- **Alone:** no: the sequence is begun by a timed host-only relay, so a
+  client's car would stay below with its player in it (map data; the
+  same as chapters 1 to 3's scripted actors, `npc_furniture`'s entry).
+- **Need:** Shared, host decides: the host's sequence, played on every
+  game's copy at the host's time (as a scene kind). The players in the car
+  ride it in each game, so the car must move in each game, not be set to
+  the host's place now and then. Question 10 (a player not in the
+  elevator when it goes) applies.
+- **Built:** left for HM-294.
+
+#### `logic_gameevent_listener` `gameeventitem=player_grabbed_by_barnacle`
+
+- **First in:** `a3_hotel_lobby_basement` (chapter 5), once:
+  `listener_lobby_barnacle`, starting on (`start_enabled`, the only one of
+  the batch's 7 listeners that does). Its event name is empty and its item
+  names the event: the map's makers put `player_grabbed_by_barnacle` in
+  the wrong key. `OnEventFired` sends `CancelSpeech` to `player_radio_lobby`
+  (Alyx's lobby lines); the lobby's barnacle dying (`OnKilled`) kills it.
+- **State:** on, or gone.
+- **Changed by:** the game's own player being grabbed (if the event
+  matches at all, see the check below); the barnacle's death.
+- **Alone:** no: an event is that game's own player's (chapters 1 to 3's
+  entry); the line it cuts is a story cue the host's game plays. Map data
+  can't say whether an empty event name with this item ever fires.
+- **Need:** Per player: a line cut short because a barnacle grabbed the
+  player belongs to that player's own lines (Question 43).
+- **Built:** left for HM-294.
+
+#### `logic_gameevent_listener` `gameeventitem=prop_reviver_heart`
+
+- **First in:** `a3_hotel_lobby_basement` (chapter 5): `listener_heart_pickup`
+  (`item_pickup`) and `listener_heart_drop` (`item_released`), both for the
+  reviver's heart (`prop_reviver_heart` above). Pickup adds the context
+  `player_picked_up_heart:1` to `player_radio_reviver`, drop removes it, so
+  Alyx's lines about the reviver know whether she holds its heart. Both
+  start off; `hcr_vent_intro_trigger` turns on the pickup one, and nothing
+  turns on the drop one (map data), so once set the context stays.
+- **State:** on or off.
+- **Changed by:** the game's own player picking up or letting go of the
+  heart; the vent intro's trigger.
+- **Alone:** no: only that game's own player's pickup fires it, and the
+  trigger that turns it on is host-only logic (rule 4), so in a client's
+  game it stays off (map data).
+- **Need:** Per player: the context belongs to the player whose lines
+  read it (Question 43). Which player holds the heart is the heart's own
+  entry.
+- **Built:** left for HM-294.
+
+**Also new in the batch (no variant key):** four more listeners hear
+events first used here, each moving a line of Alyx's on:
+`a3_station_street`'s `barnacle_grabbed_grenade`,
+`barnacle_killed_by_grenade` (turned on when a player first takes a
+grenade, `listener_barnacle_grenade_enable`) and `zombie_killed_by_grenade`;
+`a3_hotel_lobby_basement`'s `steal_xen_grenade` (Alyx's `snatch_grenade`
+line, then it kills itself). They are as chapters 1 to 3's entry says:
+the game's own player's, so in the host's game only the host's player's
+grenade counts. Question 4 (whose action moves a tutorial on) and 43
+(Alyx's own lines) cover them.
 
 ### Sound and effects (HM-287)
 
-- `env_explosion` (a3_station_street): placeholder; HM-287.
-- `point_lightmodifier` (a3_hotel_lobby_basement): placeholder; HM-287.
-- `env_gunfire` (a3_c17_processing_plant): placeholder; HM-287.
+The effect classes new in chapters 4 to 6. Evidence as for map logic above.
+
+#### `env_explosion`
+
+- **First in:** `a3_station_street` (chapter 4); 15 in the batch, 5 each
+  in `a3_station_street`, `a3_hotel_underground_pit` and `a3_hotel_street`.
+  Every one is a power cable's `*_exp_connect` (the cable exploder with
+  `prop_animating_breakable` above): spawnflags 1 (no damage), magnitude
+  100, a custom effect (`particles/environment/substation_explosion.vpcf`)
+  and sound (`Destruction_Smokestack.Impact_Flavor`).
+- **State:** none; `Explode` shows a flash and plays a sound once.
+- **Changed by:** `*_relay_ondestroy`, 3 s after the bolt breaks (map
+  data), with `env_physexplosion` (`*_phys_exp`) pushing props at the same
+  moment.
+- **Alone:** no: the relay is host-only logic (map data: fired only by the
+  bolt's `OnFinalBreak`), so a client's never goes off. It hurts nothing
+  (spawnflags 1), so only what a player sees and hears is missing.
+- **Need:** Shared, host decides: the host's relay fires it, and every
+  game shows the flash and hears the blast (as a story cue or a particle).
+- **Built:** left for HM-294.
+
+#### `point_lightmodifier`
+
+- **First in:** `a3_hotel_lobby_basement` (chapter 5, 12); 21 in the batch
+  (4 in `a3_hotel_underground_pit`, 5 in `a3_hotel_interior_rooftop`).
+  Each names a light (`lift_powerdown_fx_light_1`,
+  `basement_arena_light_1`, `rev_arena_light_1`, ...), a distance (96 to
+  250) and a filter: 20 `filter_reviver`, one
+  `lift_powerdown_fx_filter_reviver`. When the reviver comes that close,
+  the light flickers; most also name an arc to it
+  (`reviver_room_elec_discharge.vpcf`, `Headcrab_Reviver.Electric_Bolt`):
+  the reviver drawing power from the lights. (Its keys' names are hashed;
+  read by their values.)
+- **State:** the light's flicker and the arc while the reviver is near.
+- **Changed by:** the reviver's place. Outputs: `OnActivatorEnter` and
+  `OnActivatorLeave` start and stop a hum (`*_snd_hum`, 18 of the 21;
+  one also a zap). One is switched by map logic
+  (`basement_arena_light_controller_3`: off at load, on when the arena's
+  vent breaks).
+- **Alone:** no for the hums: tools/storycues.py lists their
+  `OnActivatorEnter` and `OnActivatorLeave` as sound cues, so the host's
+  game plays them. The flicker itself follows where the reviver is in each
+  game: the host's thinks, a client's is a hidden copy moved with its
+  puppet ([Shared world](../systems/shared-world.md), "Enemies"); map data
+  can't say whether the filter passes that copy.
+- **Need:** Each game alone for the flicker, as long as every game's
+  reviver is at the host's place (it reads the reviver, not a player);
+  the hums Shared, host decides (story cues); the one switched on and off,
+  Shared, host decides.
+- **Built:** left for HM-294.
+
+#### `env_gunfire`
+
+- **First in:** `a3_c17_processing_plant` (chapter 6), once, and never
+  used: its name is `//scanner_return_gunfire`, written off by the map's
+  makers. It starts off, and the scene `scanner_return_choreo_return`
+  sends `Start` to `scanner_return_gunfire`, which is an
+  `info_particle_system` (map data): the shots at the returning scanner
+  are that particle, with `scanner_return_gunfire_snd`.
+- **State:** none in play.
+- **Changed by:** nothing (map data: no input reaches its name).
+- **Alone:** yes: nothing turns it on in any game (map data: it starts
+  off and no output names it).
+- **Need:** Each game alone (nothing to send). The particle and sound it
+  was replaced by are `info_particle_system`'s and the story cues'
+  entries, fired by the host's scene.
+- **Built:** left for HM-294.
 
 ### Triggers and player checks (HM-287)
 
-- `filter_vr_grenade` (a3_station_street): placeholder; HM-287.
-- `trigger_physics` (a3_station_street): placeholder; HM-287.
-- `trigger_xen_foliage_interaction` (a3_hotel_lobby_basement): placeholder;
-  HM-287.
-- `trigger_traversal_modifier_to_line` (a3_hotel_underground_pit):
-  placeholder; HM-287.
-- `trigger_detect_explosion` (a3_hotel_interior_rooftop): placeholder;
-  HM-287.
-- `func_electrified_volume` (a3_hotel_street): placeholder; HM-287.
-- `trigger_hurt` `damagetype=256` (a3_hotel_street): a hurt volume of a new
-  damage kind (with the electrified water). Placeholder; HM-287.
+The trigger classes new in chapters 4 to 6, and the new hurt kind.
+Evidence as for map logic above, with chapters 1 to 3's "What 'the
+player' means in the host's game": a volume with the "clients" flag
+(spawnflags 1) sees only its own game's player. For each one: who sets it
+off today, and who should. Rule 4 disables only `trigger_once`,
+`trigger_multiple`, `trigger_look`, `trigger_autosave` and
+`trigger_changelevel` in a client's game; every class below runs in every
+game.
+
+#### `filter_vr_grenade`
+
+- **First in:** `a3_station_street` (chapter 4), twice: `grenade_filter`
+  and `grenade_filter_push`, which differ in one key the reader can't name
+  (true on the push one). Used by the grenade lesson at the vent
+  (`gvent_*`): `grenade_drop_trigger_vo` (`trigger_once`: Alyx's
+  `zombie_grenade_drop` line), `gvent_throw_trigger_miss`,
+  `_miss_disable` and `_success` (`trigger_multiple`: the miss and
+  `grenade_toss_success` lines), and two `trigger_push`es (speeds 400 and
+  100) that carry a grenade down the vent.
+- **State:** none: it says which grenades may set off a trigger.
+- **Changed by:** nothing in play (map data: no inputs).
+- **Alone:** yes for the filter itself (map data). Who passes it: the
+  activator is the grenade, not a player.
+  - **Today:** the lines' triggers are disabled in a client's game (rule
+    4), so only the host's copies count. A client's thrown grenade is the
+    thrower's prop until it rests (Shared world, "Physics props"); in the
+    host's game it is played back, not thrown, so whether the host's
+    filter passes it (a held or armed grenade may be what the unnamed keys
+    test) is a person-only check. The push triggers run in each game, and
+    in the thrower's game they push the thrower's own grenade, whose
+    motion the others follow, so the push should already work for any
+    player's grenade.
+  - **Should be:** any player's grenade.
+- **Need:** Each game alone (the filter); what it lets fire, Shared, a
+  player causes it (the triggers' entries). Question 4 (whose action moves
+  a lesson on).
+- **Built:** left for HM-294.
+
+#### `trigger_physics`
+
+- **First in:** `a3_station_street` (chapter 4, 5); 15 in the batch, 5 each
+  in `a3_hotel_underground_pit` and `a3_hotel_street`. Every one is a
+  power cable's `*_grav_trigger`: off at start; `*_relay_ondestroy` turns
+  it on when the bolt breaks and off 3 s later, while the sparks build up
+  to the explosion. Spawnflags 5,192 (physics objects, everything, debris,
+  mass); its keys, which the reader can't name, set how things inside
+  move.
+- **State:** on or off; the props inside it while it is on.
+- **Changed by:** the cable's relay (map data); the props entering.
+- **Alone:** no: it is turned on only by the host's relay (map data:
+  `*_relay_ondestroy` is fired by the bolt's `OnFinalBreak` alone).
+  - **Who:** not a player check; it acts on physics objects. In a client's
+    game it never turns on; the props it moves in the host's game reach
+    the client as their state (Shared world, "Physics props"), and a prop
+    a client's player holds there isn't moved by it.
+- **Need:** Shared, host decides.
+- **Built:** left for HM-294.
+
+#### `trigger_xen_foliage_interaction`
+
+- **First in:** `a3_hotel_lobby_basement` (chapter 5, 10); 20 in the batch
+  (1 in `a3_hotel_underground_pit`, 6 in `a3_hotel_interior_rooftop`, 3 in
+  `a3_c17_processing_plant`). No inputs or outputs; instead a Xen plant
+  names the volume it reacts to: all 26 `xen_foliage_bloater`s, the 5
+  `xen_foliage_grenade_spawner`s, and the clams (`xen_foliage`
+  `model=xen_v2_clam` above) by `*_clam_cluster_volume` in
+  `a3_c17_processing_plant` (map data). All take players only (spawnflags
+  4,097: clients). The plant reacts while a player is inside; how each
+  reacts isn't in the map data (a person-only check).
+- **State:** who is inside; the plant's reaction.
+- **Changed by:** a player walking in or out.
+- **Alone:** no: each game's volume sees its own game's player only (map
+  data: spawnflags 4,097, the clients flag), so a plant reacts in the game of the player near it and
+  not in the other player's.
+  - **Today:** each game for its own player. **Should be:** a plant reacts
+    to any player near it, in every game.
+- **Need:** Each game alone, if every game's volume also counts the other
+  player's avatar; otherwise Shared, a player causes it (the plant's
+  reaction as state). Which one depends on whether a reaction changes play
+  (a shut clam or a closed grenade plant that can't be picked): a
+  person-only check.
+- **Question:** does a plant's reaction to one player need to show in the
+  other player's game, or is it only a look?
+- **Built:** left for HM-294.
+
+#### `trigger_traversal_modifier_to_line`
+
+- **First in:** `a3_hotel_underground_pit` (chapter 5, 2); 8 in the batch
+  (5 in `a3_hotel_interior_rooftop`, 1 in `a3_c17_processing_plant`). Each
+  holds two points (a line, from 8 to 200 units long); a teleport landing
+  inside lands on that line instead: narrow beams and ledges. Players only
+  (spawnflags 4,097). The pit's two fire `OnTrigger` to
+  `ledgecrows_flyaway_timer` and `_relay`, names that exist only in
+  `a3_hotel_interior_rooftop` (map data): leftovers that reach nothing.
+- **State:** on (none is switched); each shapes how its game's own player
+  lands.
+- **Changed by:** nothing in play (map data: no inputs).
+- **Alone:** yes: map data sends them no input, and each game applies them
+  to its own player.
+  - **Who:** each game's own player, today and as it should be.
+- **Need:** Per player, as chapters 1 to 3's traversal entry.
+- **Built:** left for HM-294.
+
+#### `trigger_detect_explosion`
+
+- **First in:** `a3_hotel_interior_rooftop` (chapter 5), once:
+  `zombieparty_explosion_detect`. Any explosion inside it
+  (`OnDetectedExplosion`) sets the three zombies at the door
+  (`1308_3253_zombie_open_door` to `_3255`) to 0 health, 0.1 to 0.25 s
+  apart: blow up the room and they die. On from the start; no inputs.
+- **State:** on.
+- **Changed by:** an explosion in its volume: a grenade, a bloater, a trip
+  mine (whatever explodes in that game).
+- **Alone:** no: an explosion is in the game where it happens (map data:
+  no input turns it on or off, so whatever explodes in a game sets off
+  that game's copy); the host's game sees the blasts its physics makes (Question 42 for one a client's
+  player throws).
+  - **Today:** it runs in every game (rule 4 doesn't disable it). In the
+    host's game any explosion there counts; in a client's game its own
+    copy would also fire on a blast there, setting its hidden zombie
+    copies to 0 health, which the client's game must never do on its own
+    (Shared world, "Enemies": a client's copy is kept far above the host's
+    health). Not tried.
+  - **Should be:** only the host's copy decides; any player's explosion
+    that happens in the host's game counts.
+- **Need:** Shared, host decides.
+- **Built:** left for HM-294.
+
+#### `func_electrified_volume`
+
+- **First in:** `a3_hotel_street` (chapter 5, 2: `trap_spark_effect_1`
+  and `_2`); 1 more in `a3_c17_processing_plant` (`trap_spark_effect_1`).
+  Not water: each is the live part of a wire puzzle's trap. While power
+  runs through certain paths of the multitool's wire puzzle, a box by the
+  wires goes live: a hand inside shows electricity
+  (`particles/environment/player_hand_electricity.vpcf`) and the
+  `trigger_hurt` beside it (below) shocks the hand. Off at start. A third key names the particle the sparks come
+  from (`trap_spark_fx_2`, `electrical_panel_1_explode_fx`,
+  `shack_path_8_spark_1`).
+- **State:** on or off; a hand inside it.
+- **Changed by:** the wire puzzle's paths (map data): in `a3_hotel_street`
+  `toner_path_12` and `_13`'s `OnPowerOn` turn traps 1 and 2 on through
+  `trap_spark_timer_*_enable` relays, `OnPowerOff` off, and
+  `toner_path_11` powering (the solution) turns both off; in
+  `a3_c17_processing_plant` `shack_path_8`'s `OnPowerOn` and `OnPowerOff`
+  switch it directly.
+- **Alone:** no: what turns it on is the puzzle's power, which is the
+  host's state (`info_hlvr_toner_path`'s entry); map data can't say
+  whether a client's path, set to the host's power, fires its own
+  `OnPowerOn` there.
+  - **Who:** each game's own player's hands. **Today:** the host's player
+    for certain; a client's only if its game's copy turns on. **Should
+    be:** each player's own hands, with on and off from the host.
+- **Need:** on or off: Shared, host decides; the shock and the hand's
+  sparks: Per player.
+- **Built:** left for HM-294.
+
+#### `trigger_hurt` `damagetype=256`
+
+- **First in:** `a3_hotel_street` (chapter 5, 2: `trap_spark_trigger_hurt_1`
+  and `_2`); 1 more in `a3_c17_processing_plant`
+  (`shack_path_trap_trigger_hurt_1`). Damage type 256 is shock. The hurt
+  half of each electrified trap above: hands only (`filter_hand`),
+  starting at 1 and doubling (`damagemodel` 1) up to 35
+  (`a3_hotel_street`) or 3 (`a3_c17_processing_plant`), no push. Off at start, switched with its
+  `func_electrified_volume` by the same relays and paths.
+- **State, Changed by:** as `func_electrified_volume` above.
+- **Alone:** no, as `trigger_hurt`'s entry: each game hurts its own player,
+  but what turns it on is the host's puzzle state (map data).
+  - **Who:** today the host's player's hands for certain, a client's only
+    if its game's copy turns on (as above). **Should be:** each player's
+    own hands.
+- **Need:** Per player (each game hurts its own player's hand); on or off:
+  Shared, host decides.
+- **Built:** left for HM-294.
 
 ### The player's own systems (HM-286)
 
@@ -4813,8 +5163,8 @@ name and the unnamed ones matched by their values).
 
 - **Health:** nothing new about health itself. New ways to lose it are
   other entries: the trip mine trap's `PerformFakeExplosiveDeath` (above),
-  bloaters, electrified water (`func_electrified_volume`, `trigger_hurt`
-  `damagetype=256`, HM-287). Healing is the same stations and pens.
+  bloaters, the electrified wire traps (`func_electrified_volume`,
+  `trigger_hurt` `damagetype=256`, HM-287). Healing is the same stations and pens.
 - **Ammo:** a third kind, SMG rounds (`item_hlvr_clip_rapidfire`, crates
   that drop them), and the pistol's multi-clip pack; both Per player once
   taken, as "Ammo". `a3_hotel_interior_rooftop`'s two
@@ -4856,6 +5206,30 @@ Added so far (HM-286), for HM-294 to gather with the rest:
   (`carry_type_1h_constrained`) and the clown door's knob
   (`carry_type_1h_rigid`): does the other player see them move with the
   hand?
+
+Added by HM-287:
+
+- The grenade lesson at the vent (`a3_station_street`): when the client's
+  player throws a grenade into the vent, do Alyx's miss and success lines
+  play, and does the grenade slide down the vent in both games?
+- The grenade locker: after the grenades are taken, do new ones appear
+  while the client's player is looking at the locker?
+- The substation elevator (`a3_hotel_street`): does the car rise with the
+  client's player in it, in the client's headset?
+- The lobby barnacle (`a3_hotel_lobby_basement`): does Alyx's line stop
+  when a barnacle grabs her (the listener's event name is empty in the
+  map)?
+- Xen plants with a reaction volume: how does a bloater, a clam and a
+  grenade plant react when a player comes near, and can a reacting plant
+  still be picked or shot?
+- The electrified wire traps (`a3_hotel_street`, `a3_c17_processing_plant`):
+  does a client's player's hand get shocked and show sparks when the trap
+  is live?
+- The reviver near the lights: does each player see the lights flicker
+  and arc to it?
+- The zombies at the door (`a3_hotel_interior_rooftop`): does a blast in
+  the room kill them in both games, and does a grenade the client's player
+  throws count?
 
 ## Nothing to replicate
 
