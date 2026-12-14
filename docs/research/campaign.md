@@ -257,7 +257,7 @@ gravity-glove training, putting on a headset, hands up): HM-93.
 | Barnacle | `npc_barnacle` | 2 | each game's own (as designed) |
 | Armored, poison and fast headcrabs | `npc_headcrab_armored`, `npc_headcrab_black`, `npc_headcrab_fast` | 3 (`a2_headcrabs_tunnel`) | yes, each its own kind (HM-94; the armored one's shell isn't modelled) |
 | Manhack | `npc_manhack` | 3 (`a2_drainage`, 7) | yes, flying, broken into each game's own pieces (HM-95) |
-| Combine soldier (grunt) | `npc_combine_s` (`combine_grunt`) | 3 (`a2_train_yard`, 8) | yes: firing seen and heard, shots at other players (HM-96); its grenades not yet (HM-113) |
+| Combine soldier (grunt) | `npc_combine_s` (`combine_grunt`) | 3 (`a2_train_yard`, 8) | yes: firing seen and heard, shots at other players (HM-96); its grenades too (HM-113) |
 | Combine captain, Combine charger | `npc_combine_s` (`combine_captain`, `combine_soldier_heavy`) | 4 | shared as the grunt's kind (HM-96), but their models lack most of the grunt's animation names (the charger has 2 of 6, the captain's model was not read): their own names still to do |
 | Runner headcrab | `npc_headcrab_runner` | 5 | puppet by prefix only |
 | Reviver | `prop_reviver_heart` (the heart it carries) | 5 | no |
@@ -460,8 +460,11 @@ first train cars) finds the enemy's shared id by name and shoots it with
 - **Enemies:** `a2_headcrabs_tunnel`: 15 zombies, 11 headcrabs, 5 armored,
   6 poison and 2 fast headcrabs, 7 barnacles, 3 headcrab templates.
   `a2_drainage`: 7 manhacks, 6 zombies, 1 headcrab, 26 barnacles.
-  `a2_train_yard`: 8 Combine soldiers (grunts, a squad that fights
-  zombies), 7 zombies.
+  `a2_train_yard`: 8 Combine soldiers (grunts, from five templates:
+  four fights with zombies, and the first soldier, who shoots a citizen),
+  7 zombies. Each kind in depth (senses, targets, attacks,
+  health, how the maps script it): [coop-requirements.md](coop-requirements.md),
+  "Enemies and NPCs" (HM-276, HM-277).
 - **Scenes:** 17, 1 and 44 (30 choreographed in the train yard), 7, 2 and 5
   look triggers; one citizen in the train yard.
 - **Combine fences:** 3 and 5.

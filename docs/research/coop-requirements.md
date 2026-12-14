@@ -102,19 +102,17 @@ markup) and the armor and items enemies carry. HM-276 and HM-277 research
 how each senses, targets, moves, attacks, takes damage and dies, and how the
 maps script it.
 
-Still placeholders, for HM-277 (manhacks, grunts, and the navigation
-markup and nodes every enemy walks on):
+HM-276 covers headcrabs, zombies, barnacles and the AI helpers; HM-277
+covers manhacks, Combine soldiers (grunts) and their grenades, and the
+navigation markup and nodes every enemy walks on. With those, no enemy
+class first seen in chapters 1 to 3 is a placeholder.
 
-- `func_hlvr_nav_markup` (a1_intro_world)
-- `info_node_air` (a1_intro_world)
-- `info_node_air_hint` (a1_intro_world)
-- `func_nav_blocker` (a2_quarantine_entrance)
-- `func_nav_markup` (a2_pistol)
-- `info_node_hint` (a2_pistol)
-- `info_node` (a2_headcrabs_tunnel)
-- `npc_manhack` (a2_drainage)
-- `ai_markup_hlvr` (a2_train_yard)
-- `npc_combine_s` (a2_train_yard)
+**Enemy-like things that aren't enemies.** Chapter 1's gunships,
+helicopters, striders and dropship are scripted flybys and scene actors
+(`npc_furniture`, `generic_actor`, `prop_dynamic`, under "Map logic and
+scripted machinery"): nothing in the batch makes them attack a player. The
+batch's hazards that hurt a player (the street, the train yard's trains
+and its mission fail) are `trigger_hurt` ("Triggers and player checks"). The inventory sorts none of them here.
 
 #### Where the game keeps enemy numbers (HM-276)
 
@@ -505,6 +503,271 @@ game files.
   an item in one game, can a player in the other take it?
 - **Built:** for HM-282.
 
+#### `npc_manhack`
+
+- **First in:** `a2_drainage` (7, all from 4 templates) (map data); back
+  in chapters 4, 5, 6 and 10 ([campaign.md](campaign.md)). A flying
+  saw-blade drone. Model, flight and pieces: [enemies.md](enemies.md),
+  "Manhacks (HM-95)".
+- **State:** place in the air (height included), facing, blades spinning
+  or folded (its graph's parameters all read `false`, so only its speed
+  says what it does, HM-95), health, alive or dead, its enemy, held by a
+  player or not.
+- **Changed by:** its AI; map logic (templates, scripted schedules);
+  damage (shots, thrown objects: `physdamagescale` 1 on all 7, map data);
+  a player's hand (a grab or a punch, below).
+- **Senses:** no range is in the data (`wakeradius` 0, `sleepstate` 0,
+  `ignoreunseenenemies` false on all 7, map data). 5 of the 7 are sent at
+  the player the moment they are made (four given it as their enemy, the
+  intro one sent flying to it, below), so their senses matter most for
+  the 2 at the wheel. How long any NPC takes to
+  react once it sees an enemy: 0.1 s when alert, 0.3 s when idle
+  (`ai_reaction_delay_alert`, `_idle`, cvar, s91). Sight and hearing
+  ranges are code ("Where the game keeps enemy numbers"): not measured.
+- **Targets:** the player, by the maps' scripted schedules aimed at
+  `!player`. Who else it hates isn't in any file (Half-Life 2's class
+  table makes `CLASS_MANHACK` hate citizens and zombies; not checked in
+  this game). No map in the batch changes its relationships.
+- **Movement and behaviour** (server.dll's schedules, which this build
+  has): swarm (`SCHED_MANHACK_SWARM`, `_SWARM_IDLE`, `_SWARM_FAILURE`),
+  regroup on its squad, strafe, hover and attack
+  (`SCHED_MANHACK_ATTACK_HOVER`), back away from its enemy, pause then
+  chase, and unpack or pack up (`SCHED_MANHACK_DEPLOY`, `_PACKUP`: for
+  one thrown by a soldier or a metrocop, `npc_manhack_attached`, which no
+  map in the batch has). Its flight bobs some 50 units up and down when
+  it hovers (HM-95, s65). Two squads of two: `squad_manhacks_fences`,
+  `squad_manhacks_end_of_tunnel` (map data). **A player's hands:** the
+  game has `vr_manhack_punch_speed` 60 and `vr_manhack_punch_mult` 12
+  (cvar, s91: by their names, a hand moving at least that fast hits it,
+  the blow multiplied 12 times) and the message "Manhack grabbed by
+  player" (server.dll): a player can grab one. What a grab does (held
+  still, blades grinding, `NPC_Manhack.Grind`) is a person-only check.
+- **Attacks:** its blades: 15 a hit (`sk_manhack_melee_dmg`,
+  skill_hlvr.cfg; Story 5, Hard 25; Easy unchanged). It darts in and out:
+  HM-95 saw 3, 3 and 4 taken from a player without a headset about 5 s
+  apart (s66), so what a VR player takes is a person-only check. Sounds:
+  `NPC_Manhack.Slice`, `.Grind`, `.Bat`, `.ChargeAnnounce`,
+  `.EngineNoise` (server.dll). No grab or instant kill.
+- **Health and damage taken:** 15 (`sk_manhack_health`, skill_hlvr.cfg;
+  Story 8, Hard 25): two pistol shots (8 each, `vr_energygun_dmg`) kill it
+  (HM-95, s64). No head. `sk_manhack_friendly_health` 100 is for a
+  friendly manhack, which the batch doesn't have.
+- **How the maps script it** (map data, `a2_drainage`):
+  - **The intro manhack** (`manhack_start`): finding a dead Combine
+    soldier (`trigger_first_dead_combine`) enables
+    `@trigger_manhack_intro` 10 s later; walking into it fires
+    `@relay_manhack_intro` 5 s later (another trigger fires it at once),
+    which makes the manhack from its template, starts the music at 3 s
+    and makes `blocker_manhack_door` non-solid. The template's
+    `OnEntitySpawned` starts `ai_ss_manhack_start`: run to `!player`,
+    alert state, hard to interrupt. A trigger that only this manhack sets
+    off (`filter_intro_manhack`) opens a Combine door for it and, 1 s
+    later, enables `trigger_look_manhack`: looking at it for 0.5 s makes
+    Alyx say `first_manhack`.
+  - **The fences pair** (`manhacks_2c`, `_2d`): `trigger_manhacks` makes
+    them, plays an announcement, starts music and has Alyx say
+    `alert_manhacks`; their scripted schedules set `!player` as their
+    enemy in combat state. Both dead (`manhack_killed_counter`, 2), or a
+    later trigger after 3 s, fires `relay_manhacks_2`: **the tunnel pair**
+    (`manhacks_2a`, `_2b`), made the same way with a second announcement.
+    All four dead (`manhack_counter2`, 4) stop the music and enable an
+    Overwatch voice timer.
+  - **The wheel pair** (`wheel_manhack_a`, `_b`): a trigger near a crank
+    wheel makes them, with no schedule and no outputs: their own AI finds
+    the player.
+  - A relay and a schedule aim at `maker_swarm_manhacks_2` and
+    `swarm_manhacks_2`, which no entity in the map is called: unused.
+  - Spawn flags 4 and 512 on all (Half-Life 2's "fall to ground" and
+    "fade corpse").
+- **How it dies:** it breaks into eight pieces and a camera ragdoll,
+  thrown about (HM-95, s66); `OnDeath` adds to the counters above. It
+  drops nothing.
+- **Alone:** no. Its AI flies at its own game's player, and its flight,
+  darting and swarming differ run to run; a client's game doesn't make the
+  templates or run the scripted schedules (leftovers rule 4); break pieces
+  are each game's own (HM-45). [enemies.md](enemies.md), "Manhacks
+  (HM-95)".
+- **Need:** Shared, host decides (one AI, its place and height, health,
+  death and the moment it breaks); a client's shot or thrown object is a
+  request; a blade hit is Per player, decided by the host. A grab or
+  punch by a client's player: Needs a decision.
+- **Question:** a manhack goes for which player (its schedules name
+  `!player`, the host's)? A manhack held in one player's hand: what does
+  the other player see, can they shoot it or take it, and whose game
+  decides it is held (the host's AI is flying it)? Does a client's punch
+  count as the same blow the host's would?
+- **Built:** for HM-282.
+
+#### `npc_combine_s`
+
+- **First in:** `a2_train_yard` (8, all from 5 templates; model
+  `combine_grunt` on all) (map data). Combine soldiers fill chapters 4 to
+  11; the captain, charger and suppressor are `npc_combine_s` too, with
+  other models, and come in chapter 4 on (m3). Model, graph and carried
+  items: [enemies.md](enemies.md), "Combine grunts (HM-96)".
+- **State:** place, facing and aim (it aims with its spine, HM-96),
+  animation (idle, walk, run, aim, fire, throw a grenade, stagger, limp,
+  cover, reload), health, alive or dead, its enemy, its squad's plan,
+  what it carries (gun, grenade, a clip), speech.
+- **Changed by:** its AI and its squad's; map logic (templates, scripted
+  sequences and schedules, relationships, `SetPatrolBlind`,
+  `SetForceWalkRun`, `Kill`); damage.
+- **Senses:** sight and hearing (`SCHED_COMBINE_INVESTIGATE_SOUND`,
+  `_RUN_AWAY_FROM_BEST_SOUND`, server.dll); no range in the data
+  (`wakeradius` 0, `sleepstate` 0 on all 8). HM-96 saw it notice a zombie
+  300 units away at once in one place and not at all a few units over
+  (s72): line of sight, not distance, decided it there. The two lower-left
+  bridge soldiers have spawn flag 256 (Half-Life 2's "long visibility and
+  shoot"). The first soldier's squad has an enemy finder (2048 units, all
+  round, off until a trigger turns it on). `use_vrstealth_outside_combat`
+  is false on all 8 (by its name, a stealth mode for a VR player, not
+  used). Sight distance and field of view: not measured (the method is
+  above).
+- **Targets:** the player and zombies (soldiers and zombies fight on
+  sight, enemies.md s2, s18). The maps set who fights whom in every fight
+  (below): they make soldiers *like* the player while a zombie fight
+  lasts, aim them at named zombies and at `npc_bullseye` spots, and make
+  zombies like the player. A squad shares its enemy; one member at a time
+  throws a grenade (`SQUAD_SLOT_GRENADE1`), two may attack at once
+  (`SQUAD_SLOT_ATTACK1`, `_ATTACK2`) (server.dll).
+- **Movement and behaviour** (server.dll's schedules): take cover and
+  wait in it, establish a line of fire (also from cover), press the
+  attack, assault, flank (`FlankEnemy`), suppressing fire, overwatch,
+  patrol, reconnoitre, investigate a sound, flee a grenade
+  (`SCHED_COMBINE_TAKE_COVER_FROM_BEST_SOUND`), hide and reload, kick an
+  obstruction, signal its squad, victory dance. Cover is the maps'
+  `ai_markup_hlvr` (below). Cvar values (s91, by their names): it panics
+  at 200 units (`combine_panic_distance`), limps under 30 health
+  (`combine_limp_health`), comes out of cover again after 5 to 10 s
+  (`combine_reflush_time_min`/`_max`), waits 1.5 s before shooting on the
+  move (`combine_moveshoot_delay`, 2 s to burst again). Keys on all 8:
+  `tacticalvariant` 0, `usemarch` 0, `grenade_proclivity` 1,
+  `manhack_proclivity` 1 with `initial_manhack_delay` 20 (but no map in
+  the batch gives one a manhack to throw, and HM-96 never saw one).
+- **Attacks:**
+  - **Its gun** (`weapon_smg1`): 7 a hit (`sk_npc_dmg_smg1`,
+    skill_hlvr.cfg; Story 2, Easy 5, Hard 11); HM-96 saw 6 hits on a
+    zombie in a second. It fires a little slower than base
+    (`combine_firing_baserofmult` 0.85) and faster when suppressing
+    (`_supprofmult` 1.4), and its aim tightens the longer it fires at one
+    target (`combine_aimrefine_*`: from 1.7 to 1.0, 0.02 a shot) (cvar,
+    s91, by their names). Range isn't in the data; HM-96's built chase
+    uses 400 to 600 units. Sound `CombineSMG.Fire`.
+  - **A kick**: 10 (`sk_combine_s_kick`, skill_hlvr.cfg).
+  - **Its grenade**: below, "A grunt's grenade".
+  - No grab or instant kill.
+- **Health and damage taken:** 70 (`sk_combine_grunt_health`,
+  skill_hlvr.cfg; Story 24, Easy 48, Hard 80), not
+  `sk_combine_s_health` 50 (skill.cfg) (HM-96 measured 70). A head hit
+  counts 1.5 times (`sk_combine_dmg_head`, skill_hlvr.cfg), chest,
+  stomach, arms and legs 1 (`sk_combine_dmg_*`), so `sk_npc_head` (1.0)
+  is not the soldier's head value; HM-96's built hits scale a client's
+  head shot by `sk_npc_head`: for HM-282 to check. It staggers
+  (`b_stagger`, `COND_COMBINE_INTERRUPT_STAGGER`). `physdamagescale` 1.
+- **How the maps script it** (map data, `a2_train_yard`; every soldier
+  comes from a template a trigger or relay forces):
+  - **Soldiers against a zombie** (`template_soldier_vs_zombies`, 2,
+    squad `squad_soldier_vs_zombie_combine`): on spawn the two *like*
+    `!player` and hate the zombie, which is raging (`b_rage`) and can't be
+    hurt by bullets (a damage filter); when it dies the liking reverts and
+    the player is their enemy. This is `grunts.route`'s fight (HM-96).
+  - **The bridge, lower left** (2, `lower_left_squad`): they stand with
+    rifles up (`idle_rifle_up`) until the player walks or looks at a
+    trigger; then they hate the zombie, are told to attack it in combat
+    state, and patrol blind (`SetPatrolBlind` 1: by its name, they ignore
+    other things). If that breaks (`OnPatrolBlindBroken`) they fight
+    normally; when the zombie dies they walk to two spots, where filtered
+    triggers remove them (`Kill`). `relay_kill_bridge_left_guys` and
+    `relay_bridge_guys_cleanup` remove them too.
+  - **The bridge, lower right** (1): it hates a zombie that likes the
+    player and can't be hurt by bullets until the player hurts it
+    (`OnDamagedByPlayer` → `SetDamageFilter`). If the player hurts the
+    soldier, or the zombie dies, it runs to a retreat sequence and is
+    removed there. 6 cover spots come with it (`cover_lower_right`).
+  - **The first soldier** (`combine_ss`, `squad_first_combine`, spawn flag
+    2048): it waits in the pose `first_grunt_shoots_citizen_pre_idle`
+    beside `citizen_shot`; the trigger `first_combine_enemy_finder` (or
+    the player hurting it) plays the scene where it shoots the citizen and
+    turns, and has Alyx speak (`see_combine_shoot_citizen`); another
+    trigger turns its squad's enemy finder (`first_guy_enemy_finder`) on. `OnFoundPlayer` makes it say
+    `COMBINE_SEE_PLAYER_FIRST_TIME`; 2.5 s after its death its radio plays
+    `SoldierDecontamination.StatusOnFemale`.
+  - **The second fight** (`template_second_combine_battle`, 2,
+    `combine_second_group`): soldiers and two zombies hate each other, the
+    soldiers also hate four `bullseye_second_combine` spots, the zombies
+    are sent at named soldiers (scripted schedules) and like the player
+    until the player hurts one; the zombies take no bullets until the
+    player reaches a trigger (or a failsafe relay). `OnFoundPlayer` starts
+    the combat music; both soldiers dead (`combine_counter`, 2) stop it
+    and start the track switch scene 1 s later.
+  - **Speech:** `responsecontext` on 3 (`first_encounter_soldiers`, the
+    bridge's zombie lines), `SpeakResponseConcept`
+    `COMBINE_SECOND_ENCOUNTER_ZOMBIE` from relays.
+  - 7 `ai_attached_item_manager`s cover the 8: five hang one pistol clip
+    (`item_hlvr_clip_energygun`) on a soldier (two marked removable); the
+    lower-left pair's and the first soldier's hang none.
+  - Unused: `soldier_training_1_sched_1`, `_2` and a nav blocker aim at
+    `soldier_training_1_*`, which no soldier is called.
+- **How it dies:** a ragdoll; it drops its carried grenade unarmed, or
+  armed if it dies mid-throw (it then explodes), and the items its
+  manager hung on it (HM-96, HM-113). `OnDeath` to counters, sounds and the
+  enemy finder. A reload drops a `combine_smg_clip` (`prop_physics_override`,
+  HM-113).
+- **Alone:** no. Its squad's choices (cover, flanking, who throws), its
+  aim and its rolls differ by game, and only the host's game makes the
+  templates and runs the scripted fights (leftovers rule 4).
+  [enemies.md](enemies.md), "Combine grunts (HM-96)".
+- **Need:** Shared, host decides (one AI and squad, place, aim, pose,
+  health, death, carried items, speech); a client's shot is a request; a
+  hit on a player is Per player, decided by the host.
+- **Question:** a squad facing two players: does it split its fire, pick
+  the nearest, the one shooting it, or the one its finder saw? The maps'
+  "like the player until the zombie dies" and "turn when the player hurts
+  it" name `!player`: should they cover every player? Whose `OnFoundPlayer`
+  starts the music (either player seen)?
+- **Built:** for HM-282.
+
+#### A grunt's grenade
+
+The frag grenade a soldier carries and throws is an
+`item_hlvr_grenade_frag` (its entry is under "Things a player touches";
+the one a player carries comes in chapter 1). What a throw makes and how
+it is shared: [enemies.md](enemies.md), "Grenades (HM-113)".
+
+- **First in:** `a2_train_yard`, on every soldier (`<name>_attacheditem_0`,
+  with a `grenade_handle`), from the soldier's own equipment, not the map
+  (HM-113).
+- **State:** carried, in the hand (armed), flying, resting, exploded; who
+  threw it.
+- **Changed by:** the soldier's AI (`SCHED_COMBINE_RANGE_ATTACK2`,
+  `_TOSS_GRENADE_COVER1`, `_GRENADE_AND_RELOAD`); its death (dropped);
+  physics; time.
+- **Who it is thrown at:** the soldier's enemy; one squad member at a time
+  (`SQUAD_SLOT_GRENADE1`); `grenade_proclivity` 1 on all 8 (map data);
+  `combine_always_throw_grenade` 0 (cvar, s91). The maps never send a
+  throw input (`ThrowGrenadeAtTarget` exists, server.dll; unused in the
+  batch). By its name, a soldier drops a grenade when its enemy is within
+  200 units (`combine_dropgren_enemy_dist`, cvar).
+- **Timing:** it explodes 7 s after being armed, warning at 4 s
+  (`combine_grenade_timer`, `_warn`, cvar, s91); HM-113 measured 5 to 8 s
+  from the throw. It flies 300 to 400 units (HM-113).
+- **Damage:** 75 to an NPC's target (`sk_npc_dmg_fraggrenade`, skill.cfg),
+  125 from a player's (`sk_plr_dmg_fraggrenade`), within 175 units
+  (`sk_fraggrenade_radius`, skill_hlvr.cfg; skill.cfg's 250 is
+  overridden); the view shakes within 450 (`hlvr_grenade_shake_range`)
+  (cvar, s91). What a VR player takes is a person-only check.
+- **Alone:** no: its flight and rest are physics, and only the host's
+  soldier throws it (HM-113).
+- **Need:** Shared, host decides (thrown, flight, explosion); the blast's
+  hit on each player is Per player, decided by the host. A player picking
+  up a soldier's live grenade and throwing it back: Shared, a player
+  causes it.
+- **Question:** a grenade thrown at one player lands near the other:
+  does the blast hurt both (today the host hurts every avatar in reach,
+  HM-113)? Can a client's player pick up a soldier's grenade and throw it
+  back?
+- **Built:** for HM-282.
+
 #### `npc_template_maker`
 
 - **First in:** `a2_pistol` (1); `a2_headcrabs_tunnel` 3 (map data). Each
@@ -584,6 +847,73 @@ game files.
 - **Need:** Shared, host decides.
 - **Question:** a relationship aimed at `!player` should cover every
   player?
+- **Built:** for HM-282.
+
+#### `func_hlvr_nav_markup`, `func_nav_markup`
+
+- **First in:** `func_hlvr_nav_markup` in `a1_intro_world` (8); 55 in the
+  batch, in every map but `a2_quarantine_entrance`. `func_nav_markup` in
+  `a2_pistol` (1) (map data). Brush volumes that tell the nav mesh
+  builder where NPCs may walk: 48 `WALKABLESEED`, 5 `NONAV`, 1 `AVOID`
+  (`navProperty_NavGen`, `_NavAttributes`).
+- **State:** none in play: the nav mesh is built into the map, none starts
+  disabled and no map sends them an input.
+- **Changed by:** nothing.
+- **Alone:** yes: every game loads the same map.
+- **Need:** Each game alone.
+- **Built:** for HM-282.
+
+#### `func_nav_blocker`
+
+- **First in:** `a2_quarantine_entrance` (1, the gate's door:
+  `18986_door_block_nav`); 15 in the batch (map data). Shuts part of the
+  nav mesh to NPCs.
+- **State:** blocking or not (3 start off).
+- **Changed by:** map logic: `BlockNav` and `UnblockNav` from the Combine
+  doors' open, close and stuck relays (`*_combine_door_clip_npc`, in 3
+  maps), the gate's lock breaking, `a2_pistol`'s boards breaking
+  (`counter_break_boards`) and its train doors, the fences that switch on
+  and off in `a2_headcrabs_tunnel`, `a2_drainage`'s pump room path, and
+  `a2_train_yard`'s locked train doors.
+- **Alone:** no: it follows map logic, which runs on the host.
+- **Need:** Shared, host decides, with nothing to send: only the host's
+  AI walks (a client's enemies are puppets), so only the host's copy is
+  read.
+- **Built:** for HM-282.
+
+#### `info_node`, `info_node_hint`, `info_node_air`, `info_node_air_hint`
+
+- **First in:** `info_node_air` and `info_node_air_hint` in
+  `a1_intro_world` (68 and 1: the pigeons' roof, `pigeon_roof_hint_group`);
+  `info_node_hint` in `a2_pistol` (1); `info_node` in
+  `a2_headcrabs_tunnel` (2). In the batch: 95 air nodes (`a1_intro_world`,
+  `a2_train_yard`), 172 air hints (158 in `a2_drainage`, where the
+  manhacks fly), 7 ground nodes, 1 ground hint (map data). The node graph
+  flying and walking NPCs path on, and hints that offer a place to do
+  something.
+- **State:** a hint on or off. The one ground hint,
+  `act_busy_traincar_doors` (`Zombie_Frustrated`, hint type 12), is turned
+  off by `@relay_train_door_teleport_blocker` (`DisableHint`); one air
+  hint starts off.
+- **Changed by:** map logic (that one `DisableHint`).
+- **Alone:** yes for the graph (every game loads the same map); the hint's
+  on or off follows map logic on the host.
+- **Need:** Each game alone for the graph; the hint is Shared, host
+  decides, with nothing to send (only the host's AI uses it).
+- **Built:** for HM-282.
+
+#### `ai_markup_hlvr`
+
+- **First in:** `a2_train_yard` (17: 11 in the map, 6 in the lower-right
+  bridge fight's template) (map data). Volumes that mark cover for
+  soldiers: 16 are `COVER_STRONG`, each with a reference position.
+- **State:** there or removed: a trigger removes the 6 `cover_lower_right`
+  spots (`Kill`).
+- **Changed by:** templates (made with their fight); map logic.
+- **Alone:** no: only the host's game makes the template and runs the
+  trigger.
+- **Need:** Shared, host decides, with nothing to send: only the host's
+  soldiers take cover.
 - **Built:** for HM-282.
 
 ### NPCs that aren't enemies (HM-278)
@@ -2698,6 +3028,48 @@ can do**
 **Not measured yet** (a quiet no-VR run can do it, see "Where the game
 keeps enemy numbers"): each kind's sight distance, field of view and
 hearing range; a zombie's swipe reach and walking and sprinting speeds.
+
+**Manhacks, Combine soldiers and their grenades (HM-277): design
+questions**
+
+1. A manhack held in one player's hand: what does the other player see,
+   can they shoot it or take it, and whose game decides it is held while
+   the host's AI flies it? Does a client's punch count as the host's
+   would? (`npc_manhack`)
+2. A Combine squad facing two players: does it split its fire, pick the
+   nearest, the one shooting it, or the one its enemy finder saw?
+   (`npc_combine_s`)
+3. The train yard's "soldiers like the player until the zombie dies" and
+   "the soldier turns or retreats when the player hurts it" name
+   `!player`: should any player's hit count, for both? And whose being
+   seen starts the combat music (`OnFoundPlayer`)? (`npc_combine_s`,
+   `ai_relationship`)
+4. A grenade thrown at one player that lands by the other: does the blast
+   hurt both (today the host hurts every avatar in reach)? Can a client's
+   player pick up a soldier's grenade and throw it back? (a grunt's
+   grenade)
+
+**Manhacks, Combine soldiers and their grenades (HM-277): checks only a
+person in VR can do**
+
+1. Grabbing a manhack out of the air as the client's player, and punching
+   one: does it stay held and grind, and does the punch knock it away as
+   in single player?
+2. A manhack's blades on the client's player: how much each hit takes and
+   whether its eye glow and buzz are there (HM-95 left both open).
+3. A soldier's shots on the client's player: does each hit take what it
+   takes in single player (7 on Normal), and does its gun point where it
+   shoots?
+4. A soldier's grenade at the client's player: the warning, the
+   explosion's look and sound, and what it takes.
+5. Shooting a soldier in the head as the client's player: does it take as
+   many shots as for the host (the head counts 1.5 times in the game)?
+
+**Not measured yet** (a quiet no-VR run can do it): a manhack's and a
+soldier's sight distance, field of view and hearing; a manhack's flying
+speed; a soldier's gun range. `manhack_flight_*`,
+`vr_manhack_deploy_velocity_threshold` and `combine_eyepos_*` printed
+nothing in s91 (not readable as cvars).
 
 ## Nothing to replicate
 

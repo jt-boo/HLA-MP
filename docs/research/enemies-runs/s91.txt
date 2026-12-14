@@ -1,0 +1,57 @@
+# HM-277 (s91): the values of the manhack, Combine soldier and grenade cvars no skill file sets, one by one.
+map a2_pistol
+cmd sv_cheats 1
+wait 2
+cmd manhack_flight_decel
+cmd manhack_flight_reflect
+cmd manhack_flight_unstick_force
+cmd vr_manhack_deploy_velocity_threshold
+cmd vr_manhack_punch_mult
+cmd vr_manhack_punch_speed
+cmd sk_manhack_melee_dmg
+cmd sk_manhack_health
+cmd combine_always_throw_grenade
+cmd combine_force_grenade_throw_type
+cmd combine_grenade_timer
+cmd combine_grenade_timer_warn
+cmd combine_dropgren_enemy_dist
+cmd combine_panic_distance
+cmd combine_limp_health
+cmd combine_playerpen_dist
+cmd combine_aimrefine_inc
+cmd combine_aimrefine_decay
+cmd combine_aimrefine_min
+cmd combine_aimrefine_max
+cmd combine_aimrefine_overwatch
+cmd combine_firing_baserofmult
+cmd combine_firing_supprofmult
+cmd combine_moveshoot_delay
+cmd combine_moveshoot_reburst_delay
+cmd combine_reflush_time_min
+cmd combine_reflush_time_max
+cmd combine_clip_throw_min
+cmd combine_clip_throw_max
+cmd combine_wpnretract_radius
+cmd combine_combat_speech_idle_time
+cmd combine_crouchpanic_decay
+cmd combine_los_use_threatline
+cmd combine_force_lookat_up_close
+cmd combine_eyepos_standing_default
+cmd combine_eyepos_crouching_default
+cmd combine_explosive_death_base_force
+cmd combine_spawn_health
+cmd sk_combine_grunt_health
+cmd sk_combine_s_kick
+cmd sk_combine_dmg_head
+cmd sk_npc_dmg_smg1
+cmd sk_npc_dmg_fraggrenade
+cmd sk_plr_dmg_fraggrenade
+cmd sk_fraggrenade_radius
+cmd hlvr_grenade_shake_range
+cmd hlvr_grenade_fired_timer
+cmd sk_npc_head
+cmd ai_reaction_delay_alert
+cmd ai_reaction_delay_idle
+cmd skill
+cmd echo HM277DONE
+expect 10 HM277DONE
