@@ -964,12 +964,37 @@ prove itself with whole sets over and over:
    short route of its own does it (`pistol-zombies.route`,
    `intro-load.route` are the model), still without copying the chapter
    route by hand. Rerun the part until it passes; a difference that comes
-   only some of the time needs it more than once here, not whole sets.
+   only some of the time is rerun here, not as whole sets (see "When a fix
+   is proved" below).
 2. **Then the whole set once** (`hlamp-bot runs`): when the part passes,
    or, for a milestone's several fixes in one chapter, once at the end of
    the milestone (its gate runs every chapter's set again anyway). Its
    results fill the table row. The comparison is the same in both: a part
    that passes is never taken as the chapter passing.
+
+**When a fix is proved, and when a chapter passes** (P-6-F-24). Differences
+come and go between sets (P-2's chapter 2 passed a set, then failed the
+next), so these are the rules, not each ticket's own judgement:
+
+- **A fix is proved by three passes in a row of its part**, run as in step
+  1 at the run where the difference showed (plain, or that `--net bad`
+  seed), each with no difference at the fixed step. A failure restarts the
+  count. This holds for a difference seen only once too: its ticket closes
+  on three passing replays, saying whether it needed a change (HM-103 is
+  the model), and is never closed because a later set happened not to
+  show it.
+- **A chapter passes when one whole set passes after its last fix**: the
+  plain run and both seeds, each with no difference. A passing set counts
+  even when an earlier set failed, as long as every difference the earlier
+  sets showed has a ticket that is either closed by the rule above or still
+  open in the milestone. Such an open ticket doesn't fail the chapter's
+  row, but it holds the milestone: its gate waits for every open ticket.
+- **A failing set is not rerun to get a pass.** Each of its differences
+  becomes a ticket (or is added to an open one); the set is run again only
+  after those fixes, as in step 2.
+- **The table row says what it rests on**: the set it shows (`set 2 of 2`)
+  and which parts were replayed (`seed 201 from step 24, 3 passes`), so a
+  gate can see how strong the pass is without rerunning it.
 
 ### Faster runs
 
