@@ -3537,7 +3537,9 @@ It ends at the tenement's entrance.
   player causes it (sound).
 - **The other crafting station.** `167_18969_2024_crafting_station`, its
   sparks every 4 to 10 s (`167_18969_env_spark_timer_1`, random).
-  *Need:* the station Question 30; the sparks Each game alone.
+  *Starts:* a player's hack; the sparks a timer from load. *Alone:* the
+  sparks no (random). *Need:* the station Question 30; the sparks Each
+  game alone.
 - **The level change (the end).** `landmark_tenement_entrance_trigger`
   (208 1656 216, on from load, `landmark_hotel_warehouse` inside its box:
   a touch fires it) goes to `a3_c17_processing_plant`, past
