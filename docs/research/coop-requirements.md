@@ -308,6 +308,8 @@ game files.
 - **How it dies:** a ragdoll, as the classic.
 - **Alone:** no (as the classic).
 - **Need:** as the classic; the poison and its return are Per player.
+- **Question:** as the classic's; and does the bitten player alone get
+  the slow return?
 - **Built:** for HM-282.
 
 #### `npc_headcrab_fast`
@@ -328,6 +330,8 @@ game files.
 - **How the maps script it, how it dies:** the rush template; a ragdoll.
 - **Alone:** no (as the classic).
 - **Need:** as the classic.
+- **Question:** as the classic's: its rush is aimed at `!player`, the
+  host's player; should it pick either player?
 - **Built:** for HM-282.
 
 #### `npc_zombie`
@@ -444,14 +448,18 @@ game files.
   player, an NPC, an item, a grenade); lifting or eating.
 - **Changed by:** whatever walks or falls into its tongue; damage (shots,
   grenades); map logic (`DropTongue` 2, `Kill` 3).
-- **Senses:** touch only, through its tongue (`barnacle_grab_trigger`, a
-  helper entity per barnacle; a teleport across a tongue is stopped by a
+- **Senses:** touch only, through its tongue (`barnacle_grab_trigger`, an
+  invisible helper entity; a teleport across a tongue is stopped by a
   24-unit box, `barnacle_vr_interrupt_box_width`, cvar). The tongue rests
   16 units above the floor (`restdist` 16 on all 51, map data).
 - **Targets:** anything that touches the tongue: the player, zombies and
   headcrabs (`barnacle_grabbed_zombie`), items and grenades
   (`barnacle_grabbed_grenade`, `barnacle_killed_by_grenade`) (game event
   names). It doesn't choose.
+- **Movement:** none: it hangs where the map puts it and has no
+  schedules of its own in `server.dll` (no `SCHED_BARNACLE_*`; it thinks
+  in `BarnacleThink`); only its tongue moves (lowered, pulling, purging,
+  `AE_BARNACLE_*` events).
 - **Behaviour and attacks** (cvar values, read by their names): **a player
   is grabbed and pulled up**:
   28 units per pull (`barnacle_vr_pull_distance`) over 4 s
