@@ -3145,6 +3145,87 @@ HM-91 answered it for weapons found in the world (every player gets one).
   under "Sound and effects" above.
 - **Built:** for HM-282.
 
+### Chapter 1 (HM-279)
+
+Each map's one-off scripted events, one line each: what starts it and its
+Need. The wiring, the entities in each event (every one the inventory's
+`SCRIPTED` lines name for these maps) and the evidence for *Alone* are in
+[campaign.md](campaign.md), "Chapter 1", "What co-op needs here"; each
+class is covered by its entry above. Nothing in chapter 1 kills the
+player except `a1_intro_world_2`'s `street_hurt_trigger`s
+(`trigger_hurt`); its other fail states are blocks (Combine fences, clip
+brushes, the hallway's shove back).
+
+**`a1_intro_world`**
+
+- Title sequence: a new game's load, fixed delays. Per player.
+  Question: a late-loading client (below, Chapter 1 question 1).
+- Arrival at the refuge (teleport, save, flybys, rooftop striders, intro
+  train, citizens): the title's last relay. Shared, host decides; the
+  teleport as `point_teleport`. Not alone (HM-184, the compare).
+- Radio and monitor dials: a player's hands. Shared, a player causes it.
+- The call (`vcd_heist`): a player's place or 30 s, then a player's press
+  on `call_button`. Shared, a player causes it (`func_physical_button`);
+  the scene as `logic_choreographed_scene`.
+- Refuge switches and the tripod camera: a player's hand; the camera
+  aims itself. Shared, a player causes it (`prop_handpose`).
+- Balcony door: a look or a timeout. Shared, host decides (`trigger_look`,
+  `prop_animinteractable`).
+- Street strider and the building eater: the first player onto the
+  balcony. Shared, host decides (`npc_furniture`, `prop_dynamic_override`).
+  Question 2.
+- Vista background life: the refuge arrival, random choosers and timers,
+  looks. Shared, host decides (`npc_furniture`, `logic_case`).
+- Elevator to the basement: a press with a player in the car. Shared, a
+  player causes it; who rides needs a decision (`trigger_teleport`).
+- Olga at the window: the player's place; random nags. Shared, host
+  decides (Olga).
+- Street alarm, metrocops and Combine fences: a scene cue or walking on.
+  Shared, host decides (`logic_relay`, `scripted_sequence`).
+- Olga's alley and the van kidnap: places and looks, a random timer.
+  Shared, host decides.
+- Courtyard, garden, TV apartment, patio, snark, cat: places, looks, a
+  random timer. Shared, host decides (the snark, cats and rats).
+- Pigeons: places and looks. Shared, host decides (pigeons). Laundry
+  drums: a player's hand. Shared, a player causes it.
+- Parked car: a player's shots. Shared, a player causes it.
+- Eli's capture and the level change (the end): a press, then hands, place
+  and cues; random shove-back lines. Shared, host decides; the stun and
+  shove as `point_teleport`, the hands as `logic_handsup_listener`, the
+  load as `point_clientcommand`. Question 3.
+
+**`a1_intro_world_2`**
+
+- Van ride and crash (the start): the load, a look or cue, a timer.
+  Shared, host decides; the teleports and health 48 need a decision
+  (`point_teleport`, health). Not alone (the compare's van scene and
+  `@skybox_reference`). Question 4.
+- Crashed van, headset and drone: the headset on, random nag timers, the
+  player's place and look. Shared, host decides; the headset as
+  `prop_russell_headset`.
+- Tunnel gate: the player's place. Shared, host decides.
+- Street soldiers, flybys, drop down, patrol, pigeons, cars, switches:
+  places, shots, hands. Shared, host decides (flybys: HM-184); cars and
+  switches Shared, a player causes it.
+- Shed, carousel and ladder: the player's place, a scene's end, physics.
+  Shared, host decides (the carousel by P-1's physics rules, HM-107).
+  Question 5.
+- Strider on the bridge: the first player's step. Shared, host decides
+  (screens: HM-190). Question 2.
+- Russell's window, locker, cameras, hologram: hands, presses, shots,
+  random nags. Shared, host decides; the window, button and figure
+  Shared, a player causes it; the monitor as `func_monitor`.
+- Gravity gloves: both hands in the machine. Per player (the gloves) as
+  `info_hlvr_equip_player`.
+- Training, pistol and ammo: the training's end, a clip in (a game
+  event). Shared, host decides; whose action as
+  `logic_gameevent_listener`.
+- Padlock gate: a player's shot; out of ammo. Shared, a player causes it;
+  the ammo as `trigger_player_out_of_ammo`.
+- Train car and level change (the end): the first player in the car and
+  the gate scene's end; random jolt timers. Shared, host decides; who
+  rides as `trigger_teleport` (RQ-28: the arriving train).
+
 ### Design questions and person-only checks
 
 Gathered here as each kind's ticket writes its entries; HM-282 and the
@@ -3425,6 +3506,43 @@ nothing in s91 (not readable as cvars).
    client's player: do their lips, faces and gestures play, or do they
    stand still while their lines play ([enemies.md](enemies.md),
    "Citizens (HM-97)", "Not checked yet")?
+
+**Chapter 1 (HM-279): design questions**
+
+1. A client's game loads later than the host's: does the refuge begin
+   when the host's title sequence ends, cutting the client's title
+   short, or wait for every player's? (the title sequence)
+2. A scene the first player to arrive starts (the street strider from the
+   balcony, Olga's window, the strider on the bridge): start it for
+   every player at once even if the other is elsewhere and misses it, or
+   wait for both?
+3. Eli's capture starts when the hallway elevator's button is pressed
+   with whoever is inside: should it wait until every player is in the
+   car? (`a1_intro_world`'s end)
+4. The van has one seat for Alyx: where do the other players ride, and do
+   they wake by the crashed van with her? (`a1_intro_world_2`'s start)
+5. The carousel stops under any player's feet and breaks off when one
+   rides it while it turns: count every player's feet, as the map counts
+   the one player's?
+
+**Chapter 1 (HM-279): checks only a person in VR can do**
+
+1. The title sequence as the client's player: the text, the dossier, the
+   logo, then the refuge; and what the client sees if it loads after the
+   host's title has ended.
+2. The street strider from the balcony as the client's player: its walk,
+   the street cracking under its feet, the cable lighting the building
+   eater (the compare sees the strider hidden and the cracks differ,
+   HM-184).
+3. The elevator down from the refuge with both players in the car, and
+   with one left outside: where does each end up?
+4. Eli's capture as the client's player: the scan, the hands-up lines for
+   your own hands, the shove back into the elevator when you step out,
+   the shock and the load into the next map.
+5. Both players riding the carousel at once.
+6. The train car as the client's player: the doors closing, the jolts
+   and rumble, and the fade into `a2_quarantine_entrance`, inside the car
+   with the host's player.
 
 ## Nothing to replicate
 

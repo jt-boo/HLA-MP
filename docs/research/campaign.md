@@ -406,6 +406,443 @@ HM-124, HM-121, HM-120). The radio and the monitor dial, which HM-90's
 runs found turned in the host's game only, were the same in both games once
 the client turned them.
 
+### What co-op needs here (HM-279)
+
+Chapter 1's one-off scripted events, map by map, in the order a player
+meets them: what each does, what starts it, whether two games stay the
+same on their own (*Alone*), and its replication need (*Need*, the values
+of [coop-requirements.md](coop-requirements.md), "What each Need means").
+Every one-off scripted entity that `tools/inventory.py --chapters 1-1`
+names for these maps (its `SCRIPTED` lines) is listed under its event, by
+name or by a pattern (`ss_walkers_group*`). Found with `tools/entlump.py`
+(the wiring), `tools/randomlogic.py` (what is random) and the whole-world
+compare's runs (P-7.md, "m1: what the compare found"). Each class is
+covered in general by its entry in coop-requirements.md; the short list
+there ("Chapter 1") points back here. Design questions are marked
+**Question:**.
+
+**`a1_intro_world`: how it starts.** A new game loads the map with the
+player at `info_player_start` (-256 1985 -1898), under the city in the
+title space; at spawn `title_crawl_teleport` puts the player there,
+`logic_auto` turns teleport off and the gloves' power to 0. Nothing kills
+the player anywhere in this map: the fail states are blocks (the Combine
+fences the alarm turns on, `trigger_melee` in the hallway, clip brushes
+in the elevator). It ends in the hallway: the stun and `map
+a1_intro_world_2` (below).
+
+- **The title sequence.** `logic_auto` `OnNewGame` starts the fade, the
+  title music, particles and the sun, and 5.3 s later `relay_start`, a
+  chain of timed relays: `relay_start_intro_text` (5 s: the text panels),
+  `relay_start_dossier` (13 s: the subject panels and three lines),
+  `relay_start_title` (25.6 s: `logo_intro_relay` animates
+  `logo_prop_face` and `logo_prop_y_face`; `logo_outro_relay` and
+  `logo_alpha_relay` fade them), `relay_end` (36 s: a fade, the player's
+  hands back), `relay_teleported_to_refuge` (39 s). `relay_debug_skip_title`,
+  `relay_debug_skip_refuge`, `debug_elevator_relay` and
+  `dev_relay_scene_heist` are the makers' skips: nothing in play fires
+  them. *Starts:* a new game's load. *Alone:* yes: fixed delays from the
+  load, nothing random, nothing the player does. *Need:* Per player (each
+  game plays it in its own player's headset). **Question:** a client's
+  game loads later than the host's: does the refuge (the next event, which
+  starts shared things) begin when the host's title ends, cutting the
+  client's title short, or wait for every player's?
+- **Arrival at the refuge** (`relay_teleported_to_refuge`, 39 s). Moves the
+  player to the refuge (`refuge_teleport`, `refuge_fade`), saves, turns
+  teleport on at 15 s, starts the radio, the citizens (`relay_citizens_start`:
+  `ss_citizens`), the skybox dropships, `strider_template` and two
+  rooftop strider loops (`midground_strider_relay` at 5 s,
+  `background_strider_relay` at 18 s: `205_6573_678_*` and `205_6573_687_*`,
+  each a `strider_top_of_building` `npc_furniture` with its
+  `ss_top_of_building_enter` and `_exit`), the helicopter buzz at 4 s
+  (`relay_helicopter_buzz`: `205_6575_ss_hel` flies `205_6575_heli`), the
+  intro train at 15 s (`relay_trainMover`: `movelinear_intro_train` opens)
+  and the incoming call at 30 s. *Starts:* the title's last relay (a timer).
+  *Alone:* no. Every part is a fixed delay, but the whole-world compare
+  sees them apart: the helicopter hidden in the client's game for its
+  whole 44.7 s flight, the skybox helicopters and dropships on their own
+  clocks (`dropship_02` on `dropship_idle` in the client's game while the
+  host's ascends), the rooftop striders hidden or missing (HM-184), and
+  HM-90's runs saw the intro train up to 20 units behind. *Need:* Shared,
+  host decides (the teleport: Per player, below).
+- **The radio and the monitor dials.** `205_4130_handheld_radio` and
+  `heist_monitors` (`ghost_speaker`s) play the stations and the call's
+  voices; the four `button_monitor_*` props show the screen buttons
+  (`branch_screen_*`). *Starts:* the player's hands on the dials and
+  buttons. *Alone:* no: HM-90's runs saw the dials turned in the host's
+  game only, until the client's player turned them itself. *Need:* Shared,
+  a player causes it.
+- **The call** (Russell and Eli on the refuge's monitors).
+  `relay_start_incoming_call` (walking into the refuge,
+  `trigger_enter_refuge`, or 30 s after arriving) rings on `timer_call`
+  and enables `call_button_relay`; the player presses `call_button` (a
+  `func_physical_button`) to answer: `relay_start_heist` starts `vcd_heist`,
+  whose cues drive `relay_heist_monitors_*` (call incoming, start, glitch,
+  interstitial, end) (the screen's panel and
+  skins). *Starts:* a player's place, a timer, then a player's press.
+  *Alone:* yes once started (fixed cues); the press is one player's.
+  *Need:* Shared, a player causes it (the press); the scene: Shared, host
+  decides.
+- **The refuge's switches and camera.** `205_6591_switch_*` and `205_6594_switch_*` (light switches worked by a hand pose);
+  `205_2724_aimcam` (a `point_aimat` that turns the tripod camera on it to
+  its target by itself). *Starts:* a player's hand; the camera nothing.
+  *Need:* Shared, a player causes it (the switches); the camera: Each
+  game alone if its target is the same in every game, else Shared, host
+  decides.
+- **The balcony door.** `greenhouse_button_relay` enables
+  `greenhouse_door_look_trigger`; when the player looks at the door, or
+  the look times out, `greenhouse_door_relay` unlocks `greenhouse_door`
+  (a `prop_animinteractable`), opens `greenhouse_door_lock` and plays the
+  door's pre-open. *Starts:* the player's look (`trigger_look`) or a
+  timeout. *Need:* Shared, host decides (whose look: the `trigger_look`
+  Question).
+- **The street strider.** `strider_start_trigger` (the player on the
+  balcony; enabled at the refuge arrival) fires `foreground_strider_relay`,
+  `relay_start_strider_cable_entrance`:
+  `ss_strider_enters_street_to_welding_spot` walks `strider` down the
+  street; its script events crack the street under each foot (the six
+  `205_6573_*_vfx_footstep_animated_object` props play their impacts) and
+  at event 8 `connected_electricity` and `205_6573_35_relay_power_on` light
+  the building eater (`cable`, the green light, the bass). Also
+  `ss_balcony_vista_brad` (`balcony_vista_brad` reacts, `trigger_balcony_strider_react`)
+  and `ss_bg_strider` (a looping background strider, from spawn).
+  *Starts:* the first player's step onto the balcony. *Alone:* no: the
+  compare sees `strider` hidden in the client's game for the whole step,
+  and the footstep props' sequences differ (98 lines a run, the gate's
+  second run); both are HM-184's kind. *Need:* Shared, host decides.
+  **Question:** a scene the first player to arrive starts (this strider,
+  Olga's window, the strider on the bridge in `a1_intro_world_2`): start
+  it for every player at once even if the other is elsewhere and misses
+  it, or wait for both?
+- **The vista's background life.** From the refuge arrival until the
+  elevator: citizens walking and cycling (`ss_walkers_group*`,
+  `ss_citizen_biker_group*`, `citizen_walker_group*`, `citizen_biker_group*`,
+  `biker_bike_groupB`, `ss_citizens_right_walkers` with
+  `citizen_talking_walker_*`), drones that fly past the player
+  (`logic_timer_drone_player` every 5 to 20 s picks one of `ss_scanner_*`
+  for `scanner_*`), a citizen who looks into the alley
+  (`logic_timer_alley_looker` every 20 to 30 s, or a look:
+  `ss_alley_lookieloo`, `citizen_alley_lookieloo`), the bench sleeper
+  (`ss_bench_sleeper`, `bench_sleeper`), `ss_bike_walkoff_vista`
+  (`female_bike_walkoff_vista`, `bike_bike_walkoff_vista`), and the
+  standing groups that play from spawn (`citizen_*_cartalk`,
+  `citizen_train_*`, `citizen_left_distant_*`, `citizen_bench_talker_*`,
+  `citizen_alley_stand`, `citizen_mover`, `citizen_pigeon_*`,
+  `metrocop_01`). `vista_cleanup_relay` (the elevator's button) removes
+  them all. *Starts:* the refuge arrival, random timers, the player's
+  looks. *Alone:* no: `randomlogic.py` finds the walker and biker choosers
+  (`case_walkers_groupA`, `_groupB`, `logic_case_biker_group*_spawner`),
+  the drone chooser and two random timers here, and the compare sees the
+  walkers and drones hundreds of units apart (`citizen_talking_walker_01`
+  927, `scanner_04` 1,060). *Need:* Shared, host decides (HM-120's
+  puppets).
+- **The elevator** (the refuge down to the basement, two cars). The player
+  in the car (`elevator_trigger`) presses `205_8032_button_center_pusher`:
+  `relay_fake_elevator` saves, closes the top car (`205_2653_door`,
+  `205_2653_door2`), plays both cars' travel sounds
+  (`205_2653_elevator_travel_relay`, `273_3358_elevator_travel_relay`),
+  stops the radio and clears the vista, and 4.1 s later
+  `@teleport_elevator_trigger` (a `trigger_teleport`) moves whoever stands
+  in the top car to the bottom car; `basement_elevator_trigger` there
+  fires `relay_elevator_bottom`, which opens `273_3358_door` and
+  `273_3358_door2` and starts the pigeons and Olga's look trigger.
+  *Starts:* a player's press with a player in the car. *Alone:* yes
+  (fixed delays) once pressed. *Need:* Shared, a player causes it (the
+  press); who rides needs a decision (the `trigger_teleport` Question).
+- **Olga at the window.** `trigger_start_olga_scene` (the player near the
+  basement window) starts `lcs_hi_window_olga`, then `lcs_olga_intro`
+  (also from `relay_olga_convo_a`), `lcs_olga_intro_idle` (from the scene's
+  own cues) and `lcs_window_olga_lookat_player`; while the player stays
+  away, `timer_nag` (every 9 to 15 s) picks `lcs_olga_window_nag_01` or
+  `lcs_olga_window_nag_02` at random; the scene's cue 4 flushes the window pigeons
+  (`@relay_basement_window_pigeons`). `olga_window` is her actor. Walking
+  on early (`trigger_cancel_olga_window`) cancels it. *Starts:* the
+  player's place. *Alone:* no: the nags are random. *Need:* Shared, host
+  decides (Olga's entry under "NPCs that aren't enemies").
+- **The street alarm.** `relay_start_alarm` (Olga's scene cue 1, or walking
+  on) sounds the city alert (`sound_city_alert_timer`), lights
+  `combinescreen_alarm`, turns on two Combine fences (the block that keeps
+  the player off the street), drops a dropship past the basement window
+  (`ss_basement_street_dropship`, `basement_street_dropship`), sends the
+  street's citizens off (`ss_bench_citizens`, `ss_car_talk_0*`,
+  `ss_cit_pickup_carry_james`, `ss_brad_intro_balcony`,
+  `ss_peek_intro_balcony`, `ss_bike_walkoff`, `lcs_bakery_guy_lookat_scanner`,
+  `metrocop_walker`/`ss_metrocop_walker`, `bike_bike_walkoff`) and brings
+  the metrocops (`template_metrocops`: `lcs_metrocop_entrance`,
+  `lcs_running_cop_vo`, `ss_metrocop_patrol_*`,
+  `ss_linger_metrocop`, `metrocop_patrol_*`, `metrocop_linger`, the laundry
+  scanners `ss_laundry_scanner_0*` and `laundry_scanner_0*`); while they
+  stand, `metrocop_vcd_timer` (every 5 to 10 s) picks one of
+  `lcs_idle_cop_0*` at random; `cop_laundry_stop_0*` and
+  `ss_cop_laundry_stop_0*` are the laundry cops' stop.
+  The street before it: `relay_start_street_scene` (a trigger) starts
+  `lcs_citizen_timing` (`ss_walk_05`, `ss_walk_06`, `ss_leaving_bakery`,
+  `ss_male_bike`, `male_bike`), `relay_start_cyclists` (a look) the
+  cyclists, and `lcs_bakery_loiterers` plays from spawn.
+  `trigger_disable_citizen_spawners` (the player walking on) removes the
+  street's people. *Starts:* a scene cue or the player's place. *Alone:*
+  no (the idle chooser is random; the compare saw the metrocops' batons
+  loose in the client's game). *Need:* Shared, host decides.
+- **Olga's alley and the van kidnap.** `trigger_alley_olga` starts
+  `lcs_olga_alley_main` and `lcs_olga_alley_events` (`olga_alley`), whose
+  cues start `lcs_metrocop_alley_01` and `ss_metrocop_alley_01`
+  (`metrocop_alley_01`), `ss_citizen_cautious`, `ss_alley_scanner_03`
+  (`alley_scanner_03`) and `ss_combine_transport` (`combine_transport`,
+  also from `relay_cancel_olga_alley`); `relay_alley_intro` (a look) turns
+  on `timer_alley_scanners` (every 30 to 45 s); the alley's intro
+  template plays `ss_female_bike_hill` (`female_bike_hill`) and
+  `ss_alley_scanner_00` (`alley_scanner_00`); `4754_lookat_relay` (a look)
+  plays the back-alley kidnap (`4754_ss_alley_van`,
+  `4754_ss_alley_combine_*`, `4754_transport_alley_*`,
+  `4754_lcs_back_alley_van_kidnap_cop_chatter*`); a citizen
+  and a cop talk (`template_alley_cit_cop_interaction`:
+  `lcs_cit_cop_interaction_01_cop`, `ss_cit_cop_interaction`,
+  `cit_cop_interaction_cop`, cut short by `trigger_look_metrocop_alley`).
+  *Starts:* the player's place and looks. *Alone:* no (a random timer;
+  looks are each game's own player's). *Need:* Shared, host decides.
+- **The courtyard, the garden and the TV apartment.**
+  `trigger_spawn_garden_cits` fires `relay_spawn_garden_cits`, which turns
+  on `timer_spawn_pedestrian_courtyard` (every 6 to 24 s, a random walker);
+  `spawner_dropship` flies `courtyard_dropship` (`ss_courtyard_dropship`)
+  over and flushes the chimney pigeons; `ss_courtyard_scanner`
+  (`courtyard_scanner`, by a look) and `courtyard_scanner_bg` (from spawn);
+  `ss_metrocop_back_alley_01` (`metrocop_back_alley_01`); the TV
+  citizens (`relay_tv_citizens` from a look or the player's place:
+  `ss_tv_citizens`, `lcs_tv_citizens`, `lcs_courtyard_apartment_lookats`,
+  `fridge`, and the curtain `rigged_slat_curtain_blinds`); the patio man
+  (`ss_patio_guy`, then `patio_guy_relay` from a look or trigger:
+  `ss_patio_guy_pt_2`, `lcs_stair_crosser_player_lookat`); the woman who
+  turns round (`ss_turn_around_woman`); the snark in its jar (`snark`,
+  its entry under "NPCs that aren't enemies"); the cat
+  (`cat_startle`, `anim_helper_cat_chair`, a trigger startles it off the
+  chair). *Starts:* the player's place and looks, a random timer.
+  *Alone:* no. *Need:* Shared, host decides.
+- **Pigeons and the laundry.** Pigeon groups fly off when the player comes
+  near or looks (`51_pigeon_bread_table_*`, `pigeon_rooftop_chimney_*`
+  with `logic_relay_pigeon_rooftop_chimney`, `4781_pigeon_*`,
+  `273_3620_*`, and `273_3620_trigger_pigeon_beer_garden_a` when a door
+  opens). The laundry's washing machines turn their drums
+  (`273_3640_drum_rotate`, `273_3641_*`, `273_3642_*`, `273_3825_*`) when
+  the player presses a button (a hand pose: `*_isPowered`). *Alone:* no:
+  the compare sees pigeon loops out of phase. *Need:* the pigeons Shared,
+  host decides (their entry under "NPCs that aren't enemies"); the drums
+  Shared, a player causes it.
+- **The parked car.** `1658_car_*`, `1658_*_car_sedan_01_tire`
+  (headlights, grille, bonnet, tires) dent, crack and deflate when shot (`OnTakeDamage` into cases and
+  counters). *Starts:* a player's shots. *Need:* Shared, a player causes it.
+- **How it ends: Eli's capture in the hallway.** The player rides the last
+  elevator (`979_328_elev_base_ent`, a `func_tracktrain` that never moves:
+  the car's body) and presses its button (`979_518_button_center_pusher`,
+  `relay_button_press`, counted by `counter_button_press` into
+  `case_button_press`). The first press fires `relay_start_hallway_scene`:
+  the doors (`door`, `door2`) open on the hallway, `spawner_hallway` makes
+  `eli`, `combine_captain`, `soldier_heavy`, `hallway_grunt_01`,
+  `hallway_grunt_02` and `hallway_scanner`, `ss_hallway` poses them
+  (`ss_dead_pose`: a dead citizen; `eli_hallway_door`: the door they
+  bring Eli through), `vcd_eli_hallway` plays, `relay_scanner_logic`
+  scans the player (the scanner faces `!player`), and the hands-up
+  listener runs: `logic_hands_up` and `logic_hands_up_2` pick
+  one of `vcd_hands_up_*` (`vcd_hands_up_true`, `vcd_hands_up_false`, `vcd_hands_up_true_2`, `vcd_hands_up_false_2`) by whether the player's hands
+  are up. Touching the scanner (`trigger_hands`) or 20 s fires
+  `relay_scanner_exit` (`vcd_hands_up_scan`); Eli's scene shows Alyx's
+  hologram (`alyx_holo_a`). Stepping out of the elevator
+  (`trigger_melee`) gets the player shoved back: a fade and
+  `teleport_player_elevator`, with one of `vcd_push_back*` (three)
+  picked at random. Pressing again fires `relay_elevator_door`
+  (`vcd_button_a`: the doors slam) and then `relay_shoot_button`
+  (`vcd_button_b`: a soldier shoots the button); `timer_button` re-arms
+  the button. `ss_hallway`'s script event 2 fires `relay_stun_player`:
+  `ShockForTime` on `!player`, a fade, and 1.5 s later
+  `command_change_level` (a `point_clientcommand`) runs `map
+  a1_intro_world_2`. *Starts:* a player's press; then the player's hands,
+  place and the scene's own cues. *Alone:* no: the push-back chooser is
+  random, and the hands-up test reads the game's own player. *Need:*
+  Shared, host decides (the scene and the level change); the stun and the
+  push-back's teleport are aimed at "the player" (the `point_teleport` and
+  `logic_handsup_listener` Questions). **Question:** the button starts
+  the capture with whoever is in the elevator: should it wait until
+  every player is in the car?
+
+**`a1_intro_world_2`: how it starts.** The map is loaded by
+`a1_intro_world`'s `map` command, which the game turns into a level change
+with a made-up landmark (HM-90); 1 s after spawn the map's own
+`van_ride_start_relay` runs, so the player starts in the moving van. The
+fail states: three `street_hurt_trigger`s (always on, along the street by
+the drop down) and the van crash, which sets the player's health to 48;
+the gate's padlock needs the pistol, and `gate_ammo_trigger` (a
+`trigger_player_out_of_ammo`) gives more ammo to a player who runs out
+there, so the way can't be lost. It ends in the train car (below).
+
+- **The van ride and the crash.** `van_ride_start_relay` fades in, puts the
+  player in the van (`van_start_teleport`), saves, parents
+  `@skybox_reference` to `van_animation_prop` (the city moves past),
+  starts `van_rear_tracktrain`, `van_intro_scene` and the effects, and
+  places `ss_van_crash` (`van_driver`, `van_soldier`, `van_steering_wheel`).
+  Looking at the divider (`van_start_trigger`, a `trigger_look`) or the
+  scene's cue 1 fires `van_start_relay`: `van_divider` opens,
+  `ss_van_crash` and `van_scanner_scene` (`van_scanner`) play, and
+  `van_street_parent_relay` parents the street to the van; 9 s later
+  `scanner_crash_relay` arms `van_grenade` on `scanner_grenade` (the van's
+  grenade handles, HM-108). Its explosion fires `van_crash_relay`: health
+  48, a fade, the van cleared, the skybox back
+  (`original_skybox_teleport`), and `van_rescue_relay`, which wakes the
+  player by the crashed van (`teleport_van`), makes Russell's drone
+  (`spawner_scanner`), saves and plays the crash effects (`relay_crash`).
+  `debug_skip_ride_relay` is a makers' skip. *Starts:* the map's load,
+  then a look or a scene cue, then a timer. *Alone:* no: the compare sees
+  the van scene apart (462 lines a run: `van_street_prop`,
+  `van_animation_prop`, the driver and soldier) and `@skybox_reference`
+  2,855 units apart, parented to the van in one game only. *Need:* Shared,
+  host decides; the two teleports and the health need a decision (the
+  `point_teleport` Question; health, "The player's own systems").
+  **Question:** the van has one seat for Alyx: where do the other players
+  ride, and do they wake by the crashed van with her?
+- **The crashed van, the headset and the drone.** The drone
+  (`scanner_russell`) brings the headset (`russell_headset`, a
+  `prop_russell_headset`); putting it on fires `relay_put_on_headphones`:
+  `vcd_headphones_put_on` (its cues open `mover_sparks` and, at cue 5,
+  `relay_van_open`: `van_crashed` opens, `timer_get_moving` starts, the
+  tunnel gate's weld beam `tunnel_gate_weld_relay`), the crowd
+  (`ss_van_crash_lookieloo`). Until then `timer_headset_nag` (every 8 to
+  10 s) and `timer_headset_nag_end` play `vcd_put_on_headphones*`; after it, `timer_get_moving` (every 10 to 15 s) plays
+  `vcd_leave_van_nag_*` until the player leaves
+  (`trigger_leave_van`: `vcd_scanner_dialog`; that scene's end and
+  `trigger_pre_drop_down` start `vcd_scanner_dialog_2`). Two soldiers check the wreck when the player
+  looks at it (`trigger_look_van_crash`: `ss_crash_combine_0*`,
+  `combine_crash_0*`). `relay_debug_put_on_headphones`,
+  `debug_relay_put_on_headphones` are makers' skips. *Starts:* the
+  player's hands (the headset), timers, the player's place and look.
+  *Alone:* no (random nag timers). *Need:* Shared, host decides; the
+  headset Shared, a player causes it (its Question under "Things a player
+  touches").
+- **The tunnel gate.** `tunnel_gate_trigger` (the player at the gate)
+  fires `tunnel_gate_relay`: the lock and its beam go, both gates unlock,
+  the drone opens the way. *Starts:* the player's place. *Need:* Shared,
+  host decides.
+- **The street, the flybys and the drop down.** `trigger_overwatch` makes
+  three soldiers walk the street (`spawner_combine`:
+  `ss_street_combine_*`, `combine_1`, `combine_2`, `combine_3`);
+  `trigger_heli_flyby1` and `_2` start the skybox helicopter and dropship
+  flybys (`3969_heli_flyby`, `3970_heli_flyby`, `3975_dropship_flyby`);
+  after the drop down (`trigger_post_drop_down`) soldiers idle at the van
+  (`ss_crash_idles`, `ss_crash_van_entrance`, `combine_grunt_crash_0*`); `trigger_combine_patrol` sends `combine_patrol`
+  (`ss_combine_patrol`) and the van `combine_van02` past. Pigeons start
+  when the player comes near (`13948_pigeon_gunshot_relay_early_startle`)
+  or at Russell's pistol gag (below): `13948_pigeon_gunshot_*`;
+  `13948_pigeon_lookat_c_2.*` loop from spawn. The street's cars
+  (`621_*car_*`, `621_*_tire`, `4962_*`, `car_headlight_*`,
+  `car_front_grille`, `car_bonnet`) react to shots as the parked car in
+  `a1_intro_world` does; the light switches `621_6492_*`, `621_6822_*`
+  as the refuge's. *Starts:* the player's place, shots, hands.
+  *Alone:* no: the compare sees the client's flybys never leave their
+  `pre_idle` (`3969_heli_flyby` 1,115 units apart; HM-184). *Need:*
+  Shared, host decides; the cars and switches Shared, a player causes it.
+- **The shed, the carousel and the ladder.** Leaving the shed
+  (`trigger_exit_shed`) fires `relay_hit_carousel` 3.2 s later, and
+  `thruster` (a `phys_thruster`) spins the playground carousel (a
+  `prop_physics` on `hinge_carousel`). It stops while the player stands
+  on it (`trigger_carousel`) and breaks off its hinge
+  (`relay_break_carousel`) if the player is on it while it turns
+  (`carousel_branch_listener` over `player_branch` and `carousel_branch`).
+  `balcony_ladder_counter` counts three things (the drone's
+  `vcd_scanner_dialog_2` done, `trigger_pre_ladder`, `trigger_exit_shed`)
+  and fires `balcony_ladder_relay`: the drone zaps `balcony_ladder` down
+  and leaves, and `strider_template` makes the strider. *Starts:* the
+  player's place, a scene's end. *Alone:* no: HM-107 found the carousel
+  turning differently in each game (physics), and the gate's second run
+  saw `balcony_ladder`'s sequence differ (13 lines, HM-184's kind).
+  *Need:* Shared, host decides (the carousel: by P-1's physics rules).
+  **Question:** the carousel stops under any player's feet and breaks off
+  when one rides it while it turns: count every player's feet, as the map
+  counts the one player's?
+- **The strider on the bridge.** `trigger_strider_evac` starts
+  `ss_strider_evac`: `strider_evac` walks over, the railing breaks
+  (`prop_railing_break`), the drone is destroyed (`scanner_russell_ending`,
+  its explosion), and 5 s later `vcd_strider_walk_over` plays;
+  `combine_strider_enter_sound` is its sound scene; the clips across the
+  bridge turn off at 3 s and 12 s. The strider scene's screens are HM-190.
+  *Starts:* the first player's step. *Alone:* yes in its cues once
+  started; the compare didn't record a difference in m1's runs. *Need:*
+  Shared, host decides (the "scene the first player starts" Question
+  above).
+- **Russell's window and lab.** The player opens `russell_entry_window` (a
+  `prop_animinteractable`), climbs in, and `russell_window_trigger` shuts
+  and locks it; shooting at Russell's window plays `russell_shot_at`
+  (`russell_window_bullet_trigger`). The locker button
+  (`621_6487_button_center_pusher`) fires `locker_open_relay`:
+  `locker_movelinear` and `snd_blocksound_lockers_movelinear` open, the
+  cameras come (`spawner_camera`: `camera_lab`, `camera_security`,
+  `camera_gloves`, turned to `!player` by triggers), the lab
+  monitor shows the player's own view, and `vcd_russell_introduction`
+  plays; `621_3591_locker_door_angle_relay` sets a locker door at load.
+  The map hologram (`map_hologram`, `map_hologram_ui`,
+  `map_hologram_ui_screen`, `holo_eli`, `holo_alyx`) waits for the player
+  to touch the figure (`trigger_map_figure`: `vcd_russell_plan`), with
+  `timer_figure_nag` picking `vcd_russell_map_nag_*` at random
+  meanwhile; `vcd_russell_plan`'s cue 5 opens `mover_door_entry` to the
+  glove room (and `russell_gg_sparks_timer`, every 1 to 4 s, sparks).
+  `russell` is his actor (his entry under "NPCs that aren't enemies").
+  *Starts:* a player's hands, presses and shots, scene cues. *Alone:* no
+  (random nags and sparks). *Need:* Shared, host decides; the window,
+  button and figure Shared, a player causes it; the monitor's view needs
+  a decision (the `func_monitor` Question).
+- **The gravity gloves.** `trigger_glove_prep` fires `relay_prep_gloves`
+  (the dispensers `glove_dispenser_*` open, hand poses on),
+  looking at them (`trigger_look_dispenser`) `relay_reveal_gloves`; both
+  hands posed in the machine (`math_count_hands_in_machine` reaches 2, or
+  1 in single-controller mode) fire `relay_give_gravity_gloves`: the
+  gloves equipped, a haptic pulse, the exit door opens.
+  `gloves_equip_nag_timer` plays `jozef_glove_nag_*` meanwhile;
+  `debug_relay_gravity_gloves_equip` is a makers' skip. *Starts:* a
+  player's hands. *Need:* Per player (the gloves); the machine and door
+  Shared, host decides (the `info_hlvr_equip_player` Question).
+- **The training, the pistol and the ammo.** Finishing the gravity-glove
+  training (`gg_training`, `OnComplete`) fires `pistol_give_relay`: the
+  pistol and clip crate templates, `russell_training_done` (its cue 3:
+  `pistol_gag_relay`, `relay_weapon_pistol_fakefire`, the pigeons'
+  gunshot; cue 4 opens `russell_window`). Until the pistol is picked up,
+  `pistol_timer` plays `russell_pistol_nag_*`
+  (`pistol_nag_*_relay`). The ammo lesson: `ammo_template_relay`
+  (`russell_ammo_intro`; `ammo_timer` nags with `russell_ammo_nag_*`; `russell_ammo_nag`, a copy of the intro scene, is only ever
+  cancelled), `lesson_retrieve_ammo_relay`
+  (`alyx_ammo_done`), `pistol_clip_relay` (a look at Russell),
+  `ammo_drop_relay` (a dropped clip), and the clip inserted
+  (`ammo_insert_listener`, a game event) fires
+  `russell_ammo_complete_relay` (`russell_ammo_complete`). *Starts:* a
+  player's hands and a game event. *Need:* Shared, host decides (the
+  scenes); whose action counts is the `logic_gameevent_listener`
+  Question.
+- **The padlock gate.** Shooting `621_5007_padlock` (`OnTakeDamage`) fires
+  `621_5007_relay_break_lock`: the padlock and hasp break, the door opens
+  away from the player (`621_5007_relay_open_door`), and
+  `gate_opened_relay` plays `russell_gate` and equips the backpack.
+  Running out of ammo here (`gate_ammo_trigger`) fires
+  `russell_ammo_relay` (`alyx_out_of_ammo_3_relay`; the lines
+  `alyx_out_of_ammo_*`, and `russell_out_of_ammo_*`: 1 to 3 in turn
+  through `russell_out_of_ammo_3_relay`, 4 to 6 picked at random). *Starts:* a player's shot; running out of ammo.
+  *Alone:* no (a random chooser). *Need:* Shared, a player causes it
+  (the shot); the ammo is the `trigger_player_out_of_ammo` Question.
+- **How it ends: the train car.** Stepping into the car
+  (`traincar_door_trigger`, a `trigger_once`) fires `traincar_door_relay`:
+  the doors close (`3291_traincar_door_close_relay`,
+  `10921_219_traincar_door_close_relay`, `3291_traincar_door_prop`,
+  `10921_219_traincar_door_prop`; `3291_traincar_door_open_relay` and
+  `10921_219_traincar_door_open_relay` open them), and 1.9 s later
+  `traincar_teleport_relay` turns on `traincar_teleport` and moves the
+  skybox (`skybox_teleport`). When the gate scene is done too
+  (`russell_exit_counter` reaches 2), `russell_exit` plays: at 4.5 s
+  `traincar_start_moving_relay` opens `@traincar_movelinear` (the car
+  rolls, the skybox parented to it), at 12 s `transition_relay` fades and
+  3 s later `@transition_trigger` changes level to
+  `a2_quarantine_entrance` (landmark `@landmark_traincar`). The ride's
+  jolts: `traincar_timer` and `traincar_move_timer` (every 0.7 to 2 s)
+  knock the crates, `timer_rumblers` (every 3 to 6 s) and
+  `train_haptic_timer` rumble; `traincar_stop_relay` (nothing in this map
+  fires it) stops them. *Starts:* the first player's step into the car
+  and the gate scene's end. *Alone:* no (random timers; the compare sees
+  `@skybox_reference` and the arriving train apart at the level change,
+  RQ-28). *Need:* Shared, host decides; who rides needs a decision (the
+  `trigger_teleport` Question).
+
 ## Chapter 2: The Quarantine Zone
 
 P-1's chapter; `chapter2.route` runs it. For the record: 9 barnacles in
