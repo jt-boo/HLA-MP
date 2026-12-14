@@ -622,7 +622,8 @@ a1_intro_world_2` (below).
   `273_3620_*`, and `273_3620_trigger_pigeon_beer_garden_a` when a door
   opens). The laundry's washing machines turn their drums
   (`273_3640_drum_rotate`, `273_3641_*`, `273_3642_*`, `273_3825_*`) when
-  the player presses a button (a hand pose: `*_isPowered`). *Alone:* no:
+  the player presses a button (a hand pose: `*_isPowered`). *Starts:* the
+  player's place and looks (pigeons), a player's hand (drums). *Alone:* no:
   the compare sees pigeon loops out of phase. *Need:* the pigeons Shared,
   host decides (their entry under "NPCs that aren't enemies"); the drums
   Shared, a player causes it.
