@@ -1,0 +1,21 @@
+# HM-276 (s89): every headcrab, zombie, barnacle, AI, npc_ and sk_ cvar with its
+# default, at difficulty 2. cvarlist rounds fractions to whole numbers; s90 reads
+# the exact values.
+map a2_pistol
+cmd sv_cheats 1
+wait 2
+cmd cvarlist headcrab
+wait 2
+cmd cvarlist zombie
+wait 2
+cmd cvarlist barnacle
+wait 2
+cmd cvarlist ai_
+wait 3
+cmd cvarlist npc_
+wait 3
+cmd cvarlist sk_
+wait 3
+cmd skill
+cmd echo HM276DONE
+expect 10 HM276DONE

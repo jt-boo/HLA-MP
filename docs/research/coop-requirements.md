@@ -102,29 +102,481 @@ markup) and the armor and items enemies carry. HM-276 and HM-277 research
 how each senses, targets, moves, attacks, takes damage and dies, and how the
 maps script it.
 
-- `ai_relationship` (a1_intro_world)
+Still placeholders, for HM-277 (manhacks, grunts, and the navigation
+markup and nodes every enemy walks on):
+
 - `func_hlvr_nav_markup` (a1_intro_world)
 - `info_node_air` (a1_intro_world)
 - `info_node_air_hint` (a1_intro_world)
-- `ai_attached_item_manager` (a2_quarantine_entrance)
 - `func_nav_blocker` (a2_quarantine_entrance)
-- `npc_barnacle` (a2_quarantine_entrance)
 - `func_nav_markup` (a2_pistol)
 - `info_node_hint` (a2_pistol)
-- `npc_bullseye` (a2_pistol)
-- `npc_enemyfinder` (a2_pistol)
-- `npc_headcrab` (a2_pistol)
-- `npc_template_maker` (a2_pistol)
-- `npc_zombie` (a2_pistol)
-- `ai_goal_actbusy` (a2_hideout)
-- `info_hint` (a2_hideout)
 - `info_node` (a2_headcrabs_tunnel)
-- `npc_headcrab_armored` (a2_headcrabs_tunnel)
-- `npc_headcrab_black` (a2_headcrabs_tunnel)
-- `npc_headcrab_fast` (a2_headcrabs_tunnel)
 - `npc_manhack` (a2_drainage)
 - `ai_markup_hlvr` (a2_train_yard)
 - `npc_combine_s` (a2_train_yard)
+
+#### Where the game keeps enemy numbers (HM-276)
+
+This answers [P-7.md](../projects/P-7.md)'s open question. An enemy's
+numbers live in four places, and the entries below name which one each
+number came from:
+
+- **Skill files** (`game/hlvr/cfg/`, plain text in the install folder, not
+  in `pak01`): `skill_manifest.cfg` runs `skill.cfg` (Half-Life 2's old
+  values), then `skill_episodic.cfg`, then `skill_hlvr.cfg`, the values
+  Half-Life: Alyx plays with (health, damage, the zombie's head
+  multiplier, flinch limits). The difficulty files change some of them:
+  `skill_hlvr0.cfg` (Story), `skill_hlvr1.cfg` (Easy), `skill_hlvr3.cfg`
+  (Hard); `skill_hlvr2.cfg` (Normal) is empty ("Base Difficulty level,
+  should not have any changes"). Cited below as "skill_hlvr.cfg" with the
+  difficulty values beside it.
+- **Cvar defaults in the game's code** (`server.dll`): values no file sets
+  (the barnacle's pull and lift damage, the headcrab's deliberate misses,
+  the poison's amount). They were read in a quiet no-VR game on
+  2026-12-14 at difficulty 2 (Normal): `cvarlist` with a filter lists
+  every cvar but rounds fractions to whole numbers (it showed
+  `sk_zombie_dmg_head` as 1, the file says 1.75), so the exact values were
+  read one by one (probes `s89`, `s90` in
+  `docs/research/enemies-runs/`). Cited as "cvar".
+- **The maps' key values** (map data, `tools/entlump.py`): which enemy
+  stands where, asleep or awake, its squad, look (`zombie_style`), held
+  object, damage filter, `sprint_proclivity`, a barnacle's `restdist`; and
+  the AI helpers that steer it (relationships, enemy finders, scripted
+  schedules). The NPC entries set **no health, damage or sense range**:
+  every `wakeradius` is 0, `sleepstate` 0, `ignoreunseenenemies` false,
+  and none has a field of view or look distance key.
+- **The game's `pak01` files:** `scripts/actbusy.txt` (the zombie's four
+  act-busy entries and their times), the models and animgraphs
+  (`tools/modelseqs.py`, as HM-94 read them), and no other NPC data or
+  script: no `npc_*.txt`, no VScript for these enemies.
+
+**What no file gives: the senses.** How far an enemy sees, its field of
+view and how well it hears are code in `server.dll` (`CAI_Senses`,
+`m_flFieldOfView`, `m_flDistTooFar` are only names there; the console has
+no command that prints them, and VScript has no getter, [enemies.md](enemies.md),
+"What the host can read from VScript"). The names in `server.dll` do say
+*which* senses exist: hearing combat, the player, bullet impacts,
+glass breaking, physics objects and danger (`COND_HEAR_*`), smell
+(`COND_SMELL`), and sight (`b_can_see_enemy` on the zombie's graph). The
+only sense ranges the maps set are on `npc_enemyfinder`s (below).
+**How to measure them** in a short quiet run: a player without VR is
+ignored by enemies (enemies.md, s6), so use an awake stand-in the enemy
+already hates (a Combine soldier for a zombie, as s2 and s18 showed),
+made to like the zombie so it doesn't shoot; move it away step by step
+along an open line (`a2_train_yard`'s yard) and read the zombie's
+`b_can_see_enemy` at each step for sight distance, and at angles for the
+field of view; for hearing, an `ai_sound` (the class is in `server.dll`)
+fired with `EmitAISound` at growing distances behind a wall while
+watching for the zombie to turn or walk (`NpcNavGoalActive`).
+
+**Sources used below.** "Map data": the eight maps' lumps, templates
+included, read on 2026-12-14 (with key names recovered from
+`server.dll`'s strings). "server.dll": names of schedules, tasks,
+conditions, animation events and sounds in the game's code: they say
+what a kind can do, never how much. Spawn flags are read with Half-Life
+2's flag names, since Half-Life: Alyx's entity definitions aren't in the
+game files.
+
+#### `npc_headcrab`
+
+- **First in:** `a2_pistol` (3, all from templates: `room_headcrab`,
+  the template maker's pipe headcrab, the one that leaps out of a hole);
+  `a2_hideout` 1 (on the roof cables), `a2_headcrabs_tunnel` 11 (4 placed,
+  7 from templates), `a2_drainage` 1. 16 in the batch (map data).
+- **State:** place, facing, animation (idle, walk, run, the leap, on a
+  face, burrowed, on a ceiling, flinch), health, alive or dead; on a
+  player's face or not; its enemy.
+- **Changed by:** its AI; map logic (templates, scripted sequences,
+  scripted schedules, `Kill`, `BecomeTemporaryRagdoll`); damage (shots,
+  thrown objects, a barnacle).
+- **Senses:** sight and hearing as above; no range is in the data. It
+  wakes on what it sees or hears; maps never use `wakeradius` (0) or a
+  sleep state (0) for it.
+- **Targets:** hostile to the player (and, by Half-Life 2's class table for
+  `CLASS_HEADCRAB`, to citizens and Combine; not checked in this game). No
+  map in the batch changes a classic headcrab's relationships. `headcrab_face_enemy` 1 (cvar): it turns to
+  its enemy. A barnacle can take it (`SCHED_HEADCRAB_BARNACLED`).
+- **Movement and behaviour** (server.dll's schedules, which this build
+  has): idle, hop randomly, harass, back away, ambush, crawl, the leap,
+  burrow in and out (`SCHED_HEADCRAB_BURROW_*`), wait on a ceiling and
+  drop (`SCHED_HEADCRAB_CEILING_*`), crawl from a canister, drown in water,
+  flip over, return to the nav mesh. Chapters 1 to 3 use none of
+  burrowing, ceilings or canisters (`startburrowed` false in all 16,
+  no `env_headcrabcanister`); their headcrabs come out of things by
+  scripted sequence instead (pipes, oil drums, a pillar, roof cables, a
+  vent).
+- **Attacks:** the leap (`SCHED_HEADCRAB_RANGE_ATTACK1`): 10 damage on a
+  hit (`sk_headcrab_melee_dmg`, skill_hlvr.cfg; Story 3, Hard 20). Its
+  first leaps miss on purpose: `hl_headcrab_deliberate_miss_chance` 0.6,
+  lowered by 0.2 each time (`_decrement`) (cvar; Hard sets 0.4 and 0.4).
+  **The face hug** (`SCHED_HEADCRAB_FACE_HUG`,
+  `ACT_HEADCRAB_FACE_HUG_PLAYER`): a headcrab can land on the player's face
+  and stay there (`hl_headcrab_facehug_offset` 5 -3 -10 places it);
+  `sk_headcrab_facehug_delay` 8 (Story 60), `_rate` 1 and
+  `_damage_scalar` 0.5 (cvar) by their names set how often a face hug may
+  come and what it does each tick; what exactly each does is a person-only
+  check. No instant kill.
+- **Health and damage taken:** 20 (`sk_headcrab_health`, skill_hlvr.cfg;
+  Story 8, Hard 28). No head: every hit counts the same (HM-94: no `eyes`
+  or `chest` attachment). `sk_headcrab_max_additional_ammo_shots` 4
+  (skill_hlvr.cfg) belongs to the game's ammo balancing
+  (`hlvr_player_ammobal_*`), which reads the player's ammo.
+- **How the maps script it** (map data): 3 `npc_template_maker`s (one
+  headcrab each, off until told; `OnSpawnNPC` starts its pipe's
+  `scripted_sequence` and, in two, blows a bottle open), and templates
+  forced by relays; 10 `scripted_sequence`s
+  (`headcrab_classic_spawn_pipe_01`, `_spawn_oildrum_on_top`,
+  `_spawn_pillar`, `_spawn_wall_pipes_02`, `_spawn_cable_roof_bundle`,
+  `headcrab_armored_leap_out_of_space`,
+  `headcrab_classic_choreo_double_pipe_dangler`); the scripted schedule
+  `room_headcrab` (set enemy, combat state). 3 spawn as ragdolls
+  (`spawnasragdoll` 1) and 5 wait for a script (spawn flag 128). Outputs:
+  `OnKilled` makes Alyx speak (3) and counts kills.
+- **How it dies:** a ragdoll (`headcrab_death_force_multiplier` 1,
+  `headcrab_extra_death_force` 0, cvar); corpses fade (spawn flag 512 on
+  all). It leaves no item in the batch. A barnacle can eat it.
+- **Alone:** no. Its AI reacts to that game's player, and its leaps roll
+  dice (the deliberate miss); a client's game doesn't run the templates or
+  scripted schedules (leftovers rule 4). [enemies.md](enemies.md),
+  "As built (HM-32)".
+- **Need:** Shared, host decides (one AI, its place, health and death); a
+  client's shot is a request (Shared, a player causes it); what it does to
+  a player (a bite, a face hug) is Per player, decided by the host.
+- **Question:** a headcrab leaps at whom, the nearest player, the one that
+  hurt it, or the one it saw first? And when it lands on a client's
+  player's face, who can pull it off or shoot it, only that player or the
+  other too?
+- **Built:** for HM-282.
+
+#### `npc_headcrab_armored`
+
+- **First in:** `a2_headcrabs_tunnel` (5: 1 placed, 4 from templates),
+  the "armor intro" by the power unit (map data). Kind, model and
+  animations: [enemies.md](enemies.md), "Armored, poison and fast
+  headcrabs (HM-94)".
+- **State, changed by:** as `npc_headcrab`.
+- **Senses, targets:** as `npc_headcrab`. Three are in squad `panopticon`
+  with two `npc_enemyfinder`s (awake from the start, 2048 units, all
+  round), so one finder's sight of the player becomes the squad's.
+  Two `ai_relationship`s, off until a relay turns them on, make every
+  armored headcrab hate `9658_fake_player` and `_2` (`npc_bullseye`s) at
+  rank 10000: the intro aims their leaps at a fixed spot.
+- **Movement:** as the classic; the intro's `headcrab_armored_leap_to_chainlink_fence`
+  (it clings to a fence, `headcrab_armored_chainlink_fence_idle`), and
+  `headcrab_classic_jumpattack_facesucker_02` on the lock.
+- **Attacks:** as the classic (one `sk_headcrab_melee_dmg`, no value of
+  its own in any skill file).
+- **Health and damage taken:** 20 (HM-94, measured). Its shell stops
+  bullets; only the belly (hit group 3, under the shell's group 10) is
+  hurt (HM-94).
+- **How the maps script it:** `StartScripting`, `StopScripting` and
+  `SetAnimGraphParameter` from a `logic_auto` and relays;
+  `BecomeTemporaryRagdoll` (2); `OnDamaged` fires a relay. One spawns as a
+  ragdoll.
+- **How it dies:** as the classic.
+- **Alone:** no (as the classic).
+- **Need:** as the classic. A client's shot must be tested against the
+  shell by the host with the real hit place, not applied as plain damage
+  (HM-94's open point).
+- **Question:** the fake-player leap targets stay the host's (they are
+  bullseyes); is that enough when the client's player stands at the fence?
+- **Built:** for HM-282.
+
+#### `npc_headcrab_black`
+
+- **First in:** `a2_headcrabs_tunnel` (6, all from templates, the dark
+  part: `template_darkness_poison_headcrabs_*`, `template_black_headcrabs`)
+  (map data). The poison headcrab.
+- **State, changed by:** as `npc_headcrab`, plus its panic
+  (`b_panicking`, HM-94).
+- **Senses, targets:** as `npc_headcrab`. Three are sent at the player by
+  scripted schedules (set enemy `!player` and run, combat state, hard to
+  interrupt).
+- **Movement:** walk (24 units a second) and scurry (87), threat display,
+  panic run (`ACT_BLACKHEADCRAB_RUN_PANIC`); no run parameter (HM-94).
+- **Attacks:** the leap and bite. **Poison:** a bite takes the player's
+  health down by `sk_headcrab_poison_accumulate_dmg_amt` 25 (cvar), which
+  then comes back slowly (`sk_headcrab_poison_do_poison` 2); against an
+  NPC it does `sk_headcrab_poison_npc_damage` 20 (skill_episodic.cfg).
+  The game's own Half-Life 2 rule (a poison bite never kills) isn't in
+  any file here: a person-only check.
+- **Health and damage taken:** 50 (`sk_headcrab_poison_health`,
+  skill_hlvr.cfg; Story 15, Hard 65). No head.
+- **How the maps script it:** templates forced by triggers; `OnKilled`
+  adds to a counter (3) that opens the way on.
+- **How it dies:** a ragdoll, as the classic.
+- **Alone:** no (as the classic).
+- **Need:** as the classic; the poison and its return are Per player.
+- **Built:** for HM-282.
+
+#### `npc_headcrab_fast`
+
+- **First in:** `a2_headcrabs_tunnel` (2, from
+  `template_fast_headcrab_rush`) (map data).
+- **State, changed by:** as `npc_headcrab`.
+- **Senses, targets:** as `npc_headcrab`. Its rush: two scripted
+  schedules set `!player` as enemy and run at it, without forcing a state.
+- **Movement:** the older headcrab model; in a no-VR game it doesn't walk
+  even when told to (HM-94); its leap (`SCHED_FAST_HEADCRAB_RANGE_ATTACK1`)
+  wasn't seen without a player to leap at.
+- **Attacks:** the classic's leap value (no fast headcrab damage in any
+  skill file).
+- **Health and damage taken:** 20 in the game (HM-94, measured), though
+  `sk_headcrab_fast_health` is 10 (skill.cfg, cvar): this kind uses the
+  classic's health.
+- **How the maps script it, how it dies:** the rush template; a ragdoll.
+- **Alone:** no (as the classic).
+- **Need:** as the classic.
+- **Built:** for HM-282.
+
+#### `npc_zombie`
+
+- **First in:** `a2_pistol` (13: 6 placed, 7 from templates); `a2_hideout`
+  1, `a2_headcrabs_tunnel` 15 (13 from templates), `a2_drainage` 6,
+  `a2_train_yard` 7 (all from templates). 42 in the batch (map data).
+- **The variants met** (map data): the look `zombie_style` `worker` (22),
+  `hazmat` (4) and `SOLO_hazmat_male` (1), `zombine` (2, a Combine soldier
+  zombie, `a2_train_yard`), and 13 with the class's default; 2 wear the
+  armored headcrab (`armored_headcrab` 1: `a2_drainage`'s
+  `zombie_third_area_zombie_c`, `a2_train_yard`'s
+  `tunnel_interior_zombie_1`), which is only a look (HM-65); 2 carry an
+  object (`held_object`: a bottle, a container, `a2_headcrabs_tunnel`);
+  `bloater_position` is set on 17 (-1 on the rest), by its name where a
+  Xen bloater grows on the body; `sprint_proclivity`
+  is 1 (21), 0.5 (10), 0.25 (6) or 0 (5), how readily each sprints. None is
+  `revivable` (revivers come in chapter 5).
+- **State:** place, facing, animation (stand, stumble, sprint, swipe, swat,
+  flinch, rage, act busy, door bash, knocked down and getting up), health,
+  alive or dead, its headcrab on or off, its enemy, what it holds.
+- **Changed by:** its AI; map logic; damage; physics (a heavy object
+  knocks it down: it is a ragdoll for 3 to 5 s,
+  `sk_zombie_club_ragdoll_time_min`/`_max`, skill_hlvr.cfg, then gets up,
+  `b_ragdoll_recovery`).
+- **Senses:** sight (`b_can_see_enemy`), hearing: it investigates gunfire
+  (`SCHED_ZOMBIE_INVESTIGATE_BULLET_FIRE`), keeps interest in a noise for
+  5 s (`hl_zombie_noise_interest_time`), and `hl_zombie_standby_time` is
+  5 s (cvar; both read by their names). No range in the data; the one map
+  ranges are enemy finders (`a2_drainage`'s `zombie_third_area`: 2048
+  units, field of view 0.2, about 157 degrees; `a2_pistol`'s fence and
+  `a2_headcrabs_tunnel`'s hallway squad: 256 units, the front half), which
+  give their squad the enemy they see.
+- **Targets:** the player, citizens and Combine (zombies and soldiers
+  fight on sight, enemies.md s2, s18); not headcrabs or barnacles. Maps
+  change it: in `a2_pistol` all zombies hate `bullseye_boards` (rank 4),
+  so they pound the boarded windows, whose damage breaks the boards
+  (`OnDamaged` → `Break`); in `a2_train_yard` zombies like the player or
+  stay neutral (4 relationships) and hate the soldiers, until the player
+  hurts one (`OnDamagedByPlayer` → `RevertRelationship`), and damage
+  filters keep bullets off 4 of them while the soldiers fight them. How it
+  switches between enemies isn't in the data (`ai_elude_time` 16 s, cvar,
+  by its name how long a lost enemy is remembered).
+- **Movement and behaviour** (server.dll): idle walk and wander
+  (`SCHED_ZOMBIE_WANDER_*`), chase and charge, sprint after its enemy,
+  ambush wait (`zombie_ambushdist` 16000, cvar), bash doors
+  (`SCHED_ZOMBIE_BASH_DOOR`), swat or throw a physics object at the
+  player (`SCHED_ZOMBIE_SWATITEM`, `_THROW_HELDOBJECT`; enemies.md,
+  "Thrown objects (HM-56)"), rage, move away from close NPCs. Act busy:
+  `scripts/actbusy.txt` has 4 entries (inspect the ground 5 to 10 s,
+  inspect above 15 to 30 s, bang a fence and lean on a fence 40 to 45 s;
+  the first stops for the player, the others when the enemy can be
+  reached) (enemies.md, "Act-busy zombies (HM-60)"). It flinches
+  (`flinch_chance` 1 on all; 2 to 3 flinches allowed,
+  `hl_zombie_flinch_limit_min`/`_max`; a big flinch more likely the
+  closer the shot, 0.9 at 128 units down to 0.2 at 512,
+  skill_hlvr.cfg). It moans (`zombie_moanfreq` 1, cvar).
+- **Attacks:** a one-arm swipe 20, a two-arm swipe 30
+  (`sk_zombie_dmg_one_slash`, `_both_slash`, skill_hlvr.cfg; Story 5 and
+  8, Hard 35 and 45); a swatted or thrown object (physics damage). Its
+  reach isn't in the data (today's addon uses 72 units). No grab or
+  instant kill.
+- **Health and damage taken:** 45 (`sk_zombie_health`, skill_hlvr.cfg;
+  Story 18, Hard 60); a head hit counts 1.75 times
+  (`sk_zombie_dmg_head`), other NPCs' heads 1.0 (`sk_npc_head`,
+  skill_hlvr.cfg). A head shot doesn't kill its headcrab
+  (`sk_zombie_headshot_kills_crab` 0); a heavy blow may let the headcrab go
+  (`zombie_headcrab_release_factor` 0.1, cvar; HM-32 saw a huge blow do
+  it). `physdamagescale` 0 on 3 (thrown things can't hurt them).
+  `sk_zombie_max_additional_ammo_shots` 18: ammo balancing.
+- **How the maps script it** (map data): **asleep in a pose until
+  something starts it:** 25 `scripted_sequence`s hold zombies: 18 in
+  act-busy idles (on chairs and benches, slapping a machine, leaning on a
+  wall, pounding its head, behind a sign, under a door, on the ground)
+  until a relay, trigger or look begins them (enemies.md, "Scripted
+  animations (HM-55)"), 3 that smash through brick doorways
+  (`zombie_lunge_forward_01`), 3 standing unaware for the train yard's
+  fights, and the glass smasher. **Spawned:** 32 come from templates forced by relays and triggers (the
+  dark tunnel's waves, hallway squads, the train yard's fights);
+  `a2_pistol`'s explosion platforms spawn 6 when their bullseyes die.
+  **Sent at the player:** 6 dark-tunnel zombies by scripted schedules (set
+  enemy `!player` and run or walk, combat state); the train yard's
+  zombies at named soldiers. **Squads:** 6 squads (14 zombies), three with
+  enemy finders. Also: `a2_hideout`'s glass smasher (HM-69) and its
+  act-busy hint (HM-60), `a2_drainage`'s pump-room zombie walking a path,
+  counters in boxes (`logic_npc_counter_aabb`, HM-274) and the teleports
+  that move the player out of a bursting zombie's way
+  (`teleport_player_away_from_zombie`, HM-274). Inputs it gets:
+  `SetDamageFilter` 8, `Kill` 7, `SetAnimGraphParameter` 4, `SetHealth`
+  2. Outputs: `OnDamaged` 19 (mostly to start its own sequence early),
+  `OnKilled`/`OnDeath` to counters, speech and relays.
+- **How it dies:** a `prop_ragdoll` with its name (enemies.md, "Death and
+  ragdolls"), fading later (spawn flag 512); the items its
+  `ai_attached_item_manager` hangs on it drop (below: 14 in the batch,
+  pistol clips, shotgun shells, health vials). Its headcrab may come off
+  (above).
+- **Alone:** no. It acts on its own game's player and its rolls (flinch
+  chances, sprint, knock-down times) differ; m1's leftovers show zombie
+  puppets 10 to 56 units off their host's (P-7.md, "What is left").
+- **Need:** Shared, host decides (one AI, place, pose, health, death,
+  headcrab, held object); a client's shot or thrown object is a request;
+  a swipe's damage is Per player, decided by the host.
+- **Question:** which player a zombie goes for (nearest, the one that
+  hurt it, the one its squad's finder saw); and whose hurt turns the
+  train yard's friendly zombies hostile (any player's, for both?).
+- **Built:** for HM-282.
+
+#### `npc_barnacle`
+
+- **First in:** `a2_quarantine_entrance` (9); `a2_pistol` 9,
+  `a2_headcrabs_tunnel` 7, `a2_drainage` 26 (one from a template). 51 in
+  the batch (map data).
+- **State:** health, alive or dead; its tongue (length, what it holds: a
+  player, an NPC, an item, a grenade); lifting or eating.
+- **Changed by:** whatever walks or falls into its tongue; damage (shots,
+  grenades); map logic (`DropTongue` 2, `Kill` 3).
+- **Senses:** touch only, through its tongue (`barnacle_grab_trigger`, a
+  helper entity per barnacle; a teleport across a tongue is stopped by a
+  24-unit box, `barnacle_vr_interrupt_box_width`, cvar). The tongue rests
+  16 units above the floor (`restdist` 16 on all 51, map data).
+- **Targets:** anything that touches the tongue: the player, zombies and
+  headcrabs (`barnacle_grabbed_zombie`), items and grenades
+  (`barnacle_grabbed_grenade`, `barnacle_killed_by_grenade`) (game event
+  names). It doesn't choose.
+- **Behaviour and attacks** (cvar values, read by their names): **a player
+  is grabbed and pulled up**:
+  28 units per pull (`barnacle_vr_pull_distance`) over 4 s
+  (`_pull_duration`), the next pull after 5 s (`_next_pull_time`), 5
+  damage per pull (`_damage_pull`); once lifted, 9 damage every 4 s
+  (`_newlift_damage`, `_interval`), or 17 every 3 s when it can't lift
+  (`_nolift_damage`); 50 for the bite at the mouth
+  (`barnacle_vr_damage_bite`, one every `barnacle_bite_damage_interval` 1
+  s). The lift has types (`barnacle_vr_lift_type` 0; the game keeps a
+  Steam stat for minutes in each of three) and 50 units of height offset
+  (`barnacle_vr_z_offset`). It spits out what it can't eat after 1 s
+  (`_purge_time`). Items sway on the tongue (`npc_barnacle_helditem_sway`
+  300). A player can't grab the tongue (`barnacle_vr_player_can_grab_tongue`
+  0). Game events `player_grabbed_by_barnacle` and
+  `player_released_by_barnacle` reach map logic (HM-274). No instant kill
+  is in the data.
+- **Health and damage taken:** 24 (`sk_barnacle_health`,
+  skill_hlvr.cfg; no difficulty changes it).
+  `sk_barnacle_max_additional_ammo_shots` 8: ammo balancing.
+- **How the maps script it** (map data): placed at load (50); 8 of
+  `a2_quarantine_entrance`'s say "first dead barnacle" through Alyx's
+  radio when killed; 8 items hang on barnacles' tongues in the batch
+  (`ai_attached_item_manager`: pistol clips, resin); the gate's lock
+  breaking drops two tongues (`DropTongue`); `a2_pistol`'s
+  `relay_remove_barnacles` kills three; `a2_pistol`'s
+  `barnacle_with_resin` is fed the fence zombie (enemies.md, "As built
+  (HM-32)"); in `a2_drainage` one holds the valve wheel for good
+  (`holdforever` 1) and `3338_wheel_barnacle` pulls at 15 (`basepullspeed`,
+  0 on the rest).
+- **How it dies:** the tongue lets go and what it held falls (items it
+  carries drop, a held player is released,
+  `player_released_by_barnacle`); `OnKilled` and `OnDeath` fire.
+- **Alone:** partly. Placed at load in the same places, it does the same
+  as long as the same things touch it; but each game's barnacle grabs its
+  own game's player and objects (as designed today: [campaign.md](campaign.md),
+  "Enemy kinds"), and m1's leftovers show tongue tips the client's game
+  doesn't have (P-7.md).
+- **Need:** Needs a decision: its health, death and the items on its
+  tongue must be shared (host decides); who it holds is per game today.
+- **Question:** a barnacle holding one player: does the other see them
+  lifted by it (the host's barnacle holding the client's avatar), and can
+  the other free them by shooting it? Can it hold two players? If it holds
+  an item in one game, can a player in the other take it?
+- **Built:** for HM-282.
+
+#### `npc_template_maker`
+
+- **First in:** `a2_pistol` (1); `a2_headcrabs_tunnel` 3 (map data). Each
+  makes one headcrab from a template (`maxnpccount` 1, off until enabled)
+  and starts its spawn sequence (`OnSpawnNPC`).
+- **State:** on or off, how many it has made.
+- **Changed by:** map logic.
+- **Alone:** no: a client's game doesn't spawn (HM-32, "Templates").
+- **Need:** Shared, host decides: the host makes the enemy and sends it.
+- **Built:** for HM-282.
+
+#### `npc_bullseye`
+
+- **First in:** `a2_pistol` (3); `a2_headcrabs_tunnel` 3,
+  `a2_train_yard` 4 (map data). An invisible target: the boards zombies
+  pound (`a2_pistol`), the armored headcrabs' fake players, a spot the
+  train yard's soldiers fire at; two in `a2_pistol` spawn zombies when
+  they die (`OnDeath`).
+- **State:** health, alive or dead.
+- **Changed by:** damage from NPCs (or a player); map logic.
+- **Alone:** no: only the host's enemies hit them.
+- **Need:** Shared, host decides (its death fires story outputs).
+- **Built:** for HM-282.
+
+#### `npc_enemyfinder`
+
+- **First in:** `a2_pistol` (1); `a2_headcrabs_tunnel` 3, `a2_drainage`
+  3, `a2_train_yard` 2 (map data). An invisible watcher in a squad: what
+  it sees, the squad attacks. Ranges: 256, 1024, 2048 or 4096 units
+  (`maxsearchdist`); field of view all round (-1), the front half (0) or
+  about 157 degrees (0.2); some on at load (`starton`).
+- **State:** on or off; the enemy it has seen.
+- **Changed by:** map logic; what it sees (the player).
+- **Alone:** no: it sees only its own game's player.
+- **Need:** Shared, host decides; it should see every player.
+- **Question:** a finder that sees the client's player: should its squad
+  attack then (it does only if the host's game knows that player)?
+- **Built:** for HM-282.
+
+#### `ai_goal_actbusy`, `info_hint`
+
+- **First in:** `a2_hideout` (1 each): `@actbusy_zombies` sends the glass
+  smasher to the hint `Zombie_Bang_Fence` within 1024 units (map data;
+  enemies.md, "Act-busy zombies (HM-60)").
+- **State:** active or not; which zombie is busy at which hint.
+- **Changed by:** map logic; the zombie's AI.
+- **Alone:** no: only the host's zombie uses it.
+- **Need:** Shared, host decides (the zombie's pose goes out with it).
+- **Built:** for HM-282.
+
+#### `ai_attached_item_manager`
+
+- **First in:** `a2_quarantine_entrance` (9); 52 in the batch (map
+  data). Hangs items on an enemy or a body, which drop when it dies or is
+  moved: on barnacles (8 items), zombies (14 items), placed ragdolls (18
+  managers) and soldiers (7).
+- **State:** which items hang where.
+- **Changed by:** load; the carrier's death.
+- **Alone:** no: m1's leftovers show a zombie's clip staying with the
+  client's hidden copy (P-7.md, "What is left").
+- **Need:** Shared, host decides: the items are shared things, and their
+  drop follows the host's death.
+- **Built:** for HM-282.
+
+#### `ai_relationship`
+
+- **First in:** `a1_intro_world` (4: pigeons like the player); 18 in the
+  batch (map data). Changes who likes or hates whom: zombies hate the
+  boards (`a2_pistol`), armored headcrabs the fake players
+  (`a2_headcrabs_tunnel`), and 11 in `a2_train_yard` that set zombies and
+  soldiers against each other and make zombies friendly to `!player`
+  until hurt.
+- **State:** on or off.
+- **Changed by:** map logic (`ApplyRelationship`, `RevertRelationship`).
+- **Alone:** no: map logic runs on the host, and `!player` there means
+  the host's player.
+- **Need:** Shared, host decides.
+- **Question:** a relationship aimed at `!player` should cover every
+  player?
+- **Built:** for HM-282.
 
 ### NPCs that aren't enemies (HM-278)
 
@@ -2195,6 +2647,49 @@ can do**
 7. Russell's radio and Alyx's lines in the client's headset: heard at the
    right moment, once?
 8. The hallway shock at the end of chapter 1 as the client's player.
+
+**Headcrabs, zombies and barnacles (HM-276): design questions**
+
+1. Which player an enemy goes for: the nearest, the one that hurt it, the
+   one it (or its squad's enemy finder) saw first, or shared out between
+   players? (`npc_headcrab`, `npc_zombie`, `npc_enemyfinder`)
+2. A headcrab on a client's player's face: can only that player pull it
+   off, or can the other pull or shoot it off too? (`npc_headcrab`)
+3. A barnacle holding one player: does the other see them lifted, can
+   they free them by shooting it, and can one barnacle hold two players?
+   Today each game's barnacle holds its own game's player. (`npc_barnacle`)
+4. An item on a barnacle's tongue in one game: can a player in the other
+   take it? (`npc_barnacle`, `ai_attached_item_manager`)
+5. Map relationships aimed at `!player` (the train yard's zombies stay
+   friendly until "the player" hurts one): should they cover every
+   player, and does any player's hit turn them hostile for both?
+   (`ai_relationship`, `npc_zombie`)
+6. Difficulty: health and damage come from the skill files, so whose
+   difficulty applies, the host's for everyone? (all enemies)
+7. The game's ammo balancing gives out ammo by reading the player's
+   ammo (`hlvr_player_ammobal_*`, `sk_*_max_additional_ammo_shots`): whose
+   ammo does it read with two players? (all enemies)
+
+**Headcrabs, zombies and barnacles (HM-276): checks only a person in VR
+can do**
+
+1. A headcrab's leap and face hug on the client's player: does it land,
+   look and feel right, how often does it come (`sk_headcrab_facehug_*`),
+   and what does it do while on the face?
+2. Being lifted by a barnacle as the client's player, and watching the
+   other player lifted.
+3. A zombie's swipe on the client's player: does the hit come when the arm
+   meets you, and from as far as in single player?
+4. Shooting an armored headcrab's shell as the client's player: do the
+   shots bounce off as they do for the host?
+5. A poison headcrab's bite on the client's player: does the health come
+   back slowly, and can the bite kill?
+6. Knocking a zombie down with a thrown object as the client's player:
+   does it fall and get up the same for both players?
+
+**Not measured yet** (a quiet no-VR run can do it, see "Where the game
+keeps enemy numbers"): each kind's sight distance, field of view and
+hearing range; a zombie's swipe reach and walking and sprinting speeds.
 
 ## Nothing to replicate
 

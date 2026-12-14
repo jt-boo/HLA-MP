@@ -1,0 +1,50 @@
+# HM-276 (s90): the exact values of the cvars s89's cvarlist rounds, one by one.
+map a2_pistol
+cmd sv_cheats 1
+wait 2
+cmd barnacle_bite_damage_interval
+cmd barnacle_vr_damage_bite
+cmd barnacle_vr_damage_pull
+cmd barnacle_vr_interrupt_box_width
+cmd barnacle_vr_lift_mindelta
+cmd barnacle_vr_lift_type
+cmd barnacle_vr_newlift_damage
+cmd barnacle_vr_newlift_damage_interval
+cmd barnacle_vr_next_pull_time
+cmd barnacle_vr_nolift_damage
+cmd barnacle_vr_nolift_damage_interval
+cmd barnacle_vr_pull_distance
+cmd barnacle_vr_pull_duration
+cmd barnacle_vr_purge_time
+cmd barnacle_vr_visual_pull_duration
+cmd barnacle_vr_z_offset
+cmd barnacle_vr_grab_radius
+cmd npc_barnacle_tongue_offset_down
+cmd sk_headcrab_facehug_damage_scalar
+cmd sk_headcrab_facehug_delay
+cmd sk_headcrab_facehug_rate
+cmd sk_headcrab_poison_accumulate_dmg_amt
+cmd sk_headcrab_poison_do_poison
+cmd sk_headcrab_poison_fastmove
+cmd sk_headcrab_poison_npc_damage
+cmd sk_headcrab_fast_health
+cmd hl_headcrab_deliberate_miss_chance
+cmd hl_headcrab_deliberate_miss_decrement
+cmd hl_headcrab_facehug_offset
+cmd headcrab_face_enemy
+cmd sk_zombie_dmg_head
+cmd sk_npc_head
+cmd zombie_ambushdist
+cmd zombie_headcrab_release_factor
+cmd hl_zombie_noise_interest_time
+cmd hl_zombie_standby_time
+cmd hl_zombie_flinch_big_chance_min
+cmd hl_zombie_flinch_big_chance_max
+cmd ai_reaction_delay_alert
+cmd ai_reaction_delay_idle
+cmd ai_elude_time
+cmd ai_readiness_decay
+cmd sk_dmg_take_scale2
+cmd skill
+cmd echo HM276DONE
+expect 10 HM276DONE
