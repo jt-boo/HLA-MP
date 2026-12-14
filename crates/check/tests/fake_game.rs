@@ -357,6 +357,13 @@ fn fails_fast_when_the_game_is_gone() {
     .unwrap_err();
     client.close();
     assert_eq!(f.step, "connect");
+    // It says the game exited, not that the console timed out (P-6-F-13).
+    assert!(
+        f.reason
+            .contains("the game exited before its console answered"),
+        "{f}"
+    );
+    assert!(!f.reason.contains("within"), "{f}");
     // check::run gives up after about 250 ms, and close doesn't wait for the
     // connect attempt still running (HM-221: it used to take 2 s).
     let took = start.elapsed();
@@ -377,6 +384,34 @@ fn a_menu_that_never_comes_times_out_at_main_menu() {
     .0
     .unwrap_err();
     assert_eq!(f.step, "main menu");
+    // The link never dropped, so the timeout says nothing about it.
+    assert!(!f.reason.contains("console link"), "{f}");
+}
+
+#[test]
+fn a_timeout_says_the_console_link_dropped() {
+    // The game drops the connection while the check waits for the menu
+    // (as a crashing game would with --attach, where nothing else tells the
+    // check the game is gone). The timeout names the drop and its reason.
+    let fake = FakeConsole::builder().start().unwrap();
+    let f = std::thread::scope(|s| {
+        s.spawn(|| {
+            std::thread::sleep(Duration::from_millis(300));
+            fake.kick();
+        });
+        run_with(
+            &fake,
+            &Timeouts {
+                menu: Duration::from_millis(1000),
+                ..quick()
+            },
+        )
+        .0
+        .unwrap_err()
+    });
+    assert_eq!(f.step, "main menu");
+    assert!(f.reason.starts_with("nothing came within"), "{f}");
+    assert!(f.reason.contains("the console link dropped"), "{f}");
 }
 
 /// Runs the ping check, then the avatar check, on one connection.

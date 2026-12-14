@@ -177,6 +177,15 @@ outside the repo (the board's `.board/tmp/`). What the dumps showed is in
    - `hlamp_ping <id>` must answer `PONG` with that id and map, within 15 s
      like every answer. A tagged line of another protocol version fails the
      step.
+
+   A failure says what happened, so a crashed game isn't mistaken for a slow
+   one: a game that exits before its console answers fails connect with `the
+   game exited before its console answered (after Ns)`, not a timeout, and a
+   connect timeout names the last failed attempt. The check keeps the console
+   link's last disconnect reason, and a step that times out after the link
+   dropped adds it (`nothing came within 180s; the console link dropped: read
+   failed: ...`, or `... dropped (...) and reconnected`). With `--attach` this
+   is the only sign the game went away, since there is no process to watch.
 5. **Poses and avatars** (`check.rs`, `avatars`; skipped with
    `--ping-only`). A `POSE` line of the player must come, with no VR and no
    hands. Two avatars are added (slot 0 with hands, slot 2 without, as for a

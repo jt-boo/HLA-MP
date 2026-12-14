@@ -102,21 +102,9 @@ pub fn run(
     progress: &mut dyn FnMut(&str),
     alive: &mut dyn FnMut() -> bool,
 ) -> Result<Report, Failure> {
-    let mut wait = Waiter {
-        client,
-        alive,
-        fail_on: &[],
-    };
+    let mut wait = Waiter::new(client, alive, &[]);
 
-    if !wait.connected(t.connect) {
-        return Err(fail(
-            "connect",
-            format!(
-                "the game's console did not answer within {}s",
-                t.connect.as_secs()
-            ),
-        ));
-    }
+    wait.connected(t.connect)?;
     progress("connected to the game's console");
 
     // The startup map's line may already be in the buffered replay if we
@@ -193,20 +181,96 @@ struct Waiter<'a> {
     alive: &'a mut dyn FnMut() -> bool,
     /// Console output that fails the step it shows up in.
     fail_on: &'a [&'a str],
+    /// Why the console link last ended or could not be made, so a step that
+    /// times out can say so instead of only "nothing came" (P-6-F-13).
+    dropped: Option<String>,
+    /// The link came back after `dropped`.
+    came_back: bool,
 }
 
-impl Waiter<'_> {
-    fn connected(&mut self, timeout: Duration) -> bool {
-        let end = Instant::now() + timeout;
-        while Instant::now() < end {
-            if self.client.wait_connected(Duration::from_millis(250)) {
-                return true;
+impl<'a> Waiter<'a> {
+    fn new(
+        client: &'a Client,
+        alive: &'a mut dyn FnMut() -> bool,
+        fail_on: &'a [&'a str],
+    ) -> Waiter<'a> {
+        Waiter {
+            client,
+            alive,
+            fail_on,
+            dropped: None,
+            came_back: false,
+        }
+    }
+
+    /// Keeps what a connection event says about the link.
+    fn note(&mut self, event: &Event) {
+        match event {
+            Event::Disconnected { reason } => {
+                self.dropped = Some(reason.clone());
+                self.came_back = false;
+            }
+            Event::Connected if self.dropped.is_some() => self.came_back = true,
+            _ => {}
+        }
+    }
+
+    /// What to add to a failure about the link dropping, or "".
+    fn link_note(&self) -> String {
+        match &self.dropped {
+            None => String::new(),
+            Some(r) if self.came_back => {
+                format!("; the console link dropped ({r}) and reconnected")
+            }
+            Some(r) => format!("; the console link dropped: {r}"),
+        }
+    }
+
+    /// Waits until the game's console answers. Fails at once, saying so,
+    /// when `alive` says the game has exited, rather than as a timeout.
+    fn connected(&mut self, timeout: Duration) -> Result<(), Failure> {
+        let start = Instant::now();
+        let end = start + timeout;
+        loop {
+            if self.client.is_connected() {
+                break;
+            }
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                let last = match &self.dropped {
+                    Some(r) => format!(" (last attempt: {r})"),
+                    None => String::new(),
+                };
+                return Err(fail(
+                    "connect",
+                    format!(
+                        "the game's console did not answer within {}s{last}",
+                        timeout.as_secs()
+                    ),
+                ));
+            }
+            match self
+                .client
+                .recv_timeout(left.min(Duration::from_millis(250)))
+            {
+                Some(Event::Connected) => break,
+                Some(e) => self.note(&e),
+                None => {}
             }
             if !(self.alive)() {
-                return false;
+                return Err(fail(
+                    "connect",
+                    format!(
+                        "the game exited before its console answered (after {:.1}s)",
+                        start.elapsed().as_secs_f32()
+                    ),
+                ));
             }
         }
-        false
+        // Failed attempts while the game was starting are not news.
+        self.dropped = None;
+        self.came_back = false;
+        Ok(())
     }
 
     /// Waits for a console line that `matches` accepts.
@@ -223,7 +287,11 @@ impl Waiter<'_> {
             if left.is_zero() {
                 return Err(fail(
                     step,
-                    format!("nothing came within {}s", timeout.as_secs_f32()),
+                    format!(
+                        "nothing came within {}s{}",
+                        timeout.as_secs_f32(),
+                        self.link_note()
+                    ),
                 ));
             }
             match self
@@ -243,10 +311,10 @@ impl Waiter<'_> {
                         return Ok(text);
                     }
                 }
-                Some(_) => {}
+                Some(e) => self.note(&e),
                 None => {
                     if !(self.alive)() {
-                        return Err(fail(step, "the game exited"));
+                        return Err(fail(step, format!("the game exited{}", self.link_note())));
                     }
                 }
             }
@@ -445,11 +513,7 @@ pub fn avatars(
     progress: &mut dyn FnMut(&str),
     alive: &mut dyn FnMut() -> bool,
 ) -> Result<AvatarReport, Failure> {
-    let mut wait = Waiter {
-        client,
-        alive,
-        fail_on: AVATAR_FAIL_ON,
-    };
+    let mut wait = Waiter::new(client, alive, AVATAR_FAIL_ON);
 
     // 1. The local player's pose.
     send(client, "local pose", "hlamp_rate 30")?;
