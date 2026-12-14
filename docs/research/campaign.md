@@ -1379,6 +1379,669 @@ are shared since HM-96), the shotgun for every player (HM-91). **Route instructi
 shotgun's pickup (HM-93). The rest is `solve`, `press`, `fire` and `change`
 with the trigger names above.
 
+### What co-op needs here (HM-281)
+
+Chapter 3's one-off scripted events, map by map, in about the order a
+player meets them, in the same shape as chapters 1 and 2 (*Starts*,
+*Alone*, *Need*; the Need values of
+[coop-requirements.md](coop-requirements.md), "What each Need means").
+Every one-off scripted entity that `tools/inventory.py --chapters 3-3`
+names for these maps (its `SCRIPTED` lines, 247 names) is listed under its
+event, by name or by a pattern (`5665_relay_removed_board` to
+`5668_relay_removed_board`). Found with `tools/entlump.py` (the wiring),
+`tools/randomlogic.py` (what is random) and `tools/campaign.py` (starts,
+level changes, saves); the whole-world compare (P-7.md, "m1: what the
+compare found") has no chapter 3 run yet, so *Alone* rests on the wiring
+and on `chapter3.route`'s runs (HM-88; HM-115 to HM-118, all fixed). Each
+class is covered in general by its entry in coop-requirements.md; the short
+list there ("Chapter 3") points back here. "Nothing fires it" means no
+output in the map's wiring, templates included, names it: the makers'
+leftovers. Design questions are marked **Question:**.
+
+**The same in every map here.** The climbing hints (`15493_hint_*_delay`,
+`3338_3005_hint_*_delay`: a `trigger_multiple` starts a relay that shows a
+`point_instructor_event` 4 s later unless the player leaves): Per player
+(the `point_instructor_event` Question). The out-of-ammo spots
+(`trigger_player_out_of_ammo` and a `logic_case` that picks where a clip
+appears): the `trigger_player_out_of_ammo` Question. Russell's lines
+(`speech_radio`, `player_speak`, `point_player_speak`s, on looks and
+places): the voice-line rules ("Sound and voice lines Alyx hears"). The
+muzzle-flash light switches (`player_proxy.SetMuzzleFlashEmitLightEnable`
+on 8 trigger volumes in `a2_headcrabs_tunnel`) and the flashlight turned
+off and on by place (`@player_proxy`): Per player (`logic_playerproxy`).
+Each map's music and sound triggers (`snd_music_*`): Each game alone.
+The wooden boards nailed over a passage (`<n>_wooden_board`: a shot makes
+`<n>_relay_break_or_fall` pick break or fall at random, and
+`<n>_relay_removed_board` breaks its nails; `5665` to `5668` and `13988` to
+`13990` in `a2_headcrabs_tunnel`, `2678_5756` to `2678_5759` in
+`a2_drainage`): *Starts:* a shot or a push. *Alone:* no (random). *Need:*
+Shared, a player causes it (`prop_physics`, constraints; chapter 2's
+boarded passage).
+
+**`a2_headcrabs_tunnel`: how it starts.** `a2_hideout`'s
+`change_level_to_headcrabs_tunnel` keeps the player where they dropped,
+relative to `@tunnels_2_landmark` (2136 1719 -32): the bottom of the pit.
+Two `info_player_start`s: 2196 1910 -127 beside `14937_player_equp` (an
+`info_hlvr_equip_player`, what a direct start is given) and -473 -684 -48 by
+the wire puzzle (where `chapter3.route` begins). The way back,
+`change_level_to_hideout`, starts off and nothing turns it on. Fail states:
+the headcrabs (11, 5 armored, 6 poison), the zombies (15) and the 7
+barnacles (their entries); nothing in the map hurts on its own. Blocks: the
+padlocked doors, the Combine door until a battery is in, the wire puzzle's
+three Combine fences, the shotgun wheel's bar, the boards over the last
+passage, and `darkness_exit_tp_clip` (a `func_brush`) until the flashlight
+is taken. It ends at `change_level_headcrab_tunnels_to_drainage`.
+
+- **Russell cuts back in.** `trigger_radio_dialog_1` at the pit's bottom
+  and the two `trigger_radio_dialog_2`s along the way play his return
+  (`russell_cuts_back_in_a` to `c`). *Starts:* the player's place.
+  *Need:* lines as above.
+- **The armored headcrabs behind the fence.** A trigger near the start
+  (1660 1696) makes `9658_relay_headcrabs_hate_fake_player` set the
+  headcrabs on two `npc_bullseye`s behind the fence (`9658_fake_player`,
+  `9658_fake_player_hate`) and makes the leaper and the lock headcrab
+  (`9658_template_armor_intro_fence_leaper`,
+  `9658_template_armor_intro_lock_headcrab`); the next (1363 1712) makes two
+  more (`9658_template_armor_intro_gameplay_headcrabs`) and starts
+  `9658_ss_leap_at_fence` and `9658_ss_fence_lock` (the headcrabs throw
+  themselves at the fence and its lock). Shooting the padlock
+  (`9658_hcdoor_padlock_1`) fires `9658_hcdoor_relay_break_lock`: the lock
+  and hasp break, a small explosion pushes the door, and
+  `9658_relay_padlock_broken` cancels the leap, swaps the bullseyes
+  (`9658_fake_player_2_targets`) and knocks both headcrabs limp for 2 s.
+  `9658_hcdoor_relay_open_door` starts off and nothing turns it on, so the
+  door only swings from the push. Running dry here
+  (`9658_out_of_ammo_hc_intro`) spawns a clip at one of two spots at random
+  (`9658_case_hc_intro_no_ammo`). *Starts:* the player's place, then a
+  player's shot. *Alone:* yes until the shot (fixed sequences); the clip
+  spot no (random). *Need:* the headcrabs and sequences Shared, host
+  decides (`aiscripted_schedule`, `scripted_sequence`); the padlock Shared,
+  a player causes it.
+- **The battery and the Combine door.** At load `logic_auto` makes the
+  battery (`9658_template_armored_hc_battery`) near the headcrabs; a battery
+  that falls into the pit below is removed and made again (a trigger with
+  `9658_filter_armored_hc_battery`). The power unit (`9658_118_*`) opens when
+  a player comes near (`9658_118_trigger_open_power_unit` into
+  `9658_118_powerunit_anim_open`) and shows its hologram 2.5 s later
+  (`9658_118_powerunit_relay_start_hologram_delay`). A battery pulled in
+  (`9658_118_powerunit_trigger_battery`, a `trigger_lerp_object`) fires
+  `9658_118_powerunit_relay_battery_inserted`: the held battery is removed
+  (`!activator Kill`), the unit's own battery shows, the game saves
+  (`9658_autosave_armored_hc_intro`) and `9658_117_combine_door_open_relay`
+  opens the door (`9658_117_door_prop`, `SetAnimation open`). A reviver in
+  the slot does the same through `9658_118_powerunit_relay_reviver_inserted`
+  (teleported onto the socket, `9658_118_powerunit_teleport_point_reviver`)
+  and `9658_118_powerunit_relay_reviver_removed` takes it out again.
+  `9658_117_combine_door_close_relay`,
+  `9658_117_combine_door_close_stuck_relay` and
+  `9658_117_combine_door_open_stuck_relay`: nothing fires them.
+  *Starts:* a player's place, then a player's hands (the battery).
+  *Alone:* yes once the battery is in. *Need:* Shared, a player causes it
+  (`trigger_lerp_object`, `item_hlvr_prop_battery`); the door Shared, host
+  decides. The route fires the door relay instead of the battery relay,
+  whose `!activator Kill` killed the host's player (above, "A relay that
+  kills its activator").
+- **The shotgun and the hanging zombie.** From load,
+  `12712_timer_foreshadow_sounds` (every 5 to 11 s) plays a zombie's noise
+  from a random side (`12712_case_foreshadow_sounds`). Coming down
+  (a trigger at 624 1824) plays a warning and music; a look
+  (`12712_trigger_see_shotgun_zombie`) a line. A zombie hangs over the pit
+  holding the shotgun, on `12712_hanging_zombie_move_linear` and
+  `12712_hanging_zombie_cable_move_linear` (both raised at load); the
+  wheel that lowers them (`12712_shotgun_wheel`) is locked by a bar
+  (`12712_template_shotgun_bar_for_wheel`, made 1 s after load). Pulling the
+  bar out (`12712_trigger_vort_wheel_removed`) fires
+  `12712_relay_unlock_wheel` (the wheel turns after 5 s) and a line;
+  putting one back (`12712_trigger_vort_wheel_inserted`) fires
+  `12712_relay_lock_wheel` (locks it, makes a fresh bar). The wheel's
+  `Position` drives both movers and `12712_vort_wheel_move_linear`; with the
+  zombie down (`OnFullyClosed`) it groans and two walls start being hit
+  (`12712_293_relay_zombies_hitting_wall`, `12712_301_...`). A bar or shells
+  that fall into the pit are replaced (`12712_counter_shotgun_bar_for_wheel_extra`,
+  `12712_counter_player_no_shotgun_ammo`). In single-controller mode
+  (`hl_vr_accessibility`) both movers travel 128 units less and
+  `12712_relay_accessibility` locks the wheel 5 s after the bar comes out.
+  Pulling the shotgun (`OnGlovePulled`, a line) and taking it
+  (`12712_intro_shotgun`, `OnPlayerPickup`) breaks the zombie's grip, stops
+  the foreshadowing, plays music and raises the wall-hitting
+  (`12712_293_relay_timer_level_2`, `12712_301_...`); a game event (the
+  shotgun opened) raises it again (`12712_relay_player_opened_shotgun`,
+  level 3); another (the player got the shotgun) fires
+  `12712_relay_player_gets_shotgun` (a line, the achievement). *Starts:* the
+  map's load (the foreshadowing), a player's hands (the bar, the wheel,
+  the shotgun). *Alone:* no: random sounds; the movers follow the wheel
+  (HM-118: the wheel fully turned in the client's game, fixed). *Need:* the
+  wheel Shared, a player causes it (`prop_animinteractable`); the movers
+  Shared, host decides (`func_movelinear`, Question 3 of "Map logic"); the
+  shotgun as HM-91 (every player gets one, Question 14 of "Things a player
+  touches"); the sounds Each game alone.
+- **The zombies through the walls.** A third game event (the shotgun
+  ready to fire) fires `12712_relay_player_shotgun_is_ready`: two looks
+  (`12712_look_west_shotgun_zombie_smash_wall`, `..._east_...`) and two
+  timers (`12712_timer_west_zomie_smash_wall`, 1 to 3 s;
+  `12712_timer_east_zomie_smash_wall`, 2 to 4 s) each break a wall
+  (`12712_293_relay_break_brick_wall`, `12712_301_relay_break_brick_wall`): a
+  zombie is made behind it and bursts through on its sequence
+  (`12712_293_ss_zombie_wallsmash_doorway`, `12712_301_ss_zombie_wallsmash_doorway`),
+  the bricks fly, and its hitting timers stop. With both walls open
+  (`12712_counter_shotgun_side_doors_smashed_open`), the third breaks in from
+  the south (`12712_330_relay_break_brick_wall`,
+  `12712_330_ss_zombie_wallsmash_doorway`). The hitting timers before the
+  break: `12712_293_timer_zombie_hitting_wall`,
+  `12712_293_timer_zombie_hitting_wall_level_2`,
+  `12712_293_timer_zombie_hitting_wall_level_3` (4 to 7, 3 to 6, 2 to 3 s),
+  the same for `12712_301_` and `12712_330_`, each picking a scratch or a
+  thump at random. The `12712_330_` set never runs: nothing fires
+  `12712_330_relay_zombies_hitting_wall` or its level relays. The wall
+  zombies' deaths (`@counter_shotgun_zombies_killed`) play a line, save and stop the
+  timers. `12712_relay_reset_wheel_bar`,
+  `12712_relay_stop_timer_foreshadow_sounds` and
+  `12712_relay_player_loaded_shotgun` (fires nothing): nothing fires them.
+  *Starts:* a game event (whose shotgun is the
+  `logic_gameevent_listener` Question), a player's look, timers. *Alone:*
+  no: random timers and picks. *Need:* Shared, host decides (the zombies,
+  the walls); the hitting sounds Each game alone.
+- **The sewer dangler.** Walking in (a trigger at 624 379) fires
+  `8765_relay_headcrab_sewer_dangler`: `8765_ss_headcrab_sewer_dangler` (a
+  headcrab hanging in a sewer opening) and, 2 s later,
+  `8765_ss_headcrab_sewer_dangler_exit` (it drops out). *Starts:* the
+  player's place. *Alone:* yes (fixed delays). *Need:* Shared, host decides.
+- **The headcrab dogfight and the hallway.** A look down the hall fires
+  `logic_relay` (that is its name): `11936_ss_headcrab_dogfight_b`, then
+  `11936_ss_headcrab_dogfight_a` 0.5 s later (two headcrabs posed at load
+  leap at each other). Walking on makes `template_hallway_guys` (three
+  zombies and their enemy finder). By the crafting station (per player,
+  `prop_hlvr_crafting_station`) a trigger fires `6391_relay_start_sequence`:
+  `6391_headcrab_oildrum_spawn` (a headcrab bursts out of an oil drum,
+  `6391_logic_auto_barrel` knocking the drum with a small explosion);
+  picking up or hitting the drum first cancels it
+  (`6391_logic_auto_player_intterupt`). *Starts:* a player's look and
+  place; hands or a shot. *Alone:* yes (fixed delays). *Need:* Shared,
+  host decides (`scripted_sequence`; the drum Shared, a player causes it).
+- **The long hall's leaning zombies.** Two zombies slumped against the
+  wall (`11876_npc_zombie_leaning_on_wall`, and one made by `11924_spawner`)
+  get up (`11876_headcrab_vent_pipe_spawn`,
+  `11924_headcrab_vent_pipe_spawn`) when a player walks past or either is
+  hurt (`relay_wake_long_hall_zombies`). *Starts:* the player's place, a
+  shot. *Alone:* yes. *Need:* Shared, host decides.
+- **The wire puzzle and the three fences.** The port at the corner
+  (`toner_start`) feeds 10 paths; power through `toner_path_2`,
+  `toner_path_5`, `toner_path_6` and `toner_path_8` turns the Combine fences
+  `8999_1355_`, `8999_1357_` and `8999_1359_` on and off
+  (`8999_*_cfence_relay_enable`/`_disable`; two start off), and through
+  `toner_path_8` and `toner_path_9` starts the outlets' sparks
+  (`timer_outlet`, `timer_outlet_2`, every 2 to 4 s). The armored headcrab
+  hiding in a corner (`armored_hc`, hidden by its anim graph at load) comes
+  out when hurt or when a player comes close (`relay_surprise_armored_hc`).
+  *Starts:* a player's multitool; the player's place. *Alone:* no (random
+  sparks); the fences follow the paths. *Need:* Shared, a player causes it
+  (`info_hlvr_toner_*`); the fences Shared, host decides
+  (`func_combine_barrier`); the headcrab Shared, host decides.
+- **The two-handed lift.** `twohander` (a `prop_animinteractable` that
+  needs both hands) raised all the way plays music and fires
+  `8999_2020_logic_relay_leaning_zombie`: a zombie lying in the next room
+  gets up (`8999_2020_ss_ground`); while it rises,
+  `8999_2020_teleport_clip_in_front_of_zombies` moves a player who
+  teleports in front of it back (`point_teleport` and a fade). *Starts:* a
+  player's hands. *Alone:* yes once raised (HM-118: it was fully raised in
+  the client's game, fixed). *Need:* the lift Shared, a player causes it
+  (Question 4 of "Things a player touches"); the zombie Shared, host
+  decides; the teleport clip as chapter 2's (RQ-31).
+- **The flashlight.** Walking into the room (a trigger at -692 -541)
+  makes `template_flashlight_items` and fires `flashlight_guy_relay`: the
+  hanging body with the flashlight (`flashlight_guy_template`, a ragdoll
+  and its light beam) is pushed back and forth by two thrusters
+  (`explosion_flashlight_guy_a`, `explosion_flashlight_guy_b`), one picked
+  at random by `case_phys_explosion` every 0.5 to 2.5 s
+  (`flashlight_guy_timer`). Looks at it play Alyx's lines
+  (`flashlight_comment_trigger`, three), and places Russell's. Taking the
+  flashlight (`item_hlvr_prop_flashlight`) turns the player's flashlight
+  on and, once in hand: the bottle sound, three poison headcrabs 2 s later
+  (`template_black_headcrabs`; killing them changes the music),
+  Russell's line, and `relay_activate_pipe_hallway_ambush`: a save
+  (`save_at_flashlight`), music, `darkness_exit_tp_clip` off, and the
+  ambush triggers and darkness talks on. *Starts:* the player's place, then
+  a player's hands. *Alone:* no: random pushes; the body swings in each game
+  alone. *Need:* the body Shared, host decides (`phys_thruster`,
+  `prop_ragdoll`); the flashlight is Question 13 of "Things a player
+  touches"; the light Per player. **Question:** the ambush, the darkness's
+  talk and the save start when the first player takes the flashlight: one
+  flashlight, so does the second player's game start them from the
+  host's take, and with what light?
+- **The pipe hallway ambush.** Back through the pipes: at
+  `trigger_pipe_hallway_ambush` two headcrabs drop from the ceiling
+  (`template_hall_falling_headcrab`, `magnet_falling_headcrab`), one falls
+  from a vent (`12083_relay_hadcrab_vent`: the hatch swings, the headcrab
+  goes limp 0.4 s), and `12095_relay_start_sequences` turns on
+  `12095_template_maker`, whose headcrab climbs out of a pipe
+  (`12095_headcrab_pipe_spawn`, past `12095_npc_headcrab_pipe_spawn_prop`, a
+  bottle knocked off; its death sends Russell's "first headcrab" line
+  to `12095_speech_radio`, a name this map doesn't have).
+  `trigger_pipe_hallway_ambush_pillar` and `trigger_pipe_hallway_ambush_2`
+  turn on two more makers (`npc_maker`: `11226_headcrab_pipe_spawn`;
+  `11878_hc_pipe_npc_maker`: `11878_headcrab_pipe_spawn_b`). Shooting the
+  padlock on the far door (`8999_2164_industrial_door_1_padlock`) fires
+  `8999_2164_relay_break_lock` (the door unlocks, a push, the
+  after-darkness save on). Not part of it: the fast headcrabs'
+  rush (`template_fast_headcrab_rush`, `schedule_fast_headcrab_rush_1`,
+  `schedule_fast_headcrab_rush_2`): its trigger starts off and has no name,
+  so nothing turns it on; and `template_wandering_hall_zombie` (nothing
+  makes it). *Starts:* the player's place, a shot. *Alone:* yes (fixed
+  delays). *Need:* Shared, host decides (`npc_template_maker`,
+  `npc_furniture`).
+- **The barnacles in the dark and the maze.** Russell's dark talks
+  (`trigger_darkness_convo_1`, `trigger_darkness_convo_2`, which also turns
+  on `listener_released_barnacle`, a game event, until
+  `trigger_kill_listeners`); the barnacle room's save
+  (`save_darkness_area`). In the maze, `snd_music_maze_trigger` starts the
+  drums and `zombie_counter` (a `logic_npc_counter_aabb`) sets their
+  loudness by the nearest zombie's distance. `template_darkness_1` (three
+  zombies and a poison headcrab) is made at a trigger;
+  `schedule_darkness_black_headcrabs_1` sends a headcrab at another.
+  `template_darkness_2_zombies` with `ai_scehdule_darkness_zombie_2a` and
+  `ai_scehdule_darkness_zombie_2b`, and `relay_darkness_2_wave_1`: a zombie
+  with `ai_scehdule_darkness_zombie_2c` 2 s later and one poison headcrab
+  from one of two places at random (`relay_darkness_2_wave_1_random_hc`:
+  `schedule_darkness_black_headcrabs_2_A` or
+  `schedule_darkness_black_headcrabs_2_B`, 3 s later). The three
+  `ai_scehdule_darkness_zombie_1`s: nothing starts them. The boards at the
+  end (`5665_` to `5668_`, as above). *Starts:* the player's place.
+  *Alone:* no: the second wave's random place; the drums' loudness follows
+  each game's own player. *Need:* Shared, host decides (the enemies and
+  schedules); the listener as `logic_gameevent_listener`; the drums Each
+  game alone.
+- **How it ends.** `change_level_headcrab_tunnels_to_drainage` (its
+  landmark `@landmark_tunnels_trainyard` just outside it) loads
+  `a2_drainage`; nothing has to be true first but the way through the
+  boards. Its copies of the next map's start (`7738_change_level_trainyard_to_tunnels`,
+  start off; `@trigger_manhack_intro`, start off; and
+  `7738_relay_flashlight_out`, `7738_flashlight_failure_small`): nothing fires
+  them here. *Starts:* a player walking in. *Need:* Shared, host decides
+  (`trigger_changelevel`).
+
+**`a2_drainage`: how it starts.** The level change keeps the player where
+they stood, relative to `@landmark_tunnels_trainyard` (4012 -3223 258), at
+the top of the stairs; `info_player_start` 3991 -3153 178 with
+`6271_player_equp` is the direct start. At load the flashlight goes off and
+`@transition_door_rotating` (the door behind) shuts and locks. Fail states:
+the manhacks (7), the zombies (6), the headcrab and the 26 barnacles; and
+the gas: 88 explosive drums and cans whose first damage sends
+`!player.PerformFakeExplosiveDeath` (the player dies at once, wherever
+they are; "Death and what follows it"). Blocks: the Combine door, the
+hacked door, the barred door, two roller doors raised by crank wheels, two
+padlocked doors, the boards. It ends at `to_trainyard`. Its copy of the
+last map's way back (`change_level_headcrab_tunnels_to_trainyard`,
+`4636_change_level_trainyard_to_tunnels`, both start off) and
+`4636_relay_flashlight_out`, `4636_flashlight_failure_small`: nothing fires
+them.
+
+- **The first dead soldier and the manhack.** Passing the body
+  (`trigger_first_dead_combine`) plays a line and turns on
+  `@trigger_manhack_intro` 10 s later; standing in it (or in a trigger just
+  past it) fires `@relay_manhack_intro` 5 s later: a manhack is made
+  (`template_manhack_start`) and flies off on `ai_ss_manhack_start`, music
+  plays and a blocker by the door goes through 3 s later. A trigger by the
+  door turns on a look (`trigger_look_manhack`, a line) and opens the
+  Combine door (`2678_5407_combine_door_open_relay`, `2678_5407_door_prop`);
+  `2678_5407_combine_door_close_relay`,
+  `2678_5407_combine_door_close_stuck_relay`,
+  `2678_5407_combine_door_open_stuck_relay`: nothing fires them. *Starts:*
+  the player's place, then a fixed delay. *Alone:* yes (fixed delays).
+  *Need:* Shared, host decides (`npc_manhack`, `aiscripted_schedule`).
+- **The closet hack.** A point-match hack on the door
+  (`2678_5785_door_hack_plug`) opens it (`2678_5785_door_hack_prop`); it
+  starts shut (`2678_5785_start_open_branch` false). *Starts:* a player's
+  hack. *Need:* Shared, a player causes it (`info_hlvr_holo_hacking_plug`).
+- **The barnacle pool and the hanging soldiers.** Three soldiers hang from
+  cables over the water; an explosion's damage on the box under one
+  (`func_breakable` with an explosive-only filter) breaks its cable
+  (`2678_4472_`, `2678_4473_`, and one unnumbered). *Starts:* an
+  explosion (a thrown or shot can). *Alone:* yes once broken. *Need:*
+  Shared, host decides (`prop_ragdoll`, constraints).
+- **The manhack fights.** `triggeR_manhacks` makes two manhacks
+  (`template_manhacks_3`) on `ai_ss_manhacks_2c` and `ai_ss_manhacks_2d`,
+  with a line and music; when they die (`manhack_killed_counter`), or 3 s
+  after a later trigger, `relay_manhacks_2` makes two more
+  (`template_manhacks_2`, `ai_ss_manhacks_2a`, `ai_ss_manhacks_2b`). The
+  manhacks' deaths (`manhack_counter2`) stop the music and starts
+  `timer_overwatch_vo_2` (Overwatch's voice once, 2 to 5 s). Not part of
+  it: `relay_maker_swarm_manhacks_2` and `ai_ss_swarm_manhacks_2` (nothing
+  fires the relay, and `maker_swarm_manhacks_2` and `swarm_manhacks_2`
+  aren't in the map). *Starts:* the player's place, kills. *Alone:* no:
+  the voice's random delay; the manhacks chase each game's own player
+  (HM-277). *Need:* Shared, host decides; the voice Each game alone.
+- **The gas-can rooms and their zombies.** Triggers make
+  `template_zombie_third_area_zombe_a` (two zombies and an enemy finder)
+  and `template_zombie_third_area_zombie_b` (walks to `!player`); a third
+  (`2678_5019_zombie`) lies on the floor and gets up when a player passes or
+  hurts it (`2678_5019_ss_ground`), with a teleport clip in front of it as
+  in the tunnel. The zombies' deaths (`counter_overwatch_vo_1`) start
+  `timer_overwatch_vo_1` (3 to 6 s). A gunshot here
+  (`listener_gunshot`, on from `trigger_gunshot_listener` to
+  `trigger_disable_listener`) plays Alyx's warning; any damage to a can
+  kills "the player" (above). *Starts:* the player's place, shots. *Alone:*
+  no: the voice's random delay; `zombie_third_area_zombie_b` walks to each
+  game's own player. *Need:* Shared, host decides; the voice Each game
+  alone; whose death is the "Death and what follows it" Question.
+- **The barred door and the second crank wheel.** Pulling the bar out of
+  the door (`electric_door_puzzle_bar`, `OnPlayerUse` breaks its hinge;
+  leaving the trigger unlocks `electric_door_puzzle` and pushes it open).
+  The roller door beyond (`2678_4876_verticaldoor_movelinear`) needs a
+  wheel: carrying `wheel2_physics` to its socket (four side triggers all
+  touched, `math_count_wheel2_installment`) fires `relay_install_wheel2`:
+  the carried wheel is removed and `interactive_wheel2` made, whose turn
+  raises the door; fully open fires `2678_4876_relay_rollerdoor_disable`.
+  Carrying it through a teleport drops it (`relay_force_drop_wheel2_*`).
+  Two manhacks guard it (`template_wheel_manhacks`).
+  `2678_4876_relay_rollerdoor_close`: nothing fires it; the
+  `2678_4866_` wheel template: nothing makes it. *Starts:* a player's hands.
+  *Alone:* yes once turned (HM-116: the door stayed shut in the client's
+  game, fixed). *Need:* Shared, a player causes it (`prop_animinteractable`,
+  RQ-22); the door Shared, host decides (`func_movelinear`).
+- **The dark pump room.** The flashlight comes back on
+  (`@player_proxy.SetFlashlightEnable`), Alyx's lines on the dark
+  (`trigger_dark_convo_new`, `trigger_dark_convo_new_2`, which turns on
+  `listener_released_barnacle`) and the "three-year plan" line; barnacles
+  that hold ammo (`3338_barnacle_with_ammo`). A trigger makes
+  `3338_template_pumproom_zombie_on_path`, which walks its path until the
+  next trigger unblocks it and wakes the drums and cans nearby
+  (`3338_motion_disabled_explosive_props`). By the wheel,
+  `3338_template_wheel_zombie` is made; walking past
+  (`3338_trigger_wheel_gag`) wakes it toward the walker
+  (`StopTemporaryRagdollAndSetEnemy !activator`) and blows a rolling tank
+  (`3338_explosion_rolling_tank`). `3338_explosion_hurt_trigger_a` and
+  `3338_relay_perform_explosion_fail`: nothing fires them. *Starts:* the
+  player's place. *Alone:* yes. *Need:* Shared, host decides; the zombie's
+  enemy is the walker (a player): "which player an enemy hunts" (Needs a
+  decision).
+- **The two padlocks.** Shooting `3338_2522_padlock` fires
+  `3338_2522_relay_break_lock` (the gate unlocks and swings, a clip stops
+  the wheel being carried back, `3338_clip_brush_for_wheel_backtrack`);
+  `3338_2522_relay_open_door` opens it away from the shooter. Shooting
+  `3338_3018_industrial_door_1_padlock` fires `3338_3018_relay_break_lock`
+  (`door2` unlocks; the darkness achievement trigger turns on). *Starts:* a
+  player's shot. *Alone:* yes once shot. *Need:* Shared, a player causes
+  it.
+- **The exit's crank wheel and the walkie-talkie.** As the second wheel:
+  `wheel_physics` to `trigger_socket` (`math_count_wheel_installment`),
+  `relay_install_wheel`, `interactive_wheel`, which raises
+  `3338_2787_verticaldoor_movelinear`; `3338_2787_relay_rollerdoor_close`:
+  nothing fires it; the `3338_2774_` wheel template: nothing makes it. Past
+  it, a dead soldier's radio plays a call with static
+  (`5635_intro_combine_walkie_talkie`) and the train's arrival sounds.
+  *Starts:* a player's hands, the player's place. *Alone:* yes. *Need:*
+  as the second wheel.
+- **How it ends.** `to_trainyard` (its landmark `@drainage_landmark` just
+  outside) loads `a2_train_yard`. Must be true first: the exit's roller
+  door raised. *Starts:* a player walking in (the route's `solve` stands
+  the player in it, so the level change starts mid-step). *Need:* Shared,
+  host decides.
+
+**`a2_train_yard`: how it starts.** The level change keeps the player
+where they stood, relative to `@drainage_landmark` (1580 -1644 96).
+`info_player_start` 1498 -1775 32 is the direct start; the second, 50 4050
+40, is at the train wreck (the makers' own). The flashlight goes off 2 s
+after load. `to_drainage`, the way back, is on from the start. Fail states:
+the soldiers (8) and zombies (7); the train: until the switch is thrown,
+`train_fail_hurt_trigger_1` to `6` turn on along the track as it passes
+and kill anyone on it; the mission fail (below); after the crash
+`train_success_hurt_trigger_1` to `5` along its path; the hurts parented
+to the trains (`combine_train_bg_hurt`, `combine_trainset_hurt_trigger`);
+and `trainwreck_basement_hurt_trigger` under the wreck's drop. Blocks: the
+locked train doors behind the first fight, the train gate's force field
+until the wire puzzle, the control station's force field and door, the
+exit door shut behind. It ends at the unnamed `trigger_changelevel` into
+`a3_station_street`.
+
+- **Arriving at Fairview.** A soldier's radio plays a call with random
+  static (`6921_relay_combine_static_pause`, then `6921_timer_combine_static`
+  every 2 to 4 s picks pause or play, `6921_case_combine_static`); the
+  train's arrival sound. `6921_relay_pause_static`,
+  `6921_relay_unpause_static`: nothing fires them. *Starts:* the player's
+  place. *Alone:* no (random static). *Need:* Each game alone (a sound).
+- **The train beyond the yard.** A trigger teleports the background train
+  (`combine_train_bg`, a `prop_dynamic` with its own hurt) into the yard;
+  the lower-right fight (below) makes it stop (`relay_train_arrives`), and
+  `relay_move_train` sends it off and removes it 30 s later. Not part of
+  it: `relay_slow_train_down` (nothing fires it; it names
+  `movelinear_train` and `combine_train_1`, which aren't in the map).
+  *Starts:* the player's place, the fight. *Alone:* yes (fixed
+  animations). *Need:* Shared, host decides (`prop_dynamic`).
+- **The view from the bridge: the lower-right fight.** A trigger makes
+  `template_bridge_zombie_lower_right_1` (a raging zombie that bullets
+  can't hurt yet and that likes the player, and a soldier who hates it).
+  Looking at the fence (`Look_target_fence_lower_right`) or walking on
+  fires `relay_target_fence_lower_right`: the zombie can be shot 1 s later,
+  `relay_train_arrives`, the zombie's idle sequence cancelled
+  (`ss_bridge_zombie_lower_right_1_idle`), fight sounds, Russell's banter.
+  The soldier hurt by a player, or the zombie dead, fires
+  `relay_bridge_combine_lower_right_1_retreat`: he runs to
+  `ss_bridge_combine_lower_right_1_retreat`, which removes him, and the
+  lower-left group is removed (`relay_kill_bridge_left_guys`). *Starts:* a
+  player's look or place; a player's shot. *Alone:* yes until a shot
+  (fixed). *Need:* Shared, host decides (HM-277, "How the maps script
+  it").
+- **The view from the bridge: the lower-left patrol.**
+  `trigger_spawn_bridge_left` makes `template_bridge_lower_left_combine`
+  (two soldiers and a zombie on `ss_bridge_lower_left_combine_1`,
+  `ss_bridge_lower_left_combine_2`, `ss_bridge_lower_left_zombie_1`);
+  `bridge_trigger_left` or a look (`look_bridge_trigger_left`) fires
+  `relay_template_bridge_lower_left_combine_start`: they patrol blind
+  (`ai_ss_bridge_lower_left_combine_1`, `ai_ss_bridge_lower_left_combine_2`).
+  The zombie's death fires `relay_bridge_lower_left_combine_move_to_positions`
+  (`schedule_bridge_lower_left_combine_1`,
+  `schedule_bridge_lower_left_combine_2`); a broken blind patrol
+  fires `relay_bridge_lower_left_combine_blindpatrol_broken`, whose timer
+  (`timer_bridge_lower_left_combine_move_to_positions`, 5 to 10 s) fires
+  `relay_bridge_lower_left_combine_move_to_positions_run`
+  (`schedule_bridge_lower_left_combine_1_nointerrupt`,
+  `schedule_bridge_lower_left_combine_2_nointerrupt`);
+  each is removed where it arrives. *Starts:* a player's place or look;
+  shots. *Alone:* no: a random timer; the patrol sees each game's own
+  player. *Need:* Shared, host decides.
+- **The first soldier and the citizen.** `first_combine_enemy_spawn` makes
+  `template_combine_ss` 0.5 s later (a soldier and `citizen_shot`); the
+  next trigger (`first_combine_enemy_finder`) removes the bridge groups,
+  makes the locked train doors (`template_train_locked_doors`), plays
+  Russell's line and fires `logic_relay_combine_turn_around_alerted`: the
+  soldier turns (`ss_combine_turn_around`) and shoots the citizen
+  (`ss_citizen_shot`); hurting the soldier first does the same. A radio
+  with static (`6589_relay_combine_static_pause`, `6589_timer_combine_static`,
+  `6589_case_combine_static`; `6589_relay_pause_static`,
+  `6589_relay_unpause_static`: nothing fires them). The soldiers' training
+  schedules (`soldier_training_1_sched_1`, `soldier_training_1_sched_2`):
+  nothing starts them; a trigger stops them. *Starts:* the player's place;
+  a shot. *Alone:* yes (fixed delays); the static no. *Need:* Shared, host
+  decides (`npc_vr_citizen_male`, `scripted_sequence`). **Question:** the
+  first player through shuts the train doors behind (the locked doors) and
+  starts the scene: the HM-274 Question 6 again.
+- **The soldiers fight the zombie, and the train leaves.** A trigger fires
+  `relay_soldier_vs_zombies` (`template_soldier_vs_zombies`: two soldiers
+  and a raging zombie, `ss_soldier_vs_zombie_enemy_1_idle`); another fires
+  `relay_move_train`: the train leaves with its alarm, the zombie drops to 2
+  health after 7 s and can be shot after 10 s, the clip by the track goes
+  (`train_teleport_clip`), `train_track_physics_trigger` removes props on
+  the track for 2 s, music and Russell's line after 10 s.
+  `ai_ss_soldier_vs_zombie_combine_1`, `ai_ss_soldier_vs_zombie_combine_2`:
+  nothing starts them. *Starts:* the player's place, then fixed delays.
+  *Alone:* yes (fixed delays; `grunts.route`). *Need:* Shared, host decides.
+- **The train cars and the second fight.** Sliding doors
+  (`slide_train_door_left`, `slide_train_door_right`, locked once open). A
+  trigger makes `template_second_combine_battle` (two soldiers, two zombies
+  that like the player until a player hurts them, `ai_ss_second_combine_zombie_1`,
+  `ai_ss_second_combine_zombie_2`); while a player stands in the car, the
+  soldiers shoot at bullseyes instead. The soldiers' deaths (`combine_counter`)
+  start Russell's first track-switch scene. *Starts:* the player's place,
+  kills. *Alone:* yes (fixed). *Need:* Shared, host decides; the
+  relationships "like the player" are the map-relationship question
+  (HM-277).
+- **The track switch: Russell's plan.** `train_switch_control_station_1`
+  (after the second fight) and a trigger each count once
+  (`train_switch_combine_counter`); at two, `train_switch_control_station_2`.
+  A trigger past it cancels both and starts
+  `train_switch_control_override_2`. *Starts:* kills and the player's place.
+  *Alone:* yes. *Need:* Shared, host decides (`logic_choreographed_scene`).
+- **The train gate's wire puzzle.** Two paths to the end
+  (`5325_4704_train_gate_path_20_to_end`, `..._22_to_end`) set two branches;
+  both true fires `5325_4704_relay_combine_shield_c_goes_down`:
+  `track_forcefield_disable_relay` (the force field and fence `5325_4712`
+  off, `train_switch_control_override_1`, the console's and the track
+  items' templates, a teleport clip by the console on). *Starts:* a
+  player's multitool. *Alone:* yes once powered. *Need:* Shared, a player
+  causes it (`info_hlvr_toner_*`, `logic_branch_listener`).
+- **The control station and the console.** Walking in
+  (`control_station_entry_trigger`) starts `train_switch_control_override_3`,
+  makes the battery and the tank lockers (`console_battery_template`,
+  `console_locker_template`) and saves;
+  `5325_3947_console_spawn_trigger` makes the console
+  (`5325_3947_combine_console`). Opening it (`OnOpened`) starts
+  `train_switch_control_battery` 1 s later (unless the battery was taken)
+  and turns the track's force field back on (`track_forcefield_enable_relay`).
+  An empty rack turns on `train_switch_control_tank_trigger`
+  (`train_switch_control_tank_relay`: `train_switch_control_tank` after
+  15 s). The tank in (`OnTankAdded`) shuts the station: the force field on,
+  `5325_4913_combine_door_close_relay` (`5325_4913_door_prop`, open since
+  load, `5325_4913_combine_door_open_relay`), `train_switch_control_override_4`.
+  The hack done (`OnCompleted`, `console_hacked_relay`):
+  `combine_console_lever` deploys, `console_handle_timer` blinks the
+  handle, `train_switch_control_override_5`. Pulling the handle with the
+  gloves (`combine_console_handle`, `OnPhysGunPickup`) fires
+  `console_handle_relay`: `train_switch_control_override_6`, whose start
+  fires `console_forcefield_relay` (the door sticks open and shut,
+  `5325_4913_combine_door_open_stuck_relay`,
+  `5325_4913_combine_door_close_stuck_relay`, then opens at 11 s with the
+  force field off; `train_switch_control_override_7_relay` at 16 s), and
+  turns on the train's arrival trigger, the station's save and
+  `train_coming_timer` (lights and a beep; the lever's trigger turns on
+  `train_approach_sound_timer`, an alarm, for 5 s). A battery or tank that falls
+  out of reach is made again; a new tank replaces `console_tank_locker_5`
+  (`combine_tank_refill_relay`). Opening the second station door makes two
+  zombies (`tunnel_interior_template`). `5325_3139_locker_door_angle_relay`:
+  nothing fires it. *Starts:* the player's place, a player's hands (tank,
+  hack, handle). *Alone:* yes once each step is done (HM-117: the client's
+  copy of the console had no wiring, fixed). *Need:* Shared, a player
+  causes it (`item_combine_console`, `item_hlvr_combine_console_tank`,
+  `item_combine_tank_locker`); the scenes and the force field Shared, host
+  decides. **Question:** the tank going in shuts the station (force field
+  and door) until 11 s after the handle: a second player outside is shut
+  out for the whole hack: fine, or hold the door for every player?
+- **The nags while the switch waits.** `train_switch_control_override_7`,
+  then `train_switch_control_override_8` 10 s later
+  (`train_switch_control_override_8_relay`), then
+  `train_switch_control_override_nag_timer` repeats
+  `train_switch_control_override_8a`; past the station's save,
+  `train_switch_control_switch_nag_timer` picks
+  `train_switch_control_override_8b` or `train_switch_control_override_8c`
+  at random. *Starts:* timers. *Alone:* no (random pick). *Need:*
+  Shared, host decides.
+- **The train and the lever.** Walking up to the lever
+  (`train_arrival_trigger`, on after the handle) starts
+  `train_switch_control_override_9`, removes the tunnel zombies, and 5 s
+  later fires `trainset_start_relay`: the train (`combine_trainset`, a
+  `generic_actor`) is made with its bell and whistle, the fail hurts turn
+  on one by one (after the crash `train_success_hurt_relay` turns on
+  the success hurts instead), and 5.29 s later `relay_train_will_crash` fires if it is
+  on, 5.5 s later `relay_train_continues` if not.
+  `track_switch_lever` (a `prop_animinteractable` that springs back) pulled
+  all the way fires `train_switch_relay` (the switch thrown, `trackswitch_left`,
+  `track_switch_prop`, `relay_train_will_crash` on); let go, it fires
+  `train_switch_reset_relay` and `train_switch_control_override_10_relay`
+  (`train_switch_control_override_10`). So the train crashes only while a
+  player holds the lever when it arrives. *Starts:* the player's place,
+  then a fixed delay; a player's hands, held. *Alone:* no: the result
+  depends on a hand held at one moment (a client's copy of the lever holds
+  the host's turn, HM-112, fixed). *Need:* the lever Shared, a player causes it; the
+  result Shared, host decides. **Question:** two players: may either hold
+  the lever, and does the train wait while one is still on the track?
+- **The mission fail.** `relay_train_continues`: saving off, failure music,
+  and 4.5 s later `mission_fail_relay`: a fade, `mission_fail_teleport`
+  moves `!player` under the map, then a look or timeout
+  (`mission_fail_look_trigger`) fires `mission_fail_start_relay`: three
+  world panels with the failure text, `mission_fail_suppress_teleport`
+  (a `point_hlvr_player_input_modifier`: no teleport moves), a fade at
+  12 s and `mission_fail_hurt_trigger` at 15 s (the death loads the save).
+  *Starts:* the lever not held. *Alone:* no: the host's relay only.
+  *Need:* Per player (the teleport, the panels, the fade) or every player:
+  the `trigger_hurt` Question 9 and the "Death and what follows it"
+  Question.
+- **The crash.** `relay_train_will_crash` fires `train_destruction_relay`:
+  the beam falls (`a2_tc_beam_active`, `a2_beam_destruction`), sparks, the
+  smokestack, the tunnel blockers go, the lever locks, success music, and
+  1.8 s later `trainwreck_relay`: `train_switch_crash_1` (Russell; its
+  start makes `traincar_01_template`) and, 16 s later,
+  `trainwreck_endfade_relay`: a fade, the train removed, Eli and the
+  vortigaunt made (`eli_template`: `eli`, `eli_train_piece`, `eli_device`;
+  `vort_template`: `vortigaunt`), `teleport_trainwreck_trigger` (a
+  `trigger_teleport`) on 1 s later to move whoever stands in it to the
+  wreck, the skybox moved, the achievement, and `train_switch_crash_relay`
+  (debris, a save, `train_switch_crash_2` 8 s later, whose end starts
+  `train_switch_crash_nag` 15 s later). At the wreck a second lever
+  (`train_switch_fake`) won't turn. *Starts:* the lever, then fixed
+  delays. *Alone:* yes (fixed delays). *Need:* Shared, host
+  decides; who is moved to the wreck is the `trigger_teleport` Question 8;
+  the fade Per player (`env_fade`).
+- **The advisors' car.** A hack on the wrecked car
+  (`traincar_01_hackplug`, instant) fires `traincar_01_hack_relay`: the
+  hatch and its door slide open and the climb in is allowed; a hand pose
+  on the hatch opens it too. Inside (`traincar_01_interior_trigger`): the
+  dead soldiers, music, and a look at the advisor
+  (`traincar_01_advisor_look`, or its timeout) fires
+  `traincar_01_advisor_look_relay`: `train_switch_crash_3`, the flashlight
+  off on the way out. *Starts:* a player's hack, hands, place, look.
+  *Alone:* yes. *Need:* the hatch Shared, a player causes it; the scenes
+  Shared, host decides; whose look is the `trigger_look` Question.
+- **Eli's rescue.** A look at the pod (`eli_pod_look_trigger`) fires
+  `eli_rescue_1`; the search (`eli_rescue_search_trigger`) and its end
+  count to `eli_rescue_1a_relay` (`eli_rescue_1a`); the search saves,
+  stops saving and starts `trainwreck_shake_timer` (sparks and falling
+  debris every 3 to 10 s). On
+  (`eli_rescue_2_trigger`): `eli_rescue_2_relay` (`eli_rescue_2`, then nags
+  from `eli_rescue_nag_timer`, one of `eli_rescue_nag_1`, `eli_rescue_nag_2`
+  and `eli_rescue_nag_3` at random,
+  `eli_rescue_nag_case`). Down (a trigger) fires `eli_rescue_3_relay`:
+  `eli_rescue_3` with Eli hanging (`ss_eli_hanging`) and
+  `eli_hanging_loop_timer`; at its end a hand reaching him
+  (`trigger_hand_rescue`) with the loop's count fires `eli_fall_relay`: he
+  falls (`ss_eli_falling`) and `eli_rescue_4` runs, waiting for a gunshot
+  (`listener_gun_shot`, `Resume`); its cues fire `vort_start_fx_relay`,
+  `vort_exit_relay` (the vortigaunt's blast, the far door open) and
+  `cleanup_relay`. `vort_fx_relay` plays the blast's sound. `cancel_vcds_relay`
+  cuts any scene still playing. *Starts:* a player's look and place, a
+  hand, a gunshot. *Alone:* no: random nags and shakes. *Need:* Shared,
+  host decides (Eli's and the vortigaunt's entries). **Question:** whose
+  look, hand and shot count (Eli's Question), and can a player without VR
+  reach him?
+- **The exit platform.** `exit_platform_relay` (5.25 s after the blast):
+  the platform and bridge swing up (`exit_platform_rotating`,
+  `exit_bridge_rotating`, `func_door_rotating`), a jump hint and
+  `!player.givevortenergyhint`. Across, a trigger saves, turns saving back
+  on and shuts the door behind (`5325_4205_5250_combine_door_close_relay`;
+  `5325_4205_5250_combine_door_open_relay` opened it, both moving
+  `5325_4205_5250_door_prop`;
+  `5325_4205_5250_combine_door_close_stuck_relay` and
+  `5325_4205_5250_combine_door_open_stuck_relay`: nothing fires them).
+  *Starts:* the blast, the player's place. *Alone:* yes. *Need:* Shared,
+  host decides; the hint Per player; the door behind the HM-274 Question 6.
+- **The last rooms.** A locker that starts open
+  (`5325_4205_5025_combine_locker`, `5325_4205_5025_start_open_branch`
+  true) and a door hack (`5325_4205_5030_door_hack_prop`, point match);
+  sparks (`5325_4205_5031_sparks_timer_1`, 2.5 to 6 s); a pulsing cable
+  sound (`12681_160_snd_hotel_cable_deep_interior_relay`,
+  `12681_160_snd_hotel_cable_pulse_deep_interior_timer`); Russell's "keep
+  an eye out". *Starts:* a player's hack, the player's place. *Alone:* no
+  (random sparks). *Need:* the hack Shared, a player causes it; sparks
+  and sound Each game alone.
+- **How it ends.** The unnamed `trigger_changelevel` (its landmark
+  `@landmark_a2_train_yard` inside it) loads `a3_station_street`. Must be
+  true first: Eli's rescue done (the vortigaunt's blast opens the way).
+  *Starts:* a player walking in. *Need:* Shared, host decides.
+- **The makers' debug relays.** `debug_train_switch_success_relay`,
+  `debug_console_hack_relay`, `debug_console_open_relay`,
+  `debug_train_crash_relay`, `debug_rescue_relay` and their teleports;
+  `vcd_russell_exit` (only ever cancelled); `eli_train_car_exit_open_relay`
+  and `eli_train_car_exit_close_relay`: nothing in play fires them.
+  *Starts:* only the makers' console. *Need:* none (never fired in play).
+
 ## Chapter 4: Superweapon
 
 `a3_station_street`. 3 starts; level change to `a3_hotel_lobby_basement`

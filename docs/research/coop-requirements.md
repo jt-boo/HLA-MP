@@ -3313,6 +3313,114 @@ roller doors.
 - Level change (the end): `change_level_to_headcrabs_tunnel` at the pit's
   bottom. Shared, host decides.
 
+### Chapter 3 (HM-281)
+
+Each map's one-off scripted events, one line each: what starts it and its
+Need. The wiring, the entities in each event (all 247 the inventory's
+`SCRIPTED` lines name for these maps) and the evidence for *Alone* are in
+[campaign.md](campaign.md), "Chapter 3", "What co-op needs here"; each
+class is covered by its entry above. What kills the player here: the
+headcrabs, zombies, barnacles, manhacks and soldiers (their entries);
+`a2_drainage`'s 88 explosive drums and cans, any damage to which kills
+"the player" (`PerformFakeExplosiveDeath`, "Death and what follows it");
+and in `a2_train_yard` the train (`train_fail_hurt_trigger_*` while it
+passes, `train_success_hurt_trigger_*` after the crash), the mission fail
+and the drop under the wreck (`trigger_hurt`). The other fail states are
+blocks: padlocked and Combine doors, the battery door, Combine fences and
+force fields, the barred door, roller doors until a wheel is turned, the
+boards, the teleport clips in front of rising zombies, and the doors that
+shut behind.
+
+**`a2_headcrabs_tunnel`**
+
+- Start: the drop from `a2_hideout`'s pit; Russell cuts back in: places.
+  The level change Shared, host decides; lines Per player.
+- Armored headcrabs at the fence, the padlock: places, then a player's
+  shot; a random clip spot. Shared, host decides; the padlock Shared, a
+  player causes it.
+- Battery and the Combine door: a place, a player's hands. Shared, a
+  player causes it (`trigger_lerp_object`); the door Shared, host decides.
+- Shotgun, the bar and the wheel: a player's hands; random foreshadowing.
+  The wheel Shared, a player causes it (`prop_animinteractable`); the
+  movers Shared, host decides; the shotgun as HM-91.
+- Zombies through the walls: game events (the shotgun), looks, random
+  timers. Shared, host decides (`logic_gameevent_listener` Question).
+- Sewer dangler, dogfight, oil-drum headcrab, leaning zombies: places,
+  looks, shots. Shared, host decides (`scripted_sequence`).
+- Wire puzzle and three fences: a player's multitool; random sparks.
+  Shared, a player causes it (`info_hlvr_toner_*`); the fences Shared,
+  host decides.
+- Two-handed lift and the zombie on the floor: a player's hands. Shared, a
+  player causes it; the teleport clip as `point_teleport` (RQ-31).
+- Flashlight and the swinging body: a place, a player's hands; random
+  pushes. The body Shared, host decides; the flashlight Question 13 of
+  "Things a player touches". Question 1.
+- Pipe hallway ambush, the far padlock: places, a shot. Shared, host
+  decides (`npc_template_maker`); the padlock Shared, a player causes it.
+- Barnacles in the dark, the maze, the boards: places; a random second
+  wave; random board breaks. Shared, host decides; the boards Shared, a
+  player causes it.
+- Level change (the end): `change_level_headcrab_tunnels_to_drainage`.
+  Shared, host decides (`trigger_changelevel`).
+
+**`a2_drainage`**
+
+- Start: the door behind shut and locked, the flashlight off: load.
+  Shared, host decides; the flashlight Per player.
+- First dead soldier and the manhack: places, then fixed delays. Shared,
+  host decides (`npc_manhack`).
+- Closet hack: a player's hack. Shared, a player causes it.
+- Hanging soldiers over the pool: an explosion. Shared, host decides.
+- Manhack fights: places, kills; a random voice delay. Shared, host
+  decides; Overwatch's voice Each game alone.
+- Gas-can rooms and their zombies: places, shots; one zombie walks to
+  `!player`. Shared, host decides; whose death a can causes is the "Death
+  and what follows it" Question.
+- Barred door and the second crank wheel: a player's hands. Shared, a
+  player causes it (RQ-22).
+- Dark pump room: places; a zombie set on the walker. Shared, host
+  decides; which player it hunts Needs a decision.
+- Two padlocks: a player's shot. Shared, a player causes it.
+- Exit wheel, the walkie-talkie, level change (the end): hands, place,
+  then `to_trainyard`. Shared, a player causes it; the level change
+  Shared, host decides.
+
+**`a2_train_yard`**
+
+- Start: the radio with random static, the flashlight off: place, load.
+  The static Each game alone; the flashlight Per player.
+- Background train: places, the fight. Shared, host decides.
+- Bridge view, lower-right fight and lower-left patrol: looks, places,
+  shots; a random timer. Shared, host decides (HM-277).
+- First soldier and the citizen: places, a shot. Shared, host decides;
+  the doors shut behind are Question 6 of "Map logic".
+- Soldiers versus the zombie, the train leaving: places, fixed delays.
+  Shared, host decides.
+- Train cars and the second fight: places, kills. Shared, host decides.
+- Russell's plan, the nags: kills, places, random nags. Shared, host
+  decides (`logic_choreographed_scene`).
+- Train gate's wire puzzle: a player's multitool. Shared, a player causes
+  it.
+- Control station and the console (battery, tank, hack, handle): places,
+  a player's hands. Shared, a player causes it (`item_combine_console`);
+  the scenes, force field and door Shared, host decides. Question 2.
+- Train and the lever: a place, then a hand held when the train comes.
+  The lever Shared, a player causes it; the result Shared, host decides.
+  Question 3.
+- Mission fail: the lever not held. Per player or every player
+  (`trigger_hurt` Question 9). Question 3.
+- Crash, the fade and the move to the wreck: the lever, fixed delays.
+  Shared, host decides; who is moved is the `trigger_teleport` Question.
+- Advisors' car: a player's hack, hands, look. Shared, a player causes it;
+  the scenes Shared, host decides.
+- Eli's rescue: looks, places, a hand, a gunshot; random nags and shakes.
+  Shared, host decides (Eli's Question). Question 4.
+- Exit platform and the door behind: the blast, a place. Shared, host
+  decides; the jump hint Per player.
+- Last rooms and the level change (the end): hacks, places; the unnamed
+  trigger into `a3_station_street`. Shared, a player causes it (the
+  hacks); the level change Shared, host decides.
+
 ### Design questions and person-only checks
 
 Gathered here as each kind's ticket writes its entries; HM-282 and the
@@ -3669,6 +3777,45 @@ nothing in s91 (not readable as cvars).
 7. Teleporting in front of a rising zombie in the train cars as the
    client's player: are you moved back, and is the host's player moved
    (RQ-31)?
+
+**Chapter 3 (HM-281): design questions**
+
+1. The pipe hallway ambush, the darkness's talk and a save start when the
+   first player takes the flashlight in `a2_headcrabs_tunnel`: does the
+   other player's game start them from that take too, and with what light
+   (Question 13 of "Things a player touches")?
+2. The console's tank shuts the control station (force field and door)
+   until 11 s after the handle is pulled: a second player outside is shut
+   out for the whole hack. Fine, or keep the door open for every player?
+3. The train crashes only while a player holds the switch lever when it
+   arrives; otherwise the mission fails. May any player hold it, does the
+   train wait while a player is still on the track, and when it fails, is
+   every player sent to the fail panels and back to the save?
+4. Eli's rescue moves on by a hand reaching him (`trigger_hand_rescue`) and
+   then a gunshot: should any player's hand and shot count (Eli's
+   Question), and can a player without VR reach him?
+
+**Chapter 3 (HM-281): checks only a person in VR can do**
+
+1. The shotgun as the client's player: pulling the bar, turning the wheel,
+   the zombie lowered, pulling the shotgun from its hand; then the zombies
+   bursting through the walls in both headsets.
+2. The flashlight as the client's player: the swinging body, taking the
+   light, and the dark ambush with the host's player holding it.
+3. The armored headcrabs as the client's player: their leap at the fence,
+   the padlock, and carrying the battery to the power unit.
+4. A crank wheel in `a2_drainage` carried to its socket and turned by the
+   client's player: does the roller door rise for both?
+5. The gas-can room in the dark: a can the other player shoots.
+6. The control station as the client's player: the tank lockers, the
+   console's tank and hack, pulling the handle with the gloves, and the
+   force field and door.
+7. Holding the switch lever as the train comes, as the client's player;
+   then the crash, the fade and the move to the wreck for both players.
+8. Eli's rescue as the client's player: the look at the pod, the hand to
+   Eli, the vortigaunt's blast, the platform and the jump.
+9. The advisors' car as the client's player: the hatch's hand pose and
+   the look at the advisor.
 
 ## Nothing to replicate
 
