@@ -1,5 +1,5 @@
 # Chapter 1, Entanglement, for the chapter run (HM-86):
-#   hlamp-bot runs --route crates/bot/routes/chapter1.route --chapter 1 --real-time
+#   hlamp-bot runs --route crates/bot/routes/chapter1.route --chapter 1
 # The format is in crates/bot/src/route.rs. Made from tools/routedraft.py's
 # draft (docs/research/campaign.md, "Drafting a route"): the points are the
 # maps' own trigger_once volumes, merged into steps and put in the order a
@@ -8,11 +8,12 @@
 # player without VR can't do (a door, a handle, the hands-up listener, the
 # gravity-glove training, the pistol's pickup, Russell's headset) are done
 # by console in the game named: the client's game where a client's request
-# is worth testing, the host's otherwise. Run it at real time, as
-# elevator.route, intro-load.route and citizens.route are: the chapter is
-# scenes, and a scene's delays are game time.
+# is worth testing, the host's otherwise. It runs at real time (`speed real`
+# below, HM-217), as elevator.route, intro-load.route and citizens.route do:
+# the chapter is scenes, and a scene's delays are game time.
 
 map a1_intro_world
+speed real
 
 # --- a1_intro_world ----------------------------------------------------------
 

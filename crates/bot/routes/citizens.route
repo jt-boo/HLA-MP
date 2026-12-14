@@ -3,10 +3,12 @@
 # citizens and start their scenes (tools/routedraft.py's draft of the map),
 # waiting where the citizens talk. After each step every citizen is
 # compared: alive in the host's game, drawn by a puppet where the host's
-# stands in the client's. Run it at real time (scenes are game time).
+# stands in the client's. It runs at real time (`speed real` below:
+# scenes are game time).
 #
-#   hlamp-bot chapter --route crates/bot/routes/citizens.route --real-time
+#   hlamp-bot chapter --route crates/bot/routes/citizens.route
 map a1_intro_world
+speed real
 
 step the opening
 # The map's own relay puts the player on the refuge's balcony 39 s in

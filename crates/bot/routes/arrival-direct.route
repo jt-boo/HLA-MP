@@ -3,10 +3,11 @@
 # so the host's scene has begun or ended before it is ready: the client's game
 # must not start a scene of its own, mustn't replay the host's old lines, and
 # must still end like the host's (the train where it stopped, the players on
-# the platform). Run it at real time (--real-time).
+# the platform). It runs at real time (`speed real` below).
 #
-#   hlamp-bot chapter --route crates/bot/routes/arrival-direct.route --real-time
+#   hlamp-bot chapter --route crates/bot/routes/arrival-direct.route
 map a2_quarantine_entrance
+speed real
 
 step the train arrives
 wait 45

@@ -2,10 +2,11 @@
 # players stand in the elevator and the host's player presses its button:
 # the doors close, the lights flicker, the screen fades out, and a teleport
 # the map turns on 4.1 s later puts everyone in it at the other elevator,
-# where the screen fades back in. Run it at real time (--real-time).
+# where the screen fades back in. It runs at real time (`speed real` below).
 #
-#   hlamp-bot chapter --route crates/bot/routes/elevator.route --real-time
+#   hlamp-bot chapter --route crates/bot/routes/elevator.route
 map a1_intro_world
+speed real
 
 step the opening
 # The map opens with the title sequence; 39 s in, its own relay puts the

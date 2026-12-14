@@ -10,7 +10,12 @@
 //!
 //! ```text
 //! map a2_quarantine_entrance      the map the run starts in (first line)
-//! step the toner port             a new step, with a name for the report
+//! speed real                      HM-217: the run goes at real time (before
+//!                                 the first step): a route of scenes, whose
+//!                                 delays are game time. The chapter run then
+//!                                 refuses `--fast N` above 1 and runs at 1
+//!                                 without being told (`--real-time`)
+//! step the toner port            a new step, with a name for the report
 //! go -900 1150 100                both players (and the bots, around the
 //!                                 host's player) to this point (feet)
 //! host -900 1150 100              only the host's player
@@ -172,6 +177,8 @@ pub struct Step {
 pub struct Route {
     /// The map the run starts in.
     pub map: String,
+    /// HM-217: the route's `speed real` line: it must run at real time.
+    pub real_time: bool,
     pub steps: Vec<Step>,
 }
 
@@ -189,9 +196,27 @@ impl Route {
         out
     }
 
+    /// HM-217: the time scale the chapter run goes at, from what was asked
+    /// on the command line (`--fast N`, or 1 for `--real-time`; `None` when
+    /// neither was given) and the default. A route with `speed real` runs at
+    /// 1, and refuses a `--fast` above 1: its scenes' delays are game time,
+    /// so sped up it would fail for no fault of the sync.
+    pub fn time_scale(&self, asked: Option<f32>, default: f32) -> Result<f32, String> {
+        if !self.real_time {
+            return Ok(asked.unwrap_or(default));
+        }
+        match asked {
+            Some(s) if s > 1.0 => Err(format!(
+                "this route runs at real time (its `speed real` line: its scenes' delays are game time), so --fast {s} would only make it fail; leave --fast out"
+            )),
+            _ => Ok(1.0),
+        }
+    }
+
     /// Reads a route. Errors name the line.
     pub fn parse(text: &str) -> Result<Route, String> {
         let mut map: Option<String> = None;
+        let mut real_time = false;
         let mut steps: Vec<Step> = Vec::new();
         for (n, raw) in text.lines().enumerate() {
             let n = n + 1;
@@ -216,6 +241,19 @@ impl Route {
             }
             if map.is_none() {
                 return Err(err("the route must start with `map NAME`"));
+            }
+            if verb == "speed" {
+                if !steps.is_empty() {
+                    return Err(err("`speed` goes before the first `step`"));
+                }
+                if real_time {
+                    return Err(err("only one `speed` line"));
+                }
+                match rest {
+                    ["real"] => real_time = true,
+                    _ => return Err(err("`speed` takes `real` (the run goes at real time)")),
+                }
+                continue;
             }
             if verb == "step" {
                 if rest.is_empty() {
@@ -359,7 +397,11 @@ impl Route {
         if steps.is_empty() {
             return Err("the route has no steps".into());
         }
-        Ok(Route { map, steps })
+        Ok(Route {
+            map,
+            real_time,
+            steps,
+        })
     }
 }
 
@@ -713,6 +755,55 @@ mod tests {
                 "a3_station_street"
             ]
         );
+    }
+
+    #[test]
+    fn speed_real_sets_the_time_scale() {
+        // HM-217: a `speed real` route runs at 1 and refuses --fast above 1.
+        let r = Route::parse("map a\nspeed real\nstep s\nwait 1\n").unwrap();
+        assert!(r.real_time);
+        assert_eq!(r.time_scale(None, 4.0), Ok(1.0));
+        assert_eq!(r.time_scale(Some(1.0), 4.0), Ok(1.0));
+        let e = r.time_scale(Some(4.0), 4.0).unwrap_err();
+        assert!(e.contains("speed real") && e.contains("--fast 4"), "{e}");
+        let plain = Route::parse("map a\nstep s\nwait 1\n").unwrap();
+        assert!(!plain.real_time);
+        assert_eq!(plain.time_scale(None, 4.0), Ok(4.0));
+        assert_eq!(plain.time_scale(Some(8.0), 4.0), Ok(8.0));
+        assert_eq!(plain.time_scale(Some(1.0), 4.0), Ok(1.0));
+        for bad in [
+            "map a\nstep s\nspeed real\nwait 1\n",
+            "map a\nspeed real\nspeed real\nstep s\n",
+            "map a\nspeed fast\nstep s\n",
+            "map a\nspeed\nstep s\n",
+            "speed real\nmap a\nstep s\n",
+        ] {
+            assert!(Route::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_real_time_routes_say_so() {
+        // HM-217: the routes of scenes carry `speed real`, so the chapter
+        // run goes at real time without being told; the others don't.
+        let dir = default_route_path().with_file_name("");
+        let real = [
+            "chapter1.route",
+            "elevator.route",
+            "intro-load.route",
+            "citizens.route",
+            "arrival.route",
+            "arrival-direct.route",
+        ];
+        for e in std::fs::read_dir(&dir).unwrap() {
+            let path = e.unwrap().path();
+            if path.extension().and_then(|x| x.to_str()) != Some("route") {
+                continue;
+            }
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let r = Route::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            assert_eq!(r.real_time, real.contains(&name.as_str()), "{name}");
+        }
     }
 
     #[test]

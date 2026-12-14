@@ -75,6 +75,10 @@ pub struct Record {
     /// The network setting in full (`off`, or `latency=80,...,seed=N`).
     pub net: String,
     pub seed: Option<u64>,
+    /// HM-217: the game time scale the run went at (`host_timescale` where
+    /// only game time passes): 1 is real time, 4 the chapter run's default.
+    /// 0 when not known.
+    pub time_scale: f32,
     pub passed: bool,
     /// Why it failed, when it did (shortened to [`FAILURE_CHARS`]).
     pub failure: Option<String>,
@@ -367,12 +371,14 @@ impl Record {
         let r = &self.repairs;
         let c = &self.cues;
         format!(
-            "{{\n  \"route\": {},\n  \"maps\": {},\n  \"run\": {},\n  \"net\": {},\n  \"seed\": {},\n  \"result\": {},\n  \"failure\": {},\n  \"steps\": {},\n  \"steps_done\": {},\n  \"steps_differed\": {},\n  \"differed\": {differed},\n  \"stuck\": {},\n  \"known\": {},\n  \"unseen\": {},\n  \"repairs\": {{\n    \"found\": {},\n    \"repaired\": {},\n    \"made_again\": {},\n    \"unknown_removed\": {},\n    \"drift_put_back\": {},\n    \"restored\": {},\n    \"requests\": {},\n    \"by_name\": {by_name}\n  }},\n  \"cues\": {{\n    \"needed\": {},\n    \"played\": {},\n    \"missing\": {},\n    \"worst_late_ms\": {},\n    \"missed\": {}\n  }},\n  \"seconds\": {},\n  \"start_seconds\": {:.1},\n  \"close_seconds\": {:.1},\n  \"finished\": {}\n}}\n",
+            "{{\n  \"route\": {},\n  \"maps\": {},\n  \"run\": {},\n  \"net\": {},\n  \"seed\": {},\n  \"time_scale\": {},\n  \"speed\": {},\n  \"result\": {},\n  \"failure\": {},\n  \"steps\": {},\n  \"steps_done\": {},\n  \"steps_differed\": {},\n  \"differed\": {differed},\n  \"stuck\": {},\n  \"known\": {},\n  \"unseen\": {},\n  \"repairs\": {{\n    \"found\": {},\n    \"repaired\": {},\n    \"made_again\": {},\n    \"unknown_removed\": {},\n    \"drift_put_back\": {},\n    \"restored\": {},\n    \"requests\": {},\n    \"by_name\": {by_name}\n  }},\n  \"cues\": {{\n    \"needed\": {},\n    \"played\": {},\n    \"missing\": {},\n    \"worst_late_ms\": {},\n    \"missed\": {}\n  }},\n  \"seconds\": {},\n  \"start_seconds\": {:.1},\n  \"close_seconds\": {:.1},\n  \"finished\": {}\n}}\n",
             s(&self.route),
             list(&self.maps, "  "),
             s(&self.run),
             s(&self.net),
             self.seed.map_or("null".to_string(), |v| v.to_string()),
+            self.time_scale,
+            esc(&self.speed()),
             esc(&self.verdict()),
             self.failure
                 .as_deref()
@@ -414,6 +420,18 @@ impl Record {
         }
     }
 
+    /// HM-217: the time scale in words: `real time`, `4x speed`, or
+    /// `speed not known` (0, a run that never set it).
+    pub fn speed(&self) -> String {
+        if self.time_scale <= 0.0 {
+            "speed not known".to_string()
+        } else if self.time_scale <= 1.0 {
+            "real time".to_string()
+        } else {
+            format!("{}x speed", self.time_scale)
+        }
+    }
+
     /// One line for the end of `hlamp-bot runs`.
     pub fn summary_line(&self, file: &str) -> String {
         let seed = self.seed.map_or(String::new(), |s| format!(" seed {s}"));
@@ -424,9 +442,10 @@ impl Record {
             }
         }
         format!(
-            "{} {}{seed}: {}{why} ({}/{} steps, {} differed, {} stuck, {} repaired, {} cue(s) missed, {}s) -> {file}",
+            "{} {}{seed}, {}: {}{why} ({}/{} steps, {} differed, {} stuck, {} repaired, {} cue(s) missed, {}s) -> {file}",
             self.route,
             self.run,
+            self.speed(),
             self.verdict(),
             self.steps_done,
             self.steps,
@@ -464,6 +483,15 @@ impl Record {
 /// worker to fill, except that differing runs are named under Differences.
 pub fn table_row(chapter: &str, runs: &[Record]) -> String {
     let route = runs.first().map_or("", |r| r.route.as_str());
+    // HM-217: the time scale after the route (the runs share it; each
+    // different one is named).
+    let mut speeds: Vec<String> = runs.iter().map(Record::speed).collect();
+    speeds.dedup();
+    let speed = if speeds.is_empty() {
+        String::new()
+    } else {
+        format!(" at {}", speeds.join(" / "))
+    };
     let cell = |i: usize| runs.get(i).map_or(String::new(), Record::cell);
     let differ: Vec<String> = runs
         .iter()
@@ -474,7 +502,7 @@ pub fn table_row(chapter: &str, runs: &[Record]) -> String {
         })
         .collect();
     format!(
-        "| {chapter} | `{route}` | {} | {} | {} | | {} | |",
+        "| {chapter} | `{route}`{speed} | {} | {} | {} | | {} | |",
         cell(0),
         cell(1),
         cell(2),
@@ -597,6 +625,7 @@ mod tests {
             run: "bad (seed A)".into(),
             net: "latency=80,jitter=30,loss=5,reorder=5,dup=2,seed=101".into(),
             seed: Some(101),
+            time_scale: 4.0,
             passed: false,
             failure: Some("chapter: step 3/3 differed".into()),
             steps: 3,
@@ -682,6 +711,8 @@ mod tests {
             "\"run\": \"bad (seed A)\"",
             "seed=101\"",
             "\"seed\": 101",
+            "\"time_scale\": 4,",
+            "\"speed\": \"4x speed\"",
             "\"result\": \"FAIL\"",
             "\"steps_differed\": 1",
             "\"step\": \"step 3/3 \\\"the elevator ride\\\" (line 22)\"",
@@ -712,6 +743,15 @@ mod tests {
         assert!(j.contains("\"seed\": null"));
         assert!(j.contains("\"failure\": null"));
         assert!(j.contains("\"result\": \"PASS\""));
+        // HM-217: a real-time run says so.
+        let real = Record {
+            time_scale: 1.0,
+            ..sample()
+        };
+        let j = real.to_json(&Private::default());
+        assert!(j.contains("\"time_scale\": 1,"), "{j}");
+        assert!(j.contains("\"speed\": \"real time\""), "{j}");
+        assert_eq!(Record::default().speed(), "speed not known");
     }
 
     #[test]
@@ -759,17 +799,27 @@ mod tests {
         };
         assert_eq!(
             a.summary_line("target/chapter-runs/elevator-plain.json"),
-            "elevator.route plain: PASS (3/3 steps, 0 differed, 0 stuck, 2 repaired, 1 cue(s) missed, 80s) -> target/chapter-runs/elevator-plain.json"
+            "elevator.route plain, 4x speed: PASS (3/3 steps, 0 differed, 0 stuck, 2 repaired, 1 cue(s) missed, 80s) -> target/chapter-runs/elevator-plain.json"
         );
         assert!(b.summary_line("f").starts_with(
-            "elevator.route bad (seed A) seed 101: FAIL (3/3 steps, 1 differed, 1 stuck"
+            "elevator.route bad (seed A) seed 101, 4x speed: FAIL (3/3 steps, 1 differed, 1 stuck"
         ));
         assert!(c
             .summary_line("f")
             .contains("FAIL: setup: the game is already running"));
+        // HM-217: a real-time run says so, in the line and the row.
+        let real = Record {
+            time_scale: 1.0,
+            ..a.clone()
+        };
+        assert!(real
+            .summary_line("f")
+            .starts_with("elevator.route plain, real time: PASS"));
+        assert!(table_row("1", &[real.clone(), real.clone(), real])
+            .starts_with("| 1 | `elevator.route` at real time | PASS (80s) |"));
         assert_eq!(
             table_row("1", &[a, b, c]),
-            "| 1 | `elevator.route` | PASS (80s) | FAIL: 1 step(s) differed, seed 101 (95s) | FAIL: stopped at step 2/3, seed 102 (95s) | | bad (seed A): 1 step(s) | |"
+            "| 1 | `elevator.route` at 4x speed | PASS (80s) | FAIL: 1 step(s) differed, seed 101 (95s) | FAIL: stopped at step 2/3, seed 102 (95s) | | bad (seed A): 1 step(s) | |"
         );
     }
 

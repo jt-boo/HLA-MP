@@ -2,10 +2,11 @@
 # stop, `relay_stun_player` stuns the player and, 1.5 s later,
 # `command_change_level` (a point_clientcommand) runs `map a1_intro_world_2`
 # in the host's game: a fresh map load with no landmark. Both games must
-# come to a1_intro_world_2 and share its world again. Run it at real time.
+# come to a1_intro_world_2 and share its world again. It runs at real time (`speed real` below).
 #
-#   hlamp-bot chapter --route crates/bot/routes/intro-load.route --real-time
+#   hlamp-bot chapter --route crates/bot/routes/intro-load.route
 map a1_intro_world
+speed real
 
 step the opening
 # The map's own relay puts the player on the refuge's balcony 39 s in

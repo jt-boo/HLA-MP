@@ -3,11 +3,12 @@
 # a2_quarantine_entrance. The host's player rides the train in; its
 # trigger_arrival starts the scene (vcd_arrival: Alyx and Russell over the
 # radio), which stops the train, opens its door, starts the music and turns
-# on the teleport that puts the players on the platform. Run it at real time
-# (--real-time): a cue's delay is game time.
+# on the teleport that puts the players on the platform. It runs at real time
+# (`speed real` below): a cue's delay is game time.
 #
-#   hlamp-bot chapter --route crates/bot/routes/arrival.route --real-time
+#   hlamp-bot chapter --route crates/bot/routes/arrival.route
 map a1_intro_world_2
+speed real
 
 step the level change into the train
 # The host's player at the train car's landmark, then the map's own

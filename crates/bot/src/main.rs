@@ -215,6 +215,9 @@ problem. Both games are closed and the addon taken out afterwards.
                    other stays at real time.
                    Each run ends with a table of where its time went.
   --real-time      everything at real time (as before HM-54)
+                   A chapter route with a `speed real` line (HM-217: routes of
+                   scenes, whose delays are game time) runs at real time
+                   without --real-time, and refuses --fast above 1.
 
 hlamp-bot chapter: the chapter run (HM-36). Starts two games as pair does,
 in the route's first map, with --world and 2 bots (four players), then drives
@@ -237,9 +240,10 @@ Takes pair's --bots, --setpos, --game-dir, --addon, --port, --show, --quiet,
 hlamp-bot runs: a chapter's three runs (HM-85): the chapter run plain, then
 with --net bad under seed A, then seed B, one after the other, each with its
 own games. Each run writes a results file (JSON: route, maps, network setting
-and seed, PASS/FAIL, the steps that differed and what differed in them, the
+and seed, the time scale, PASS/FAIL, the steps that differed and what differed in them, the
 repairs, missed story cues, run time; no personal data), and the end prints
-one line per run and a row for the table in docs/projects/P-2.md. Exit code 0
+one line per run and a row for the table in docs/projects/P-2.md, each
+naming the time scale (real time, or 4x speed). Exit code 0
 if all three passed, 1 if not, 3 if all passed but some only with known
 differences, 2 for a setup or usage problem (the game already running, the
 addon not copied, a mistyped option): runs stops after the first run that
@@ -618,9 +622,14 @@ fn runs(argv: &[String]) -> ExitCode {
     // HM-216: the options passed on to each chapter run are checked once
     // here, as chapter reads them, so a mistyped one stops before any game
     // starts instead of failing all three runs.
-    if let Err(e) = parse_pair_args(&pass, true) {
-        return usage_error(&e);
-    }
+    // HM-217: and the time scale they and the route give, so a `speed real`
+    // route given --fast stops here too.
+    let time_scale = match parse_pair_args(&pass, true)
+        .and_then(|a| route.time_scale(a.fast_asked, a.opts.fast))
+    {
+        Ok(s) => s,
+        Err(e) => return usage_error(&e),
+    };
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -664,6 +673,7 @@ fn runs(argv: &[String]) -> ExitCode {
             run: run.label().to_string(),
             net: "off".into(),
             seed: run.seed,
+            time_scale,
             steps: route.steps.len(),
             ..Record::default()
         }));
@@ -734,6 +744,10 @@ struct PairArgs {
     keep_addon: bool,
     route_file: Option<PathBuf>,
     shots: Option<PathBuf>,
+    /// HM-217: the time scale asked for (`--fast N`, or 1 for
+    /// `--real-time`), `None` when neither was given: a `speed real` route
+    /// refuses a `--fast` above 1 but not the default.
+    fast_asked: Option<f32>,
 }
 
 /// HM-216: reads `pair`'s or `chapter`'s options without starting anything,
@@ -749,6 +763,7 @@ fn parse_pair_args(argv: &[String], chapter: bool) -> Result<PairArgs, String> {
     let mut keep_addon = false;
     let mut route_file: Option<PathBuf> = None;
     let mut shots: Option<PathBuf> = None;
+    let mut fast_asked: Option<f32> = None;
     let mut it = argv.iter().cloned();
     while let Some(arg) = it.next() {
         let r: Result<(), String> = (|| {
@@ -840,13 +855,17 @@ fn parse_pair_args(argv: &[String], chapter: bool) -> Result<PairArgs, String> {
                 }
                 "--keep-addon" => keep_addon = true,
                 "--net" => opts.net = Conditions::parse(&value("--net")?)?,
-                "--real-time" => opts.fast = 1.0,
+                "--real-time" => {
+                    opts.fast = 1.0;
+                    fast_asked = Some(1.0);
+                }
                 "--fast" => {
                     opts.fast = value("--fast")?
                         .parse()
                         .ok()
                         .filter(|s: &f32| (1.0..=16.0).contains(s))
-                        .ok_or("--fast takes a time scale from 1 to 16")?
+                        .ok_or("--fast takes a time scale from 1 to 16")?;
+                    fast_asked = Some(opts.fast);
                 }
                 "--route" if chapter => route_file = Some(value("--route")?.into()),
                 a => return Err(format!("unknown option {a}")),
@@ -864,6 +883,7 @@ fn parse_pair_args(argv: &[String], chapter: bool) -> Result<PairArgs, String> {
         keep_addon,
         route_file,
         shots,
+        fast_asked,
     })
 }
 
@@ -877,6 +897,7 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
         keep_addon,
         route_file,
         shots,
+        fast_asked,
     } = match parse_pair_args(argv, chapter) {
         Ok(a) => a,
         Err(e) => return usage_error(&e),
@@ -914,6 +935,14 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
                 tickets.join(", ")
             ));
         }
+        // HM-217: a `speed real` route runs at real time, and refuses --fast.
+        opts.fast = match route.time_scale(fast_asked, opts.fast) {
+            Ok(s) => s,
+            Err(e) => return usage_error(&e),
+        };
+        if route.real_time {
+            say("the route says `speed real`: it runs at real time");
+        }
         opts.map = route.map.clone();
         opts.world = true;
         opts.chapter = Some(route);
@@ -921,6 +950,7 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
     if let Some(s) = &sink {
         if let Ok(mut r) = s.lock() {
             r.net = opts.net.to_string();
+            r.time_scale = opts.fast;
         }
         opts.record = Some(s.clone());
     }
@@ -1177,13 +1207,30 @@ mod tests {
         assert_eq!(a.opts.fast, 4.0);
         assert_eq!(a.opts.bots, 2);
         assert_eq!(
-            parse_pair_args(&args(&["--fats", "4"]), true).err().as_deref(),
+            parse_pair_args(&args(&["--fats", "4"]), true)
+                .err()
+                .as_deref(),
             Some("unknown option --fats")
         );
         assert!(parse_pair_args(&args(&["--moves", "3"]), true)
             .err()
             .is_some_and(|e| e.contains("not chapter")));
         assert!(parse_pair_args(&args(&["--fast", "40"]), true).is_err());
+        // HM-217: what was asked for, apart from the default, so a `speed
+        // real` route can refuse --fast but not the default.
+        assert_eq!(a.fast_asked, Some(4.0));
+        assert_eq!(
+            parse_pair_args(&args(&["--quiet"]), true)
+                .unwrap()
+                .fast_asked,
+            None
+        );
+        assert_eq!(
+            parse_pair_args(&args(&["--real-time"]), true)
+                .unwrap()
+                .fast_asked,
+            Some(1.0)
+        );
         assert!(parse_pair_args(&args(&["--port"]), true).is_err());
         // --route is chapter's alone.
         assert!(parse_pair_args(&args(&["--route", "x.route"]), false).is_err());

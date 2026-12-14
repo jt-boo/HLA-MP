@@ -29,7 +29,7 @@ cargo run --release -p hlamp-bot -- join 127.0.0.1:27100 --count 3
 cargo run --release -p hlamp-bot -- check
 cargo run --release -p hlamp-bot -- pair --world
 cargo run --release -p hlamp-bot -- chapter --route crates/bot/routes/chapter2.route
-cargo run --release -p hlamp-bot -- runs --route crates/bot/routes/elevator.route --real-time --chapter 1
+cargo run --release -p hlamp-bot -- runs --route crates/bot/routes/elevator.route --chapter 1
 ```
 
 Every check prints PASS or FAIL with its numbers; exit code 0, 1, or 2 for a
@@ -659,7 +659,7 @@ the Combine stop, the `map` load into `a1_intro_world_2`, and from the van
 crash through Russell's lab, the gravity-glove training and the pistol to
 the level change into `a2_quarantine_entrance`: handles, doors, hands up,
 the headset and the pistol by `solve`, `fire`, `output` and `hlamp_wtake`
-(seeds 101 and 102, run at `--real-time`; `docs/research/campaign.md`,
+(seeds 101 and 102, at real time: `speed real`; `docs/research/campaign.md`,
 chapter 1, has what the route stands in for). Chapter 2's route has 43 steps: the paths through
 `a2_quarantine_entrance`, `a2_pistol` and `a2_hideout`, mostly the maps' own
 `trigger_once` and `trigger_autosave` volumes in the order a player meets
@@ -726,7 +726,7 @@ the old 72-unit rule it failed at seed 201 (a prop 28 units apart on the
 first train car); since HM-101 it passes plain and at seeds 201 and 202.
 `crates/bot/routes/citizens.route` (HM-97) walks `a1_intro_world`'s
 courtyard and alley after the opening, past the triggers that make the
-citizens and start their scenes (seeds 971 and 972; run it at real time).
+citizens and start their scenes (seeds 971 and 972; it runs at real time, `speed real`).
 Citizens are shared as passive puppets since HM-97, so after each step each
 living one is compared as an enemy is: alive in the host's game and drawn by
 a puppet where the host's stands, wearing the host's look.
@@ -838,9 +838,9 @@ jitter) after the host's, or a scene the client's game started by itself is
 a difference. Two route lines check where a scene leaves things: `near X Y Z
 UNITS` (both players' feet within that many units of the point) and `same
 NAME` (the shared entities of that name at the same place in both games,
-within 2 units). Three routes run the scenes the tester named; run them at
-real time (`--real-time`: a cue's delay is game time, the network's is
-wall time):
+within 2 units). Three routes run the scenes the tester named; they run at
+real time (their `speed real` line: a cue's delay is game time, the
+network's is wall time):
 
 - `crates/bot/routes/arrival.route`: chapter 2's opening, arriving as
   players do, by chapter 1's level change (`a1_intro_world_2`'s train car)
@@ -871,7 +871,7 @@ as passing when its route passes plain and with `--net bad` under two seeds.
 `hlamp-bot runs` does the three chapter runs one after the other, each with
 its own games started and closed as `chapter` does:
 
-    hlamp-bot runs --route crates/bot/routes/elevator.route --real-time --chapter 1
+    hlamp-bot runs --route crates/bot/routes/elevator.route --chapter 1
 
 - **Seeds** come from `--seeds A,B`, or else from the route's line in
   `crates/bot/routes/seeds.txt` (`ROUTE SEED_A SEED_B`). A route keeps its
@@ -882,7 +882,8 @@ its own games started and closed as `chapter` does:
   one per run: `elevator-plain.json`, `elevator-bad-seed101.json`,
   `elevator-bad-seed102.json`. Each holds the route's file name, its maps,
   the run (`plain`, `bad (seed A)`, `bad (seed B)`), the network setting in
-  full with its seed, PASS, `PASS except known differences HM-a, HM-b` or
+  full with its seed, the time scale (HM-217: `time_scale`, 1 for real
+  time, and `speed`: `real time` or `4x speed`), PASS, `PASS except known differences HM-a, HM-b` or
   FAIL and why, the steps done and every step
   that differed with what differed in it (entity, field, both games'
   values) and, in `labels`, whether each difference was `known (HM-n)` or
@@ -896,10 +897,12 @@ its own games started and closed as `chapter` does:
   part spent starting and closing the games, HM-214) and when it finished (UTC). They come from the
   run's own data, not its console text, and the home folder, user name and
   PC name are replaced (`<home>`, `<user>`, `<pc>`) in every string.
-- **At the end** it prints one line per run, a line with what starting and
+- **At the end** it prints one line per run (each naming its time scale,
+  HM-217), a line with what starting and
   closing the games cost in each run and so what keeping them open between
   runs could save at most (HM-214), and a row in the shape of the
-  table in `docs/projects/P-2.md` (`--chapter N` fills its first column);
+  table in `docs/projects/P-2.md` (`--chapter N` fills its first column;
+  the route cell ends with the time scale, `elevator.route` at real time);
   the join/leave/reload and headset columns are left to fill by hand. Exit
   code 0 if all three passed, 1 if not, 3 if all passed but some only with
   known differences (HM-215), 2 for a setup or usage problem.
@@ -928,7 +931,9 @@ the games follow each other (moves, bots, avatars, the chapter's compares,
 enemies, the desync repair's 5 s) stays at real time, because the app's
 network timing (the 100 ms interpolation, the 2 s digest, `--net bad`'s
 delays) runs on wall time. `--fast N` picks another scale (1 to 16),
-`--real-time` keeps everything at 1. Waits inside sped-up parts are given in
+`--real-time` keeps everything at 1. A route with a `speed real` line
+(HM-217) runs at 1 without being told and refuses `--fast` above 1, in
+`chapter` and before `runs` starts a game. Waits inside sped-up parts are given in
 game time and shortened by the scale. The desync check's last 5 s became a
 wait for the client's copy of the world to match the host's, with 5 s as
 the deadline (most waits already were waits on a condition). Both games are asked about
@@ -1133,9 +1138,13 @@ the host player's pose, freezing), and both checks against fake games
 - **One map load at a time.** The second game starts only after the first
   game's addon is running, so a two-game run takes about a minute at least,
   and a chapter run several minutes (about 5.5 at the default `--fast 4`).
-- **Story cue routes run at real time** (`--real-time`): a cue's delay is
-  game time and the network's is wall time, so a sped-up run would count
-  cues as late.
+- **Routes of scenes run at real time** (HM-217: their `speed real` line,
+  which the run obeys; `--fast` above 1 is refused): a cue's or scene's
+  delay is game time and the network's is wall time, so a sped-up run would
+  count cues as late. Six routes carry it: `chapter1`, `elevator`,
+  `intro-load`, `citizens`, `arrival` and `arrival-direct`; a test keeps the
+  list and the files in step. Before HM-217 this was only a comment in each
+  route, and a run without `--real-time` went fast and failed.
 - **The console output can show local paths.** Keep saved copies of a
   run's console text out of the repo; only the results files of `runs` have
   the home folder, user name and PC name replaced.
