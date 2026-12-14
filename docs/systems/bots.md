@@ -757,7 +757,7 @@ rather than trusting the digests, which it checks. Takes `pair`'s `--bots`,
 `--keep-addon`, `--net`, `--fast`, `--real-time` (HM-54: at the default
 `--fast 4` the run takes about 5.5 minutes instead of 9.5 to 12) and
 `--after-load` (HM-213: the second game starts right after the host's by
-default).
+default), and `--from STEP` (below: the route from a later step on).
 
 **The apps' log goes to a file** (HM-218). `pair` and `chapter` write every
 line the two hlamp apps log (`[host app ...]`, `[client app ...]`: story
@@ -941,6 +941,32 @@ its own games started and closed as `chapter` does:
   `chapter`'s, three times (steps and verdicts, not the apps' log; add
   `--verbose` for that); it can show local paths, so keep a saved copy out
   of the repo.
+- `--from` is refused (P-6-F-21): a set is always the whole route, as
+  P-2's table counts it.
+
+**A fix's runs: the step first, the set once** (P-6-F-21). A set of three
+chapter runs takes 20 to 30 minutes (each run plays the route from its
+first map: 363 to 646 s for chapters 2 and 3), so a fix ticket doesn't
+prove itself with whole sets over and over:
+
+1. **First, only the part around the step it fixes**, at the run that
+   showed the difference (plain, or the `--net bad` seed that failed):
+   `hlamp-bot chapter --route crates/bot/routes/chapter3.route --from 17 --net bad,seed=301`.
+   `--from STEP` takes the step's number as the run prints it
+   (`step 17/41`) or its whole name; the games start in the map that step
+   is in (the last `change` or `load` before it, or the route's first
+   map), the run prints which, and the route's `speed real` still holds.
+   The steps before it are not run, so what they did (a door opened, a
+   weapon taken, a scene played) is not done: when the step needs that, a
+   short route of its own does it (`pistol-zombies.route`,
+   `intro-load.route` are the model), still without copying the chapter
+   route by hand. Rerun the part until it passes; a difference that comes
+   only some of the time needs it more than once here, not whole sets.
+2. **Then the whole set once** (`hlamp-bot runs`): when the part passes,
+   or, for a milestone's several fixes in one chapter, once at the end of
+   the milestone (its gate runs every chapter's set again anyway). Its
+   results fill the table row. The comparison is the same in both: a part
+   that passes is never taken as the chapter passing.
 
 ### Faster runs
 
@@ -1184,7 +1210,8 @@ crates/bot/src/bot.rs        one fake player: joins, plays its pattern, keeps
 crates/bot/src/scenario.rs   the one-game check (check)
 crates/bot/src/pair.rs       the two-game check (pair), its world options and
                              the chapter run (chapter)
-crates/bot/src/route.rs      the route file format and its parser
+crates/bot/src/route.rs      the route file format and its parser, and a
+                             route's part from a later step (--from)
 crates/bot/src/runs.rs       a chapter's three runs: seeds, results files,
                              the P-2 table row
 crates/bot/src/known.rs      the known-differences list (HM-215): its format,

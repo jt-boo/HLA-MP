@@ -213,6 +213,57 @@ impl Route {
         }
     }
 
+    /// P-6-F-21: the part of the route from one step on, so a fix can be
+    /// run around the step it fixes without the whole chapter before it or
+    /// a hand copy of the route. `which` is the step's number as the run
+    /// prints it (`step 12/42`, counting from 1) or its name, whole and
+    /// exact. The part starts in the map the players are in when that step
+    /// begins: the last `change` or `load` before it, or the route's first
+    /// map. It keeps `speed real`. What the steps before it did (a door
+    /// opened, a weapon taken, a scene played) is not done. Returns the
+    /// part and the step's number in the whole route.
+    pub fn from_step(&self, which: &str) -> Result<(Route, usize), String> {
+        let which = which.trim();
+        let total = self.steps.len();
+        let index = match which.parse::<usize>() {
+            Ok(n) if (1..=total).contains(&n) => n - 1,
+            Ok(n) => return Err(format!("--from {n}: the route has steps 1 to {total}")),
+            Err(_) => {
+                let found: Vec<usize> = (0..total)
+                    .filter(|&i| self.steps[i].name == which)
+                    .collect();
+                let why = match found.as_slice() {
+                    [i] => return self.part_from(*i),
+                    [] => "no step is named so (give its number or its whole name)".to_string(),
+                    _ => format!("{} steps are named so; give the step's number", found.len()),
+                };
+                return Err(format!("--from \"{which}\": {why}"));
+            }
+        };
+        self.part_from(index)
+    }
+
+    /// The route from step `index` (counting from 0) on, started in the map
+    /// that step is in, with the step's number (from 1).
+    fn part_from(&self, index: usize) -> Result<(Route, usize), String> {
+        let mut map = self.map.clone();
+        for s in &self.steps[..index] {
+            for a in &s.actions {
+                if let Action::Change(m, _, _) | Action::Load(m) = a {
+                    map = m.clone();
+                }
+            }
+        }
+        Ok((
+            Route {
+                map,
+                real_time: self.real_time,
+                steps: self.steps[index..].to_vec(),
+            },
+            index + 1,
+        ))
+    }
+
     /// Reads a route. Errors name the line.
     pub fn parse(text: &str) -> Result<Route, String> {
         let mut map: Option<String> = None;
@@ -813,5 +864,61 @@ mod tests {
         let r = Route::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
         assert_eq!(r.map, "a2_hideout");
         assert_eq!(r.maps(), vec!["a2_hideout"]);
+    }
+
+    #[test]
+    fn a_route_can_start_at_a_later_step() {
+        // P-6-F-21: a part of a route starts in the map its step is in.
+        let r = Route::parse(
+            "map a\nspeed real\n\
+             step one\nwait 1\n\
+             step two\nchange b 1 2 3\n\
+             step three\nwait 1\n\
+             step four\nfire host x Trigger\nload c\n\
+             step five\nwait 1\n",
+        )
+        .unwrap();
+        let (p, n) = r.from_step("1").unwrap();
+        assert_eq!((p.map.as_str(), p.steps.len(), n), ("a", 5, 1));
+        // The step with the change still starts in the map before it.
+        let (p, n) = r.from_step("2").unwrap();
+        assert_eq!(
+            (p.map.as_str(), p.steps[0].name.as_str(), n),
+            ("a", "two", 2)
+        );
+        assert_eq!(p.maps(), vec!["a", "b", "c"]);
+        let (p, n) = r.from_step("three").unwrap();
+        assert_eq!((p.map.as_str(), p.steps.len(), n), ("b", 3, 3));
+        assert!(p.real_time);
+        let (p, _) = r.from_step("5").unwrap();
+        assert_eq!(p.map, "c");
+        assert_eq!(p.maps(), vec!["c"]);
+        for bad in ["0", "6", "six", "thr"] {
+            assert!(r.from_step(bad).is_err(), "{bad}");
+        }
+        let twice = Route::parse("map a\nstep s\nwait 1\nstep s\nwait 1\n").unwrap();
+        assert!(twice
+            .from_step("s")
+            .unwrap_err()
+            .contains("give the step's number"));
+        assert_eq!(twice.from_step("2").unwrap().1, 2);
+    }
+
+    #[test]
+    fn every_step_of_the_chapter_routes_can_start_a_part() {
+        // P-6-F-21: each chapter route's steps start in a map the route
+        // goes through, so `chapter --from` can run any of them.
+        for name in ["chapter1.route", "chapter2.route", "chapter3.route"] {
+            let path = default_route_path().with_file_name(name);
+            let r = Route::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+            let maps = r.maps();
+            for n in 1..=r.steps.len() {
+                let (p, at) = r.from_step(&n.to_string()).unwrap();
+                assert_eq!(at, n);
+                assert_eq!(p.steps.len(), r.steps.len() - n + 1, "{name} {n}");
+                assert!(maps.contains(&p.map), "{name} step {n}: {}", p.map);
+                assert_eq!(p.real_time, r.real_time);
+            }
+        }
     }
 }

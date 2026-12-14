@@ -242,6 +242,11 @@ Takes pair's --bots, --setpos, --game-dir, --addon, --port, --show, --quiet,
 --verbose, and:
   --route FILE     the route to drive (default: crates/bot/routes/chapter2.route;
                    the format is in crates/bot/src/route.rs)
+  --from STEP      run the route from this step on (P-6-F-21): its number
+                   as the run prints it (step 12/42) or its whole name. The
+                   games start in the map that step is in; the steps before
+                   it are not run, so what they did is not done. For a fix's
+                   first runs around the step it fixes; `runs` refuses it
 
 hlamp-bot runs: a chapter's three runs (HM-85): the chapter run plain, then
 with --net bad under seed A, then seed B, one after the other, each with its
@@ -624,6 +629,11 @@ fn runs(argv: &[String]) -> ExitCode {
                         "runs writes each run's apps' log beside its results file (--out)".into(),
                     )
                 }
+                // P-6-F-21: a set is the whole route, as P-2's table counts
+                // it; a part is run with chapter --from.
+                "--from" => {
+                    return Err("runs does a whole route's three runs; run part of a route with `hlamp-bot chapter --from STEP`".into())
+                }
                 _ => pass.push(arg.clone()),
             }
             Ok(())
@@ -776,6 +786,8 @@ struct PairArgs {
     /// HM-218: the file the two apps' log goes to (`--app-log FILE`;
     /// default [`default_app_log`]).
     app_log: Option<PathBuf>,
+    /// P-6-F-21: `chapter --from STEP`: run the route from this step on.
+    from: Option<String>,
 }
 
 /// HM-218: where `pair` and `chapter` write the two apps' log when no
@@ -870,6 +882,7 @@ fn parse_pair_args(argv: &[String], chapter: bool) -> Result<PairArgs, String> {
     let mut fast_asked: Option<f32> = None;
     let mut verbose = false;
     let mut app_log: Option<PathBuf> = None;
+    let mut from: Option<String> = None;
     let mut it = argv.iter().cloned();
     while let Some(arg) = it.next() {
         let r: Result<(), String> = (|| {
@@ -974,6 +987,8 @@ fn parse_pair_args(argv: &[String], chapter: bool) -> Result<PairArgs, String> {
                     fast_asked = Some(opts.fast);
                 }
                 "--route" if chapter => route_file = Some(value("--route")?.into()),
+                // P-6-F-21: run the route from a later step on.
+                "--from" if chapter => from = Some(value("--from")?),
                 // HM-218: where the two apps' log goes, and whether it is
                 // printed here too.
                 "--verbose" => verbose = true,
@@ -996,6 +1011,7 @@ fn parse_pair_args(argv: &[String], chapter: bool) -> Result<PairArgs, String> {
         fast_asked,
         verbose,
         app_log,
+        from,
     })
 }
 
@@ -1012,6 +1028,7 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
         fast_asked,
         verbose,
         app_log,
+        from,
     } = match parse_pair_args(argv, chapter) {
         Ok(a) => a,
         Err(e) => return usage_error(&e),
@@ -1028,6 +1045,22 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
         {
             Ok(r) => r,
             Err(e) => return usage_error(&e),
+        };
+        // P-6-F-21: only the part from a later step, started in its map.
+        let route = match from {
+            None => route,
+            Some(which) => match route.from_step(&which) {
+                Ok((part, n)) => {
+                    say(&format!(
+                        "--from: starting at step {n} of {} (\"{}\") in {}; the steps before it are not run, so what they did is not done",
+                        route.steps.len(),
+                        part.steps[0].name,
+                        part.map
+                    ));
+                    part
+                }
+                Err(e) => return usage_error(&e),
+            },
         };
         say(&format!(
             "route {}: {} steps through {}",
@@ -1417,5 +1450,15 @@ mod tests {
         assert!(parse_pair_args(&args(&["--port"]), true).is_err());
         // --route is chapter's alone.
         assert!(parse_pair_args(&args(&["--route", "x.route"]), false).is_err());
+        // P-6-F-21: so is --from.
+        assert_eq!(
+            parse_pair_args(&args(&["--from", "12"]), true)
+                .unwrap()
+                .from
+                .as_deref(),
+            Some("12")
+        );
+        assert!(parse_pair_args(&args(&["--from", "12"]), false).is_err());
+        assert!(parse_pair_args(&args(&["--from"]), true).is_err());
     }
 }
