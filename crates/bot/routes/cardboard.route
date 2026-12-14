@@ -1,0 +1,35 @@
+# HM-264 (P-7 m1): a2_hideout's floating cardboard (the Vortigaunt eye
+# view puzzles), for the whole-world track compare. The cut cardboard
+# pieces (prop_welded_physics_to_target) fly to their targets in the host's
+# game and lie where the map put them in the client's: the barge's 29
+# pieces when a player stands in trigger_start_barge_viewpuzzle, the hall's
+# 51 after the coup gate opens. The steps are chapter2.route's from the
+# level change into a2_hideout to the coup gate.
+#
+#   hlamp-bot runs --route crates/bot/routes/cardboard.route --chapter 2
+# (seeds in seeds.txt). Where the pieces are: docs/projects/P-7.md,
+# "Where the examples are".
+map a2_hideout
+
+step arrival
+wait 3
+
+step the way in and its checkpoint
+go 1152 1744 56
+go 1108 577 -64          # trigger_autosave, inside the barge's look trigger
+go 1064 594 -66
+wait 10
+
+step the crank wheel, turned by the host
+solve host *interactive_wheel
+wait 3
+
+step the winch panel, pressed by the client
+press client 8271_winch_buttons_c
+press client 8271_winch_buttons_o
+wait 4
+
+step the coup gate
+fire host coup_gate Open
+go 303 1060 -130
+wait 10

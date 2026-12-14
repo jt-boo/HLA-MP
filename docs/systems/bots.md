@@ -958,6 +958,18 @@ compare, which is unchanged:
   tickets sort them into rules with reasons, `known.txt` lines and new
   tickets. Until then a chapter run with the compare on fails on them;
   `--no-tracks` gives the verdict of the settled compare alone.
+- **The tester's examples** (HM-264): two short routes run the places the
+  tester found broken by playing, each with its seeds in `seeds.txt`:
+  `crates/bot/routes/flybys.route` (chapter 1's helicopters, dropships
+  and striders: `a1_intro_world`'s opening, refuge and balcony steps,
+  `intro-load.route`'s level change, then `a1_intro_world_2`'s gate
+  flyby and strider, at real time) and
+  `crates/bot/routes/cardboard.route` (`a2_hideout`'s floating cardboard,
+  `chapter2.route`'s steps from the map's start to the coup gate).
+  `arrival.route` (seeds 941, 942) covers the opening train. All three
+  are reported by the compare, plain and with `--net bad`; what each
+  printed is in [P-7](../projects/P-7.md), "The examples, caught", and the
+  flybys' differences are `known.txt` lines for HM-184.
 
 ### Story cues
 

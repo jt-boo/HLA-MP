@@ -845,6 +845,7 @@ mod tests {
             "citizens.route",
             "arrival.route",
             "arrival-direct.route",
+            "flybys.route",
         ];
         for e in std::fs::read_dir(&dir).unwrap() {
             let path = e.unwrap().path();

@@ -11,3 +11,6 @@ training.route    931 932
 chapter3.route    301 302
 chapter1.route    101 102
 citizens.route    971 972
+flybys.route      951 952
+cardboard.route   961 962
+arrival.route     941 942

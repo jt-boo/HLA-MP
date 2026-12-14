@@ -1,0 +1,52 @@
+# HM-264 (P-7 m1): chapter 1's flybys and striders, for the whole-world
+# track compare. The helicopters, dropships and striders here are
+# animated props and npc_furniture that each game plays on its own (the
+# tester saw them broken on the client, HM-184), so a step-end compare of
+# shared entities passes them; the track compare must report them. The
+# steps are chapter1.route's, cut to the ones the flybys play in, with
+# intro-load.route's level change in between. It runs at real time
+# (`speed real` below), as chapter1.route does.
+#
+#   hlamp-bot runs --route crates/bot/routes/flybys.route --chapter 1
+# (seeds in seeds.txt). Where each flyby is: docs/projects/P-7.md,
+# "Where the examples are".
+map a1_intro_world
+speed real
+
+step the opening
+# The skybox's heli_01 to heli_03 loop from load; 39 s in the map's own
+# relay puts the player on the refuge's balcony, and 4 s later
+# relay_helicopter_buzz starts the helicopter buzz (205_6575_heli).
+wait 50
+
+step the refuge, while the skybox dropships set off
+# dropship_02 and dropship_03 set off 15 and 26 s after the opening relay.
+go -240 1984 150         # intro_world_music_trigger
+wait 20
+
+step the balcony door, opened by the host, and the strider
+go -336 1844 242         # trigger_enter_refuge
+fire host balcony_door Open
+go -514 1796 124
+go -516 1804 122         # strider_start_trigger
+wait 20
+
+step to the Combine stop
+go 604 -2332 -280        # elevator_trigger (intro-load.route)
+
+step the stun at the Combine stop
+fire host relay_stun_player Trigger
+load a1_intro_world_2
+
+step a1_intro_world_2's opening
+wait 20
+
+step past the gate, the helicopter and the overwatch voice
+go -1816 1836 -50        # trigger_open_gate
+go -1792 1640 -64        # trigger_heli_flyby1
+go -1792 1516 -70        # trigger_post_gate
+wait 20
+
+step the strider
+go -1300 576 64          # trigger_strider_evac
+wait 20
