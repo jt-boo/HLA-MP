@@ -4256,50 +4256,430 @@ as chapters 1 to 3's enemies.
 
 ### Things a player touches (HM-286)
 
-- `item_hlvr_weapon_rapidfire` (a3_hotel_interior_rooftop): placeholder;
-  HM-286.
-- `item_hlvr_clip_rapidfire` (a3_hotel_interior_rooftop): placeholder;
-  HM-286.
-- `item_hlvr_clip_energygun_multiple` (a3_hotel_lobby_basement):
-  placeholder; HM-286.
-- `item_hlvr_weapon_tripmine` (a3_hotel_street): placeholder; HM-286.
-- `hlvr_piano` (a3_hotel_lobby_basement): placeholder; HM-286.
-- `func_button` (a3_hotel_underground_pit): placeholder; HM-286.
-- `prop_animating_breakable` (a3_station_street): placeholder; HM-286.
-- `xen_foliage_bloater` (a3_hotel_lobby_basement): placeholder; HM-286.
-- `xen_foliage_grenade_spawner` (a3_hotel_lobby_basement): placeholder;
-  HM-286.
-- `prop_reviver_heart` (a3_hotel_lobby_basement): the reviver's heart.
-  Placeholder; HM-286, with HM-289 for the reviver itself.
-- `info_hlvr_holo_hacking_spawn_target` `model=holo_hacking_sphere_prop_editor`
-  (a3_station_street): a hack puzzle's target of a new shape.
-  Placeholder; HM-286.
-- `prop_physics` `interactas=keycard_special` (a3_station_street): the
-  keycard. Placeholder; HM-286.
-- `item_hlvr_prop_battery` `interactas=lobby_battery`
-  (a3_hotel_lobby_basement): placeholder; HM-286.
-- `prop_physics_override` `carrytype_override=carry_type_1h_rigid`
-  (a3_hotel_lobby_basement): placeholder; HM-286.
-- `prop_physics_override` `carrytype_override=carry_type_1h_constrained`
-  (a3_hotel_underground_pit): placeholder; HM-286.
-- `prop_animinteractable` `model=combine_elevator_car`
-  (a3_hotel_underground_pit): placeholder; HM-286.
-- `prop_animinteractable` `model=frankenswitch` (a3_hotel_interior_rooftop):
-  placeholder; HM-286.
-- `prop_animinteractable` `model=combine_switch_pulltwist_alt`
-  (a3_hotel_street): placeholder; HM-286.
-- `prop_animinteractable` `model=combine_vort_pod` (a3_hotel_street):
-  placeholder; HM-286.
-- `prop_animinteractable` `model=lever_main_slide` (a3_hotel_street):
-  placeholder; HM-286.
-- `prop_animinteractable` `model=desk_lever02` (a3_c17_processing_plant):
-  placeholder; HM-286.
-- `item_item_crate` `itemclass=item_hlvr_clip_rapidfire`
-  (a3_c17_processing_plant): placeholder; HM-286.
-- `item_item_crate` `itemclass=item_hlvr_grenade_frag`
-  (a3_c17_processing_plant): placeholder; HM-286.
-- `xen_foliage` `model=xen_v2_clam` (a3_c17_processing_plant): placeholder;
-  HM-286.
+The classes new in chapters 4 to 6 that a player picks up, presses, pulls
+or shoots, and the old ones used in a new way (variants). Each adds to an
+entry under chapters 1 to 3's "Things a player touches", which still holds
+for it; only what is new is written here.
+
+**Evidence used.** The six maps' entity lumps, templates included
+(`tools/inventory.py`'s reader, run on 2026-12-14, with the key names the
+equip, crate, carry and explosion keys need added by name): "map data"
+below. "Random logic" is `tools/randomlogic.py` on the six maps and
+[chapter.md](chapter.md), "Random map logic (HM-63)": a client's game
+removes its random pickers and only the host's picks. "Game files" are the
+names in the game's file index (`pak01_dir.vpk`). The general rule from
+chapters 1 to 3 holds: a client's game doesn't run the story, so anything
+map logic changes stays the same alone only if nothing but the map's start
+decides it. No pair run was needed: every *Alone* line below is decided by
+map data (a player's own action, or host-only logic) before any run.
+
+#### `item_hlvr_weapon_rapidfire`
+
+- **First in:** `a3_hotel_interior_rooftop` (chapter 5), once:
+  `rapidfiregun1`, the SMG, lying in the control room's gun crate with two
+  clips (`controlroom_smg_clips`). The only one in the campaign so far.
+- **State:** lying in the world or taken.
+- **Changed by:** a player's pickup or glove pull. `OnPlayerPickup` (once)
+  adds 1 to `rapidfiregun1_pickup_counter` and fires the achievement
+  (`rapidfiregun1_achieve`). The counter's other 1 comes from
+  `rapidfire_crate_ammogone_trigger` (`OnEndTouchAll`, filtered to the
+  crate's clips): only once the gun and every clip have left the crate does
+  `rapidfiregun1_pickup_relay` shut the control room's door and drop the
+  table and the crate (`EnableMotion`): the black headcrab ambush.
+- **Alone:** no: the pickup is one player's, and the counter, the trigger
+  and the relay are host-only logic (map data).
+- **Need:** Shared, a player causes it (the pickup); having the SMG is Per
+  player, by HM-91's rule (Question 32: whoever picks it up, every player
+  gets it).
+- **Question:** the ambush waits for the gun *and* the clips to leave the
+  crate. When one player takes the gun and the other the clips, the host's
+  trigger must see a client's clips leave; a clip in a client's hand rides
+  that player's avatar in the host's game, so it should, but nothing has
+  tried it. Is it right that the door shuts on both players, whoever
+  is inside the control room?
+- **Built:** left for HM-294.
+
+#### `item_hlvr_clip_rapidfire`
+
+- **First in:** `a3_hotel_interior_rooftop` (17, the first two in the gun
+  crate); 39 in the batch (11 in `a3_hotel_street`, 11 in
+  `a3_c17_processing_plant`), and 4 more as crate drops (`item_item_crate`
+  `itemclass=item_hlvr_clip_rapidfire` below).
+- **State:** lying in the world, held, or taken into a player's ammo.
+- **Changed by:** a player's hand or glove; physics. Only the gun crate's
+  clips are wired: the trigger above reads them by name
+  (`filter_smg_clips`).
+- **Alone:** no: a pickup is one player's (as the pistol clips' entry).
+- **Need:** as `item_hlvr_clip_energygun`'s entry: the item Shared, a
+  player causes it; the ammo Per player. Question 26 (ammo first come, or
+  like resin) covers it.
+- **Built:** left for HM-294.
+
+#### `item_hlvr_clip_energygun_multiple`
+
+- **First in:** `a3_hotel_lobby_basement`, once:
+  `base_dropdown_barnacle_2_ammo`, a pack of several pistol clips by a
+  barnacle at the basement's drop. Nothing wired.
+- **State, Changed by, Alone, Need:** as `item_hlvr_clip_energygun`'s
+  entry (a shared item; the ammo it gives is the taker's). Alone: no, the
+  pickup is one player's (map data: no wiring, so only a hand moves it).
+  Question 26 covers who gets it.
+- **Built:** left for HM-294.
+
+#### `item_hlvr_weapon_tripmine`
+
+- **First in:** `a3_hotel_street` (7); 17 in the batch (10 in
+  `a3_c17_processing_plant`). All start armed (`startactivated`), each with
+  a hack difficulty for the multitool (`hackdifficultyname`: `first` and
+  `easy` for the two that teach it in `a3_hotel_street`, `Medium` for the
+  rest). Carried trip mines are under "The player's own systems" below.
+- **State:** armed (its beam across a way), hacked and harmless, held,
+  stuck to a surface again, or exploded.
+- **Changed by:** anything crossing its beam (a player, an enemy, a
+  thrown prop) or a shot sets it off; a player's multitool hack disarms
+  it. `OnExplode` drives the map: in `a3_hotel_street` it shatters a
+  balcony's glass, blows a door open with physics explosions
+  (`trip_door_phys_explode_1`, `_2`), swaps the door's glass and spawns
+  the bridge squad (`bridge_squad_relay_spawn`); in both maps it ends the
+  multitool hints. In `a3_c17_processing_plant`'s trap room six mines fire
+  `270_trip_fake_explosive_death`, which sends `!player`
+  `PerformFakeExplosiveDeath` unless the player has walked out
+  (`270_trip_fake_explosive_death_trigger_disable`).
+- **Alone:** no: a hack is one player's, the beam is crossed in one game,
+  and every `OnExplode` output is host-only logic (map data). The fake
+  death reaches only the host's player.
+- **Need:** Shared, host decides: the host's mine decides when it
+  explodes and what the blast hits (enemies, props and each player's
+  damage), since its beam and its blast run in the host's game; a client's
+  hack and a client's shot are requests (Shared, a player causes it). Each
+  player's own damage is Per player.
+- **Question:** a client's player crossing a beam: should the host's mine
+  go off when the client's avatar crosses it in the host's game, or when
+  the client's own copy sees it crossed (a request)? And in the trap room,
+  which player does the fake death take: the one who set it off, everyone
+  in the room, or only the host's (Question 46 on deaths)?
+- **Built:** left for HM-294.
+
+#### `hlvr_piano`
+
+- **First in:** `a3_hotel_lobby_basement`, once, in the lobby (unnamed).
+- **State:** which keys are down and the notes sounding.
+- **Changed by:** a player's fingers on the keys (the game files hold a
+  model per key and a sound per note, `piano_a0` and so on).
+  `OnPlayerStartPlayingPiano` fires `piano_played_first_time` (Alyx's
+  line `use_piano` to Russell, once); `OnPlayerPlayingPiano` the
+  follow-up line (`use_piano_followup`) in a 4.8 to 20 s window.
+- **Alone:** no: a note is one player's touch, and the lines run from
+  host-only relays (map data).
+- **Need:** the notes Shared, a player causes it (others hear what a
+  player plays); the radio lines follow the story cues (Question 43 on
+  Alyx's own lines).
+- **Question:** should a player hear the other player's notes, and may
+  both play at once?
+- **Built:** left for HM-294.
+
+#### `func_button`
+
+- **First in:** `a3_hotel_underground_pit` (2:
+  `2_203_elev_button_floor_1` on the floor and `2_203_elev_button_elevator`
+  in the Combine elevator car, parented to it); `a3_hotel_street` (1,
+  `elev_button_elevator`, parented to the elevator's door).
+- **State:** pressed or up, locked or not (the car's door locks it while
+  open: `Lock`, `Unlock` from the `combine_elevator_car` interactable
+  below).
+- **Changed by:** a player's hand; map logic (`Lock`, `Unlock`).
+  `OnPressed` starts the elevator once its power is checked
+  (`_isPoweredCheck`, `_door_is_powered` branches), enables a crush hurt
+  under it, switches the car's lights and, in `a3_hotel_street`, starts
+  the radio after the vortigaunt (`player_radio_post_vort_begin`).
+- **Alone:** no: the press is one player's, and everything it starts is
+  host-only logic (map data).
+- **Need:** Shared, a player causes it (the press).
+- **Question:** the elevator leaves when one player presses; Question 10
+  (a player not in the elevator when it goes) covers the other player.
+- **Built:** left for HM-294.
+
+#### `prop_animating_breakable`
+
+- **First in:** `a3_station_street` (5); 15 in the batch, 5 each in
+  `a3_hotel_underground_pit` and `a3_hotel_street`. All are
+  `cable_explode_bolt`s: the bolt of a Combine power cable, behind a
+  shield (`cable_exploder_shield`, a `prop_dynamic` the map opens and
+  closes).
+- **State:** whole, breaking (it animates as it takes hits), broken.
+- **Changed by:** damage, once map logic has opened its shield
+  (`_relay_open`). `OnFinalBreak` fires `_relay_ondestroy`: the light goes
+  out, sparks and a build-up sound, and 3 s later an explosion and a
+  gravity trigger; it also fires one of the `hose_a_release` to
+  `hose_e_release` `logic_case`s, which picks a hose to burst at random
+  (`PickRandomShuffle`).
+- **Alone:** no: the shot is one player's, and the hose is picked at
+  random (random logic: `randomlogic.py` lists each map's five
+  `relay_ondestroy` feeding a `hose_*_release` picker).
+- **Need:** Shared, a player causes it (the shot is a request); the host
+  decides the break and which hose bursts.
+- **Built:** left for HM-294.
+
+#### `xen_foliage_bloater`
+
+- **First in:** `a3_hotel_lobby_basement` (17); 26 in the batch (9 in
+  `a3_hotel_interior_rooftop`). Two sizes: `explosion_magnitude` 40 with
+  `explosion_radius` 96, or 80 with 160. Six fire `OnBloaterExplode` to
+  kill the intro's look trigger (`bloater_intro_trigger_look`); the rest
+  have no wiring.
+- **State:** whole or burst (its explosion and the cloud it leaves).
+- **Changed by:** a shot or a blow (a player's, an enemy's, a thrown
+  prop), another explosion nearby; it hurts players and enemies inside its
+  radius and pushes props.
+- **Alone:** no: what bursts it is one player's shot or the host's
+  physics and enemies; the hint it ends is host-only logic (map data).
+- **Need:** Shared, host decides: the host's game bursts it and decides
+  what the blast hits (enemies and props there, and each player's damage
+  from where their avatar stands); a client's shot is a request (Shared, a
+  player causes it). The damage taken is Per player.
+- **Question:** a bloater one player bursts next to the other: should it
+  hurt the other player as much as its own? Question 42 (a grenade that
+  lands by the other player) asks the same of grenades; one answer can
+  cover both.
+- **Built:** left for HM-294.
+
+#### `xen_foliage_grenade_spawner`
+
+- **First in:** `a3_hotel_lobby_basement` (2); 5 in the batch (1 in
+  `a3_hotel_underground_pit`, 2 in `a3_hotel_interior_rooftop`). A plant
+  that grows a Xen grenade (game files: `xen_grenade`, armed and blip
+  sounds and an explosion of its own). Nothing wired.
+- **State:** its grenade grown, picked or gone; the grenade once picked
+  is a held, then thrown and armed, item.
+- **Changed by:** a player picking the grenade (hand or gloves).
+- **Alone:** no: picking is one player's (map data: no inputs or
+  outputs, so only a hand changes it).
+- **Need:** Shared, a player causes it (the picking and the throw);
+  where it explodes and what it hits, Shared, host decides (as a frag
+  grenade); carrying it is under "The player's own systems".
+- **Built:** left for HM-294.
+
+#### `prop_reviver_heart`
+
+- **First in:** `a3_hotel_lobby_basement`, `a3_hotel_underground_pit`,
+  `a3_hotel_interior_rooftop`: one each, all named
+  `hcr_heart_invalid_pos_item` and made by a template. The heart a player
+  carries comes out of the reviver itself (HM-289's entry); the map's own
+  one is the replacement: when the heart falls where nobody can reach it
+  (`hcr_heart_invalid_pos_trigger`, filtered to the class), the trigger
+  kills it and `hcr_heart_invalid_pos_template` makes a new one in reach.
+  Two exit triggers kill a heart carried out of the area.
+- **State:** where it is, held, in a power unit's socket
+  (`SetAttachedToSocket`), gone.
+- **Changed by:** a player's hands; the power units: seven in the batch
+  (two in `a3_hotel_lobby_basement`, one in `a3_hotel_underground_pit`,
+  three in `a3_hotel_interior_rooftop`, one in `a3_c17_processing_plant`),
+  each with a `trigger_multiple` filtered to `prop_reviver_heart` beside
+  its battery slot. Putting the heart in (`OnStartTouch`) fires
+  `_relay_reviver_inserted`: the socket takes it, the unit's light and
+  sound come on and the battery slot shuts; taking it out (`OnEndTouch`)
+  fires `_relay_reviver_removed` and the power goes off again. Map logic
+  (game events `prop_reviver_heart` picked up and dropped, HM-287) sets
+  the radio's context.
+- **Alone:** no: the heart is carried by one player, and the socket's
+  triggers and relays are host-only logic (map data).
+- **Need:** Shared, a player causes it (carry, socket, take out); the
+  power it gives is the host's.
+- **Question:** a heart one player takes out of a socket switches off
+  what it powers for both. May any player take it out, or only the one who
+  put it in?
+- **Built:** left for HM-294.
+
+#### `info_hlvr_holo_hacking_spawn_target` `model=holo_hacking_sphere_prop_editor`
+
+- **First in:** `a3_station_street` (4): the targets of
+  `2_11128_cshield_station_hack_plug`, the switch box of the Combine shield
+  station. Its plug is the batch's only `puzzletype` 5, a hack with no
+  puzzle: `OnHackSuccess` opens the switch box
+  (`SetAnimation combine_switch_box_anim`).
+- **State, Changed by, Alone, Need:** as the hacking entry of chapters 1
+  to 3 (`info_hlvr_holo_hacking_plug`): the result Shared, a player causes
+  it; the targets, where the hologram shows, Per player. Alone: no, the
+  hack is one player's and `OnHackSuccess` is host-only logic (map data).
+  Question 29 (seeing another's hack) covers it.
+- **Built:** left for HM-294.
+
+#### `prop_physics` `interactas=keycard_special`
+
+- **First in:** `a3_station_street` (2): the keycard
+  (`control_door_1_key_prop`, made at map spawn by
+  `control_door_1_key_template`) and a second one whose pickup only makes
+  Alyx speak (`keycard_excuse_me`).
+- **State:** where it is, held, in the reader at `control_door_1` (a
+  trigger filtered to its name opens the door).
+- **Changed by:** a player's hand. `OnPlayerPickup` starts the vault's
+  radio line, a save trigger, the conversation trigger and
+  `keycard_return_spawn_trigger` (the headcrabs that drop through the
+  ceiling tiles on the way back). Three `_key_trigger_illegal_pos`
+  triggers make a new card at the template when it falls out of reach.
+- **Alone:** no: the pickup is one player's and its outputs host-only
+  logic (map data).
+- **Need:** Shared, a player causes it (as `prop_physics`).
+- **Question:** the ambush on the way back starts when one player picks
+  the card up; Question 4 (whose action moves a scene on) covers it.
+- **Built:** left for HM-294.
+
+#### `item_hlvr_prop_battery` `interactas=lobby_battery`
+
+- **First in:** `a3_hotel_lobby_basement` (2):
+  `lobby_bar_combine_battery_1`, by a dead Combine soldier in the bar (a
+  template; motion off until `lobby_bar_combine_battery_trigger_enable`
+  turns it on), and `lobby_bar_combine_battery_replace`, the template's
+  new one when the first falls into
+  `lobby_bar_combine_battery_replace_trigger`.
+- **State, Changed by, Alone, Need:** as `item_hlvr_prop_battery`'s entry
+  (Shared, a player causes it), with the power unit's slot
+  (`trigger_lerp_object`) taking it; new is only the hand's hold
+  (`interactas`) and the replacement. Alone: no, carried by one player,
+  and the `EnableMotion` trigger, the slot and the replacement template
+  are host-only logic (map data).
+- **Built:** left for HM-294.
+
+#### `prop_physics_override` `carrytype_override=carry_type_1h_rigid`
+
+- **First in:** `a3_hotel_lobby_basement`, once:
+  `door_handle_break_prop_1`, the clown door's knob, which comes off in
+  the player's hand (`OnMotionEnabled`: a break sound and Alyx's
+  `clown_door_knob` line).
+- **State, Changed by, Alone, Need:** as `prop_physics`'s entry; the
+  knob coming off is map logic, the host's. Alone: no, pulled by one
+  player's hand, and its `OnMotionEnabled` outputs are host-only logic
+  (map data). Shared, a player causes it.
+- **Built:** left for HM-294.
+
+#### `prop_physics_override` `carrytype_override=carry_type_1h_constrained`
+
+- **First in:** `a3_hotel_underground_pit` (2); 7 in the batch: cabinet
+  drawers and doors (`1563_drawer1`, `1308_2905_drawer1` to `_3`,
+  `_door1`) held on their slide and hinge constraints, pulled with one
+  hand.
+- **State, Changed by, Alone, Need:** as `prop_physics`'s entry for a
+  tied prop ([Shared world](../systems/shared-world.md), "Physics props":
+  tied props are never claimed; a pull is sent as where it settled).
+  Alone: no, pulled by one player's hand; physics settles them (map data:
+  no wiring). Shared, a player causes it.
+- **Built:** left for HM-294.
+
+#### `prop_animinteractable` `model=combine_elevator_car`
+
+- **First in:** `a3_hotel_underground_pit` (`2_203_elev_anim_door`) and
+  `a3_hotel_street` (`elev_anim_door`): the Combine elevator car's door,
+  locked at start.
+- **State:** how far open, locked or not.
+- **Changed by:** a player's hand; map logic (`Unlock` once powered).
+  Fully open (`OnCompletionA_Forward`) locks the car's `func_button`,
+  sets `_door_is_open` and the inside button's look; shut again does the
+  opposite. In `a3_hotel_street` shutting it also fires
+  `relay_vort_substation_exit` and `OnInteractStart` tests whether it is
+  still locked.
+- **Alone:** no (as `prop_animinteractable`'s entry).
+- **Need:** Shared, a player causes it. Question 22 (two hands on one
+  handle).
+- **Built:** left for HM-294.
+
+#### `prop_animinteractable` `model=frankenswitch`
+
+- **First in:** `a3_hotel_interior_rooftop`, once:
+  `room1_lights_circuitbreaker_switch`, the control room's circuit
+  breaker. It springs back until pulled 85% of the way.
+- **State:** how far pulled; locked once done.
+- **Changed by:** a player's hand. `OnInteractStart` **saves the game**
+  (`auto_save.Save`); `OnCompletionB` fires
+  `controlroom_circuitbreaker_relay` (the lights) and locks it.
+- **Alone:** no (as `prop_animinteractable`'s entry).
+- **Need:** Shared, a player causes it; the save is the host's
+  (Question 47 on saves).
+- **Built:** left for HM-294.
+
+#### `prop_animinteractable` `model=combine_switch_pulltwist_alt`
+
+- **First in:** `a3_hotel_street`, once: `console_selector_interact`, a
+  knob on the console by the vortigaunt's pod. Turning it moves a brush
+  (`console_selector_interact_hack`) through five indicator triggers,
+  which pick what the console's slide handle (`lever_main_slide`, next)
+  will open, and force the slide handle out of the player's hand when the
+  pick changes (`ForcePlayerRelease`).
+- **State:** which of the five it points at.
+- **Changed by:** a player's hand; `OnInteractStart` counts toward the
+  controls hint.
+- **Alone:** no (as `prop_animinteractable`'s entry; the indicator
+  triggers are host-only logic).
+- **Need:** Shared, a player causes it.
+- **Question:** one player turns the knob while the other holds the slide
+  handle: the handle is torn from the other's hand. Is that what should
+  happen (Question 22 for two different handles of one console)?
+- **Built:** left for HM-294.
+
+#### `prop_animinteractable` `model=combine_vort_pod`
+
+- **First in:** `a3_hotel_street`, once: `@pod_shell`, the shell of the
+  vortigaunt's pod.
+- **State:** shut, being pried, open (locked once open).
+- **Changed by:** a player's hands. `OnCompletionA` opens it: the pod's
+  animation, the vortigaunt's sequence and its friendship
+  (`EnableIsFriendlyNPC`), Russell's reaction scene, sparks, and
+  `substation_player_proxy.SetPreventSaving`.
+- **Alone:** no (as `prop_animinteractable`'s entry; all its outputs are
+  host-only logic).
+- **Need:** Shared, a player causes it.
+- **Question:** a story scene that one player's pull starts (Question 4).
+- **Built:** left for HM-294.
+
+#### `prop_animinteractable` `model=lever_main_slide`
+
+- **First in:** `a3_hotel_street`, once:
+  `console_opener_prop_handle_interact`, the console's slide handle,
+  springing back. Pulled (`OnCompletionA`) it tests the five
+  `console_opener_logic_isSelected_*` branches and opens what the knob
+  picks; let go (`OnCompletionExitA`) it tests the `_isOpen_*` ones.
+- **State, Changed by, Alone, Need:** as the knob above. Alone: no, pulled
+  by one player, and the branches it tests are host-only logic (map
+  data). Shared, a player causes it.
+- **Built:** left for HM-294.
+
+#### `prop_animinteractable` `model=desk_lever02`
+
+- **First in:** `a3_c17_processing_plant` (4): two unpowered pallet levers
+  (`pallet_lever_unpowered`, only a sound), and the two that replace them
+  once the panel has power (`pallet_lever_template`, from
+  `pallet_panel_power_on`, which kills the unpowered ones):
+  `pallet_lever` (extend, stop, retract the pallet) and
+  `pallet_lever_vertical` (raise, stop, lower), each through relays.
+  Springs back.
+- **State:** which way it is pushed (A, B or C).
+- **Changed by:** a player's hand; the template.
+- **Alone:** no (as `prop_animinteractable`'s entry; the template and
+  relays are host-only).
+- **Need:** Shared, a player causes it.
+- **Built:** left for HM-294.
+
+#### `item_item_crate` `itemclass=item_hlvr_clip_rapidfire`, `item_item_crate` `itemclass=item_hlvr_grenade_frag`
+
+- **First in:** `a3_c17_processing_plant`: 4 crates with SMG clips and 1
+  with a frag grenade.
+- **State, Changed by, Alone, Need:** as `item_item_crate`'s entry; only
+  what drops is new. Alone: no, a hit or knock breaks it in one game
+  ([chapter.md](chapter.md), "Looks, crates and the cardboard cage
+  (HM-48)"). Shared, a player causes it (the break); what drops is the
+  host's.
+- **Built:** left for HM-294.
+
+#### `xen_foliage` `model=xen_v2_clam`
+
+- **First in:** `a3_c17_processing_plant` (15): Xen clams on the walls,
+  10 placed and 5 (`shack_xen_foliage_clam_1`) made by
+  `shack_xen_foliage_template_1` in the shack.
+- **State, Changed by, Alone, Need:** as `xen_foliage`'s entry: they
+  react to a player near them, nothing reads them (map data: no outputs
+  or inputs). Alone: no in looks only, each game's react to its own
+  player. Each game alone; the template that makes five of them is the host's
+  (`point_template`'s entry).
+- **Built:** left for HM-294.
 
 ### Map logic and scripted machinery (HM-287)
 
@@ -4332,8 +4712,116 @@ as chapters 1 to 3's enemies.
 
 ### The player's own systems (HM-286)
 
-- `info_hlvr_equip_player` `rapidfire=true` (a3_hotel_street): a map
-  start that gives the player the SMG. Placeholder; HM-286.
+What is new about the player's own state in chapters 4 to 6: the SMG and
+trip mines as carried, grenades a player carries for the first time, the
+SMG's upgrades, and the direct-start kit. Each adds to chapters 1 to 3's
+entries under "The player's own systems", which still hold. Evidence as for
+"Things a player touches" above (map data, with the equip keys read by
+name and the unnamed ones matched by their values).
+
+#### `info_hlvr_equip_player` `rapidfire=true`
+
+- **First in:** `a3_hotel_street` (chapter 5); also
+  `a3_c17_processing_plant`. Every map of the batch has one unnamed or
+  `_player_equp` equip for a map loaded directly (all with `backpack`,
+  `inventory`, `itemholder`, gloves, flashlight, multitool, pistol and
+  shotgun); from `a3_hotel_street` on it also gives the SMG and 90 SMG
+  rounds. Resin goes 40, 45, 60, 65, 80 and 85 from `a3_station_street`
+  to `a3_c17_processing_plant`; pistol rounds stay 50 and shells 8. None
+  is fired by a relay: all are the map's start kit.
+- **State, Changed by:** as `info_hlvr_equip_player`'s entry: the kit of a
+  player whose game loads the map directly.
+- **Alone:** yes at a direct start (each game gives its own player the
+  same kit from the same map data); a player arriving by level change
+  keeps what they carried ([Level changes](../systems/levels.md)).
+- **Need:** Per player. Nothing new to decide: the batch has no equip a
+  player's action fires, so Question 33 doesn't come up again.
+- **Built:** left for HM-294.
+
+#### The SMG as carried
+
+- **First in:** `a3_hotel_interior_rooftop`, from the control room's gun
+  crate (`item_hlvr_weapon_rapidfire` above). The third weapon.
+- **State:** having it, in hand or not, its clip, its upgrades.
+- **Changed by:** the pickup (or a direct start from `a3_hotel_street`),
+  the player's hands (switching, firing, reloading with
+  `item_hlvr_clip_rapidfire`), the crafting station.
+- **Alone:** no: each player's own, as "Each weapon as carried"; a shot's
+  effect on the world is in the other games only when sent (a shot is a
+  request).
+- **Need:** as "Each weapon as carried": having it Per player; a shot's
+  result Shared, a player causes it; others must see it in the hand, its
+  flash and hear it, as for the pistol and shotgun.
+- **Built:** left for HM-294.
+
+#### Trip mines as carried
+
+- **First in:** `a3_hotel_street`, the first mines a player hacks
+  (`item_hlvr_weapon_tripmine` above). A hacked mine can be taken and
+  stuck to a surface, where it arms again: the class is a weapon item
+  and the game files hold its attach sounds
+  (`wpn_tripmine_attach_01`, `_attach_confirm_beeps_01`); whether a player
+  can keep one in the backpack is a person-only check.
+- **State:** a mine in a player's hand; once placed, an armed mine in the
+  world again (with its beam).
+- **Changed by:** the player's hands (take, place); then as a map's mine.
+- **Alone:** no: taken and placed by one player; once placed it is the
+  host's to set off.
+- **Need:** held, Shared, a player causes it (a held item, as a prop
+  claim); placed, Shared, host decides (as `item_hlvr_weapon_tripmine`).
+- **Question:** a mine one player places goes off when anything crosses
+  its beam: should it go off for the other player too (and hurt them)?
+  The same answer as for bloaters and Question 42.
+- **Built:** left for HM-294.
+
+#### Grenades as carried
+
+- **First in:** `a3_station_street` (chapter 4): the first frag grenades
+  a player keeps (31 there, 49 in the batch; chapters 1 to 3 have only the
+  van's, which the map throws). Three of the first fire `OnPlayerPickup`
+  (once): Alyx's `open_grenades` line and
+  `listener_barnacle_grenade_enable` (feeding a grenade to a barnacle,
+  HM-287's game events). Xen grenades from the grenade plants come in
+  `a3_hotel_lobby_basement`.
+- **State:** how many that player carries (over the shoulder, with the
+  health pens); one held, armed, thrown, exploded.
+- **Changed by:** the player's hands (take, arm, throw); then the fuse,
+  physics and the blast.
+- **Alone:** no: carried by one player; a thrown grenade is a prop in the
+  world and its blast hits what is in the host's game.
+- **Need:** the count Per player; a thrown grenade Shared, a player
+  causes it (the throw is the thrower's claim), its blast Shared, host
+  decides (what it hits, as an enemy's grenade). Question 42 covers one
+  landing by the other player.
+- **Built:** left for HM-294.
+
+#### Weapon upgrades first offered here
+
+- **First in:** the SMG's upgrades, at the first crafting stations a
+  player can reach with the SMG: `a3_hotel_street` (2 stations), then
+  `a3_c17_processing_plant` (2). The stations themselves are
+  `prop_hlvr_crafting_station`'s entry (chapter 3); `a3_station_street`
+  and `a3_hotel_underground_pit` have one each, for the pistol and the
+  shotgun.
+- **State, Changed by, Alone, Need:** as "Resin, crafting stations and
+  weapon upgrades": each player's own (Per player), spending their own
+  resin. Alone: no, upgrades are bought by one player at a station (map
+  data: the stations have no outputs that read them). Question 30 (both players at one station) covers a station.
+- **Built:** left for HM-294.
+
+#### Health, ammo and resin
+
+- **Health:** nothing new about health itself. New ways to lose it are
+  other entries: the trip mine trap's `PerformFakeExplosiveDeath` (above),
+  bloaters, electrified water (`func_electrified_volume`, `trigger_hurt`
+  `damagetype=256`, HM-287). Healing is the same stations and pens.
+- **Ammo:** a third kind, SMG rounds (`item_hlvr_clip_rapidfire`, crates
+  that drop them), and the pistol's multi-clip pack; both Per player once
+  taken, as "Ammo". `a3_hotel_interior_rooftop`'s two
+  `trigger_player_out_of_ammo`s feed random pickers (`hcr_noammo_pick_random_1`,
+  `_2`, random logic), as chapter 1 to 3's out-of-ammo templates do.
+- **Resin:** nothing new beyond the direct-start counts above; found and
+  spent as "Resin, crafting stations and weapon upgrades".
 
 ### Chapter 4 (HM-290)
 
@@ -4354,6 +4842,20 @@ To be gathered (HM-294).
 ### Checks only a person can make (chapters 4 to 6)
 
 To be gathered (HM-294).
+
+Added so far (HM-286), for HM-294 to gather with the rest:
+
+- The piano: do the keys sound under a player's fingers, and does the
+  other player hear them?
+- A hacked trip mine: can a player put it in the backpack or a wrist
+  pocket, and does it arm again when stuck to a wall?
+- The Xen grenade plant: does it grow a new grenade after one is picked?
+- The reviver's heart in a power unit: does the socket hold it when a
+  player lets go near it, and can a player pull it out again by hand?
+- The cabinet drawers and doors held with one hand
+  (`carry_type_1h_constrained`) and the clown door's knob
+  (`carry_type_1h_rigid`): does the other player see them move with the
+  hand?
 
 ## Nothing to replicate
 
