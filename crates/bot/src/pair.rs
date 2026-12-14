@@ -259,6 +259,13 @@ pub struct Options {
     /// HM-54: the game time scale for the parts where only game time
     /// passes ([`FAST`] by default, `--fast N`; 1 with `--real-time`).
     pub fast: f32,
+    /// HM-263: the chapter run records every visible entity's track in
+    /// both games during each step and compares them (`crate::tracks`);
+    /// off with `--no-tracks`.
+    pub tracks: bool,
+    /// HM-263: what is meant to differ in the track compare
+    /// (`expected.txt` next to the route).
+    pub expected: Vec<crate::tracks::Expected>,
 }
 
 /// HM-54: how much faster than real time the games run in the parts of a
@@ -266,6 +273,16 @@ pub struct Options {
 /// 4 and 8 with which every check still passes with the same results
 /// (docs/research/testing-without-vr.md, "Faster runs").
 pub const FAST: f32 = 4.0;
+
+/// HM-263: the whole-world recorder's samples a second of game time in a
+/// chapter step (the recorder's own default, HM-260's choice: a 10 s
+/// flyby or ride needs no more).
+pub const TRACK_HZ: u32 = 5;
+
+/// HM-263: how long a chapter step waits for both games' `TRKSTOP` after
+/// stopping the recorder; a game that doesn't answer is compared up to its
+/// last line.
+pub const TRACK_STOP_WAIT: Duration = Duration::from_secs(3);
 
 /// HM-214: the timing table's phase for the host's game booting, from the
 /// start of the check until it reached its main menu and the host app began
@@ -397,6 +414,8 @@ impl Default for Options {
             record: None,
             known: Vec::new(),
             fast: FAST,
+            tracks: true,
+            expected: Vec::new(),
         }
     }
 }
@@ -1250,6 +1269,10 @@ struct Rig<'a> {
     /// HM-101: the client's game's own moves of props it doesn't own
     /// (`WSTIR`), in the order they came: (id, cause, what it did).
     stir_log: Vec<(u32, String, String)>,
+    /// HM-263: each game's whole-world recorder lines (`TRK*`), when they
+    /// came and the game time scale then; kept apart from the inbox and
+    /// cleared as each chapter step starts.
+    track_log: [Vec<(Instant, f32, String)>; 2],
     /// HM-119: how many of the client's stuck lines
     /// ([`WorldStats::stuck_log`]) [`Rig::no_stuck`] has already seen.
     stuck_seen: usize,
@@ -1538,6 +1561,7 @@ impl Rig<'_> {
         let now = Instant::now();
         let mut cue_lines = Vec::new();
         let mut stirs = Vec::new();
+        let scale = self.scale;
         for (gi, p) in self.players.iter_mut().enumerate() {
             p.app.step(Duration::from_millis(1));
             let lines = std::mem::take(&mut *p.lines.lock().unwrap());
@@ -1575,7 +1599,13 @@ impl Rig<'_> {
                     // A Lua error the addon caught: still a failure.
                     return Err(fail(step, format!("the {} said: {}", p.label, line.trim())));
                 }
-                if t.is("POSE") {
+                if t.tag.starts_with("TRK") {
+                    // HM-263: the recorder's lines, many a second, go to
+                    // the track log only.
+                    if gi < 2 {
+                        self.track_log[gi].push((now, scale, line));
+                    }
+                } else if t.is("POSE") {
                     let lp = LocalPose::from_tagged(&t).map_err(|e| fail(step, e))?;
                     let moved = p.pose.map_or(true, |old| {
                         check::part_error(Some(&old.pose.head), Some(&lp.pose.head))
@@ -10968,6 +10998,12 @@ impl Rig<'_> {
             if opts.fast > 1.0 {
                 self.speed(opts.fast);
             }
+            // HM-263: record every visible entity's track in both games
+            // through the step and its settling.
+            self.track_log = [Vec::new(), Vec::new()];
+            if opts.tracks {
+                self.track_start(&format!("s{}", n + 1));
+            }
             for a in &st.actions {
                 match a {
                     Action::Go(at) => {
@@ -11105,6 +11141,10 @@ impl Rig<'_> {
                             // The new map's games, sped up again.
                             self.speed(opts.fast);
                         }
+                        // HM-263: the recorder starts again in the new map.
+                        if opts.tracks {
+                            self.track_start(&format!("s{}", n + 1));
+                        }
                         self.bots_follow();
                         let r = self.until_drawn(step, opts.reply);
                         self.soft(r, &mut problems)?;
@@ -11167,6 +11207,59 @@ impl Rig<'_> {
                 problems.push(format!(
                     "map generation {g0} in the host's world, {g1} in the client's"
                 ));
+            }
+            // HM-263: the step's tracks, compared in both games over time.
+            if opts.tracks {
+                self.part = "track compare";
+                let tc = self.track_finish(step, ts, opts)?;
+                let mut summary = Vec::new();
+                for (m, rep) in &tc.reports {
+                    for (i, l) in rep.summary(&opts.expected).into_iter().enumerate() {
+                        let l = if i == 0 && tc.reports.len() > 1 {
+                            format!("{l} (in {m})")
+                        } else {
+                            l
+                        };
+                        self.say(&format!("  {l}"));
+                        summary.push(l);
+                    }
+                }
+                let lines = tc.differences();
+                let labels = crate::known::label(&opts.known, &st.name, &lines);
+                let mut diffs = Vec::new();
+                let mut k = 0;
+                for (m, rep) in &tc.reports {
+                    for d in &rep.found {
+                        diffs.push(crate::runs::TrackDiff {
+                            entity: format!(
+                                "{} {} [host {} | client {}]",
+                                d.class,
+                                d.name,
+                                d.host_key.as_deref().unwrap_or("-"),
+                                d.client_key.as_deref().unwrap_or("-")
+                            ),
+                            field: d.field.name().to_string(),
+                            host: d.host.clone(),
+                            client: d.client.clone(),
+                            from: d.from,
+                            to: d.to,
+                            secs: d.secs,
+                            map: m.clone(),
+                            label: crate::known::label_text(&opts.known, labels[k]),
+                        });
+                        k += 1;
+                    }
+                }
+                problems.extend(lines);
+                if let Some(Ok(mut r)) = opts.record.as_ref().map(|s| s.lock()) {
+                    r.tracks_on = true;
+                    r.tracks.push(crate::runs::TrackStep {
+                        step: label.clone(),
+                        summary,
+                        differences: diffs,
+                        missing: tc.missing.clone(),
+                    });
+                }
             }
             self.part = "compare";
             if self.scale != 1.0 {
@@ -11357,6 +11450,12 @@ impl Rig<'_> {
                         crate::known::label_text(&opts.known, *k)
                     ));
                 }
+                if d.problems.len() > 20 {
+                    self.say(&format!(
+                        "  and {} more differences (runs keeps them all in its results file)",
+                        d.problems.len() - 20
+                    ));
+                }
                 differ.push(d);
             }
             note_chapter(
@@ -11459,6 +11558,65 @@ impl Rig<'_> {
         Err(fail(
             step,
             chapter_fail_reason(o.new, o.known, &o.tickets, &steps),
+        ))
+    }
+
+    /// HM-263: starts the whole-world recorder in both games (again: a new
+    /// recording after a level change or a load).
+    fn track_start(&mut self, label: &str) {
+        let cmd = format!("hlamp_wtrack start {TRACK_HZ} {label}");
+        for p in &mut self.players {
+            p.app.command(&cmd);
+        }
+    }
+
+    /// HM-263: stops the recorder in both games, waits up to
+    /// [`TRACK_STOP_WAIT`] for both `TRKSTOP` lines, then compares the
+    /// step's recordings (times since `t0`, at the scale each line came
+    /// at). Returns the compare and the problems for the step's verdict.
+    fn track_finish(
+        &mut self,
+        step: &'static str,
+        t0: Instant,
+        opts: &Options,
+    ) -> Result<crate::tracks::StepCompare, Failure> {
+        for p in &mut self.players {
+            p.app.command("hlamp_wtrack stop");
+        }
+        let until = Instant::now() + TRACK_STOP_WAIT;
+        let stopped = |log: &[(Instant, f32, String)]| {
+            log.iter()
+                .rev()
+                .find(|(_, _, l)| l.contains(" TRKSTOP ") || l.contains(" TRKSTART "))
+                .is_some_and(|(_, _, l)| l.contains(" TRKSTOP "))
+        };
+        while Instant::now() < until && !self.track_log.iter().all(|l| stopped(l)) {
+            self.once(step)?;
+        }
+        let lines = |log: &[(Instant, f32, String)]| -> Vec<(f64, String)> {
+            log.iter()
+                .map(|(at, s, l)| {
+                    (
+                        at.saturating_duration_since(t0).as_secs_f64() * f64::from(s.max(1.0)),
+                        l.clone(),
+                    )
+                })
+                .collect()
+        };
+        let (host, client) = (lines(&self.track_log[0]), lines(&self.track_log[1]));
+        // The client plays the host's samples DELAY_MS behind in wall time:
+        // that many game seconds at the step's scale.
+        let scale = self.track_log[0]
+            .first()
+            .map_or(1.0, |(_, s, _)| f64::from(s.max(1.0)));
+        let topts = crate::tracks::Options {
+            client_delay: crate::tracks::DELAY_MS / 1000.0 * scale,
+        };
+        Ok(crate::tracks::compare_step(
+            &host,
+            &client,
+            &opts.expected,
+            &topts,
         ))
     }
 
@@ -11941,6 +12099,7 @@ pub fn run<'a>(
         cue_done: 0,
         cue_used: Default::default(),
         stir_log: Vec::new(),
+        track_log: [Vec::new(), Vec::new()],
         stuck_seen: 0,
     };
     let r = steps(&mut rig, client, start_client, opts);

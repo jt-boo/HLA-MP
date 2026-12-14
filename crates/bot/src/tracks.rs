@@ -1082,6 +1082,128 @@ pub fn compare(host: &Game, client: &Game, rules: &[Expected], opts: &Options) -
     rep
 }
 
+/// HM-263: one recording in one game's lines: from a `TRKSTART` to the
+/// next (a chapter step restarts the recorder in the new map after a level
+/// change or a load).
+#[derive(Clone, Debug, Default)]
+pub struct Recording {
+    /// The map its `TRKSTART` named.
+    pub map: String,
+    pub lines: Vec<(f64, String)>,
+    /// Whether its `TRKSTOP` came (a level change ends one without it).
+    pub stopped: bool,
+}
+
+/// HM-263: splits one game's lines for a step into its recordings. Lines
+/// before the first `TRKSTART` (a recording from before the step) are left
+/// out.
+pub fn recordings<S: AsRef<str>>(lines: &[(f64, S)]) -> Vec<Recording> {
+    let mut out: Vec<Recording> = Vec::new();
+    for (t, line) in lines {
+        let line = line.as_ref();
+        let toks: Vec<&str> = line.split_whitespace().collect();
+        let tag = toks.iter().position(|t| TAGS.contains(t));
+        if let Some(p) = tag {
+            if toks[p] == "TRKSTART" {
+                let map = toks[p + 1..]
+                    .iter()
+                    .find_map(|t| t.strip_prefix("map="))
+                    .unwrap_or("-")
+                    .to_string();
+                out.push(Recording {
+                    map,
+                    ..Recording::default()
+                });
+            }
+        }
+        let Some(r) = out.last_mut() else { continue };
+        if tag.is_some_and(|p| toks[p] == "TRKSTOP") {
+            r.stopped = true;
+        }
+        r.lines.push((*t, line.to_string()));
+    }
+    out
+}
+
+/// HM-263: what a chapter step's track compare found: one report per map
+/// both games recorded, and the recordings one game made that the other
+/// didn't (by map, in order).
+#[derive(Clone, Debug, Default)]
+pub struct StepCompare {
+    pub reports: Vec<(String, Report)>,
+    pub missing: Vec<String>,
+}
+
+impl StepCompare {
+    /// Every difference no rule covers, with the map when the step
+    /// recorded more than one, then each recording one game lacked.
+    pub fn differences(&self) -> Vec<String> {
+        let many = self.reports.len() > 1;
+        let mut out = Vec::new();
+        for (map, r) in &self.reports {
+            for d in &r.found {
+                if many {
+                    out.push(format!("{} (in {map})", d.line()));
+                } else {
+                    out.push(d.line());
+                }
+            }
+        }
+        out.extend(self.missing.iter().cloned());
+        out
+    }
+
+    /// How many differences the rules covered, in all.
+    pub fn expected(&self) -> usize {
+        self.reports
+            .iter()
+            .map(|(_, r)| r.covered.iter().map(Vec::len).sum::<usize>())
+            .sum()
+    }
+}
+
+/// HM-263: compares both games' lines for one chapter step. Each line's
+/// time is when the bot received it, on a clock that runs at the games'
+/// time scale (seconds since the step began times the scale), so a sped-up
+/// run is compared in game seconds; `opts.client_delay` is likewise the
+/// client's playback delay in game seconds. A map's recording in one game
+/// is paired with the next one of the same map in the other.
+pub fn compare_step<S: AsRef<str>>(
+    host: &[(f64, S)],
+    client: &[(f64, S)],
+    rules: &[Expected],
+    opts: &Options,
+) -> StepCompare {
+    let hr = recordings(host);
+    let cr = recordings(client);
+    let mut used = vec![false; cr.len()];
+    let mut out = StepCompare::default();
+    for h in &hr {
+        let Some(ci) = (0..cr.len()).find(|&i| !used[i] && cr[i].map == h.map) else {
+            out.missing.push(format!(
+                "track compare: the host's game recorded {} and the client's game didn't",
+                h.map
+            ));
+            continue;
+        };
+        used[ci] = true;
+        let rep = compare(
+            &parse_game(&h.lines),
+            &parse_game(&cr[ci].lines),
+            rules,
+            opts,
+        );
+        out.reports.push((h.map.clone(), rep));
+    }
+    for (c, _) in cr.iter().zip(&used).filter(|(_, u)| !**u) {
+        out.missing.push(format!(
+            "track compare: the client's game recorded {} and the host's game didn't",
+            c.map
+        ));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1482,5 +1604,57 @@ mod tests {
             .join("x.route");
         let rules = load_expected_for(&p).unwrap();
         assert!(!rules.is_empty());
+    }
+
+    /// HM-263: a step with a level change has a recording per map; each
+    /// map is compared with the other game's recording of it, a stale
+    /// recording from before the step is left out, and a map one game
+    /// didn't record is reported.
+    #[test]
+    fn a_step_is_compared_map_by_map() {
+        let same: Vec<(&str, &str, Track)> =
+            vec![("prop_dynamic", "a", Box::new(|_| Some(st([0.0; 3]))))];
+        let moved: Vec<(&str, &str, Track)> = vec![(
+            "prop_dynamic",
+            "a",
+            Box::new(|t| Some(st([if t > 1.0 { 40.0 } else { 0.0 }, 0.0, 0.0]))),
+        )];
+        let in_map = |l: Vec<(f64, String)>, m: &str| -> Vec<(f64, String)> {
+            l.into_iter()
+                .map(|(t, s)| (t, s.replace("map=m ", &format!("map={m} "))))
+                .collect()
+        };
+        let mut host = vec![(0.0, "HLAMP 3 TRK t=1.00 i=9 o=1,1,1".to_string())];
+        host.extend(in_map(record(&same, 4.0, 10.0, 0.0), "one"));
+        host.extend(in_map(record(&same, 4.0, 20.0, 50.0), "two"));
+        let mut client = in_map(record(&same, 4.0, 10.0, -3.0), "one");
+        client.extend(in_map(record(&moved, 4.0, 20.0, 40.0), "two"));
+        let rs = recordings(&host);
+        assert_eq!(rs.len(), 2);
+        assert_eq!(rs[0].map, "one");
+        assert!(rs[0].stopped);
+        let r = compare_step(&host, &client, &[], &Options::default());
+        assert!(r.missing.is_empty(), "{:?}", r.missing);
+        assert_eq!(r.reports.len(), 2);
+        assert!(
+            r.reports[0].1.found.is_empty(),
+            "{:?}",
+            r.reports[0].1.found
+        );
+        let d = r.differences();
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert!(
+            d[0].starts_with("track place: prop_dynamic a") && d[0].ends_with("(in two)"),
+            "{d:?}"
+        );
+
+        // The client's game never recorded the second map.
+        let client = in_map(record(&same, 4.0, 10.0, -3.0), "one");
+        let r = compare_step(&host, &client, &[], &Options::default());
+        assert_eq!(
+            r.missing,
+            vec!["track compare: the host's game recorded two and the client's game didn't"]
+        );
+        assert_eq!(r.expected(), 0);
     }
 }

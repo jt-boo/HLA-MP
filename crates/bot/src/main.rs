@@ -247,6 +247,11 @@ Takes pair's --bots, --setpos, --game-dir, --addon, --port, --show, --quiet,
                    games start in the map that step is in; the steps before
                    it are not run, so what they did is not done. For a fix's
                    first runs around the step it fixes; `runs` refuses it
+  --no-tracks      no whole-world track compare (HM-263; on by default: both
+                   games record every visible entity's track during each
+                   step and the bot compares them, with the rules in
+                   expected.txt next to the route). To time a run without
+                   it, or for runs that don't need it
 
 hlamp-bot runs: a chapter's three runs (HM-85): the chapter run plain, then
 with --net bad under seed A, then seed B, one after the other, each with its
@@ -654,6 +659,10 @@ fn runs(argv: &[String]) -> ExitCode {
     if let Err(e) = hlamp_bot::known::load_for(&path) {
         return usage_error(&e);
     }
+    // HM-263: and a broken expected-differences list.
+    if let Err(e) = hlamp_bot::tracks::load_expected_for(&path) {
+        return usage_error(&e);
+    }
     // HM-216: the options passed on to each chapter run are checked once
     // here, as chapter reads them, so a mistyped one stops before any game
     // starts instead of failing all three runs.
@@ -989,6 +998,9 @@ fn parse_pair_args(argv: &[String], chapter: bool) -> Result<PairArgs, String> {
                 "--route" if chapter => route_file = Some(value("--route")?.into()),
                 // P-6-F-21: run the route from a later step on.
                 "--from" if chapter => from = Some(value("--from")?),
+                // HM-263: no whole-world track compare (to time runs
+                // without it, or for runs that don't need it).
+                "--no-tracks" if chapter => opts.tracks = false,
                 // HM-218: where the two apps' log goes, and whether it is
                 // printed here too.
                 "--verbose" => verbose = true,
@@ -1082,6 +1094,22 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
                 tickets.join(", ")
             ));
         }
+        // HM-263: what is meant to differ in the track compare
+        // (expected.txt next to the route), each rule printed with what it
+        // covered as each step ends.
+        if opts.tracks {
+            opts.expected = match hlamp_bot::tracks::load_expected_for(&path) {
+                Ok(e) => e,
+                Err(e) => return usage_error(&e),
+            };
+            say(&format!(
+                "whole-world track compare on (--no-tracks turns it off): every visible entity recorded in both games during each step, {} expected-difference rule(s) in {}",
+                opts.expected.len(),
+                hlamp_bot::tracks::EXPECTED_FILE
+            ));
+        } else {
+            say("whole-world track compare off (--no-tracks)");
+        }
         // HM-217: a `speed real` route runs at real time, and refuses --fast.
         opts.fast = match route.time_scale(fast_asked, opts.fast) {
             Ok(s) => s,
@@ -1098,6 +1126,7 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
         if let Ok(mut r) = s.lock() {
             r.net = opts.net.to_string();
             r.time_scale = opts.fast;
+            r.tracks_on = chapter && opts.tracks;
         }
         opts.record = Some(s.clone());
     }
@@ -1460,5 +1489,14 @@ mod tests {
         );
         assert!(parse_pair_args(&args(&["--from", "12"]), false).is_err());
         assert!(parse_pair_args(&args(&["--from"]), true).is_err());
+        // HM-263: the track compare is on unless --no-tracks, chapter's alone.
+        assert!(parse_pair_args(&args(&[]), true).unwrap().opts.tracks);
+        assert!(
+            !parse_pair_args(&args(&["--no-tracks"]), true)
+                .unwrap()
+                .opts
+                .tracks
+        );
+        assert!(parse_pair_args(&args(&["--no-tracks"]), false).is_err());
     }
 }

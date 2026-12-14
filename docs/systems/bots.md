@@ -757,7 +757,9 @@ rather than trusting the digests, which it checks. Takes `pair`'s `--bots`,
 `--keep-addon`, `--net`, `--fast`, `--real-time` (HM-54: at the default
 `--fast 4` the run takes about 5.5 minutes instead of 9.5 to 12) and
 `--after-load` (HM-213: the second game starts right after the host's by
-default), and `--from STEP` (below: the route from a later step on).
+default), and `--from STEP` (below: the route from a later step on) and
+`--no-tracks` (HM-263: no whole-world track compare; "The whole-world
+compare", "In the chapter runs").
 
 **The apps' log goes to a file** (HM-218). `pair` and `chapter` write every
 line the two hlamp apps log (`[host app ...]`, `[client app ...]`: story
@@ -847,8 +849,9 @@ P-7 (HM-262) adds a compare over time of everything a player could see,
 not only the shared entities after a step settles. The addon's recorder
 (`hlamp_wtrack`, HM-261, [The addon](../../addon/README.md), "The
 whole-world track recorder") prints both games' `TRK*` lines during a step;
-`crates/bot/src/tracks.rs` reads them and reports each difference. Wiring
-it into the chapter runs is HM-263; until then it is a library with tests.
+`crates/bot/src/tracks.rs` reads them and reports each difference. Every
+chapter run does it in every step (HM-263, "In the chapter runs" below),
+next to the settled compare above, which stays as it was.
 
 - **Reading** (`parse_game`): each line comes with when the bot received
   it. A game's times are moved onto the bot's clock by the least (arrival
@@ -894,6 +897,67 @@ for 3 s, a sequence in one game only, playback stopped in one game, an
 entity hidden or missing in one game are caught; one sample of jitter
 isn't; a shared entity is compared at the client's playback time; rules
 cover what they name and are counted.
+
+#### In the chapter runs
+
+Since HM-263 every chapter step (in `chapter`, `runs` and `--from`)
+records and compares the whole world over time, beside the settled
+compare, which is unchanged:
+
+- **When it records:** `hlamp_wtrack start 5 sN` goes to both games as the
+  step starts (after the games are sped up), and again in the new map once
+  a level change or `load` is done and the games are sped up again; `stop`
+  goes after the step's settling, before the settled compare. The bot waits
+  up to 3 s for both `TRKSTOP` lines (`TRACK_STOP_WAIT`), then compares.
+  The `TRK*` lines go to their own log in the bot, never to the replies the
+  rest of the run reads, and the log is cleared as each step starts.
+- **Map by map:** a step with a level change has a recording per map in
+  each game; each is compared with the other game's recording of the same
+  map (`compare_step`). A map one game recorded and the other didn't is a
+  difference ("the host's game recorded MAP and the client's game didn't").
+- **Game seconds:** a sped-up step (`--fast 4`, the default) is compared
+  in game time: each line's arrival is counted from the step's start times
+  the time scale, and the client's playback delay (100 ms of wall time) is
+  that many game seconds (0.4 s at 4). The times in a difference line, the
+  0.5 s a difference must last and the compared span are game seconds.
+- **What it prints:** after each step, per recording, the compare's line
+  (entities in each game, matched, the span compared, the clocks, how many
+  differences and how many the rules covered, unreadable lines; with "(in
+  MAP)" when the step had more than one) and each `expected.txt` rule with
+  what it covered. Each difference no rule covers is one of the step's
+  differences: printed `differs (new)` or `differs (known (HM-n))` through
+  `known.txt` as the others are, counted in the step's line and in the
+  verdict. A step prints its first 20 differences and how many more there
+  were.
+- **The results file:** `runs` writes `tracks_on` and `tracks`, one entry
+  per step: `step`, `summary` (the lines above), `differences` (each with
+  `entity` (class, name and both games' keys), `field`, `host`, `client`,
+  `from`, `to`, `secs`, `map` and `label`, known or new) and `missing`
+  (maps one game didn't record). The home folder, user name and PC name
+  are taken out as everywhere in the file. The differences are also in
+  `differed`, with the step's other differences.
+- **The switch:** `--no-tracks` (on `chapter`, passed through by `runs`)
+  records nothing and compares nothing, for timing a run without it or a
+  run that doesn't need it; the run says at the start whether it is on.
+  A broken `expected.txt` stops the run before any game starts, in
+  `chapter` and in `runs`.
+- **What it costs** (HM-263, `chapter2.route` plain at the default
+  `--fast 4`, quiet, release build, one run each): 365 s with it, 350 s
+  without (5.2 and 5.0 minutes of chapter): about 4% longer, well within
+  P-7's quarter. The compare itself took 1.8 s of the run in all (the
+  timing table's "chapter: track compare"); the rest is the games
+  recording, within the run-to-run spread of walking and comparing. On
+  three steps (`--from "the vortigaunt's hideout"`, through the level
+  change into `a2_headcrabs_tunnel`) it was 117 s with it and 119 s without.
+- **What that run found:** 46 recordings (43 steps and 3 level changes),
+  4,783 differences no rule covered and 371 the rules covered (the
+  client's puppets). Most are what HM-260's noise list expected: enemies
+  and actors hidden in the client's game (alpha 0) while its puppets stand
+  in for them, `prop_physics` at alpha 127 in the host's game and 112 in
+  the client's, loops out of phase. They aren't rules yet: P-7's next
+  tickets sort them into rules with reasons, `known.txt` lines and new
+  tickets. Until then a chapter run with the compare on fails on them;
+  `--no-tracks` gives the verdict of the settled compare alone.
 
 ### Story cues
 
@@ -1384,5 +1448,7 @@ each route stands in for in [the campaign research](../research/campaign.md).
   run labels each difference known or new, and passes as "PASS except known
   differences" (exit code 3) when none is new.
 - HM-262 (2026-12-14): the whole-world compare over time (`tracks.rs`)
-  and its rules file (`expected.txt`), for P-7; not yet in the chapter
-  runs (HM-263).
+  and its rules file (`expected.txt`), for P-7.
+- HM-263 (2026-12-14): every chapter run records and compares every
+  visible entity's track in every step (`--no-tracks` turns it off), with
+  a `tracks` field in `runs`' results files.

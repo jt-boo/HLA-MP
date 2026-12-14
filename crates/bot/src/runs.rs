@@ -35,6 +35,37 @@ pub struct StepDiff {
     pub client_moves: Vec<String>,
 }
 
+/// HM-263: one difference the whole-world track compare found in a step
+/// (`crate::tracks`): the entity, the field, both games' values at the
+/// worst moment and when (game seconds from the recording's start).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TrackDiff {
+    /// `class name [host KEY | client KEY]`.
+    pub entity: String,
+    pub field: String,
+    pub host: String,
+    pub client: String,
+    pub from: f64,
+    pub to: f64,
+    /// How long it differed in all.
+    pub secs: f64,
+    /// The map the recording was in.
+    pub map: String,
+    /// `known (HM-n)` or `new` (HM-215).
+    pub label: String,
+}
+
+/// HM-263: one step's track compare: its summary lines (counts and each
+/// expected-difference rule with what it covered), the differences no
+/// rule covered, and recordings one game made and the other didn't.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TrackStep {
+    pub step: String,
+    pub summary: Vec<String>,
+    pub differences: Vec<TrackDiff>,
+    pub missing: Vec<String>,
+}
+
 /// The repairs the run needed, summed over its steps.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Repairs {
@@ -100,6 +131,10 @@ pub struct Record {
     pub unseen: Vec<String>,
     pub repairs: Repairs,
     pub cues: Cues,
+    /// HM-263: whether the whole-world track compare ran (off with
+    /// `--no-tracks`), and each step's, in order.
+    pub tracks_on: bool,
+    pub tracks: Vec<TrackStep>,
     /// Wall time of the whole run, games started and closed included.
     pub seconds: u64,
     /// HM-214: of `seconds`, starting the games until the host's game
@@ -368,10 +403,50 @@ impl Record {
                 .collect();
             format!("{{\n{}\n    }}", items.join(",\n"))
         };
+        let tracks = if self.tracks.is_empty() {
+            "[]".to_string()
+        } else {
+            let items: Vec<String> = self
+                .tracks
+                .iter()
+                .map(|t| {
+                    let diffs = if t.differences.is_empty() {
+                        "[]".to_string()
+                    } else {
+                        let d: Vec<String> = t
+                            .differences
+                            .iter()
+                            .map(|d| {
+                                format!(
+                                    "        {{ \"entity\": {}, \"field\": {}, \"host\": {}, \"client\": {}, \"from\": {:.1}, \"to\": {:.1}, \"secs\": {:.1}, \"map\": {}, \"label\": {} }}",
+                                    s(&d.entity),
+                                    s(&d.field),
+                                    s(&d.host),
+                                    s(&d.client),
+                                    d.from,
+                                    d.to,
+                                    d.secs,
+                                    s(&d.map),
+                                    s(&d.label)
+                                )
+                            })
+                            .collect();
+                        format!("[\n{}\n      ]", d.join(",\n"))
+                    };
+                    format!(
+                        "    {{\n      \"step\": {},\n      \"summary\": {},\n      \"differences\": {diffs},\n      \"missing\": {}\n    }}",
+                        s(&t.step),
+                        list(&t.summary, "      "),
+                        list(&t.missing, "      ")
+                    )
+                })
+                .collect();
+            format!("[\n{}\n  ]", items.join(",\n"))
+        };
         let r = &self.repairs;
         let c = &self.cues;
         format!(
-            "{{\n  \"route\": {},\n  \"maps\": {},\n  \"run\": {},\n  \"net\": {},\n  \"seed\": {},\n  \"time_scale\": {},\n  \"speed\": {},\n  \"result\": {},\n  \"failure\": {},\n  \"steps\": {},\n  \"steps_done\": {},\n  \"steps_differed\": {},\n  \"differed\": {differed},\n  \"stuck\": {},\n  \"known\": {},\n  \"unseen\": {},\n  \"repairs\": {{\n    \"found\": {},\n    \"repaired\": {},\n    \"made_again\": {},\n    \"unknown_removed\": {},\n    \"drift_put_back\": {},\n    \"restored\": {},\n    \"requests\": {},\n    \"by_name\": {by_name}\n  }},\n  \"cues\": {{\n    \"needed\": {},\n    \"played\": {},\n    \"missing\": {},\n    \"worst_late_ms\": {},\n    \"missed\": {}\n  }},\n  \"seconds\": {},\n  \"start_seconds\": {:.1},\n  \"close_seconds\": {:.1},\n  \"finished\": {}\n}}\n",
+            "{{\n  \"route\": {},\n  \"maps\": {},\n  \"run\": {},\n  \"net\": {},\n  \"seed\": {},\n  \"time_scale\": {},\n  \"speed\": {},\n  \"result\": {},\n  \"failure\": {},\n  \"steps\": {},\n  \"steps_done\": {},\n  \"steps_differed\": {},\n  \"differed\": {differed},\n  \"stuck\": {},\n  \"known\": {},\n  \"unseen\": {},\n  \"repairs\": {{\n    \"found\": {},\n    \"repaired\": {},\n    \"made_again\": {},\n    \"unknown_removed\": {},\n    \"drift_put_back\": {},\n    \"restored\": {},\n    \"requests\": {},\n    \"by_name\": {by_name}\n  }},\n  \"cues\": {{\n    \"needed\": {},\n    \"played\": {},\n    \"missing\": {},\n    \"worst_late_ms\": {},\n    \"missed\": {}\n  }},\n  \"tracks_on\": {},\n  \"tracks\": {tracks},\n  \"seconds\": {},\n  \"start_seconds\": {:.1},\n  \"close_seconds\": {:.1},\n  \"finished\": {}\n}}\n",
             s(&self.route),
             list(&self.maps, "  "),
             s(&self.run),
@@ -401,6 +476,7 @@ impl Record {
             c.needed.saturating_sub(c.played),
             c.worst_late_ms,
             list(&c.missed, "    "),
+            self.tracks_on,
             self.seconds,
             self.start_seconds,
             self.close_seconds,
@@ -656,6 +732,23 @@ mod tests {
                 worst_late_ms: 120,
                 missed: vec!["cue 55 Trigger missing in the client's game".into()],
             },
+            tracks_on: true,
+            tracks: vec![TrackStep {
+                step: "step 3/3 \"the elevator ride\" (line 22)".into(),
+                summary: vec!["track compare: 10 entities in the host's game".into()],
+                differences: vec![TrackDiff {
+                    entity: "func_tracktrain elev [host func_tracktrain/elev/1 | client func_tracktrain/elev/1]".into(),
+                    field: "place".into(),
+                    host: "(0,0,20)".into(),
+                    client: "(0,0,0)".into(),
+                    from: 1.0,
+                    to: 4.0,
+                    secs: 3.0,
+                    map: "a1_intro_world".into(),
+                    label: "new".into(),
+                }],
+                missing: vec![],
+            }],
             seconds: 95,
             start_seconds: 12.4,
             close_seconds: 3.0,
@@ -726,6 +819,9 @@ mod tests {
             "\"prop_physics crate_1\": 2",
             "\"missing\": 1",
             "\"worst_late_ms\": 120",
+            "\"tracks_on\": true",
+            "\"summary\": [\n        \"track compare: 10 entities in the host's game\"\n      ]",
+            "{ \"entity\": \"func_tracktrain elev [host func_tracktrain/elev/1 | client func_tracktrain/elev/1]\", \"field\": \"place\", \"host\": \"(0,0,20)\", \"client\": \"(0,0,0)\", \"from\": 1.0, \"to\": 4.0, \"secs\": 3.0, \"map\": \"a1_intro_world\", \"label\": \"new\" }",
             "\"seconds\": 95",
             "\"start_seconds\": 12.4",
             "\"close_seconds\": 3.0",
