@@ -488,6 +488,23 @@ pub fn table_row(chapter: &str, runs: &[Record]) -> String {
 /// a setup or usage problem.
 pub const EXIT_KNOWN: u8 = 3;
 
+/// HM-216: the exit code of a setup or usage problem (the game already
+/// running, the addon not copied, the game not starting, a mistyped
+/// option), from `hlamp-bot chapter` and `hlamp-bot runs` alike. `runs`
+/// stops after the first chapter run that ends with it: the next runs would
+/// only hit the same problem.
+pub const EXIT_SETUP: u8 = 2;
+
+/// HM-216: the exit code of `hlamp-bot runs` when `stopped` says whether a
+/// run ended with [`EXIT_SETUP`]: then [`EXIT_SETUP`], else [`exit_code`].
+pub fn final_exit_code(runs: &[Record], stopped: bool) -> u8 {
+    if stopped {
+        EXIT_SETUP
+    } else {
+        exit_code(runs)
+    }
+}
+
 /// HM-215: the exit code of `hlamp-bot runs`: 1 if any run failed, else
 /// [`EXIT_KNOWN`] if any passed with only known differences, else 0.
 pub fn exit_code(runs: &[Record]) -> u8 {
@@ -801,7 +818,17 @@ mod tests {
         ));
         assert_eq!(exit_code(&[clean.clone(), clean.clone()]), 0);
         assert_eq!(exit_code(&[clean.clone(), known.clone()]), EXIT_KNOWN);
-        assert_eq!(exit_code(&[known, new, clean]), 1);
+        assert_eq!(exit_code(&[known.clone(), new, clean.clone()]), 1);
+        // HM-216: a run stopped by a setup or usage problem makes it 2, not
+        // a failed chapter run.
+        let setup = Record {
+            passed: false,
+            failure: Some("setup: the run stopped before the route".into()),
+            ..clean.clone()
+        };
+        assert_eq!(final_exit_code(&[setup], true), EXIT_SETUP);
+        assert_eq!(final_exit_code(&[clean.clone(), known], false), EXIT_KNOWN);
+        assert_eq!(final_exit_code(&[clean], false), 0);
     }
 
     #[test]

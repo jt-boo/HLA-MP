@@ -902,9 +902,17 @@ its own games started and closed as `chapter` does:
   table in `docs/projects/P-2.md` (`--chapter N` fills its first column);
   the join/leave/reload and headset columns are left to fill by hand. Exit
   code 0 if all three passed, 1 if not, 3 if all passed but some only with
-  known differences (HM-215), 2 for a usage problem.
+  known differences (HM-215), 2 for a setup or usage problem.
+- **A setup problem stops the runs (HM-216).** A run that ends with exit
+  code 2 (the game already running, the addon not copied, the game not
+  starting) is the last one: the others would only repeat it. Its results
+  file is still written; the end prints the runs done and a "stopped after
+  run N of 3" line instead of the games line and the table row, and the
+  exit code is 2, so a broken setup never reads as failed chapter runs.
 - Every other option (`--bots`, `--fast`, `--real-time`, `--quiet`,
-  `--game-dir` and the rest of `chapter`'s) goes to each run as is;
+  `--game-dir` and the rest of `chapter`'s) goes to each run as is, checked
+  once before the first run as `chapter` reads them, so a mistyped one
+  (`--fats 4`) is a usage problem (exit 2) before any game starts;
   `--net` is refused, since the command sets it. The console output is
   `chapter`'s, three times; it can show local paths, so keep a saved copy
   out of the repo.

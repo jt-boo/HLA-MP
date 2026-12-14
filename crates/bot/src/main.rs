@@ -241,13 +241,16 @@ and seed, PASS/FAIL, the steps that differed and what differed in them, the
 repairs, missed story cues, run time; no personal data), and the end prints
 one line per run and a row for the table in docs/projects/P-2.md. Exit code 0
 if all three passed, 1 if not, 3 if all passed but some only with known
-differences, 2 for a usage problem.
+differences, 2 for a setup or usage problem (the game already running, the
+addon not copied, a mistyped option): runs stops after the first run that
+ends with one, as the others would only repeat it.
   --route FILE     as chapter's (default: the chapter 2 route)
   --seeds A,B      the two seeds (default: the route's line in seeds.txt next
                    to the routes)
   --out DIR        where the results files go (default: target/chapter-runs)
   --chapter N      the chapter number for the table row (default ?)
-Every other option goes to each chapter run as is (not --net).
+Every other option goes to each chapter run as is (not --net), checked once
+before the first run starts.
 
 NET: off (the default), good (30 ms +/- 5, 0.5% loss), bad (80 ms +/- 30 one
 way, 5% of unreliable packets lost, 5% reordered, 2% duplicated; reliable ones
@@ -612,6 +615,12 @@ fn runs(argv: &[String]) -> ExitCode {
     if let Err(e) = hlamp_bot::known::load_for(&path) {
         return usage_error(&e);
     }
+    // HM-216: the options passed on to each chapter run are checked once
+    // here, as chapter reads them, so a mistyped one stops before any game
+    // starts instead of failing all three runs.
+    if let Err(e) = parse_pair_args(&pass, true) {
+        return usage_error(&e);
+    }
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -641,6 +650,7 @@ fn runs(argv: &[String]) -> ExitCode {
     let private = Private::from_env();
     let mut records: Vec<Record> = Vec::new();
     let mut lines = Vec::new();
+    let mut stopped = false;
     for run in runs::plan(seeds) {
         say(&format!(
             "runs: {name} {} ({} of 3){}",
@@ -665,7 +675,10 @@ fn runs(argv: &[String]) -> ExitCode {
             args.push(n);
         }
         let t = Instant::now();
-        let _ = pair(&args, true, Some(sink.clone()));
+        let code = pair(&args, true, Some(sink.clone()));
+        // HM-216: a setup or usage problem (exit 2) would only repeat in
+        // the next runs, so the runs stop here.
+        stopped = code == ExitCode::from(runs::EXIT_SETUP);
         let mut rec = sink.lock().map(|r| r.clone()).unwrap_or_default();
         rec.seconds = t.elapsed().as_secs();
         rec.finished = runs::now_utc();
@@ -685,6 +698,9 @@ fn runs(argv: &[String]) -> ExitCode {
         }
         lines.push(private.scrub(&rec.summary_line(&shown)));
         records.push(rec);
+        if stopped {
+            break;
+        }
     }
     println!(
         "hlamp-bot: runs of {name} (seeds {}, {}):",
@@ -693,13 +709,36 @@ fn runs(argv: &[String]) -> ExitCode {
     for l in &lines {
         println!("  {l}");
     }
+    if stopped {
+        // No table row: a setup problem isn't a chapter result.
+        println!(
+            "  stopped after run {} of 3: a setup or usage problem (exit code 2, see its console output); the other runs were not started",
+            records.len()
+        );
+        return ExitCode::from(runs::final_exit_code(&records, true));
+    }
     println!("  {}", runs::games_line(&records));
     println!("table row for docs/projects/P-2.md:");
     println!("{}", private.scrub(&runs::table_row(&chapter, &records)));
-    ExitCode::from(runs::exit_code(&records))
+    ExitCode::from(runs::final_exit_code(&records, false))
 }
 
-fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> ExitCode {
+/// What `pair` and `chapter` read from their options, before anything
+/// starts.
+struct PairArgs {
+    game_dir: PathBuf,
+    addon_dir: PathBuf,
+    opts: PairOptions,
+    port: u16,
+    mode: Option<Mode>,
+    keep_addon: bool,
+    route_file: Option<PathBuf>,
+    shots: Option<PathBuf>,
+}
+
+/// HM-216: reads `pair`'s or `chapter`'s options without starting anything,
+/// so `runs` can check the options it passes on once, before its first run.
+fn parse_pair_args(argv: &[String], chapter: bool) -> Result<PairArgs, String> {
     let mut game_dir = std::env::var_os("HLAMP_GAME_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(game::DEFAULT_GAME_DIR));
@@ -814,10 +853,34 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
             }
             Ok(())
         })();
-        if let Err(e) = r {
-            return usage_error(&e);
-        }
+        r?;
     }
+    Ok(PairArgs {
+        game_dir,
+        addon_dir,
+        opts,
+        port,
+        mode,
+        keep_addon,
+        route_file,
+        shots,
+    })
+}
+
+fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> ExitCode {
+    let PairArgs {
+        game_dir,
+        addon_dir,
+        mut opts,
+        port,
+        mode,
+        keep_addon,
+        route_file,
+        shots,
+    } = match parse_pair_args(argv, chapter) {
+        Ok(a) => a,
+        Err(e) => return usage_error(&e),
+    };
     if let Some(to) = shots {
         let from = game_dir.join("game");
         opts.shots = Some((from, to));
@@ -1093,5 +1156,36 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
             println!("FAIL: {f} ({total}s in all)");
             ExitCode::from(1)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// HM-216: `runs` checks the options it passes on with this before any
+    /// game starts, so a mistyped one is a usage problem once, not three
+    /// failed chapter runs.
+    #[test]
+    fn options_passed_to_chapter_runs_are_checked_without_starting_anything() {
+        let a = parse_pair_args(&args(&["--fast", "4", "--bots", "2", "--quiet"]), true)
+            .expect("chapter's own options parse");
+        assert_eq!(a.opts.fast, 4.0);
+        assert_eq!(a.opts.bots, 2);
+        assert_eq!(
+            parse_pair_args(&args(&["--fats", "4"]), true).err().as_deref(),
+            Some("unknown option --fats")
+        );
+        assert!(parse_pair_args(&args(&["--moves", "3"]), true)
+            .err()
+            .is_some_and(|e| e.contains("not chapter")));
+        assert!(parse_pair_args(&args(&["--fast", "40"]), true).is_err());
+        assert!(parse_pair_args(&args(&["--port"]), true).is_err());
+        // --route is chapter's alone.
+        assert!(parse_pair_args(&args(&["--route", "x.route"]), false).is_err());
     }
 }
