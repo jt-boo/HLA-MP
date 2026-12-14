@@ -239,7 +239,9 @@ plays the game's part on the fake console (the
 and checks both steps pass against a working addon and fail at the right step
 when the addon isn't mounted, no pong comes, the protocol or map is wrong, the
 game exits, the menu never comes, avatars don't move or jump, a removed avatar
-stays, a model isn't loaded or hands come without VR. `tests/fmt.rs` fails
+stays, a model isn't loaded or hands come without VR. A test that expects a
+step to time out gives that step a short timeout of its own (300 ms), so the
+binary doesn't sit out the passing tests' 5 s. `tests/fmt.rs` fails
 `cargo test --workspace` when the workspace isn't formatted
 (`cargo fmt --all --check`). Each module has its own unit tests.
 

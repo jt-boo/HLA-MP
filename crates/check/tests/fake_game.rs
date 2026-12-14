@@ -222,6 +222,15 @@ fn fake_game(faults: Faults) -> Builder {
 }
 
 fn run(fake: &FakeConsole) -> (Result<check::Report, check::Failure>, Vec<String>) {
+    run_with(fake, &quick())
+}
+
+/// `run` with its own timeouts, for a test that expects one step to time
+/// out: it shortens only that step, so it doesn't sit out the full 5 s.
+fn run_with(
+    fake: &FakeConsole,
+    timeouts: &Timeouts,
+) -> (Result<check::Report, check::Failure>, Vec<String>) {
     let client = Client::connect(Options {
         retry_delay: Duration::from_millis(50),
         ..Options::new(fake.addr())
@@ -231,7 +240,7 @@ fn run(fake: &FakeConsole) -> (Result<check::Report, check::Failure>, Vec<String
         &client,
         MAP,
         "4242",
-        &quick(),
+        timeouts,
         &mut |s| steps.push(s.to_string()),
         &mut || true,
     );
@@ -267,7 +276,16 @@ fn fails_at_load_map_when_the_addon_is_not_mounted() {
     })
     .start()
     .unwrap();
-    let f = run(&fake).0.unwrap_err();
+    // The Mounting line never comes, so the map step times out: keep it short.
+    let f = run_with(
+        &fake,
+        &Timeouts {
+            map: Duration::from_millis(300),
+            ..quick()
+        },
+    )
+    .0
+    .unwrap_err();
     assert_eq!(f.step, "load map");
     assert!(f.reason.contains("not mounted"), "{f}");
 }
@@ -345,7 +363,16 @@ fn fails_fast_when_the_game_is_gone() {
 #[test]
 fn a_menu_that_never_comes_times_out_at_main_menu() {
     let fake = FakeConsole::builder().start().unwrap();
-    let f = run(&fake).0.unwrap_err();
+    // The menu never comes, so the menu step times out: keep it short.
+    let f = run_with(
+        &fake,
+        &Timeouts {
+            menu: Duration::from_millis(300),
+            ..quick()
+        },
+    )
+    .0
+    .unwrap_err();
     assert_eq!(f.step, "main menu");
 }
 
