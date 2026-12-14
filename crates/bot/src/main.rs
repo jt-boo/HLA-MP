@@ -222,7 +222,13 @@ everyone through the route: players moved with setpos, doors, puzzles and the
 rest by console, every level change to the end. After each step it compares
 the two games' map, avatars and every shared entity (doors, buttons, props,
 puzzles, enemies) and prints what differs; entities the client's own game
-removed are listed apart, grouped by name. PASS only if no step differed.
+removed are listed apart, grouped by name. Every difference is labelled
+\"known (HM-n)\" when crates/bot/routes/known.txt lists it for the route (one
+line each: ROUTE | STEP | TEXT | TICKET | WHAT; the format is in
+crates/bot/src/known.rs), or \"new\". PASS if no step differed (exit code 0);
+\"PASS except known differences HM-a, HM-b\" if every difference was known
+(exit code 3); FAIL if any was new (exit code 1). Listed entries the run never
+matched are named at the end, so the list can't go stale.
 Takes pair's --bots, --setpos, --game-dir, --addon, --port, --show, --quiet,
 --keep-addon, --net, --fast, --real-time and --after-load, and:
   --route FILE     the route to drive (default: crates/bot/routes/chapter2.route;
@@ -234,7 +240,8 @@ own games. Each run writes a results file (JSON: route, maps, network setting
 and seed, PASS/FAIL, the steps that differed and what differed in them, the
 repairs, missed story cues, run time; no personal data), and the end prints
 one line per run and a row for the table in docs/projects/P-2.md. Exit code 0
-if all three passed, 1 if not, 2 for a usage problem.
+if all three passed, 1 if not, 3 if all passed but some only with known
+differences, 2 for a usage problem.
   --route FILE     as chapter's (default: the chapter 2 route)
   --seeds A,B      the two seeds (default: the route's line in seeds.txt next
                    to the routes)
@@ -601,6 +608,10 @@ fn runs(argv: &[String]) -> ExitCode {
         Ok(r) => r,
         Err(e) => return usage_error(&e),
     };
+    // HM-215: a broken known-differences list stops here, not in each run.
+    if let Err(e) = hlamp_bot::known::load_for(&path) {
+        return usage_error(&e);
+    }
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -685,11 +696,7 @@ fn runs(argv: &[String]) -> ExitCode {
     println!("  {}", runs::games_line(&records));
     println!("table row for docs/projects/P-2.md:");
     println!("{}", private.scrub(&runs::table_row(&chapter, &records)));
-    if records.iter().all(|r| r.passed) {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::from(1)
-    }
+    ExitCode::from(runs::exit_code(&records))
 }
 
 fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> ExitCode {
@@ -830,6 +837,20 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
             route.steps.len(),
             route.maps().join(" -> ")
         ));
+        // HM-215: the route's known differences (known.txt next to it).
+        opts.known = match hlamp_bot::known::load_for(&path) {
+            Ok(k) => k,
+            Err(e) => return usage_error(&e),
+        };
+        if !opts.known.is_empty() {
+            let tickets: Vec<&str> = opts.known.iter().map(|k| k.ticket.as_str()).collect();
+            say(&format!(
+                "{} known difference(s) for this route in {} ({}): labelled known, they don't fail the run",
+                opts.known.len(),
+                hlamp_bot::known::KNOWN_FILE,
+                tickets.join(", ")
+            ));
+        }
         opts.map = route.map.clone();
         opts.world = true;
         opts.chapter = Some(route);
@@ -1037,7 +1058,10 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
         r.close_seconds = closed.as_secs_f64();
         match &result {
             Ok(_) if !left.is_empty() => r.failure = Some(format!("cleanup: {}", left.join("; "))),
-            Ok(_) => r.passed = true,
+            Ok(rep) => {
+                r.passed = true;
+                r.known = rep.known.clone();
+            }
             Err(f) => r.failure = Some(format!("{}: {}", f.step, f.reason)),
         }
     }
@@ -1045,6 +1069,15 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
         Ok(_) if !left.is_empty() => {
             println!("FAIL: cleanup: {} ({total}s in all)", left.join("; "));
             ExitCode::from(1)
+        }
+        Ok(report) if !report.known.is_empty() => {
+            // HM-215: only differences an open ticket already tracks.
+            println!(
+                "PASS except known differences {}: {}; both games closed and the addon removed ({total}s in all)",
+                report.known.join(", "),
+                report.describe()
+            );
+            ExitCode::from(hlamp_bot::runs::EXIT_KNOWN)
         }
         Ok(report) => {
             println!(

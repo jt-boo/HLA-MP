@@ -252,6 +252,10 @@ pub struct Options {
     /// HM-85: where the chapter run writes what it saw, step by step
     /// (`hlamp-bot runs` makes a results file of it).
     pub record: Option<crate::runs::Sink>,
+    /// HM-215: the known differences of [`Options::chapter`]'s route (from
+    /// `known.txt` next to it): each difference is labelled known or new,
+    /// and only new ones fail the run.
+    pub known: Vec<crate::known::Known>,
     /// HM-54: the game time scale for the parts where only game time
     /// passes ([`FAST`] by default, `--fast N`; 1 with `--real-time`).
     pub fast: f32,
@@ -391,6 +395,7 @@ impl Default for Options {
             desync: false,
             chapter: None,
             record: None,
+            known: Vec::new(),
             fast: FAST,
         }
     }
@@ -414,6 +419,10 @@ pub struct Report {
     pub dropped: u64,
     /// What the world step saw (with [`Options::world`]).
     pub world: Option<String>,
+    /// HM-215: the tickets of the known differences a chapter run saw.
+    /// Non-empty only when it passed with nothing but known differences:
+    /// `PASS except known differences HM-a, HM-b`.
+    pub known: Vec<String>,
 }
 
 impl Report {
@@ -1268,12 +1277,41 @@ fn stuck_since(log: &[String], seen: &mut usize) -> Vec<String> {
     new
 }
 
+/// A chapter step that differed: its label, what differed, the client's own
+/// prop moves (HM-101), and for each difference the known-differences entry
+/// that covers it (HM-215, matched on the route's name for the step; `None`:
+/// new).
+struct StepDiffer {
+    label: String,
+    problems: Vec<String>,
+    moves: Vec<String>,
+    known: Vec<Option<usize>>,
+}
+
+impl StepDiffer {
+    fn new(
+        label: String,
+        name: &str,
+        problems: Vec<String>,
+        moves: Vec<String>,
+        known: &[crate::known::Known],
+    ) -> Self {
+        let k = crate::known::label(known, name, &problems);
+        StepDiffer {
+            label,
+            problems,
+            moves,
+            known: k,
+        }
+    }
+}
+
 /// HM-85: what the chapter run has seen so far, into [`Options::record`]
 /// (steps done, the steps that differed, repairs and story cues).
 fn note_chapter(
     opts: &Options,
     done: usize,
-    differ: &[(String, Vec<String>, Vec<String>)],
+    differ: &[StepDiffer],
     stuck: &[String],
     totals: &crate::runs::Repairs,
     repaired: &BTreeMap<String, (String, u32)>,
@@ -1284,12 +1322,19 @@ fn note_chapter(
     r.steps_done = done;
     r.differed = differ
         .iter()
-        .map(|(step, d, moves)| crate::runs::StepDiff {
-            step: step.clone(),
-            differences: d.clone(),
-            client_moves: moves.clone(),
+        .map(|s| crate::runs::StepDiff {
+            step: s.label.clone(),
+            differences: s.problems.clone(),
+            labels: s
+                .known
+                .iter()
+                .map(|l| crate::known::label_text(&opts.known, *l))
+                .collect(),
+            client_moves: s.moves.clone(),
         })
         .collect();
+    let labels: Vec<Vec<Option<usize>>> = differ.iter().map(|s| s.known.clone()).collect();
+    r.known = crate::known::outcome(&opts.known, &labels).tickets;
     r.stuck = stuck.to_vec();
     r.repairs = crate::runs::Repairs {
         by_name: repaired.iter().map(|(k, (_, n))| (k.clone(), *n)).collect(),
@@ -10813,11 +10858,13 @@ impl Rig<'_> {
     /// games' shared worlds are compared (map, map generation, avatars,
     /// every shared entity, enemies). Differences don't stop the run: every
     /// step is reported, and the run fails at the end if any step had one.
-    fn chapter(&mut self, route: &Route, opts: &Options) -> Result<String, Failure> {
+    /// The chapter run. Ok with its summary and, when it passed with only
+    /// known differences (HM-215), their tickets; a new difference fails it.
+    fn chapter(&mut self, route: &Route, opts: &Options) -> Result<(String, Vec<String>), Failure> {
         let step = "chapter";
         let t0 = Instant::now();
         let mut map = route.map.clone();
-        let mut differ: Vec<(String, Vec<String>, Vec<String>)> = Vec::new();
+        let mut differ: Vec<StepDiffer> = Vec::new();
         // Gone in the client's game by its own logic, by class and name:
         // the steps it was first seen in, and how many.
         let mut drift: BTreeMap<String, (String, usize)> = BTreeMap::new();
@@ -11048,7 +11095,13 @@ impl Rig<'_> {
             }
             if problems.iter().any(|p| p.contains("not running")) {
                 let moves = self.stir_summary(stir_at);
-                differ.push((label.clone(), problems, moves));
+                differ.push(StepDiffer::new(
+                    label.clone(),
+                    &st.name,
+                    problems,
+                    moves,
+                    &opts.known,
+                ));
                 note_chapter(
                     opts,
                     n,
@@ -11060,7 +11113,10 @@ impl Rig<'_> {
                 );
                 return Err(fail(
                     step,
-                    format!("{label}: a game left the route: {:?}", differ.last()),
+                    format!(
+                        "{label}: a game left the route: {:?}",
+                        differ.last().map(|d| &d.problems)
+                    ),
                 ));
             }
             let (g0, g1) = (
@@ -11252,10 +11308,16 @@ impl Rig<'_> {
                 ));
             }
             if !problems.is_empty() {
-                for p in problems.iter().take(20) {
-                    self.say(&format!("  differs: {p}"));
+                let d = StepDiffer::new(label, &st.name, problems, moves, &opts.known);
+                // HM-215: every difference is still printed, labelled known
+                // (with the ticket that tracks it) or new.
+                for (p, k) in d.problems.iter().zip(&d.known).take(20) {
+                    self.say(&format!(
+                        "  differs ({}): {p}",
+                        crate::known::label_text(&opts.known, *k)
+                    ));
                 }
-                differ.push((label, problems, moves));
+                differ.push(d);
             }
             note_chapter(
                 opts,
@@ -11314,19 +11376,60 @@ impl Rig<'_> {
             cue_total.line(),
         );
         self.say(&summary);
+        // HM-215: the verdict separates new differences from known ones (an
+        // open ticket tracks each), and names list entries nothing matched.
+        let labels: Vec<Vec<Option<usize>>> = differ.iter().map(|d| d.known.clone()).collect();
+        let o = crate::known::outcome(&opts.known, &labels);
+        if let Some(Ok(mut r)) = opts.record.as_ref().map(|s| s.lock()) {
+            r.unseen = o.unseen.clone();
+        }
+        if !o.unseen.is_empty() {
+            self.say(&format!(
+                "known differences not seen in this run (is the ticket done? then take the line out of {}): {}",
+                crate::known::KNOWN_FILE,
+                o.unseen.join(", ")
+            ));
+        }
         if differ.is_empty() {
-            return Ok(summary);
+            return Ok((summary, Vec::new()));
+        }
+        if o.new == 0 {
+            let s = format!(
+                "{summary}; PASS except known differences {}: {} known difference(s) in {} step(s), each printed above",
+                o.tickets.join(", "),
+                o.known,
+                differ.len()
+            );
+            self.say(&format!(
+                "PASS except known differences {}",
+                o.tickets.join(", ")
+            ));
+            return Ok((s, o.tickets));
         }
         let mut lines = Vec::new();
-        for (label, p, _) in &differ {
-            let mut p = p.clone();
-            let n = p.len();
-            p.truncate(6);
-            lines.push(format!("{label}: {n}: {}", p.join("; ")));
+        for d in &differ {
+            let n = d.problems.len();
+            let p: Vec<String> = d
+                .problems
+                .iter()
+                .zip(&d.known)
+                .take(6)
+                .map(|(p, k)| format!("({}) {p}", crate::known::label_text(&opts.known, *k)))
+                .collect();
+            lines.push(format!("{}: {n}: {}", d.label, p.join("; ")));
         }
+        let known = if o.known == 0 {
+            String::new()
+        } else {
+            format!(", {} known ({})", o.known, o.tickets.join(", "))
+        };
         Err(fail(
             step,
-            format!("{summary}. Differences: {}", lines.join(" | ")),
+            format!(
+                "new differences: {} new{known}. {summary}. Differences: {}",
+                o.new,
+                lines.join(" | ")
+            ),
         ))
     }
 
@@ -11932,6 +12035,7 @@ fn steps<'a>(
         }
         None => None,
     };
+    let mut known: Vec<String> = Vec::new();
     let mut world = if let Some(route) = &opts.chapter {
         // HM-36: four players (two games, two bots) through the route.
         if !opts.world {
@@ -11953,7 +12057,8 @@ fn steps<'a>(
                 opts.bots
             ));
         }
-        let c = rig.chapter(route, opts)?;
+        let (c, k) = rig.chapter(route, opts)?;
+        known = k;
         Some(c)
     } else if opts.world {
         let w = rig.check_world(opts)?;
@@ -12252,6 +12357,7 @@ fn steps<'a>(
         worst_bot,
         dropped,
         world,
+        known,
     })
 }
 

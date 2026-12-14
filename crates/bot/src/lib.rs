@@ -15,10 +15,14 @@
 //!   after every step.
 //! - [`runs`]: a chapter's three runs (`hlamp-bot runs`, HM-85): results
 //!   files and a row for the table in `docs/projects/P-2.md`.
+//! - [`known`]: the known-differences list next to the routes (HM-215): a
+//!   difference with an open ticket is labelled known, and only new ones
+//!   fail a chapter run.
 //!
 //! See `crates/README.md`, "Bots".
 
 pub mod bot;
+pub mod known;
 pub mod pair;
 pub mod pattern;
 pub mod route;

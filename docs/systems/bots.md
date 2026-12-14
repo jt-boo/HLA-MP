@@ -33,7 +33,8 @@ cargo run --release -p hlamp-bot -- runs --route crates/bot/routes/elevator.rout
 ```
 
 Every check prints PASS or FAIL with its numbers; exit code 0, 1, or 2 for a
-setup or usage problem. Unless told otherwise (`--attach`, `--keep-addon`),
+setup or usage problem (a chapter run whose differences all have an open
+ticket prints "PASS except known differences" with exit code 3). Unless told otherwise (`--attach`, `--keep-addon`),
 each check closes the games it started and takes the addon out of the game
 folder again.
 
@@ -745,7 +746,8 @@ it decided and what it did (`by=touch claim`, `by=hurt frozen`,
 that differed keeps the same list in its results file (`client_moves`), so
 one failing run names the path that moved a copy. A
 difference doesn't stop the run; it ends with a summary and PASS only if no
-step had one. HM-119: every entity stuck in the client's game (its ERROR
+step had one, or "PASS except known differences HM-a, HM-b" if every one
+was known (below). HM-119: every entity stuck in the client's game (its ERROR
 line) is a difference of the step it first appears in, and `pair --world`
 fails the check it appears in; each shared `prop_animinteractable`'s turn
 (`prog` in `WINFO`) is compared, more than 10 thousandths apart or one game
@@ -756,6 +758,25 @@ rather than trusting the digests, which it checks. Takes `pair`'s `--bots`,
 `--fast 4` the run takes about 5.5 minutes instead of 9.5 to 12) and
 `--after-load` (HM-213: the second game starts right after the host's by
 default).
+
+**Known differences** (HM-215). A difference that already has an open
+ticket shouldn't make every later run of its route just say FAIL, so
+`crates/bot/routes/known.txt` lists them, one per line:
+`ROUTE | STEP | TEXT | TICKET | WHAT` (the route's file name; the step's
+name from the route, or `*` for any step; a piece of the difference line,
+such as an entity's class and name; the open ticket, `HM-n`; what differs).
+The run still compares everything and prints every difference, each
+labelled `differs (known (HM-n))` or `differs (new)`, and the verdict tells
+the cases apart: `PASS` (exit code 0); `PASS except known differences HM-a,
+HM-b` when every difference was known (exit code 3); FAIL when any was new
+(exit code 1, its reason starting "new differences: N new, M known"). A
+known entry that no difference of the run matched is named at the end
+("known differences not seen in this run"), so the list can't hide a fixed
+or changed difference or go stale; take a line out when its ticket is done
+(the bot can't read the board, so a done ticket shows only as its line
+going unmatched). A broken line is refused with its line number before any
+game starts. Add a line only for a difference an open ticket tracks, with
+TEXT narrow enough to match that difference alone.
 
 What it measured (HM-36, release build, four runs, two games and two bots):
 every run reached the end of the route, with three level changes (30, 36
@@ -861,9 +882,12 @@ its own games started and closed as `chapter` does:
   one per run: `elevator-plain.json`, `elevator-bad-seed101.json`,
   `elevator-bad-seed102.json`. Each holds the route's file name, its maps,
   the run (`plain`, `bad (seed A)`, `bad (seed B)`), the network setting in
-  full with its seed, PASS or FAIL and why, the steps done and every step
+  full with its seed, PASS, `PASS except known differences HM-a, HM-b` or
+  FAIL and why, the steps done and every step
   that differed with what differed in it (entity, field, both games'
-  values), `stuck`: every entity stuck in the client's game (HM-119: the
+  values) and, in `labels`, whether each difference was `known (HM-n)` or
+  `new` (HM-215), `known`: the tickets of the known differences seen,
+  `unseen`: `known.txt` entries for the route that nothing matched, `stuck`: every entity stuck in the client's game (HM-119: the
   desync repair gave up on it, or its game could not make it again), as
   `step: ERROR line` at the step it first appeared in (each is also a
   difference of that step, so the run fails), the repairs (the desync repair's counts and what it put back by
@@ -877,7 +901,8 @@ its own games started and closed as `chapter` does:
   runs could save at most (HM-214), and a row in the shape of the
   table in `docs/projects/P-2.md` (`--chapter N` fills its first column);
   the join/leave/reload and headset columns are left to fill by hand. Exit
-  code 0 if all three passed, 1 if not, 2 for a usage problem.
+  code 0 if all three passed, 1 if not, 3 if all passed but some only with
+  known differences (HM-215), 2 for a usage problem.
 - Every other option (`--bots`, `--fast`, `--real-time`, `--quiet`,
   `--game-dir` and the rest of `chapter`'s) goes to each run as is;
   `--net` is refused, since the command sets it. The console output is
@@ -1122,9 +1147,12 @@ crates/bot/src/pair.rs       the two-game check (pair), its world options and
 crates/bot/src/route.rs      the route file format and its parser
 crates/bot/src/runs.rs       a chapter's three runs: seeds, results files,
                              the P-2 table row
+crates/bot/src/known.rs      the known-differences list (HM-215): its format,
+                             labelling each difference known or new
 crates/bot/src/main.rs       the command line for all five commands
-crates/bot/routes/           the route files, and seeds.txt (each route's two
-                             --net bad seeds)
+crates/bot/routes/           the route files, seeds.txt (each route's two
+                             --net bad seeds) and known.txt (differences an
+                             open ticket tracks)
 crates/bot/tests/            bots, the one-game check and the two-game check
                              against fake games (tests/common: the fake game)
 tools/close_instance_lock.py closes the game's one-copy lock so a second
@@ -1162,7 +1190,14 @@ each route stands in for in [the campaign research](../research/campaign.md).
   for a fault.
 - **A difference doesn't stop a chapter run.** The run plays on to the end
   of the route and lists every step that differed, so one run finds many
-  faults; it passes only if no step had one.
+  faults; it passes only if no step had one, or every one is a known
+  difference (HM-215).
+- **Known differences are labelled, never hidden** (HM-215). A difference
+  an open ticket tracks is still compared and printed, only labelled
+  `known (HM-n)`, and its run says `PASS except known differences` with its
+  own exit code; a new difference still fails. Without this, every run of a
+  route with one open difference failed, and each worker had to read the
+  differences by hand to argue that none was theirs.
 - **Speed up only game time** (HM-54). Walking, route waits and settling
   run 4 times faster with `host_timescale`; everything that measures how
   well the games follow each other stays at real time, because the app's
@@ -1192,3 +1227,6 @@ each route stands in for in [the campaign research](../research/campaign.md).
   [Workspace and building](../../crates/README.md).
 - HM-152 (2026-12-13): this page was written as the whole Bots and chapter
   runs page of the living docs.
+- HM-215 (2026-12-13): the known-differences list (`known.txt`): a chapter
+  run labels each difference known or new, and passes as "PASS except known
+  differences" (exit code 3) when none is new.

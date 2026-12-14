@@ -1,0 +1,15 @@
+# HM-215: the chapter runs' known differences: each one is tracked by an
+# open ticket. A run still compares and prints everything, but labels a
+# difference listed here "known (HM-n)" instead of "new", and passes with
+# "PASS except known differences HM-a, HM-b" (exit code 3) when none is new.
+#
+# One difference per line, five fields split by |:
+#   ROUTE | STEP | TEXT | TICKET | WHAT
+# ROUTE: the route's file name. STEP: the step's name from the route
+# (step "NAME"), or * for any step. TEXT: a piece of the difference line as
+# the run prints it (an entity's class and name, or more); a difference that
+# contains it is known. TICKET: the open ticket (HM-n). WHAT: what differs.
+#
+# Add a line only for a difference that has an open ticket, with TEXT narrow
+# enough to match that difference alone. Take the line out when the ticket is
+# done; a run names any line it never matched.

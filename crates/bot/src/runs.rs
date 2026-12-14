@@ -26,6 +26,9 @@ pub const FAILURE_CHARS: usize = 2000;
 pub struct StepDiff {
     pub step: String,
     pub differences: Vec<String>,
+    /// HM-215: for each of `differences`, `known (HM-n)` when an entry of
+    /// the known-differences list covers it, or `new`.
+    pub labels: Vec<String>,
     /// HM-101: the client's game's own moves of props it doesn't own during
     /// the step, with the cause it decided (`WSTIR`), so one failing run
     /// names the path that moved a copy.
@@ -84,6 +87,13 @@ pub struct Record {
     /// `step: ERROR line`, at the step it first appeared in. Each is also a
     /// difference of that step, so the run fails.
     pub stuck: Vec<String>,
+    /// HM-215: the tickets of the known differences the run saw. A run
+    /// whose differences were all known passes as `PASS except known
+    /// differences HM-a, HM-b`.
+    pub known: Vec<String>,
+    /// HM-215: known-differences entries for this route that nothing in the
+    /// run matched (their ticket may be done, or the list gone stale).
+    pub unseen: Vec<String>,
     pub repairs: Repairs,
     pub cues: Cues,
     /// Wall time of the whole run, games started and closed included.
@@ -333,9 +343,10 @@ impl Record {
                 .iter()
                 .map(|d| {
                     format!(
-                        "    {{\n      \"step\": {},\n      \"differences\": {},\n      \"client_moves\": {}\n    }}",
+                        "    {{\n      \"step\": {},\n      \"differences\": {},\n      \"labels\": {},\n      \"client_moves\": {}\n    }}",
                         s(&d.step),
                         list(&d.differences, "      "),
+                        list(&d.labels, "      "),
                         list(&d.client_moves, "      ")
                     )
                 })
@@ -356,13 +367,13 @@ impl Record {
         let r = &self.repairs;
         let c = &self.cues;
         format!(
-            "{{\n  \"route\": {},\n  \"maps\": {},\n  \"run\": {},\n  \"net\": {},\n  \"seed\": {},\n  \"result\": {},\n  \"failure\": {},\n  \"steps\": {},\n  \"steps_done\": {},\n  \"steps_differed\": {},\n  \"differed\": {differed},\n  \"stuck\": {},\n  \"repairs\": {{\n    \"found\": {},\n    \"repaired\": {},\n    \"made_again\": {},\n    \"unknown_removed\": {},\n    \"drift_put_back\": {},\n    \"restored\": {},\n    \"requests\": {},\n    \"by_name\": {by_name}\n  }},\n  \"cues\": {{\n    \"needed\": {},\n    \"played\": {},\n    \"missing\": {},\n    \"worst_late_ms\": {},\n    \"missed\": {}\n  }},\n  \"seconds\": {},\n  \"start_seconds\": {:.1},\n  \"close_seconds\": {:.1},\n  \"finished\": {}\n}}\n",
+            "{{\n  \"route\": {},\n  \"maps\": {},\n  \"run\": {},\n  \"net\": {},\n  \"seed\": {},\n  \"result\": {},\n  \"failure\": {},\n  \"steps\": {},\n  \"steps_done\": {},\n  \"steps_differed\": {},\n  \"differed\": {differed},\n  \"stuck\": {},\n  \"known\": {},\n  \"unseen\": {},\n  \"repairs\": {{\n    \"found\": {},\n    \"repaired\": {},\n    \"made_again\": {},\n    \"unknown_removed\": {},\n    \"drift_put_back\": {},\n    \"restored\": {},\n    \"requests\": {},\n    \"by_name\": {by_name}\n  }},\n  \"cues\": {{\n    \"needed\": {},\n    \"played\": {},\n    \"missing\": {},\n    \"worst_late_ms\": {},\n    \"missed\": {}\n  }},\n  \"seconds\": {},\n  \"start_seconds\": {:.1},\n  \"close_seconds\": {:.1},\n  \"finished\": {}\n}}\n",
             s(&self.route),
             list(&self.maps, "  "),
             s(&self.run),
             s(&self.net),
             self.seed.map_or("null".to_string(), |v| v.to_string()),
-            esc(self.verdict()),
+            esc(&self.verdict()),
             self.failure
                 .as_deref()
                 .map_or("null".to_string(), |f| s(&shorten(f, FAILURE_CHARS))),
@@ -370,6 +381,8 @@ impl Record {
             self.steps_done,
             self.differed.len(),
             list(&self.stuck, "  "),
+            list(&self.known, "  "),
+            list(&self.unseen, "  "),
             r.found,
             r.repaired,
             r.made_again,
@@ -389,11 +402,15 @@ impl Record {
         )
     }
 
-    pub fn verdict(&self) -> &'static str {
-        if self.passed {
-            "PASS"
+    /// `PASS`, `PASS except known differences HM-a, HM-b` (HM-215: every
+    /// difference it saw has an open ticket), or `FAIL`.
+    pub fn verdict(&self) -> String {
+        if !self.passed {
+            "FAIL".to_string()
+        } else if self.known.is_empty() {
+            "PASS".to_string()
         } else {
-            "FAIL"
+            format!("PASS except known differences {}", self.known.join(", "))
         }
     }
 
@@ -425,7 +442,7 @@ impl Record {
     fn cell(&self) -> String {
         let seed = self.seed.map_or(String::new(), |s| format!(", seed {s}"));
         let what = if self.passed {
-            "PASS".to_string()
+            self.verdict()
         } else if !self.differed.is_empty() {
             format!("FAIL: {} step(s) differed", self.differed.len())
         } else if self.steps_done < self.steps {
@@ -451,7 +468,10 @@ pub fn table_row(chapter: &str, runs: &[Record]) -> String {
     let differ: Vec<String> = runs
         .iter()
         .filter(|r| !r.differed.is_empty())
-        .map(|r| format!("{}: {} step(s)", r.run, r.differed.len()))
+        .map(|r| {
+            let known = if r.passed { ", all known" } else { "" };
+            format!("{}: {} step(s){known}", r.run, r.differed.len())
+        })
         .collect();
     format!(
         "| {chapter} | `{route}` | {} | {} | {} | | {} | |",
@@ -460,6 +480,24 @@ pub fn table_row(chapter: &str, runs: &[Record]) -> String {
         cell(2),
         differ.join("; ")
     )
+}
+
+/// HM-215: the exit code a chapter run passing with only known differences
+/// ends with (`hlamp-bot chapter` and `hlamp-bot runs`): apart from 0 for a
+/// clean PASS, 1 for a FAIL (a new difference, or anything else), and 2 for
+/// a setup or usage problem.
+pub const EXIT_KNOWN: u8 = 3;
+
+/// HM-215: the exit code of `hlamp-bot runs`: 1 if any run failed, else
+/// [`EXIT_KNOWN`] if any passed with only known differences, else 0.
+pub fn exit_code(runs: &[Record]) -> u8 {
+    if runs.iter().any(|r| !r.passed) {
+        1
+    } else if runs.iter().any(|r| !r.known.is_empty()) {
+        EXIT_KNOWN
+    } else {
+        0
+    }
 }
 
 /// HM-214: one line for the end of `hlamp-bot runs`: what starting and
@@ -552,8 +590,11 @@ mod tests {
                     "door 120 \"elev_door\": open 1.00 in the host's game, 0.00 in the client's"
                         .into(),
                 ],
+                labels: vec!["new".into()],
                 client_moves: vec!["prop 320: by=hurt frozen x2".into()],
             }],
+            known: vec![],
+            unseen: vec![],
             stuck: vec![
                 "step 3/3 \"the elevator ride\" (line 22): ERROR desync: entity 120 (prop_door_rotating elev_door) is stuck: door host's open, ours shut; tried: still differs after 3 repairs".into(),
             ],
@@ -628,6 +669,9 @@ mod tests {
             "\"steps_differed\": 1",
             "\"step\": \"step 3/3 \\\"the elevator ride\\\" (line 22)\"",
             "door 120 \\\"elev_door\\\": open 1.00",
+            "\"labels\": [\n        \"new\"\n      ]",
+            "\"known\": []",
+            "\"unseen\": []",
             "\"client_moves\": [\n        \"prop 320: by=hurt frozen x2\"\n      ]",
             "\"stuck\": [\n    \"step 3/3 \\\"the elevator ride\\\" (line 22): ERROR desync: entity 120 (prop_door_rotating elev_door) is stuck",
             "\"repaired\": 2",
@@ -710,6 +754,54 @@ mod tests {
             table_row("1", &[a, b, c]),
             "| 1 | `elevator.route` | PASS (80s) | FAIL: 1 step(s) differed, seed 101 (95s) | FAIL: stopped at step 2/3, seed 102 (95s) | | bad (seed A): 1 step(s) | |"
         );
+    }
+
+    /// HM-215: a run whose differences all have an open ticket passes as
+    /// such, says which tickets, and gets its own exit code; a new one fails.
+    #[test]
+    fn known_differences_pass_apart_from_new_ones() {
+        let clean = Record {
+            passed: true,
+            failure: None,
+            differed: vec![],
+            ..sample()
+        };
+        let known = Record {
+            passed: true,
+            failure: None,
+            known: vec!["HM-120".into(), "HM-131".into()],
+            unseen: vec!["HM-99 (known.txt line 5: ride: func_door)".into()],
+            differed: vec![StepDiff {
+                labels: vec!["known (HM-131)".into()],
+                ..sample().differed[0].clone()
+            }],
+            ..sample()
+        };
+        let new = sample();
+        assert_eq!(clean.verdict(), "PASS");
+        assert_eq!(
+            known.verdict(),
+            "PASS except known differences HM-120, HM-131"
+        );
+        assert_eq!(new.verdict(), "FAIL");
+        let j = known.to_json(&Private::default());
+        for k in [
+            "\"result\": \"PASS except known differences HM-120, HM-131\"",
+            "\"known (HM-131)\"",
+            "\"known\": [\n    \"HM-120\",\n    \"HM-131\"\n  ]",
+            "\"unseen\": [\n    \"HM-99 (known.txt line 5: ride: func_door)\"\n  ]",
+        ] {
+            assert!(j.contains(k), "{k} not in {j}");
+        }
+        assert!(known
+            .summary_line("f")
+            .contains(": PASS except known differences HM-120, HM-131 (3/3 steps, 1 differed"));
+        assert!(table_row("1", &[clean.clone(), known.clone(), new.clone()]).contains(
+            "| PASS except known differences HM-120, HM-131, seed 101 (95s) | FAIL: 1 step(s) differed, seed 101 (95s) | | bad (seed A): 1 step(s), all known; bad (seed A): 1 step(s) |"
+        ));
+        assert_eq!(exit_code(&[clean.clone(), clean.clone()]), 0);
+        assert_eq!(exit_code(&[clean.clone(), known.clone()]), EXIT_KNOWN);
+        assert_eq!(exit_code(&[known, new, clean]), 1);
     }
 
     #[test]
