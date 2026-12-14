@@ -759,6 +759,17 @@ rather than trusting the digests, which it checks. Takes `pair`'s `--bots`,
 `--after-load` (HM-213: the second game starts right after the host's by
 default).
 
+**The apps' log goes to a file** (HM-218). `pair` and `chapter` write every
+line the two hlamp apps log (`[host app ...]`, `[client app ...]`: story
+cues, desync repairs, joins; a chapter's run made about 5,000 of them) to
+`target/hlamp-bot/pair-apps.log` or `chapter-apps.log`, or to the file
+`--app-log FILE` names, one line each as it comes. The console keeps
+hlamp-bot's own lines (setup, each step and what differed, the summary) and
+the verdict, and names the log file at the start and just before the
+verdict. `--verbose` prints the apps' log on the console too, as before
+HM-218. If the file can't be written, the log is printed on the console
+instead and the run goes on.
+
 **Known differences** (HM-215). A difference that already has an open
 ticket shouldn't make every later run of its route just say FAIL, so
 `crates/bot/routes/known.txt` lists them, one per line:
@@ -769,7 +780,12 @@ The run still compares everything and prints every difference, each
 labelled `differs (known (HM-n))` or `differs (new)`, and the verdict tells
 the cases apart: `PASS` (exit code 0); `PASS except known differences HM-a,
 HM-b` when every difference was known (exit code 3); FAIL when any was new
-(exit code 1, its reason starting "new differences: N new, M known"). A
+(exit code 1, its reason starting "new differences: N new, M known"). The
+FAIL reason (HM-218) gives counts only: how many differences were new and
+known, in how many steps, and per step how many (the first eight steps
+named, then "and N more"). It doesn't repeat the chapter summary or the
+differences: each is printed once as its step ends, the summary once before
+the verdict, and `runs` keeps them all in its results file. A
 known entry that no difference of the run matched is named at the end
 ("known differences not seen in this run"), so the list can't hide a fixed
 or changed difference or go stale; take a line out when its ticket is done
@@ -916,9 +932,12 @@ its own games started and closed as `chapter` does:
   `--game-dir` and the rest of `chapter`'s) goes to each run as is, checked
   once before the first run as `chapter` reads them, so a mistyped one
   (`--fats 4`) is a usage problem (exit 2) before any game starts;
-  `--net` is refused, since the command sets it. The console output is
-  `chapter`'s, three times; it can show local paths, so keep a saved copy
-  out of the repo.
+  `--net` is refused, since the command sets it, and so is `--app-log`:
+  each run's apps' log goes beside its results file, with the same name
+  ending `.log` (`chapter3-plain.log`, HM-218). The console output is
+  `chapter`'s, three times (steps and verdicts, not the apps' log; add
+  `--verbose` for that); it can show local paths, so keep a saved copy out
+  of the repo.
 
 ### Faster runs
 
@@ -1146,8 +1165,9 @@ the host player's pose, freezing), and both checks against fake games
   list and the files in step. Before HM-217 this was only a comment in each
   route, and a run without `--real-time` went fast and failed.
 - **The console output can show local paths.** Keep saved copies of a
-  run's console text out of the repo; only the results files of `runs` have
-  the home folder, user name and PC name replaced.
+  run's console text and the apps' log files (under `target/`) out of the
+  repo; only the results files of `runs` have the home folder, user name
+  and PC name replaced.
 
 ## Where it lives
 

@@ -1277,6 +1277,46 @@ fn stuck_since(log: &[String], seen: &mut usize) -> Vec<String> {
     new
 }
 
+/// HM-218: how many steps the chapter's FAIL line names before "and N more".
+const FAIL_STEPS_NAMED: usize = 8;
+
+/// HM-218: the chapter run's FAIL reason when new differences were found:
+/// the counts, and per step (label, new, known) how many, the first
+/// [`FAIL_STEPS_NAMED`] steps named. The differences themselves are printed
+/// as each step ends and kept in `runs`' results file, so this line stays
+/// short instead of repeating the chapter summary and the differences.
+fn chapter_fail_reason(
+    new: usize,
+    known: usize,
+    tickets: &[String],
+    steps: &[(String, usize, usize)],
+) -> String {
+    let known = if known == 0 {
+        String::new()
+    } else {
+        format!(", {known} known ({})", tickets.join(", "))
+    };
+    let mut named: Vec<String> = steps
+        .iter()
+        .take(FAIL_STEPS_NAMED)
+        .map(|(label, n, k)| {
+            if *k == 0 {
+                format!("{label}: {n} new")
+            } else {
+                format!("{label}: {n} new, {k} known")
+            }
+        })
+        .collect();
+    if steps.len() > FAIL_STEPS_NAMED {
+        named.push(format!("and {} more", steps.len() - FAIL_STEPS_NAMED));
+    }
+    format!(
+        "new differences: {new} new{known} in {} step(s) ({}); each is printed above as \"differs (new)\" after its step, with the chapter run's summary",
+        steps.len(),
+        named.join("; ")
+    )
+}
+
 /// A chapter step that differed: its label, what differed, the client's own
 /// prop moves (HM-101), and for each difference the known-differences entry
 /// that covers it (HM-215, matched on the route's name for the step; `None`:
@@ -11406,30 +11446,19 @@ impl Rig<'_> {
             ));
             return Ok((s, o.tickets));
         }
-        let mut lines = Vec::new();
-        for d in &differ {
-            let n = d.problems.len();
-            let p: Vec<String> = d
-                .problems
-                .iter()
-                .zip(&d.known)
-                .take(6)
-                .map(|(p, k)| format!("({}) {p}", crate::known::label_text(&opts.known, *k)))
-                .collect();
-            lines.push(format!("{}: {n}: {}", d.label, p.join("; ")));
-        }
-        let known = if o.known == 0 {
-            String::new()
-        } else {
-            format!(", {} known ({})", o.known, o.tickets.join(", "))
-        };
+        // HM-218: the verdict gives counts, not the summary and the
+        // differences again: each is printed above as its step ends, and
+        // `runs` keeps them all in its results file.
+        let steps: Vec<(String, usize, usize)> = differ
+            .iter()
+            .map(|d| {
+                let known = d.known.iter().filter(|k| k.is_some()).count();
+                (d.label.clone(), d.problems.len() - known, known)
+            })
+            .collect();
         Err(fail(
             step,
-            format!(
-                "new differences: {} new{known}. {summary}. Differences: {}",
-                o.new,
-                lines.join(" | ")
-            ),
+            chapter_fail_reason(o.new, o.known, &o.tickets, &steps),
         ))
     }
 
@@ -12364,6 +12393,32 @@ fn steps<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_chapter_fail_line_gives_counts_not_the_differences() {
+        // HM-218: counts per step, the first eight named, never the
+        // differences or the summary again.
+        let steps: Vec<(String, usize, usize)> = (1..=11)
+            .map(|i| {
+                (
+                    format!("step {i}/40 \"walk\" (line {i})"),
+                    2,
+                    if i == 1 { 1 } else { 0 },
+                )
+            })
+            .collect();
+        let r = chapter_fail_reason(22, 1, &["HM-9".to_string()], &steps);
+        assert!(r.starts_with("new differences: 22 new, 1 known (HM-9) in 11 step(s) ("));
+        assert!(r.contains("step 1/40 \"walk\" (line 1): 2 new, 1 known"));
+        assert!(r.contains("step 8/40 \"walk\" (line 8): 2 new;"));
+        assert!(!r.contains("step 9/40"));
+        assert!(r.contains("and 3 more"));
+        assert!(r.len() < 600, "{} characters: {r}", r.len());
+        let one = chapter_fail_reason(1, 0, &[], &[("step 2/5 \"door\" (line 4)".into(), 1, 0)]);
+        assert!(one.starts_with(
+            "new differences: 1 new in 1 step(s) (step 2/5 \"door\" (line 4): 1 new);"
+        ));
+    }
 
     #[test]
     fn the_second_game_starts_early_unless_told_not_to() {

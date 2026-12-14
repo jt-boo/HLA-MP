@@ -218,6 +218,11 @@ problem. Both games are closed and the addon taken out afterwards.
                    A chapter route with a `speed real` line (HM-217: routes of
                    scenes, whose delays are game time) runs at real time
                    without --real-time, and refuses --fast above 1.
+  --app-log FILE   where the two apps' own log goes (HM-218; default
+                   target/hlamp-bot/pair-apps.log, or chapter-apps.log for
+                   chapter). The console keeps the steps and the verdict,
+                   and names the file at the start and the end.
+  --verbose        print the apps' log on the console too
 
 hlamp-bot chapter: the chapter run (HM-36). Starts two games as pair does,
 in the route's first map, with --world and 2 bots (four players), then drives
@@ -233,7 +238,8 @@ crates/bot/src/known.rs), or \"new\". PASS if no step differed (exit code 0);
 (exit code 3); FAIL if any was new (exit code 1). Listed entries the run never
 matched are named at the end, so the list can't go stale.
 Takes pair's --bots, --setpos, --game-dir, --addon, --port, --show, --quiet,
---keep-addon, --net, --fast, --real-time and --after-load, and:
+--keep-addon, --net, --fast, --real-time, --after-load, --app-log and
+--verbose, and:
   --route FILE     the route to drive (default: crates/bot/routes/chapter2.route;
                    the format is in crates/bot/src/route.rs)
 
@@ -251,7 +257,9 @@ ends with one, as the others would only repeat it.
   --route FILE     as chapter's (default: the chapter 2 route)
   --seeds A,B      the two seeds (default: the route's line in seeds.txt next
                    to the routes)
-  --out DIR        where the results files go (default: target/chapter-runs)
+  --out DIR        where the results files go (default: target/chapter-runs);
+                   each run's apps' log goes beside its results file, with
+                   the same name ending .log (HM-218)
   --chapter N      the chapter number for the table row (default ?)
 Every other option goes to each chapter run as is (not --net), checked once
 before the first run starts.
@@ -599,6 +607,11 @@ fn runs(argv: &[String]) -> ExitCode {
                 "--net" => {
                     return Err("runs sets --net itself (plain, then bad with each seed)".into())
                 }
+                "--app-log" => {
+                    return Err(
+                        "runs writes each run's apps' log beside its results file (--out)".into(),
+                    )
+                }
                 _ => pass.push(arg.clone()),
             }
             Ok(())
@@ -677,6 +690,7 @@ fn runs(argv: &[String]) -> ExitCode {
             steps: route.steps.len(),
             ..Record::default()
         }));
+        let file = out.join(run.file_name(&name));
         let mut args = pass.clone();
         args.push("--route".into());
         args.push(path.to_string_lossy().into_owned());
@@ -684,6 +698,9 @@ fn runs(argv: &[String]) -> ExitCode {
             args.push("--net".into());
             args.push(n);
         }
+        // HM-218: the apps' log beside the results file (same name, .log).
+        args.push("--app-log".into());
+        args.push(file.with_extension("log").to_string_lossy().into_owned());
         let t = Instant::now();
         let code = pair(&args, true, Some(sink.clone()));
         // HM-216: a setup or usage problem (exit 2) would only repeat in
@@ -696,13 +713,7 @@ fn runs(argv: &[String]) -> ExitCode {
             rec.failure =
                 Some("setup: the run stopped before the route (see its console output)".into());
         }
-        let file = out.join(run.file_name(&name));
-        let shown = file
-            .strip_prefix(hlamp_check::repo_root())
-            .unwrap_or(&file)
-            .display()
-            .to_string()
-            .replace('\\', "/");
+        let shown = shown_path(&file);
         if let Err(e) = std::fs::write(&file, rec.to_json(&private)) {
             say(&format!("could not write {}: {e}", file.display()));
         }
@@ -748,6 +759,87 @@ struct PairArgs {
     /// `--real-time`), `None` when neither was given: a `speed real` route
     /// refuses a `--fast` above 1 but not the default.
     fast_asked: Option<f32>,
+    /// HM-218: print the two apps' log on the console too (`--verbose`).
+    verbose: bool,
+    /// HM-218: the file the two apps' log goes to (`--app-log FILE`;
+    /// default [`default_app_log`]).
+    app_log: Option<PathBuf>,
+}
+
+/// HM-218: where `pair` and `chapter` write the two apps' log when no
+/// `--app-log` is given: `target/hlamp-bot/pair-apps.log` or
+/// `chapter-apps.log`.
+fn default_app_log(chapter: bool) -> PathBuf {
+    hlamp_check::repo_root()
+        .join("target")
+        .join("hlamp-bot")
+        .join(if chapter {
+            "chapter-apps.log"
+        } else {
+            "pair-apps.log"
+        })
+}
+
+/// HM-218: a path as the console shows it: relative to the repo when it is
+/// inside it, with forward slashes.
+fn shown_path(p: &std::path::Path) -> String {
+    p.strip_prefix(hlamp_check::repo_root())
+        .unwrap_or(p)
+        .display()
+        .to_string()
+        .replace('\\', "/")
+}
+
+/// HM-218: the two apps' log lines go to a file (one line each, written as
+/// it comes so a crash keeps what was logged), and to the console only
+/// with `--verbose`. The console keeps hlamp-bot's own step lines and the
+/// verdict.
+#[derive(Clone)]
+struct AppLog {
+    file: Option<std::sync::Arc<std::sync::Mutex<std::io::LineWriter<std::fs::File>>>>,
+    verbose: bool,
+}
+
+impl AppLog {
+    /// Opens `path` (making its folder). If it can't, the log goes to the
+    /// console as before, and the error says why.
+    fn open(path: &std::path::Path, verbose: bool) -> (AppLog, Result<(), String>) {
+        let opened = path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|_| std::fs::File::create(path))
+            .map_err(|e| format!("could not write the apps' log to {}: {e}", path.display()));
+        match opened {
+            Ok(f) => (
+                AppLog {
+                    file: Some(std::sync::Arc::new(std::sync::Mutex::new(
+                        std::io::LineWriter::new(f),
+                    ))),
+                    verbose,
+                },
+                Ok(()),
+            ),
+            Err(e) => (
+                AppLog {
+                    file: None,
+                    verbose: true,
+                },
+                Err(e),
+            ),
+        }
+    }
+
+    fn line(&self, text: &str) {
+        if self.verbose || self.file.is_none() {
+            println!("{text}");
+        }
+        if let Some(f) = &self.file {
+            if let Ok(mut f) = f.lock() {
+                use std::io::Write;
+                let _ = writeln!(f, "{text}");
+            }
+        }
+    }
 }
 
 /// HM-216: reads `pair`'s or `chapter`'s options without starting anything,
@@ -764,6 +856,8 @@ fn parse_pair_args(argv: &[String], chapter: bool) -> Result<PairArgs, String> {
     let mut route_file: Option<PathBuf> = None;
     let mut shots: Option<PathBuf> = None;
     let mut fast_asked: Option<f32> = None;
+    let mut verbose = false;
+    let mut app_log: Option<PathBuf> = None;
     let mut it = argv.iter().cloned();
     while let Some(arg) = it.next() {
         let r: Result<(), String> = (|| {
@@ -868,6 +962,10 @@ fn parse_pair_args(argv: &[String], chapter: bool) -> Result<PairArgs, String> {
                     fast_asked = Some(opts.fast);
                 }
                 "--route" if chapter => route_file = Some(value("--route")?.into()),
+                // HM-218: where the two apps' log goes, and whether it is
+                // printed here too.
+                "--verbose" => verbose = true,
+                "--app-log" => app_log = Some(value("--app-log")?.into()),
                 a => return Err(format!("unknown option {a}")),
             }
             Ok(())
@@ -884,6 +982,8 @@ fn parse_pair_args(argv: &[String], chapter: bool) -> Result<PairArgs, String> {
         route_file,
         shots,
         fast_asked,
+        verbose,
+        app_log,
     })
 }
 
@@ -898,6 +998,8 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
         route_file,
         shots,
         fast_asked,
+        verbose,
+        app_log,
     } = match parse_pair_args(argv, chapter) {
         Ok(a) => a,
         Err(e) => return usage_error(&e),
@@ -1012,13 +1114,31 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
         }
     };
     let host_addr = transport.local_addr();
+    // HM-218: the two apps' own log (thousands of lines in a chapter) goes
+    // to a file, so the console keeps the steps and the verdict.
+    let app_log_path = app_log.unwrap_or_else(|| default_app_log(chapter));
+    let (app_log, opened) = AppLog::open(&app_log_path, verbose);
+    let logged_to_file = opened.is_ok();
+    match opened {
+        Ok(()) => say(&format!(
+            "the apps' log goes to {}{}",
+            shown_path(&app_log_path),
+            if verbose {
+                " and here"
+            } else {
+                " (--verbose prints it here too)"
+            }
+        )),
+        Err(e) => say(&format!("{e}; it is printed here instead")),
+    }
     let t0 = Instant::now();
     let log = move |who: &'static str| -> Box<dyn FnMut(&str) + Send> {
+        let app_log = app_log.clone();
         Box::new(move |line: &str| {
-            println!(
+            app_log.line(&format!(
                 "hlamp-bot: [{who} {:6.1}s] {line}",
                 t0.elapsed().as_secs_f32()
-            )
+            ))
         })
     };
     let mut cfg = Config::new(SocketAddr::from(([127, 0, 0, 1], port)), "host");
@@ -1146,6 +1266,9 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
         setup.as_secs_f32(),
         closed.as_secs_f32()
     ));
+    if logged_to_file {
+        say(&format!("the apps' log: {}", shown_path(&app_log_path)));
+    }
     let total = started.elapsed().as_secs();
     if let Some(Ok(mut r)) = sink.as_ref().map(|s| s.lock()) {
         r.close_seconds = closed.as_secs_f64();
@@ -1200,6 +1323,39 @@ mod tests {
     /// HM-216: `runs` checks the options it passes on with this before any
     /// game starts, so a mistyped one is a usage problem once, not three
     /// failed chapter runs.
+    #[test]
+    fn the_apps_log_goes_to_a_file_unless_verbose() {
+        // HM-218
+        let a = parse_pair_args(&args(&["--bots", "2"]), true).expect("parses");
+        assert!(!a.verbose);
+        assert!(a.app_log.is_none());
+        assert!(default_app_log(true).ends_with("target/hlamp-bot/chapter-apps.log"));
+        assert!(default_app_log(false).ends_with("target/hlamp-bot/pair-apps.log"));
+        let a =
+            parse_pair_args(&args(&["--verbose", "--app-log", "x/y.log"]), false).expect("parses");
+        assert!(a.verbose);
+        assert_eq!(a.app_log, Some(PathBuf::from("x/y.log")));
+        assert!(parse_pair_args(&args(&["--app-log"]), true).is_err());
+
+        let dir = std::env::temp_dir().join(format!("hlamp-hm218-{}", std::process::id()));
+        let path = dir.join("sub").join("apps.log");
+        let (log, opened) = AppLog::open(&path, false);
+        assert!(opened.is_ok());
+        log.clone()
+            .line("hlamp-bot: [host app    1.0s] story cue 1 on 1");
+        log.line("hlamp-bot: [client app    1.2s] joined");
+        drop(log);
+        let text = std::fs::read_to_string(&path).expect("log written");
+        assert_eq!(
+            text.lines().collect::<Vec<_>>(),
+            [
+                "hlamp-bot: [host app    1.0s] story cue 1 on 1",
+                "hlamp-bot: [client app    1.2s] joined"
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn options_passed_to_chapter_runs_are_checked_without_starting_anything() {
         let a = parse_pair_args(&args(&["--fast", "4", "--bots", "2", "--quiet"]), true)
