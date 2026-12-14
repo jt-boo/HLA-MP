@@ -841,6 +841,60 @@ a level change fired from the middle of a trigger in the air (the players
 fell out of the next map), and a button's `count` read from the host's game,
 which keeps none.
 
+### The whole-world compare (`tracks.rs`)
+
+P-7 (HM-262) adds a compare over time of everything a player could see,
+not only the shared entities after a step settles. The addon's recorder
+(`hlamp_wtrack`, HM-261, [The addon](../../addon/README.md), "The
+whole-world track recorder") prints both games' `TRK*` lines during a step;
+`crates/bot/src/tracks.rs` reads them and reports each difference. Wiring
+it into the chapter runs is HM-263; until then it is a library with tests.
+
+- **Reading** (`parse_game`): each line comes with when the bot received
+  it. A game's times are moved onto the bot's clock by the least (arrival
+  minus game time) over its lines, the fastest line, so the client's map
+  loading later doesn't matter. Lines it can't read are counted, not
+  dropped quietly.
+- **Matching** (`compare`): by class and name (without the client's
+  `_hlampcue`), map and run-time entities apart, first by place at first
+  sight within 16 units, then in the order each game saw them. One left
+  over in one game is an `exists` difference, with when it was there.
+- **Times:** an entity the host shares (its lines carry an `id`) is
+  compared with the client's game 100 ms later (`DELAY_MS`, HM-76); one
+  each game runs alone at the same time. The other game is looked at
+  0.05 s either side (`SLACK`), and a moving entity's track is drawn
+  as a line between its samples, so a track a fifth of a second behind
+  still shows.
+- **Fields**, every 0.1 s while both games recorded: `exists`, `visible`
+  (alpha 0 in one game), `alpha`, `place` (origin) and `attachment`
+  (attachment 1 in the world, what moves for a flyby), both more than 8
+  units apart, `angles` (more than 5 degrees), `parent` (the host's
+  parent's key matched to the client's), `sequence`, `cycle` (more than a
+  tenth of a loop apart, same sequence) and `playback` (the cycle moving
+  in one game and not the other). A difference counts only when it lasts
+  at least 0.5 s, so one sample's jitter doesn't show. Each tolerance is a
+  named constant with why it has that value.
+- **A difference line:** `track place: func_tracktrain train [host
+  KEY | client KEY]: host (x,y,z), client (x,y,z) (20 apart); for 3.0 s
+  between 1.0 s and 4.0 s (1 span)`, times from the host's recording
+  start, values at the worst moment. Lines go through `known.txt` like the
+  others.
+- **What is meant to differ:** `crates/bot/routes/expected.txt`, one rule
+  per line, `WHAT | FIELDS | REASON` (`class:PATTERN` or `name:PATTERN`
+  with `*`; `*` or a comma list of the fields above; why). A broken line,
+  or a pattern of only `*`, is refused with its line number. A covered
+  difference isn't reported as one, but every rule is printed after the
+  summary with how many differences and entities it covered, so a run
+  shows what it didn't compare. A bug goes in `known.txt` with its
+  ticket, never here.
+
+`cargo test -p hlamp-bot tracks` runs it on made-up tracks: identical
+tracks pass; a different path to the same end, a train 20 units behind
+for 3 s, a sequence in one game only, playback stopped in one game, an
+entity hidden or missing in one game are caught; one sample of jitter
+isn't; a shared entity is compared at the client's playback time; rules
+cover what they name and are counted.
+
 ### Story cues
 
 **Story cues** (HM-51). Every chapter run also matches the story cues the
@@ -1244,10 +1298,14 @@ crates/bot/src/runs.rs       a chapter's three runs: seeds, results files,
                              the P-2 table row
 crates/bot/src/known.rs      the known-differences list (HM-215): its format,
                              labelling each difference known or new
+crates/bot/src/tracks.rs     the whole-world compare over time (P-7, HM-262):
+                             both games' TRK tracks, matched and compared,
+                             and the expected.txt rules
 crates/bot/src/main.rs       the command line for all five commands
 crates/bot/routes/           the route files, seeds.txt (each route's two
-                             --net bad seeds) and known.txt (differences an
-                             open ticket tracks)
+                             --net bad seeds), known.txt (differences an
+                             open ticket tracks) and expected.txt (what the
+                             whole-world compare is meant to find different)
 crates/bot/tests/            bots, the one-game check and the two-game check
                              against fake games (tests/common: the fake game)
 tools/close_instance_lock.py closes the game's one-copy lock so a second
@@ -1325,3 +1383,6 @@ each route stands in for in [the campaign research](../research/campaign.md).
 - HM-215 (2026-12-13): the known-differences list (`known.txt`): a chapter
   run labels each difference known or new, and passes as "PASS except known
   differences" (exit code 3) when none is new.
+- HM-262 (2026-12-14): the whole-world compare over time (`tracks.rs`)
+  and its rules file (`expected.txt`), for P-7; not yet in the chapter
+  runs (HM-263).

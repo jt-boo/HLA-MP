@@ -1,0 +1,18 @@
+# P-7 (HM-262): what is meant to differ between the two games in the
+# whole-world track compare (crates/bot/src/tracks.rs). Every rule is
+# printed after each step with how many differences it covered, so a run
+# shows what it didn't compare. A difference that is a bug with an open
+# ticket goes in known.txt instead (HM-215), never here.
+#
+# One rule per line, three fields split by |:
+#   WHAT | FIELDS | REASON
+# WHAT: class:PATTERN or name:PATTERN (the name without the client's
+# _hlampcue), * standing for any run of characters; a pattern of only *
+# is refused. FIELDS: * or a comma list of exists, visible, alpha, place,
+# attachment, angles, parent, sequence, cycle, playback. REASON: why it is
+# meant to differ.
+#
+# Keep rules narrow: a rule that covers too much hides real bugs.
+
+name:hlamp_pup_* | exists | the client's puppets of the host's actors exist only in the client's game (they stand in for its hidden copies)
+class:player | * | each game's player is its own player, standing and looking where that person does

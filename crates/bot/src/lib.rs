@@ -18,6 +18,9 @@
 //! - [`known`]: the known-differences list next to the routes (HM-215): a
 //!   difference with an open ticket is labelled known, and only new ones
 //!   fail a chapter run.
+//! - [`tracks`]: the whole-world compare over time (P-7, HM-262): both
+//!   games' entity tracks for a step, matched and compared, with the rules
+//!   for what is meant to differ (`routes/expected.txt`).
 //!
 //! See `crates/README.md`, "Bots".
 
@@ -28,6 +31,7 @@ pub mod pattern;
 pub mod route;
 pub mod runs;
 pub mod scenario;
+pub mod tracks;
 
 use std::io;
 use std::net::SocketAddr;
