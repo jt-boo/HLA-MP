@@ -1594,8 +1594,8 @@ Probes s77 to s80 in `docs/research/enemies-runs/` (`a2_train_yard`, run on
 
 ### Results
 
-`hlamp-bot pair --world --grunts --map a2_train_yard` (`crates/README.md`,
-steps 3b and 3c), plain:
+`hlamp-bot pair --world --grunts --map a2_train_yard`
+([Bots and chapter runs](../systems/bots.md), "`--grunts`"), plain:
 
 > made to throw one at the client's avatar, grenade 1355 flew 145 units and
 > rested 80 from the avatar's feet, the client's copy within 0.2 units of
