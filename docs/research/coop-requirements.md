@@ -5996,7 +5996,99 @@ name and the unnamed ones matched by their values).
 
 ### Chapter 4 (HM-290)
 
-To be written.
+Each one-off scripted event in `a3_station_street`, one line each: what
+starts it and its Need. The wiring, the entities in each event (all 151
+the inventory's `SCRIPTED` lines name for this map) and the evidence for
+*Alone* are in [campaign.md](campaign.md), "Chapter 4", "What co-op needs
+here"; each class is covered by its entry above (chapters 1 to 3's, or
+this batch's). **Built** is left for HM-294. What kills the player here:
+the zombies, headcrabs, barnacles, manhacks, grunts, captains and chargers
+(their entries); the charger's door kick (`charger_door_prop_trigger_hurt`,
+a `trigger_hurt` on for 0.2 s); and explosions (the vent room's two
+explosive drums, a propane canister, a player's own grenades; none sends
+`PerformFakeExplosiveDeath` as `a2_drainage`'s do). The other fail states
+are blocks: the two keycard doors, the padlocked door by the vent until a
+blast, the Combine fence until the shield station, the Combine door until
+the toner puzzle, the boards, the street elevator that doesn't work, and
+the way back to `a2_train_yard` (its `trigger_changelevel` starts off and
+nothing turns it on).
+
+**`a3_station_street`**
+
+- Start: from `a2_train_yard`, relative to `@landmark_a2_train_yard`; the
+  vault's pulse sound and Russell's first line: places. The level change
+  Shared, host decides; the sounds Each game alone; lines Per player
+  (Question 43).
+- Platform barnacles, the control room's barnacle hall, body and armored
+  headcrab: places. Shared, host decides.
+- Mantle hints, Russell's pep talk: places, a look. Per player
+  (`point_instructor_event`).
+- The elevator: a player's press on any of four buttons; the car leaves
+  1 s later and anchors whoever is inside. The car, doors and clip Shared,
+  host decides (`func_tracktrain`); the press Shared, a player causes it
+  (`func_physical_button`); being carried, the shake and haptics Per
+  player. **Question (new):** leave with whoever is inside, or wait for
+  both?
+- First keycard and the vault view: a player's hands, places, looks. The
+  card Shared, a player causes it (`prop_physics` `interactas=keycard_special`);
+  the ceiling tile Shared, a player causes it; lines Per player; the cable
+  glow Each game alone.
+- Ceiling headcrabs on the way back: a place, after the card's pickup.
+  Shared, host decides; Question 4.
+- Keycard doors: a card in its reader. The cards Shared, a player causes
+  it; the doors Shared, host decides (`prop_door_rotating_physics`).
+- Zombies behind the second door: the door opening. Shared, host decides;
+  Russell's repeated line Per player.
+- Grenade lockers and the barnacle grenade lines: a player's hack or
+  pickup. Shared, a player causes it (`info_hlvr_holo_hacking_plug`,
+  Question 29); the listeners as `logic_gameevent_listener` (Question 4).
+- Wandering zombies: places; set on `!player`. Shared, host decides;
+  Question 2.
+- Five boards: a shot or a push; random break or fall. Shared, a player
+  causes it (`prop_physics`, constraints).
+- The vent grenade lesson (drums, padlock, door, the zombie behind it,
+  the refilling locker): a player's grenade. The grenade Shared, a player
+  causes it ("Grenades as carried"); the drums, padlock, door and locker
+  Shared, host decides (`env_entity_maker`, `filter_vr_grenade`); lines Per
+  player; Question 4.
+- Vent headcrab: a player's look. Shared, host decides (`trigger_look`).
+- Monitor and Overwatch after the grenade: a place. The soldiers Shared,
+  host decides (the captain's entry); the screen as `func_monitor` (a
+  fixed camera, the same picture for both); the scene's start Shared, host
+  decides, its voice Each game alone (`ghost_speaker`).
+- Combine shield station: a player's hack, then a finger on its button.
+  Shared, a player causes it (`prop_handpose`, Question 29); the fence
+  Shared, host decides (`func_combine_barrier`).
+- Charger's entrance (window, door kick, shield): a place. Shared, host
+  decides (`npc_combine_s` `model=combine_soldier_heavy`); Question 3; the
+  kick's hurt as `trigger_hurt`.
+- Toner puzzle and the Combine door: a player's multitool; random sparks.
+  Shared, a player causes it (`info_hlvr_toner_*`); the door Shared, host
+  decides.
+- Toner alarm (a charger investigates, the exit save held): a player's
+  multitool. The path Shared, a player causes it; the alarm and charger
+  Shared, host decides.
+- Patrol room (blind grunts, reinforcements if both die before a timer):
+  places, a soldier seeing a player. Shared, host decides; Question 1.
+- Station exit (manhacks, then a captain and a charger, a grunt if they
+  die before a timer): places, kills. Shared, host decides; music Each
+  game alone.
+- Street cables' idle and pulse: places, then a timer. The cables Shared,
+  host decides (`npc_furniture`); sounds and particles Each game alone.
+- The substation copy: not reached in this map (its shields only open
+  from a debug relay). None here; chapter 5 covers `a3_hotel_street`'s.
+- Russell on the street (hotel, substation, the elevator hint): places,
+  looks, a timer; the `playerat:` contexts. Per player (Question 43).
+- Crows: places, then a timer; they fly to hints. Shared, host decides
+  (`npc_crow`); Question 8.
+- Wrecked cars and the van: a player's shot (glass, lights, grilles,
+  bonnets, tyres) or flat palm (horns, held). Shared, a player causes it
+  (`prop_dynamic`, `prop_physics`, `prop_handpose`).
+- Hotel window, the achievement and the level change (the end): a
+  player's hand on the window, then the unnamed `trigger_changelevel` into
+  `a3_hotel_lobby_basement` (landmark inside: stand). The window Shared, a
+  player causes it (`func_physbox`); the level change Shared, host decides
+  (`trigger_changelevel`); the achievement Per player (`logic_achievement`).
 
 ### Chapter 5 (HM-291, HM-292)
 
@@ -6083,6 +6175,27 @@ VScript didn't hurt a reviver as a gun would, s95, s96):
   player take them, and see the reviver's light move on the body?
 - The crows at the station: do they fly off when the client's player walks
   up to them, or only for the host's player?
+
+Added by HM-290 (`a3_station_street`; no route reaches past its start, so
+none of these was run):
+
+- The station elevator with only the client's player inside: does the car
+  carry them smoothly in their headset, and do they feel its shake and
+  haptic pulse?
+- The elevator called from the other floor while a player rides it: does
+  each player see the car and its doors in the same place?
+- The keycards: when the client's player puts a card in its reader, does
+  the door unlock in both games and the reader light turn green for both?
+- The vent grenade: when the client's player throws it, do the drums
+  explode, the padlock break and the door swing open in both games?
+- The Combine shield station: can the client's player press the button
+  after the hack, and does the fence go down in both games?
+- The charger's door kick: does a client's player standing behind the
+  door get hurt and pushed, as the host's player would?
+- The cars' horns and the shot-up glass, lights and tyres: does the other
+  player hear the horn and see each part break?
+- The hotel window: can the client's player slide it open and climb
+  through, and does the other player see it open?
 
 ## Nothing to replicate
 

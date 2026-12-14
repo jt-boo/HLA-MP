@@ -2057,6 +2057,421 @@ shared. **Not shared yet:** the captains' and chargers' own animation names
 (their puppets are told the grunt's, which their models mostly lack), the
 soldiers' grenades (HM-113).
 
+### What co-op needs here (HM-290)
+
+Chapter 4's one-off scripted events, in about the order a player meets
+them, in the same shape as chapters 1 to 3 (*Starts*, *Alone*, *Need*; the
+Need values of [coop-requirements.md](coop-requirements.md), "What each
+Need means"). Every one-off scripted entity that `tools/inventory.py
+--chapters 4` names for this map (its `SCRIPTED` lines, 151 names) is
+listed under its event, by name or by a pattern (`2_7532_relay_removed_board`
+to `2_7536_relay_removed_board`). Found with `tools/entlump.py` (the
+wiring, templates included), `tools/randomlogic.py` (what is random),
+`tools/storycues.py` (no fades, teleports or shakes but the elevator's) and
+`tools/campaign.py` (starts, level changes, saves). No route runs this map
+yet (`chapter3.route` ends at its start), so *Alone* rests on the wiring.
+Each class is covered in general by its entry in coop-requirements.md
+(chapters 1 to 3's, or chapters 4 to 6's kind entries, HM-286 to HM-289);
+the short list there ("Chapter 4") points back here. "Nothing fires it"
+means no output in the map's wiring, templates included, names it.
+Spawnflags are read as coop-requirements.md's "Map logic and scripted
+machinery (HM-287)" says. Design questions are marked **Question:**; a
+number is one already in "Design questions for chapters 1 to 3", and a
+new one is left for HM-294 to number.
+
+**The same all through the map.** Russell's lines (`player_radio_station`,
+`player_radio_street`, `player_radio_substation`: `point_player_speak`s,
+on looks, places, pickups and deaths): the voice-line rules ("Sound and
+voice lines Alyx hears"), Question 43. The `playerat:` contexts
+(`trigger_multiple`s on the street that `AddContext` `playerat:van`,
+`car`, `tunnel`, `elevator`, `hut`, `trash` to `worldent` and remove it on
+leaving): Per player, what Alyx's lines read (Question 43). The music and
+sound triggers (`snd_music_*`, `snd_pulseinteriorlayer_01` to `_10`,
+`@snd_*_relay`s, `snd_greenhouse_counter`): Each game alone. The stair
+triggers (`bsp_stair_animgraph_trigger_c`,
+`12_7473_bsp_stair_animgraph_trigger_a` and `_b`; NPCs only, flag 2) set an NPC's `b_isonstairs_override`: Shared, host decides,
+as the NPC. The random sparks (`2_7784_sparks_timer_1`, on from load,
+2.5 to 6 s; `timer_wire_sparks_hallway`, 0.85 to 2 s while the toner
+puzzle's third path has power): Each game alone (random timers).
+
+**How it starts.** `a2_train_yard`'s last trigger keeps the player where
+they stood, relative to `@landmark_a2_train_yard` (1768 1096 -360), in the
+station. Three `info_player_start`s: 1712 1077 -504 (the one flagged, under
+`3802_player_equp`, the `info_hlvr_equip_player` a direct start is given),
+1655 1275 -503 on the platform, and 1639 -272 -488 past the toner door.
+At load the `logic_auto`s make both keycards
+(`control_door_1_key_template`, `control_door_2_key_template`), test each
+grenade locker's "start open" branch (`2_7288_start_open_branch`,
+`2_7371_...`, `2_8797_...`) and turn its light off, stop the ceiling tiles
+from being pulled with the gloves (`keycard_return_tile_prop_*`
+`DisablePhyscannonPickup`) and free the hotel window's wedge after 3 s
+(`2860_window_wedge`). The way back (`trigger_changelevel` to
+`a2_train_yard`) starts off and nothing turns it on. **Fail states:** the
+zombies (7), headcrabs (2, 2 armored, 1 poison), 12 barnacles, 2 manhacks,
+5 grunts, 2 captains and 5 chargers (their entries); the charger's door
+kick (`charger_door_prop_trigger_hurt`, a `trigger_hurt` for players and
+physics, flag 1 and 8, on for 0.2 s); and explosions: the vent room's two
+`oildrum001_explosive`s, the propane canister on the vault floor (909 1699
+113, no wiring) and a player's own grenades. None sends
+`PerformFakeExplosiveDeath` as `a2_drainage`'s drums do. **Blocks:** the two
+keycard doors, the padlocked door by the vent until a blast breaks the
+lock, the Combine fence until the shield station is hacked and pressed,
+the Combine door until the toner puzzle is solved, the boards over the
+wandering zombies' passage, and the street elevator, which Russell says
+can't be used (`russell_cant_use_elevator_hint_2`). It ends at the hotel
+window.
+
+- **The platform.** Walking off the train's landing plays the interior
+  pulse (`snd_start_interior_pulse_loop_trigger`, which also turns on
+  `3096_snd_hotel_cable_pulse_deep_interior_timer` and fires
+  `3096_snd_hotel_cable_deep_interior_relay` 2 s later: the vault's pulse
+  sound, its particles' attributes, and `vault_view_cable_pulse_fx` tested
+  so the cables seen from the vault windows light up), Russell's
+  `combine_looking_for_us` (`player_radio_combine_looking`), and
+  `platform_spawn_barnacles` makes two barnacles over the platform
+  (`platform_template_1`). *Starts:* places. *Alone:* yes (fixed). *Need:*
+  the barnacles Shared, host decides; the pulse Each game alone; lines as
+  above.
+- **The mantle hints and Russell's pep talk.** `hint_mantle` and
+  `hint_mantle_railing_1` (the second turned on by a look,
+  `hint_mantle_railing_trigger_1`) start `2_12783_hint_mantle_delay`, which
+  shows a `point_instructor_event` 4 s later unless the player leaves.
+  `2_12783_hint_jump_delay`, `_stand_delay` and `_crouch_delay`: nothing
+  fires them. `player_radio_pep_talk` plays `russell_pep_talk`. *Starts:* a
+  place, a look. *Need:* Per player (`point_instructor_event` Question);
+  the unfired three none.
+- **The control room.** A trigger at 800 1544 -200 makes the barnacle hall
+  (`barnacle_hall_template_1`, 7 barnacles), a zombie's body
+  (`control_zombie_ragdoll_template_1`), an armored headcrab
+  (`control_headcrab_template_1`) and items (`ctrl_room_item_template`);
+  the next saves (`autosave_ctrl_room`). *Starts:* places. *Alone:* yes.
+  *Need:* Shared, host decides; the save as "Saves and checkpoints".
+- **The elevator.** `2_8127_elev_base_ent` (a `func_tracktrain`) runs
+  between `2_8127_elev_path_floor_1` (z -200) and `_floor_2` (z 64), the
+  floor with the vault windows. Pressing a button (`2_8127_elev_button_floor_1`,
+  `_floor_2` inside, `_floor_1_call`, `_floor_2_call` outside;
+  `func_physical_button`s) tests which floor it is at
+  (`2_8127_elev_logic_atFloor1`, `_atFloor2`) and fires
+  `2_8127_elev_relay_move`: the doors shut (`2_8127_elev_door`,
+  `2_8127_elev_door_floor_1` or `_floor_2`), a clip turns on
+  (`2_8127_elev_door_clip`), `2_8127_elev_trigger_player_inside` turns on
+  and anchors whoever touches it to the car (`SetAnchorParent`, players
+  only, flag 1), and 1 s later the car starts with a shake and a haptic
+  pulse (`2_8127_elev_feedback_shake`, `_feedback_haptic`). At the other
+  path it stops, opens its doors, drops the clip and the anchor trigger,
+  and allows the next move 0.1 s later. `2_8127_elev_button_test_floor_1`
+  and `_floor_2`: nothing fires them. *Starts:* a player's press. *Alone:*
+  no: the press is one player's. *Need:* the car, doors and clip Shared,
+  host decides (`func_tracktrain`); the press Shared, a player causes it
+  (`func_physical_button`); being carried Per player (each game anchors
+  its own player); the shake and haptics Per player, for whoever is in it.
+  **Question:** the car leaves 1 s after any press, with whoever is inside;
+  the other player calls it back from the other floor. Wait for both, or
+  let it go? (chapter 1's refuge elevator never moves, so this is the
+  first that carries a player.)
+- **The first keycard and the vault view.** The card
+  (`control_door_1_key_prop`) sits upstairs. Taking it plays
+  `russell_keypad_prompt` (`player_radio_vault_keycard_picked_up`) and turns
+  on the return save, the way-back conversation and the ambush trigger
+  (below). At the windows, `player_radio_vault_look_hint_1_trigger` has
+  Russell ask to look out (`russell_look_out_window`), and a look at the
+  vault (`player_radio_vault_look_trigger`) plays `alyx_russell_see_vault`,
+  cancels the reminder (`player_radio_vault_look_hint_2_relay`, 5 s after
+  its trigger) and 26 s later allows the cables line
+  (`player_radio_vault_look_trigger_cables`). Leaving with the card
+  without having looked plays `alyx_russell_leaves_vault_view`
+  (`player_radio_vault_look_hint_final_trigger`). Headcrab noises and dust in the ceiling
+  (`vault_view_hc_hint_trigger_1` to `_3`, `snd_headcrab_foreshadow`) come
+  on fixed delays. A ceiling tile falls when used or shot
+  (`vault_view_tile_1`, its hinge broken). The skybox triggers switch the
+  station's cable glow on and off (`skybox_trigger_enable_station_view_fx`,
+  `_disable_...`, `vault_view_station_enable`). *Starts:* a player's hands
+  (the card), places, looks. *Alone:* yes, given the same card pickup.
+  *Need:* the card Shared, a player causes it (its entry); the tile Shared,
+  a player causes it (`prop_physics`); lines Per player (Question 43); the
+  glow Each game alone.
+- **The ceiling ambush on the way back.** `keycard_return_spawn_trigger`
+  (turned on by the card's pickup) fires `keycard_return_spawn`: three
+  headcrabs drop through the ceiling tiles at 0, 0.3 and 1.1 s
+  (`keycard_return_hc_template_1` to `_3`: one armored, two plain; each
+  frees its tiles and breaks their constraints) and a supply crate 1.5 s in
+  (`keycard_return_crate_template_1`). Their three deaths
+  (`keycard_return_post_combat_counter`) play `news_on_dad_3` 4.5 s later,
+  or walking back down does (`trigger_convo_back_down`); a save on the way
+  (`vault_view_return_save_trigger`). *Starts:* a place, after a player's
+  pickup. *Alone:* yes once started. *Need:* Shared, host decides; whose
+  pickup starts it is Question 4.
+- **The keycard doors.** `control_door_1` and `control_door_2` are locked;
+  a reader on each (`control_door_1_lock_trigger`, `control_door_2_lock_trigger`,
+  `trigger_multiple`s filtered to their own card's name) unlocks the door,
+  lights the reader and plays the unlock. The second card in the first
+  reader only plays the locked sound (`control_door_1_lock_trigger_incorrect`).
+  A first card that falls out of reach (three
+  `control_door_1_key_trigger_illegal_pos`) is made again and the fallen
+  one removed 6 s later. Taking the second card plays `keycard_excuse_me`;
+  its door plays `russell_affirmation`. *Starts:* a card in a reader.
+  *Alone:* yes, given the card's place. *Need:* the cards Shared, a player
+  causes it; the doors Shared, host decides
+  (`prop_door_rotating_physics`).
+- **The zombies behind the second door.** Its first `OnOpen` makes two
+  zombies (`control_zombie_template_1`); either death turns on
+  `control_zombie_radio_russell_pep_talk_retry`, a timer that repeats
+  Russell's `data_pod` line (nothing turns it off). *Starts:* a door, a
+  kill. *Alone:* yes. *Need:* Shared, host decides; the line Per player.
+- **Grenades and the barnacles.** Hacking a Combine locker
+  (`2_7288_locker_hack_plug` on `2_7288_combine_locker`;
+  `2_7371_combine_locker` by the vent) opens it (`SetAnimation open`) and plays `open_grenades`; the
+  three loose grenades by the barnacle hall do the same when first taken.
+  The first locker's hack or a loose grenade's pickup turns on the barnacle
+  listeners (`listener_barnacle_grenade_enable`):
+  a barnacle that grabs or dies by a grenade plays a line. *Starts:* a
+  player's hack or pickup. *Alone:* yes, given the hack. *Need:* the lockers
+  Shared, a player causes it (`info_hlvr_holo_hacking_plug`, Question 29);
+  the listeners as their entry (Question 4).
+- **The wandering zombies.** A trigger at 644 876 -88 fires
+  `wander_zombie_trigger_start`: four zombies walk their paths
+  (`wander_zombie_template`) and are set on `!player`
+  (`wander_zombie_relationship`). Below, the save
+  (`trigger_autosave_wander_zombie_enter`) also turns on the grenade-kill
+  listener and makes three barnacles at the drop
+  (`grenade_dropdown_barnacle_template`). `remove_zombies` (NPCs only)
+  removes a zombie that walks into it until `wander_zombie_door_lower_1`
+  first opens (which also makes `gvent_item_template`). Their four deaths
+  (`grenade_drop_math_counter`) kill the "drop a grenade" line.
+  *Starts:* places. *Alone:* yes (fixed paths), until they see a player.
+  *Need:* Shared, host decides; the relationship to `!player` is
+  Question 2.
+- **The boards.** Five boards over the zombies' passage
+  (`2_7532_wooden_board` to `2_7536_wooden_board`): a shot makes
+  `<n>_relay_break_or_fall` pick break or fall at random, and
+  `2_7532_relay_removed_board` to `2_7536_relay_removed_board` break their
+  nails, as chapter 3's boards. *Starts:* a shot or a push. *Alone:* no
+  (random). *Need:* Shared, a player causes it (`prop_physics`,
+  constraints).
+- **The vent: a grenade through the grating.** The setup room's trigger
+  (`wander_zombie_trigger_setup_room`) reverts the zombies' relationship,
+  removes their clip (`zombie_clip`), makes the zombie behind the padlocked
+  door (`template_zombie_grenade_solution_room`, set on `!player`), the
+  grenade locker's five grenades (`locker_grenade_template`) and a crate
+  (`grenade_drop_item_template`), sends the four wanderers to stand at the
+  door (`wander_zombie_clear_door_start`: `wander_zombie_clear_door_1` to
+  `_4`, cancelled when a player comes near), and turns on the vent
+  headcrab's look trigger. The locker refills: once all its grenades have
+  left (`locker_grenade_trigger`), `locker_grenade_timer_attempt_spawn`
+  has `locker_grenade_maker` try again until one appears (`env_entity_maker`).
+  A grenade thrown into the vent (`grenade_filter`, a `filter_vr_grenade`)
+  plays `zombie_grenade_drop`; one that misses plays `grenade_toss_fail`
+  0.5 s later (`gvent_throw_trigger_miss`, `gvent_throw_relay_miss`); one
+  that reaches the far end plays `grenade_toss_success`
+  (`gvent_throw_trigger_success`). Its blast breaks the two explosive drums,
+  whose `OnBreak` fires `cshield_access_relay_start`: the padlock breaks
+  (`padlock` `Break`, then `relay_break_lock`: the hasp breaks, `door`
+  unlocks, a push opens it and the grenade stopper goes), the NPC clips
+  go, the locker stops refilling and shells appear inside 1 s later
+  (`gvent_items_interior_template`). The padlock itself takes only the
+  damage its filter allows (`padlock_dmgfilter`). *Starts:* a player's
+  grenade. *Alone:* yes once the drums break; the grenade's flight no (one
+  player's throw). *Need:* the grenade Shared, a player causes it
+  ("Grenades as carried"); the drums, padlock and door Shared, host
+  decides; the lines Per player; whose throw moves the lesson on is
+  Question 4.
+- **The vent headcrab.** A look at the vent (`gvent_hc_trigger_look`)
+  fires `gvent_hc_start_event`: the vent cover pops 0.25 s later
+  (`gvent_hc_vent_prop_1`, its constraint broken at 2 s, a physics push)
+  and a poison headcrab (`gvent_hc_template_1`) climbs out
+  (`gvent_hc_scripted_climbout_1`). *Starts:* a player's look. *Alone:*
+  yes once started. *Need:* Shared, host decides; whose look as
+  `trigger_look`.
+- **The monitor and Overwatch after the grenade.** Through the door,
+  `patrol_preamble_conv_trigger_start` fires `monitor_begin` (the screen
+  `monitor_screen_1` shows `monitor_camera_1`; a captain, a charger and a
+  grunt are made, `monitor_template_1`, and walk out with forced aim,
+  `monitor_scripted_1` with `monitor_scripted_2`, `_3` and
+  `_1_move_forward` as its further moves, which no output names; all
+  removed 30 s later, with `monitor_remove_npcs_trigger`, NPCs only), starts
+  `vcd_overwatch_post_grenade` on `speaker_overwatch` (a `ghost_speaker`)
+  and ducks NPC footsteps until it ends. A look at the screen 2 s later
+  plays `station_street_monitor` unless all three have died. The screen
+  goes off when the charger's entrance starts. *Starts:* a place. *Alone:*
+  yes (fixed). *Need:* the soldiers Shared, host decides (the captain's
+  entry); the screen as `func_monitor` (it shows a fixed camera, so the
+  same picture for both); the scene Shared, host decides its start, its
+  voice Each game alone (`ghost_speaker`).
+- **The Combine shield.** Hacking the switch box
+  (`2_11128_cshield_station_hack_plug`) plays `2_11128_cshield_station_1`'s
+  opening; when it ends a button is offered
+  (`2_11128_cshield_station_handpose`). Posing a finger on it presses
+  `2_11128_cshield_station_prop_button` and fires
+  `2_11128_cshield_station_relay_button_pressed`: the status light goes
+  red, the fence powers down (`cfence_relay_disable`, then
+  `2_11145_cfence_relay_disable`: `2_11145_cfence_barrier_brush` off,
+  pillars dark) and the next trigger saves
+  (`cfence_save_after_shutdown`). `2_11145_cfence_relay_enable`: nothing
+  fires it. *Starts:* a player's hack, then a player's hand. *Alone:* yes
+  once pressed. *Need:* the hack and press Shared, a player causes it
+  (`prop_handpose`, Question 29); the fence Shared, host decides
+  (`func_combine_barrier`).
+- **The charger's entrance.** `charger_trigger_begin` turns on the toner
+  port (`power_stake_1_start`), turns the screen off and fires
+  `charger_intro_begin`: a charger is made (`charger_intro_template_1`) and
+  plays `charger_intro_seq` looking at `!player`; its script events
+  break a window (`charger_window_break`: a crate breaks, two physics
+  pushes) and kick a door open (`charger_door_kick_open`: two pushes, the
+  door unlocked, the hurt trigger on for 0.2 s). Its shield is forced up
+  for 6 s after. `charger_intro_logic_fire_enable` and `_disable`: nothing
+  fires them. `charger_nav_block` keeps NPCs out of the next room until a
+  player walks in (`charger_nav_block_trigger_remove`). *Starts:* a place.
+  *Alone:* yes (fixed sequence). *Need:* Shared, host decides; who it looks
+  at is Question 3; the door's hurt hits whoever stands there in the
+  host's game (`trigger_hurt`).
+- **The toner puzzle and the Combine door.** The port (`power_stake_1_start`)
+  sits behind an electrical panel's door (`electrical_panel_1_door`, a
+  physics door a hand swings; the `prop_handpose` beside it sends `Use` to
+  `electrical_panel_3_door`, which the map doesn't have) and feeds six paths and three junctions
+  (`toner_path_1` to `_6`). The third path's power runs the hallway sparks;
+  power reaching the sixth fires `toner_path_6_complete`: the port is
+  complete, the wire glows, three sparks, and 2 s later
+  `2_11335_combine_door_open_relay` opens `2_11335_door_prop` and unblocks
+  the nav. `2_11335_combine_door_close_relay`, `_close_stuck_relay`,
+  `_open_stuck_relay`, `toner_path_6_relay_debug`: nothing fires them. A
+  Combine locker beside it (`2_8797_combine_locker`, hacked at
+  `2_8797_locker_hack_plug`) gives items
+  (`toner_combine_locker_item_template`). *Starts:* a player's multitool.
+  *Alone:* yes once solved; the sparks no (random). *Need:* Shared, a
+  player causes it (`info_hlvr_toner_*`); the door Shared, host decides.
+- **The toner alarm.** A wrong path (`toner_path_alarm_1`) powers an
+  alarm: its sound, Russell's `station_street_puzzle_alarm`, and 2.2 s
+  later a charger who walks over to look (`toner_trap_alarm_template_1`,
+  `toner_trap_alarm_schedule_1`, `CHARGERINVESTIGATES`). It also turns off
+  the exit save (`toner_trap_exit_save`) until that charger dies.
+  `toner_trap_alarm_timer_timeout_1` breaks the alarm 10 s after power
+  (sound stops, two breaks, sparks) unless the power is taken away first.
+  `test_alarm_on` and `test_alarm_off`: nothing fires them. *Starts:* a
+  player's multitool. *Alone:* yes once powered. *Need:* the path Shared, a
+  player causes it; the alarm and the charger Shared, host decides.
+- **The patrol room.** `patrol_trigger_spawn` makes two grunts
+  (`patrol_template_1`) blind to the player (`SetPatrolBlind`);
+  `patrol_trigger_seq_start_search` starts their search (`patrol_begin_seq`:
+  `patrol_seq_1`, `patrol_seq_2`, aiming and firing by script events), and
+  `patrol_trigger_seq_cancel` ends the blindness. Finding a player or the
+  blindness broken fires `patrol_cancel_OnFoundEnemy_1` or `_2` (the
+  sequence ends, the grunt joins `station_squad_1` 3 s later) and starts
+  `patrol_combat_timer_1`: if both die before it ends
+  (`patrol_combat_counter_1`, `patrol_combat_timer_ended_1` `OnFalse`),
+  `patrol_combat_reinforce_template_1` makes a charger and a grunt who run
+  in (`station_soldier_aiscripted_3`, `_4`); after it, nothing more comes. `patrol_seq_cancel_all`:
+  nothing fires it. Items in the room (`patrol_room_items_template`).
+  *Starts:* places, a soldier seeing a player. *Alone:* no: when they see
+  whom depends on both players. *Need:* Shared, host decides (Question 1).
+- **The station exit.** `station_exit_trigger_combat_1` makes two manhacks
+  (`station_exit_manhack_template_1`) with music and Overwatch's
+  announcement; their two deaths (`station_exit_manhack_counter_1`) or
+  the next trigger (`station_exit_trigger_combat_2`) fire
+  `station_exit_relay_spawn_soldiers`: a captain and a charger run in
+  (`station_exit_soldier_npc_script_1`, `_2`) and `station_exit_soldier_timer_1`
+  starts; if both die before it ends (`station_exit_soldier_counter_1`,
+  `station_exit_soldier_timer_ended_1` `OnFalse`), a grunt comes too
+  (`station_exit_soldier_npc_script_3`); after it, none. Walking on toward
+  the street (`station_exit_trigger_cancel_extra_spawn`) cancels the extra
+  one. Four deaths, five with the grunt (`station_exit_all_dead`), end the
+  music. Two triggers switch the
+  captain's and grunt's tactical variant (3, then 0). *Starts:* places,
+  kills, a timer. *Alone:* no (a timer racing the players' kills). *Need:*
+  Shared, host decides; the music Each game alone.
+- **The street and the cables.** Coming up (`skybox_trigger_enable_street_view`)
+  makes the five cables over the street (`cable_template`: `cable_a` to
+  `cable_e`, `npc_furniture`). `snd_music_ext_vault_start_trigger` fires
+  `substation_start_idle` (`ss_cable_idle_a` to `_e`; each loop alternates
+  with `ss_cable_idle_a_second_half` to `_e_second_half` through
+  `alternating_idle_relay`, `branch_idles`). `snd_music_ext_vault_pulse_trigger`
+  turns on `cables_pulse_timer` and 10 s later fires
+  `substation_trigger_pulse`: `relay_cable_pulse` (the pulse particles,
+  `fx_pulse_*`), `@snd_start_pulse_relay` (the pulse and blast sounds),
+  `ss_cable_pulse_a` to `_e` where `cable_pulse_*_isConnected` holds, and
+  the idles again 12 s later; the timer repeats it. *Starts:* places, a
+  timer. *Alone:* no: the first pulse waits on a player's place. *Need:*
+  the cables Shared, host decides (`npc_furniture`); the sounds and
+  particles Each game alone.
+- **The substation, not reached here.** The map holds a copy of
+  `a3_hotel_street`'s substation at the same place (z 720 to 1280; the
+  hotel street's pod `@pod_shell` is at 2157 -784 720, and this copy's
+  `cables_cut` names it and `@relay_lower_pod`, which this map doesn't
+  have). Its five cable bolts sit behind shields
+  (`3013_256_200_cable_exploder_shield` to `_204_`) that only
+  `3013_256_200_relay_open` to `_204_relay_open` open, fired only by the
+  casing relays (`substation_casing_*_open`) that only
+  `relay_debug_inputopenall` fires. So `3013_256_200_relay_ondestroy` to
+  `_204_relay_ondestroy`, `substation_onbreak_*`, `ss_break_cable_a` to
+  `_e`, `substation_cut_counter`, `cables_cut`,
+  `cables_any_cut_overwatch_relay`, `console_hint_controls_hint_success`
+  and the hose pickers aren't reached in play here; `ss_cable_static_a` to
+  `_e` and `ss_cable_prepare_a` to `_e` (`substation_start_static`,
+  `substation_hack_started` and `substation_hack_counter`, whose only
+  callers are commented out), `console_hint_controls_hint_delay` and the
+  casing close relays: nothing fires them. The substation's own triggers
+  (`player_radio_substation_trigger_arrive`, `_trigger_controls`,
+  `player_radio_substation_enter_trigger` and its
+  `player_radio_substation_enter_delay`, `substation_save_before_vort_trigger`,
+  `substation_power_snd_ambient_temp_trigger`) are inside it, where a
+  player doesn't go in this map. *Starts:* nothing in play (only the
+  makers' `relay_debug_inputopenall`). *Need:* none here; chapter 5's part covers
+  the hotel street's substation.
+- **Russell on the street.** `player_radio_look_hotel_trigger`
+  (`alyx_russell_see_hotel`), looks at the substation and its cables
+  (`player_radio_look_substation_trigger`, `_cables_trigger`), and near the
+  street elevator `player_radio_substation_hint_2_trigger` turns on
+  `player_radio_substation_hint_2_timer` (`russell_cant_use_elevator_hint_2`
+  once), unless the player has walked on
+  (`player_radio_substation_hint_2_trigger_cancel`). Each line turns the
+  others off for 5 to 20 s (`player_radio_street_disable_triggers`,
+  `_enable_triggers`, `player_radio_substation_hint_2_timer_allowEnable`).
+  *Starts:* places, looks, a timer. *Need:* Per player (Question 43).
+- **The crows.** A trigger at 1728 768 -152 makes three crows on a roof
+  (`crow_template_1`) and plays an Overwatch alert; a trigger at 1888 48
+  79 fires `crow_relay_fly_away`, which turns on `crow_counter_timer`: each
+  tick sends the three to their air hints (`crow_hint_fly_to_1` to `_3`),
+  until `crow_counter` reaches 3 (each crow adds on `OnDeath` and on
+  `OnKilled`). A trigger by the hints (crows only, `crow_filter`) removes
+  them. *Starts:* places, a timer. *Alone:* yes once started; a shot crow
+  no. *Need:* Shared, host decides (`npc_crow`); Question 8.
+- **The cars.** Three wrecks on the street (`3226_64_*`, a sedan;
+  `3226_65_*`, a van; `3226_66_*`, a second sedan): a shot breaks a window
+  (`SetBodyGroup break`), bounces a headlight, grille or bonnet and steps
+  its damage (`*_counter`, `*_case`), or makes a tyre flinch (flat or not,
+  `*_tire_anim_logic`); the van's bumper falls free. The scripted parts:
+  `3226_64_car_headlight_left` and `_right`, `3226_64_car_front_grille`,
+  `3226_64_car_bonnet`, `3226_64_132_car_sedan_01_tire` to
+  `3226_64_135_car_sedan_01_tire`; `3226_65_van_headlight_left` and
+  `_right`, `3226_65_van_front_grille`, `3226_65_van_hood`,
+  `3226_65_van_left_front_tyre`, `_left_rear_tyre`, `_right_front_tyre`,
+  `_right_rear_tyre`; `3226_66_car_headlight_left` and `_right`,
+  `3226_66_car_front_grille`, `3226_66_car_bonnet`,
+  `3226_66_137_car_sedan_a03_tire` to `3226_66_140_car_sedan_a03_tire`. A
+  flat palm on a
+  steering wheel sounds the horn while held (`3226_64_snd_car_horn`,
+  `3226_65_snd_van_horn`, `3226_66_snd_car_horn`); the first sedan's
+  boot opens by its handle. *Starts:* a player's shot or hand. *Alone:*
+  yes, given the same hits. *Need:* Shared, a player causes it: the props'
+  bodygroups and animations (`prop_dynamic`, `prop_physics`); the horn is a
+  sound the other player hears (`prop_handpose`).
+- **The hotel window and the level change (the end).** A sliding window
+  (`2860_window_sliding1`, a `func_physbox`) moves by a hand on its handle
+  (`prop_handpose`); while it is open, `2860_window_sliding_trigger` turns
+  on a traversal modifier so a player can climb through. Inside,
+  `achievement_trigger` fires `achievement_reach_hotel`, and the
+  `trigger_changelevel` at 1252 -1380 136 (on from the start, no name,
+  landmark `landmark_hotel_street_entrance` inside it: stand) goes to
+  `a3_hotel_lobby_basement`; `traversal_interrupt_trigger` stops a
+  teleport there. *Starts:* a player's hand, then a place. *Alone:* yes
+  once open. *Need:* the window Shared, a player causes it (`func_physbox`);
+  the level change Shared, host decides (`trigger_changelevel`); the
+  achievement Per player.
+- **Nothing fires them in play:** the relays named above as unfired, and
+  `1415_3_relay_remove_zombie_window`, `1415_4_relay_remove_zombie_window`
+  (windows a zombie body was meant to break). Two `prop_handpose`s by the
+  shield station send `Use` to `drawer_2`, which the map doesn't have.
+  *Starts:* nothing. *Need:* none.
+
 ## Chapter 5: The Northern Star
 
 Four maps, the hotel. Level changes: two need firing but have no name
