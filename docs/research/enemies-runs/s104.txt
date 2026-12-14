@@ -1,0 +1,46 @@
+# HM-297 (s104): sight. a2_train_yard's open yard, a citizen stand-in
+# (padded, neutral to everything) held at 1700,131 and every zombie told to
+# hate it by class (ai_relationship subject npc_zombie, s103 named one
+# zombie). Five zombies at once at different distances and angles: z1 300
+# in front, z2 600 in front, z3 900 in front, z4 about 300 facing away, z5
+# about 300 side-on. Who notices, when (b_can_see_enemy, its goal on the
+# stand-in), who comes, who swipes. Then the stand-in walks west and back
+# at 150 units a second: who follows.
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd setpos 1500 500 40
+cmd hle_floor 1700 131 40
+cmd hle_floor 2000 131 40
+cmd hle_floor 2600 131 40
+cmd hle_floor 1400 131 40
+cmd hle_spawnasync cit npc_vr_citizen_male 1700 131 30 0
+wait 6
+cmd hle_standin cit 100000
+cmd hle_sinneutral cit npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinpath cit 0 1700 131 30
+cmd hle_spawnasync z1 npc_zombie 2000 131 30 180
+cmd hle_spawnasync z2 npc_zombie 2300 200 30 180
+cmd hle_spawnasync z3 npc_zombie 2600 60 30 180
+cmd hle_spawnasync z4 npc_zombie 1950 300 30 0
+cmd hle_spawnasync z5 npc_zombie 1750 -150 30 0
+wait 2
+cmd hle_sinrel npc_zombie cit 1 99
+cmd hle_watchgraph b_walking b_sprinting b_melee b_rage b_can_see_enemy
+cmd hle_sinwatch 4 cit z1 z2 z3 z4 z5
+cmd echo HM297STEP1
+wait 30
+cmd hle_sinsum cit
+cmd hle_sinpath cit 150 1700 131 30 1200 131 30
+cmd echo HM297STEP2
+wait 25
+cmd hle_sinsum cit
+cmd hle_info cit
+cmd hle_sinwatch 0
+cmd echo HM297DONE
+expect 10 HM297DONE

@@ -1,0 +1,43 @@
+# HM-297 (s107): sound. In a2_pistol, a citizen stand-in held at 650,450,
+# out of the zombie's sight at 450,450 (s97, s98, s100: not seen from
+# there; los= shows the line), every zombie told to hate it by class.
+# 20 s with no sound, then an ai_sound (combat, 1500 units, 3 s) fired at
+# the stand-in's place: does the zombie turn, go there, find the stand-in?
+# 25 s later a second one of type player (4) if the first did nothing.
+map a2_pistol
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_spawnasync cit npc_vr_citizen_male 650 450 340 180
+wait 6
+cmd hle_standin cit 100000
+cmd hle_sinneutral cit npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinpath cit 0 650 450 340
+cmd hle_spawnasync zt1 npc_zombie 450 450 336 0
+wait 2
+cmd hle_sinrel npc_zombie cit 1 99
+cmd hle_outputs zt1
+cmd hle_watchgraph b_walking b_sprinting b_melee b_rage b_can_see_enemy
+cmd hle_sinwatch 4 cit zt1
+cmd echo HM297QUIET
+wait 20
+cmd hle_sinsum cit
+cmd hle_spawnabs snd1 ai_sound 650 450 360 0 soundtype 1 volume 1500 duration 3
+wait 1
+cmd hle_fire snd1 EmitAISound
+cmd echo HM297SOUND1
+wait 25
+cmd hle_sinsum cit
+cmd hle_spawnabs snd2 ai_sound 650 450 360 0 soundtype 4 volume 1500 duration 3
+wait 1
+cmd hle_fire snd2 EmitAISound
+cmd echo HM297SOUND2
+wait 20
+cmd hle_sinsum cit
+cmd hle_sinwatch 0
+cmd echo HM297DONE
+expect 10 HM297DONE

@@ -1879,3 +1879,155 @@ made, as before.
 nothing stuck in the client's game. In the plain run's client console the
 bread and bottle are there (`WOBS ... ok=1`) at every look from their spawn
 to the end.
+
+## Stand-ins for other players (P-8)
+
+HM-297, the first ticket of P-8 m1 (`docs/projects/P-8.md`): can the
+host's enemies treat an awake NPC kept on a client's avatar as that
+player? This part is the zombie; the other kinds follow in their own
+tickets. Probes s97 to s110 in `docs/research/enemies-runs/`, run on
+2026-12-14 by `entdump --script` in quiet no-VR games, with the stand-in
+commands of the research probe (`hle_standin`, `hle_sinneutral`,
+`hle_sinrel`, `hle_sinpath`, `hle_sinwatch`, `hle_sinsum`;
+`addon/README.md`). Every run finished and nothing closed the game.
+
+**Short answer.** Yes, for the zombie. A citizen (`npc_vr_citizen_male`)
+works once the zombies are told to hate it by an `ai_relationship` entity
+(subject `npc_zombie`, the class, target the stand-in's name, disposition
+1, rank 99). The zombie then sees it, walks to it, follows it while it
+moves and lands its normal swipes on it, unseen and not solid; the
+citizen, made neutral to everything, never moves, fights or flees.
+
+### How it was measured
+
+- **The stand-in** (`hle_standin`): health padded to 100,000 and put back
+  after every hit, so each hit is read as a drop in health (`HLESINHIT`,
+  with the attacker the stand-in's `OnDamaged` output names). Made neutral
+  to zombies, headcrabs, soldiers and the player by one `ai_relationship`
+  each (`hle_sinneutral`; never `SetRelationship`, which closed the game
+  in s14 to s17). Kept at its place every tick by `SetAbsOrigin`
+  (`hle_sinpath`), held or walked along a path; before each move the probe
+  reads how far it moved on its own (`drift`).
+- **The enemy**, four times a second (`hle_sinwatch`): its distance to the
+  stand-in, a line of sight traced from its middle to the stand-in's
+  (`los`), `b_can_see_enemy`, `b_melee`, `b_rage`, `b_walking`,
+  `b_sprinting`, its nav goal and how far that goal is from the stand-in.
+  "Noticed" below is the first `b_can_see_enemy=true` with its goal on the
+  stand-in.
+- **Places.** `a2_pistol` around 450,450 (the zombie runs' usual spot; a
+  door and a wall stand between there and 650,450, found by s100 and the
+  `los` traces of s101 and s107), and `a2_train_yard`'s yard strip, mapped
+  in s105 (`hle_scan`: open floor at height 0 from x 1000 to 3000, y 250 to
+  350). s104 was placed before that map and put a wall or a drop between
+  the stand-in and every zombie, so it shows nothing.
+
+### Which class
+
+| Run | Stand-in | Zombie told to hate it | Result |
+| --- | --- | --- | --- |
+| s97 | citizen, behind the door | no | Ignored for 40 s, held and walked. |
+| s102 | citizen, in clear sight 200 away | no | Ignored for 45 s: a zombie doesn't hate `npc_vr_citizen_male` on its own. |
+| s98 | citizen, behind the door | yes, by name | `OnFoundEnemy` and `b_rage` came and went, `b_can_see_enemy` stayed false, it never got there. |
+| s103 | citizen, in clear sight | yes, by name | Noticed at once, walked to 62 units, 7 swipes in 14 s. |
+| s104 | citizen, five zombies | yes, by class | Placed badly (above). |
+| s106, s110 | citizen, in the yard | yes, by class | Noticed and swiped (below). |
+| s99 | soldier, behind the door | no (zombies hate soldiers) | Ignored while hidden. |
+| s100 | soldier, behind the door | no | Ignored for 45 s held or not, neutral or not; found (`OnFoundEnemy`) once walked into the open. |
+| s101 | soldier, in clear sight | no | Noticed in under 2.3 s, 8 swipes in 16 s; followed it walking. |
+
+So both classes work for a zombie. **The citizen is the one to build on:**
+it needs the `ai_relationship` (one entity by class covered all five
+zombies of s106, spawned before it was applied), but it never acted on its
+own, while the soldier stand-in, neutral to everything, still went into
+combat (`b_combat=true`), set nav goals of its own (10 readings in s101)
+and moved up to 8 units between ticks while walked, though it never fired.
+A soldier would also be hated by zombies but liked by the Combine soldiers
+m1 tests next, and a citizen is the class the other kinds are likeliest to
+hate already; HM-298 to HM-300 check that per kind.
+
+### Sight (s106)
+
+Five zombies spawned at once around a citizen stand-in held in the yard,
+the class relationship applied at t 15.3:
+
+| Zombie | Where | Noticed | Reached (under 80 units) |
+| --- | --- | --- | --- |
+| z1 | 300 in front, facing it | 0.3 s | 8.4 s |
+| z2 | 600 in front | 0.3 s | 15.1 s |
+| z3 | about 850 in front (z1 in the line at first) | 0.3 s | 24.3 s |
+| z4 | 300 away, facing away | 10.7 s | 17.6 s |
+| z5 | 250 away side-on, a see-through barrier between (traced as solid) | 12.3 s | never: no path, no goal |
+
+A zombie facing the stand-in sees it at once out to at least 850 units; one
+facing away notices it only after about 11 s (when it turned while idle).
+s109 put a zombie at z5's place: it too saw the stand-in only after a sound
+turned it, raged, and never moved (no way round).
+
+### Sound (s107 to s109)
+
+`ai_sound` entities fired at the stand-in's place (`EmitAISound`):
+
+- **Behind the door** (`a2_pistol`, s107, s108): combat (1), player (4),
+  bullet impact (16), world (2) and danger (8) sounds, volume 1500 to
+  2000, moved nothing: the zombie never set a goal towards them and never
+  found the stand-in. A combat sound 120 units from it turned it to face
+  the sound (yaw 0 to 90) and no more.
+- **Behind the barrier** (`a2_train_yard`, s109): a combat sound 250 units
+  away turned the zombie to the stand-in within 2.4 s; it raged and saw it
+  (`b_can_see_enemy`) 2 s later, but had no way round and stayed. A bullet
+  impact sound 20 s later did nothing.
+
+So a sound turns a zombie towards it but did not send one walking to
+investigate in any of these runs; what then finds the stand-in is sight.
+Whether a zombie goes to investigate a sound when it has a way there is
+not settled.
+
+### Chase and attack
+
+- **Chase** (s101, s106, s110): while the stand-in walked at 100 or 150
+  units a second, the zombie's nav goal was mostly within 6 to 75 units of it
+  (`goal2sin`), re-aimed as it moved; the zombie walks slower than 150, so
+  it caught up when the stand-in turned back, swiped, and followed again;
+  late in s106 it sprinted (`b_sprinting`). A zombie that lost sight
+  behind a wall (s101, s103) stopped, then found it again when it came
+  back into view (`OnFoundEnemy` again).
+- **Attack.** It stops about 60 units away (s101 61, s103 62) and swipes
+  with `b_melee`. Every hit on a stand-in took **20** health (60 hits over
+  s101, s103, s106, s110, held or walked, citizen or soldier, solid or
+  not): the one-armed swipe's NPC damage. `skill_hlvr.cfg` gives the
+  player 20 and 30 (coop-requirements.md, `npc_zombie`); no 30 was seen
+  against an NPC, so m2 can't tell the two swipes apart by amount. One
+  zombie swiped every 1.4 to 3.3 s held (8 in 16 s, s101); four on one
+  stand-in landed 25 hits in 21 s (s106).
+- **Hits read back**: each drop in health came with the zombie as the
+  `OnDamaged` activator (`npc_zombie:z1`), the same tick. No
+  `entity_hurt` or `npc_hurt` event named the stand-in, so the damage type
+  isn't known from these runs.
+
+### The stand-in kept as m2 would keep it (s110)
+
+With `rendermode 10` at spawn and `DisableCollision` fired at it, the
+zombie still saw it at once, reached it and landed 11 swipes of 20. Held
+by `SetAbsOrigin` every tick, a citizen never drifted (0 units in every run
+held on the floor; s104's, walked 30 units above the floor, fell up to
+30 units between ticks). Its padded health never ran out and it never died.
+
+What s110 left open: the citizen's clothes are separate `prop_dynamic`
+children (`hle_look`: jacket, trousers, shoes, cap), which `rendermode 10`
+on the body doesn't reach, so hiding them is m2's; whether it is seen was
+not looked at by eye. The player, set on the stand-in's path, ended 110
+units to the side, so something there (the stand-in or the zombie at it)
+pushed it; not settled.
+
+### What broke, and what is left
+
+- **No crash** in fourteen runs, with `ai_relationship` on zombies and on
+  citizens and soldiers.
+- **Not measured:** whether the citizen speaks (quiet games have no
+  sound); map logic that counts NPCs; the compare (no client); how a
+  zombie chooses between a stand-in and another target (HM-301).
+- **For m2 (the zombie):** a citizen stand-in per client, neutral to
+  everything by `ai_relationship`, hated by zombies through one
+  `ai_relationship` by class that must be applied again for zombies made
+  later, held on the avatar every tick, padded health read for hits of 20
+  with the zombie as attacker. The recipe for all kinds is HM-301's.

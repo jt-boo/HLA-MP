@@ -1,0 +1,39 @@
+# HM-297 (s110): the stand-in as m2 would keep it: unseen (rendermode 10)
+# and not solid (DisableCollision, hle_standin's nosolid). Does a zombie
+# still see it, reach it and land its swipes? a2_train_yard's yard strip
+# as s106, one zombie 300 in front; then the stand-in walks at 100 units a
+# second, and the player is set on its path (does it block the player?).
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd setpos 1000 -300 0
+cmd hle_spawnasync cit npc_vr_citizen_male 1500 300 8 0 rendermode 10
+wait 6
+cmd hle_standin cit 100000 1
+cmd hle_sinneutral cit npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinpath cit 0 1500 300 2
+cmd hle_look cit
+cmd hle_spawnasync z1 npc_zombie 1800 300 8 180
+wait 2
+cmd hle_sinrel npc_zombie cit 1 99
+cmd hle_watchgraph b_walking b_sprinting b_melee b_rage b_can_see_enemy
+cmd hle_sinwatch 4 cit z1
+cmd echo HM297STEP1
+wait 25
+cmd hle_sinsum cit
+cmd hle_sinpath cit 100 1500 300 2 1200 300 2
+cmd setpos 1350 300 0
+cmd echo HM297STEP2
+wait 20
+cmd hle_sinsum cit
+cmd hle_info cit
+cmd hle_info player
+cmd hle_class player
+cmd hle_sinwatch 0
+cmd echo HM297DONE
+expect 10 HM297DONE

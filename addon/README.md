@@ -767,7 +767,19 @@ one puppet with chosen key values (`_class` for another class than
 `grenade`: a carried one, its handle, a thrown one) every 0.1 s for that
 long, printing `HLENADENEW` and `HLENADEGONE` as one appears or goes and
 `HLENADE` with the place of each one not carried (`all`: anything made
-since the watch began, whatever its class). Its lines are tagged `HLAMP 1 HLE<kind>`.
+since the watch began, whatever its class); and stand-ins for other
+players (HM-297, P-8): `hle_standin <name> <hp> [nosolid]` pads an NPC's
+health and puts it back after every hit, printing `HLESINHIT` with the
+amount and the attacker its `OnDamaged` output named (`1` fires
+`DisableCollision` at it), `hle_sinneutral <name> <target...>` and
+`hle_sinrel <subject> <target> <disposition>` make `ai_relationship`
+entities and apply them (never `SetRelationship`), `hle_sinpath <name>
+<speed> <x y z>...` sets its place every tick along a path, there and back
+(speed 0 holds it), and `hle_sinwatch <hz> <standin> <enemy...>` prints the
+stand-in (`HLESIN`: place, health, how far its own AI moved it, its goal)
+and each enemy (`HLESINE`: distance, a line of sight `los`, its nav goal
+and how far that is from the stand-in, and the `hle_watchgraph`
+parameters); `hle_sinsum` totals the hits. Its lines are tagged `HLAMP 1 HLE<kind>`.
 
 ### The puzzle and physics research probe (`hlamp_puzzles.lua`)
 

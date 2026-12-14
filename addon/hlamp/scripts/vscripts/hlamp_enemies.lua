@@ -1856,4 +1856,272 @@ thisEntity:SetContextThink("hle_think56", function()
     return 0
 end, 0)
 
+---------------------------------------------------------------------------
+-- Stand-ins (HM-297, P-8): an awake NPC kept on a moving point, as the
+-- host would keep one on a client's avatar, so the host's enemies can treat
+-- it as that player. Everything is in one table (Lua's locals limit).
+--
+-- hle_standin <name> <hp> [nosolid]: makes an NPC (spawned beforehand) a
+--   stand-in: health padded to hp and put back after every hit (HLESINHIT
+--   with the amount, the hp before, the attacker its OnDamaged output named
+--   and any entity_hurt event that names it); nosolid 1 fires
+--   DisableCollision at it.
+-- hle_sinneutral <name> <target...>: one ai_relationship per target (a class
+--   or a name, or "player") that makes the stand-in neutral to it
+--   (disposition 4, rank 99). Never SetRelationship (s14 to s17).
+-- hle_sinrel <subject> <target> <disposition> [rank]: one ai_relationship
+--   (1 hate, 2 fear, 3 like, 4 neutral), applied at once.
+-- hle_sinpath <name> <speed> <x y z> [<x y z> ...]: every tick, sets the
+--   stand-in's place along the points, there and back at speed units a
+--   second (0: held at the first point). Before each move it measures how
+--   far the stand-in moved on its own since the last one (drift).
+-- hle_sinwatch <hz> <standin> [enemy ...]: HLESIN lines at hz (30: every
+--   tick): the stand-in's place, health, drift and its own goal and graph
+--   (hle_singraph), and per enemy (HLESINE) its distance to the stand-in,
+--   the graph parameters of hle_watchgraph, its nav goal and how far the
+--   goal is from the stand-in, its health. No names: stop.
+
+local SIN = { list = {}, watch = { hz = 0, names = {}, last = -1 }, graph = {}, hooked = false, nrel = 0 }
+
+local function sinHurt(data)
+    for _, s in pairs(SIN.list) do
+        if valid(s.e) then
+            local idx = s.e:GetEntityIndex()
+            for _, v in pairs(data or {}) do
+                if v == idx then
+                    emit("HLESINEV", "t=" .. f2(Time()) .. " name=" .. s.name .. " " .. eventText(data))
+                    break
+                end
+            end
+        end
+    end
+end
+
+Convars:RegisterCommand("hle_standin", function(_, name, hp, nosolid)
+    local e = byName(name)
+    if e == nil then
+        emit("HLEERR", "what=standin name=" .. tostring(name))
+        return
+    end
+    hp = tonumber(hp) or 100000
+    local s = { e = e, name = name, hp = hp, hits = 0, taken = 0, lastAct = "-", lastT = -1 }
+    pcall(function() e:SetMaxHealth(hp) end)
+    pcall(function() e:SetHealth(hp) end)
+    local scope = e:GetOrCreatePrivateScriptScope()
+    for _, out in ipairs({ "OnDamaged", "OnHalfHealth", "OnDeath", "OnFoundEnemy", "OnLostEnemy" }) do
+        local fname = "HLESIN_" .. out
+        scope[fname] = function(args)
+            local act = args and args.activator
+            local an = valid(act) and (act:GetClassname() .. ":" .. tostring(act:GetName())) or "-"
+            if out == "OnDamaged" then
+                s.lastAct, s.lastT = an, Time()
+            else
+                emit("HLESINOUT", "t=" .. f2(Time()) .. " name=" .. name .. " output=" .. out .. " activator=" .. an)
+            end
+        end
+        pcall(function() e:RedirectOutput(out, fname, e) end)
+    end
+    if nosolid == "1" then
+        local ok = pcall(DoEntFireByInstanceHandle, e, "DisableCollision", "", 0, nil, nil)
+        emit("HLESINSOLID", "name=" .. name .. " fired=" .. tostring(ok))
+    end
+    if not SIN.hooked then
+        SIN.hooked = true
+        for _, ev in ipairs({ "entity_hurt", "npc_hurt", "entity_killed" }) do
+            pcall(ListenToGameEvent, ev, function(data) sinHurt(data) end, nil)
+        end
+    end
+    SIN.list[name] = s
+    emit("HLESIN0", "name=" .. name .. " class=" .. e:GetClassname() .. " hp=" .. tostring(get(e, "GetHealth"))
+        .. "/" .. tostring(get(e, "GetMaxHealth")))
+end, "HM-297: make an NPC a stand-in (padded health, hits reported)", 0)
+
+local function sinRel(subject, target, disp, rank)
+    SIN.nrel = SIN.nrel + 1
+    local rn = "hle_sinrel" .. SIN.nrel
+    local ok, r = pcall(SpawnEntityFromTableSynchronous, "ai_relationship", {
+        targetname = rn, subject = subject, target = target, disposition = tostring(disp),
+        rank = tostring(rank or 99), StartActive = "1", Reciprocal = "0" })
+    local fired = ok and valid(r) and pcall(DoEntFireByInstanceHandle, r, "ApplyRelationship", "", 0, nil, nil)
+    emit("HLESINREL", "subject=" .. subject .. " target=" .. target .. " disp=" .. tostring(disp)
+        .. " ok=" .. tostring(ok and valid(r)) .. " applied=" .. tostring(fired))
+end
+
+Convars:RegisterCommand("hle_sinneutral", function(_, name, ...)
+    for _, t in ipairs({ ... }) do
+        sinRel(name, t, 4, 99)
+    end
+end, "HM-297: make a stand-in neutral to classes or names", 0)
+
+Convars:RegisterCommand("hle_sinrel", function(_, subject, target, disp, rank)
+    sinRel(subject, target, tonumber(disp) or 4, tonumber(rank) or 99)
+end, "HM-297: one ai_relationship, applied", 0)
+
+Convars:RegisterCommand("hle_sinpath", function(_, name, speed, ...)
+    local s = SIN.list[name]
+    if s == nil then
+        emit("HLEERR", "what=sinpath name=" .. tostring(name))
+        return
+    end
+    local a, pts = { ... }, {}
+    for i = 1, #a - 2, 3 do
+        table.insert(pts, Vector(tonumber(a[i]), tonumber(a[i + 1]), tonumber(a[i + 2])))
+    end
+    if #pts == 0 then
+        s.path = nil
+        emit("HLESINPATH", "name=" .. name .. " off=1")
+        return
+    end
+    s.path = { pts = pts, speed = tonumber(speed) or 0, seg = 1, dir = 1, at = pts[1], lastT = Time() }
+    s.set, s.drift, s.dmax = nil, 0, 0
+    emit("HLESINPATH", "name=" .. name .. " n=" .. #pts .. " speed=" .. tostring(s.path.speed))
+end, "HM-297: keep a stand-in on a moving point", 0)
+
+Convars:RegisterCommand("hle_singraph", function(_, ...)
+    SIN.graph = { ... }
+end, "HM-297: graph parameters of the stand-in in HLESIN lines", 0)
+
+Convars:RegisterCommand("hle_sinwatch", function(_, hz, standin, ...)
+    SIN.watch = { hz = tonumber(hz) or 0, sname = standin, names = { ... }, last = -1 }
+    emit("HLESINWATCH", "hz=" .. tostring(SIN.watch.hz) .. " standin=" .. tostring(standin) .. " n=" .. #SIN.watch.names)
+end, "HM-297: print a stand-in and the enemies around it", 0)
+
+local function graphText(e, names)
+    local g = {}
+    for _, p in ipairs(names) do
+        local v = get(e, "GetGraphParameter", p)
+        if type(v) == "number" then
+            v = f2(v)
+        end
+        table.insert(g, p .. "=" .. tostring(v))
+    end
+    return table.concat(g, " ")
+end
+
+local function sinPathTick(s, now)
+    local p = s.path
+    local dt = now - p.lastT
+    p.lastT = now
+    if s.set ~= nil then
+        local d = (s.e:GetAbsOrigin() - s.set):Length()
+        s.drift = math.max(s.drift, d)
+        s.dmax = math.max(s.dmax, d)
+    end
+    if p.speed > 0 and #p.pts > 1 then
+        local left = p.speed * dt
+        while left > 0 do
+            local nextI = p.seg + p.dir
+            if nextI < 1 or nextI > #p.pts then
+                p.dir = -p.dir
+                nextI = p.seg + p.dir
+            end
+            local to = p.pts[nextI]
+            local d = (to - p.at):Length()
+            if d <= left then
+                p.at, p.seg, left = to, nextI, left - d
+            else
+                p.at = p.at + (to - p.at):Normalized() * left
+                left = 0
+            end
+        end
+    end
+    s.e:SetAbsOrigin(p.at)
+    s.set = p.at
+end
+
+local function sinHitTick(s, now)
+    local hp = get(s.e, "GetHealth")
+    if hp ~= nil and hp < s.hp then
+        s.hits = s.hits + 1
+        s.taken = s.taken + (s.hp - hp)
+        emit("HLESINHIT", "t=" .. f2(now) .. " name=" .. s.name .. " amount=" .. tostring(s.hp - hp)
+            .. " hp=" .. tostring(hp) .. " by=" .. s.lastAct .. " byT=" .. f2(s.lastT)
+            .. " hits=" .. s.hits .. " taken=" .. tostring(s.taken))
+        pcall(function() s.e:SetHealth(s.hp) end)
+    end
+end
+
+local function sinWatchTick(now)
+    local w = SIN.watch
+    if w.hz <= 0 or w.sname == nil or now - w.last < 1 / w.hz - 0.001 then
+        return
+    end
+    w.last = now
+    local s = SIN.list[w.sname]
+    local se = s and s.e or byName(w.sname)
+    if not valid(se) then
+        emit("HLESIN", "t=" .. f2(now) .. " name=" .. tostring(w.sname) .. " gone=1")
+        return
+    end
+    local sp = se:GetAbsOrigin()
+    local sg = get(se, "NpcNavGoalActive")
+    emit("HLESIN", "t=" .. f2(now) .. " name=" .. w.sname .. " pos=" .. v3(sp)
+        .. " hp=" .. tostring(get(se, "GetHealth")) .. " alive=" .. tostring(get(se, "IsAlive"))
+        .. " drift=" .. f2(s and s.drift or 0) .. " goal=" .. tostring(sg)
+        .. (sg and (" goalpos=" .. v3(get(se, "NpcNavGetGoalPosition"))) or "")
+        .. (#SIN.graph > 0 and (" " .. graphText(se, SIN.graph)) or ""))
+    if s then
+        s.drift = 0
+    end
+    for _, n in ipairs(w.names) do
+        local e = byName(n)
+        if e == nil then
+            emit("HLESINE", "t=" .. f2(now) .. " name=" .. n .. " gone=1")
+        else
+            local ep = e:GetAbsOrigin()
+            local ga = get(e, "NpcNavGoalActive")
+            local gp = ga and get(e, "NpcNavGetGoalPosition") or nil
+            local d2 = (ep - sp)
+            -- A line of sight from its middle, raised, to the stand-in's
+            -- middle: los=1 when nothing but the stand-in is in the way.
+            local tr = { startpos = e:GetCenter() + Vector(0, 0, 16), endpos = se:GetCenter(),
+                mask = 33570827, ignore = e }
+            local okT = pcall(TraceLine, tr)
+            local los = okT and ((not tr.hit) or tr.enthit == se) and "1"
+                or (okT and ("0@" .. v3(tr.pos) .. ":" .. tostring(tr.enthit and tr.enthit:GetClassname())) or "?")
+            emit("HLESINE", "t=" .. f2(now) .. " name=" .. n .. " d=" .. f2(d2:Length()) .. " los=" .. los
+                .. " pos=" .. v3(ep) .. " yaw=" .. f2((get(e, "GetAnglesAsVector") or Vector(0, 0, 0)).y)
+                .. " hp=" .. tostring(get(e, "GetHealth")) .. " goal=" .. tostring(ga)
+                .. (gp and (" goalpos=" .. v3(gp) .. " goal2sin=" .. f2((gp - sp):Length())) or "")
+                .. (#watch.graph > 0 and (" " .. graphText(e, watch.graph)) or ""))
+        end
+    end
+end
+
+-- hle_sinsum <name>: the hits so far.
+Convars:RegisterCommand("hle_sinsum", function(_, name)
+    local s = SIN.list[name]
+    if s == nil then
+        emit("HLEERR", "what=sinsum name=" .. tostring(name))
+        return
+    end
+    emit("HLESINSUM", "t=" .. f2(Time()) .. " name=" .. name .. " hits=" .. s.hits .. " taken=" .. tostring(s.taken)
+        .. " dmax=" .. f2(s.dmax or 0) .. " alive=" .. tostring(valid(s.e) and get(s.e, "IsAlive")))
+end, "HM-297: a stand-in's hits so far", 0)
+
+thisEntity:SetContextThink("hle_think297", function()
+    local now = Time()
+    for name, s in pairs(SIN.list) do
+        if not valid(s.e) then
+            emit("HLESINGONE", "t=" .. f2(now) .. " name=" .. name .. " hits=" .. s.hits)
+            SIN.list[name] = nil
+        else
+            local ok, err = pcall(sinHitTick, s, now)
+            if ok and s.path then
+                ok, err = pcall(sinPathTick, s, now)
+            end
+            if not ok then
+                emit("HLEERR", "what=sin name=" .. name .. " err=" .. tostring(err))
+                s.path = nil
+            end
+        end
+    end
+    local ok, err = pcall(sinWatchTick, now)
+    if not ok then
+        emit("HLEERR", "what=sinwatch err=" .. tostring(err))
+        SIN.watch.hz = 0
+    end
+    return 0
+end, 0)
+
 emit("HLEHELLO", "map=" .. tostring(GetMapName and GetMapName() or "?"))

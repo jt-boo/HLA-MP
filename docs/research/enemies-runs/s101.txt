@@ -1,0 +1,38 @@
+# HM-297 (s101): s99 again with the stand-in in the zombie's clear sight
+# (s100: from 450,450 the zombie found the soldier only once it was walked
+# to y 700, so something stands between 450,450 and 650,450). A soldier
+# stand-in, padded, neutral to everything and held every tick at 450,650,
+# 200 units north of the zombie (s18's line); los= says whether the line
+# between them is clear. Then walked along a path.
+map a2_pistol
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd hle_spawnasync cs npc_combine_s 450 650 340 270
+wait 6
+cmd hle_standin cs 100000
+cmd hle_sinneutral cs npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinpath cs 0 450 650 340
+cmd hle_singraph b_firing b_aim b_combat b_cower b_walking
+cmd hle_spawnasync zt1 npc_zombie 450 450 336 90
+wait 2
+cmd hle_outputs zt1
+cmd hle_watchgraph b_walking b_sprinting b_melee b_swat b_rage b_can_see_enemy
+cmd hle_sinwatch 4 cs zt1
+cmd echo HM297STEP1
+wait 20
+cmd hle_sinsum cs
+cmd hle_sinpath cs 100 450 650 340 650 700 340 650 450 340
+cmd echo HM297STEP2
+wait 25
+cmd hle_sinsum cs
+cmd hle_info cs
+cmd hle_info zt1
+cmd hle_sinwatch 0
+cmd echo HM297DONE
+expect 10 HM297DONE

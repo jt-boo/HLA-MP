@@ -1,0 +1,14 @@
+# HM-297 (s105): a2_train_yard's floor around the yard, to place s106 (s104
+# put the stand-in and zombies where walls and drops stood between them):
+# hle_scan rows from x 1000 to 3000 and y -600 to 800, every 50 units, at
+# floor heights 0, 30 and 64.
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_scan 1000 -600 3000 800 50 0
+cmd hle_scan 1000 -600 3000 800 50 30
+cmd hle_scan 1000 -600 3000 800 50 64
+cmd echo HM297DONE
+expect 10 HM297DONE

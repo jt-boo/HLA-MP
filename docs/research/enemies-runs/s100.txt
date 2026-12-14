@@ -1,0 +1,45 @@
+# HM-297 (s100): why the zombie ignored the soldier stand-in in s99, though
+# zombies fight soldiers on their own (s2, s18). One step at a time: the
+# soldier only padded (hle_standin) for 15 s; then held in place every tick
+# (hle_sinpath at speed 0); then made neutral to everything; then walked.
+map a2_pistol
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd hle_spawnasync cs npc_combine_s 650 450 340 180
+wait 6
+cmd hle_standin cs 100000
+cmd hle_singraph b_firing b_aim b_combat b_cower b_walking
+cmd hle_spawnasync zt1 npc_zombie 450 450 336 0
+wait 2
+cmd hle_outputs zt1
+cmd hle_watchgraph b_walking b_sprinting b_melee b_swat b_rage b_can_see_enemy
+cmd hle_sinwatch 4 cs zt1
+cmd echo HM297STEP1
+wait 15
+cmd hle_sinsum cs
+cmd hle_info zt1
+cmd hle_sinpath cs 0 650 450 340
+cmd echo HM297STEP2
+wait 15
+cmd hle_sinsum cs
+cmd hle_info zt1
+cmd hle_sinneutral cs npc_zombie npc_headcrab npc_combine_s player
+cmd echo HM297STEP3
+wait 15
+cmd hle_sinsum cs
+cmd hle_info zt1
+cmd hle_sinpath cs 100 650 450 340 650 700 340 450 700 340
+cmd echo HM297STEP4
+wait 15
+cmd hle_sinsum cs
+cmd hle_info cs
+cmd hle_info zt1
+cmd hle_sinwatch 0
+cmd echo HM297DONE
+expect 10 HM297DONE

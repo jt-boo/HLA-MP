@@ -1,0 +1,35 @@
+# HM-297 (s103): s102 (a citizen stand-in in the zombie's clear sight)
+# with the zombie told to hate the citizen through an ai_relationship
+# entity (s98 did this out of sight; s102 left alone: ignored).
+map a2_pistol
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd hle_spawnasync cit npc_vr_citizen_male 450 650 340 270
+wait 6
+cmd hle_standin cit 100000
+cmd hle_sinneutral cit npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinpath cit 0 450 650 340
+cmd hle_spawnasync zt1 npc_zombie 450 450 336 90
+wait 2
+cmd hle_outputs zt1
+cmd hle_sinrel zt1 cit 1 99
+cmd hle_watchgraph b_walking b_sprinting b_melee b_swat b_rage b_can_see_enemy
+cmd hle_sinwatch 4 cit zt1
+cmd echo HM297STEP1
+wait 20
+cmd hle_sinsum cit
+cmd hle_sinpath cit 100 450 650 340 650 700 340 650 450 340
+cmd echo HM297STEP2
+wait 25
+cmd hle_sinsum cit
+cmd hle_info cit
+cmd hle_info zt1
+cmd hle_sinwatch 0
+cmd echo HM297DONE
+expect 10 HM297DONE
