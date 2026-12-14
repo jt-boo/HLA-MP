@@ -86,3 +86,38 @@ differ:
   the 29 then 80 cardboard pieces, the skybox flybys, the dropships and
   the strider's footstep effects.
 
+## HM-265: the gate's first run
+
+Run 2026-12-14 on the current code (after HM-264), quiet, release build,
+`hlamp-bot runs` for `chapter1.route` (real time, seeds 101, 102) and
+`chapter2.route` (4x speed, seeds 201, 202), compare on; then
+`chapter2.route` plain with `--no-tracks` for the time.
+
+| Run | Plain | `--net bad` A | `--net bad` B |
+| --- | --- | --- | --- |
+| `chapter1.route`: track differences (new, known HM-184) | 5,092, 255 | 4,987, 266 | 5,098, 257 |
+| `chapter1.route`: time | 924 s | 904 s | 905 s |
+| `chapter2.route`: track differences (all new) | 5,044 | 4,791 | 4,695 |
+| `chapter2.route`: time | 280 s | 301 s | 309 s |
+
+- **The examples:** all three are reported in every run. Chapter 1's
+  helicopters, dropships and striders (191 to 204 `heli`, 57 to 60
+  `dropship`, 13 `strider` lines, labelled known HM-184), the opening
+  train at the end of `chapter1.route` (11 `traincar_movelinear`, 46
+  `train_arrival_props` lines, new: RQ-28) and the barge and hall
+  cardboard in `chapter2.route` (1,467 to 1,469 `sp_vort_eye_*` lines,
+  new: RQ-29). No `known.txt` line went unseen.
+- **The time:** `chapter2.route` plain took 280 s with the compare and
+  291 s without it: no slower, within the run-to-run spread, well inside
+  the quarter.
+- **What is meant to differ isn't ruled yet:** `expected.txt` still has
+  only its two first rules, so about 5,000 differences a run are reported
+  as new, almost all HM-260's noise list (hidden copies standing in
+  for their puppets, `prop_physics` alpha 127 against 112, Xen flora and
+  idle loops out of phase, each game's own entities, glass shards and
+  ragdolls each game makes). That part of m1 isn't met: **HM-270** sorts
+  them into rules with reasons, and the gate runs again after it (below).
+- **The settled compare:** one difference per `chapter1.route` run; in
+  `chapter2.route`'s seed 201 run the client's game lost
+  `relay_deactivate_console_upper` at step 12, the Combine console (stuck,
+  a `logic_relay` can't be made again). m2 files it.
