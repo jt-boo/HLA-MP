@@ -1,0 +1,59 @@
+# HM-289 (s96): a reviver taking over a revivable zombie, followed over
+# time (s95 saw it reach the body but stopped at 20 s), then hurt while on
+# it; and a lone reviver hurt with other damage types (s95's bullet damage
+# left it at full health). a2_pistol, difficulty 2.
+map a2_pistol
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd setpos 450 650 336
+cmd hle_spawnasync zom npc_zombie 600 560 340 180 revivable 1
+wait 4
+cmd hle_damage zom 500
+wait 2
+cmd hle_spawnasync rev npc_headcrab_runner 700 560 340 180
+wait 10
+cmd hle_info zom
+cmd hle_info rev
+wait 10
+cmd hle_info zom
+cmd hle_info rev
+wait 10
+cmd hle_info zom
+cmd hle_info rev
+wait 10
+cmd hle_info zom
+cmd hle_info rev
+cmd hle_damage rev 10
+wait 1
+cmd hle_info rev
+cmd hle_info zom
+cmd hle_damage zom 30
+wait 1
+cmd hle_info zom
+cmd hle_info rev
+wait 5
+cmd hle_info zom
+cmd hle_info rev
+cmd hle_spawnasync lone npc_headcrab_runner 450 750 340 180
+wait 5
+cmd hle_damage lone 30 0
+wait 1
+cmd hle_info lone
+cmd hle_damage lone 30 128
+wait 1
+cmd hle_info lone
+cmd hle_damage lone 30 64
+wait 1
+cmd hle_info lone
+cmd hle_damage lone 300 1
+wait 3
+cmd hle_info lone
+cmd hle_class prop_reviver_heart
+cmd hle_class npc_headcrab_runner
+cmd echo HM289DONE
+expect 10 HM289DONE

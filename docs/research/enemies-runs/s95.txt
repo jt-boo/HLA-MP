@@ -1,0 +1,88 @@
+# HM-289 (s95): the reviver's, crow's and zombie noise's cvars no skill file
+# sets, one by one, at difficulty 2 (Normal); then a reviver, a crow and a
+# revivable zombie spawned alone in a2_pistol through
+# SpawnEntityFromTableAsynchronous (as s93 did), their health read back, the
+# reviver hurt to death and what it leaves listed, and the zombie killed with
+# a second reviver near it to see whether it is taken over.
+map a2_pistol
+cmd sv_cheats 1
+wait 2
+cmd skill
+cmd sk_headcrab_runner_health
+cmd sk_headcrab_runner_melee_dmg
+cmd sk_headcrab_runner_spit_damage
+cmd sk_headcrab_runner_min_damage_between_revives
+cmd sk_headcrab_runner_buckshot_dmgscale
+cmd sk_headcrab_runner_escapedeath_chance
+cmd sk_headcrab_runner_health_hurt
+cmd sk_headcrab_runner_health_repeateddmg
+cmd vr_headcrab_runner_player_min_dist_from_zombie
+cmd vr_headcrab_runner_player_max_dist_from_zombie
+cmd vr_headcrab_runner_hide_dist_min
+cmd vr_headcrab_runner_hide_dist_max
+cmd vr_headcrab_runner_smokebomb_dist_min
+cmd vr_headcrab_runner_flee_cooldown
+cmd vr_headcrab_runner_spit_offset
+cmd vr_headcrab_runner_entry_offset
+cmd vr_headcrab_runner_facehug_offset
+cmd vr_headcrab_runner_unragdoll_timeout
+cmd vr_headcrab_runner_attached_health
+cmd vr_headcrab_runner_attached_hit_count
+cmd vr_headcrab_runner_attached_location_count
+cmd vr_headcrab_runner_attached_move_time_min
+cmd vr_headcrab_runner_attached_move_time_max
+cmd vr_headcrab_runner_attached_dmg_scale
+cmd hl_zombie_reviver_leap_away
+cmd hl_zombie_reviver_zap_radius
+cmd sk_zombie_reviver_zap_damage
+cmd sk_reviver_storm_dmg
+cmd sk_reviver_storm_radius
+cmd sk_reviver_storm_speed
+cmd sk_reviver_storm_shocktime
+cmd reviver_storm_max_segment
+cmd sk_crow_health
+cmd hl_noise_generator_accumulate_time
+cmd hl_zombie_noise_interest_time
+cmd hl_blind_zombie_noise_reject_distance
+cmd hl_blind_zombie_noise_compressor_time
+cmd hl_blind_zombie_noise_compressor_offset
+cmd hl_blind_zombie_noise_min_filter
+cmd hl_blind_zombie_noise_event_suppress_time
+cmd sk_headcrab_poison_health
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd setpos 450 650 336
+cmd hle_spawnasync rev npc_headcrab_runner 734 435 340 180
+wait 6
+cmd hle_info rev
+cmd hle_near 734 435 340 96
+cmd hle_spawnasync crw npc_crow 450 750 340 180
+wait 6
+cmd hle_info crw
+cmd hle_spawnasync zom npc_zombie 600 560 340 180 revivable 1
+wait 6
+cmd hle_info zom
+cmd hle_damage rev 30
+wait 1
+cmd hle_info rev
+cmd hle_damage rev 200
+wait 3
+cmd hle_info rev
+cmd hle_class npc_headcrab_runner
+cmd hle_class prop_reviver_heart
+cmd hle_near 734 435 340 160
+cmd hle_spawnasync rev2 npc_headcrab_runner 650 560 340 180
+wait 6
+cmd hle_damage zom 500
+wait 20
+cmd hle_class npc_zombie
+cmd hle_class npc_headcrab_runner
+cmd hle_info rev2
+cmd hle_damage crw 100
+wait 2
+cmd hle_class npc_crow
+cmd echo HM289DONE
+expect 10 HM289DONE

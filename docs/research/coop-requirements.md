@@ -4240,13 +4240,14 @@ headcrabs, makers, crows and the zombie noise. Both research the same parts
 as chapters 1 to 3's enemies.
 
 - `npc_zombie` `revivable=true` `waitforrevival=true`
-  (a3_hotel_underground_pit): zombies the reviver can take over.
-  Placeholder; HM-289.
-- `npc_headcrab_runner` (a3_hotel_lobby_basement): placeholder; HM-289.
-- `npc_crow` (a3_station_street): placeholder; HM-289.
-- `npc_maker` (a3_hotel_interior_rooftop): placeholder; HM-289.
-- `point_zombie_noise_generator` (a3_c17_processing_plant): placeholder;
-  HM-289.
+  (a3_hotel_underground_pit): zombies the reviver can take over; entry
+  below (HM-289).
+- `npc_headcrab_runner` (a3_hotel_lobby_basement): the reviver; entry
+  below (HM-289).
+- `npc_crow` (a3_station_street): entry below (HM-289).
+- `npc_maker` (a3_hotel_interior_rooftop): entry below (HM-289).
+- `point_zombie_noise_generator` (a3_c17_processing_plant): entry below
+  (HM-289).
 
 #### The captain, charger and suppressor: what they share (HM-288)
 
@@ -4662,6 +4663,417 @@ only, as before.
   2). The
   ambush and the sweep's look and retreat triggers fire for "the player":
   any player?
+
+#### The reviver, the runner headcrab and the heart: one creature (HM-289)
+
+campaign.md's enemy table lists the "runner headcrab"
+(`npc_headcrab_runner`) and the "Reviver" (`prop_reviver_heart`) apart.
+They are one creature: the reviver *is* `npc_headcrab_runner`, and
+`prop_reviver_heart` is the heart it leaves.
+
+- **The class:** `npc_headcrab_runner` is the game's `CRunnerHeadcrab`;
+  spawned alone it takes the model
+  `models/creatures/headcrab_reviver/headcrab_reviver.vmdl` (s95), and the
+  maps give it none of their own. Its sequences are named `rhc_*` and
+  `reviver_*` (model), its sounds `Headcrab_Reviver.*`, its effects
+  `particles/creatures/reviver/` (server.dll), and its outputs
+  `OnReviverInhabit` and `OnReviverEscape` (map data). The maps call it
+  "hcr" (headcrab runner: `hcr_intro_combat_unit`) and "reviver"
+  (`trailer_reviver_1`, `filter_reviver_alive`).
+- **The heart:** `prop_reviver_heart` is `CReviverHeart`, model
+  `models/creatures/headcrab_reviver/reviver_heart.vmdl` (server.dll). The
+  reviver drops it when it dies (`AE_REVIVER_DROP_HEART`, an animation
+  event, server.dll); the heart a map places is only the replacement for
+  one lost out of reach (chapters 4 to 6's `prop_reviver_heart` entry).
+  It has wrist-pocket models (`wrist_pocket_reviver_heart_icon`,
+  `_reflex`), so a player can pocket it.
+- **No `npc_reviver` exists.** Two more classes belong to it:
+  `npc_reviver_storm` (`CNPC_ReviverStorm`, the lightning a revived zombie
+  sends along the ground) and `runner_electric_spit`
+  (`CGrenadeRunnerElectricSpit`, its spit) (server.dll). Neither is in any
+  map: the game makes them.
+
+**Sources** for the entries below: "skill_hlvr.cfg" with the difficulty
+files, as in "Where the game keeps enemy numbers". "cvar, s95": values no
+file sets, read one by one in a quiet no-VR game at difficulty 2
+(`docs/research/enemies-runs/s95.txt`). "s95", "s96": a reviver, a crow
+and a revivable zombie spawned alone in `a2_pistol` and hurt through
+VScript's `TakeDamage` (`hle_damage`), with health and class read back.
+"Map data": the six maps' lumps, templates included, read on 2026-12-14,
+with key names recovered from server.dll's strings. "Model": the model's
+key values, hitboxes and sequences (`tools/modelseqs.py`). "server.dll":
+names only. Spawn flags are read as Half-Life 2's NPC flags (4 fall to
+ground, 2 gag, 512 fade corpse).
+
+#### `npc_headcrab_runner`
+
+- **First in:** `a3_hotel_lobby_basement` (4), then
+  `a3_hotel_underground_pit` (2) and `a3_hotel_interior_rooftop` (4); all
+  from templates (map data). Of the 10, five are fought: the lobby's
+  `hcr_intro_combat_unit`, the pit's `npc_hcr_unit` and `hcr_escape_unit`
+  (the same fight, below), and the rooftop's `2_590_rev_arena_npc_3` and
+  `_4`. Two only play a scripted scene (the lobby's vent drop and lift
+  power-down), two are the rooftop's unkillable introduction, and one
+  (`trailer_reviver_1`) is never made: nothing fires its relay.
+- **State:** place, facing, animation (idle, sneak, run, hide, flee, spit,
+  leap, face bite, smoke cloud, entering or leaving a body, dying),
+  health, alive or dead; whether it is inside a zombie, which zombie and
+  which place on it (`m_hReviverHeadcrab`, `m_nReviverLocation` on the
+  zombie, `e_reviver_node_location` on its graph); hiding or fleeing; the
+  time until it may revive again; its enemy.
+- **Changed by:** its AI; map logic (templates, scripted sequences,
+  `ForceRevive` with a zombie's name, `OverrideHealth`, `Kill`); damage.
+  Its key `reviver_group` (`arena` on the pit's `hcr_escape_unit`) matches
+  the same key on zombies (below), by its name limiting which bodies it
+  may take.
+- **Model and animation:** run 45, walk 40, trot 75, injured walk 30
+  (model's `MovementSettings`); 88 sequences, the scripted ones named for
+  their scenes (`rhc_ss_intro_vent_drop`, `rhc_ss_reviver_disable_elevator`,
+  `rhc_ss_reviver_intro_attract`, `rhc_ss_reviver_intro_room_escape`,
+  `rhc_ss_vent_enter_pit_arena`, `rhc_ss_apartment_interior_squareoff_*`),
+  camouflage (`reviver_camo_*`), and on a body
+  (`zombie_reviver_activate_host_infest`, `reviver_abandon_host`). Its
+  graph `headcrab_reviver.vanmgrph` has `b_in_host`, `b_host_selected`,
+  `b_abandon_host`, `b_hiding`, `b_fleeing`, `b_smokebomb`,
+  `b_spit_attack`, `b_hug_player_face`, `b_injured` (model). None is a
+  headcrab sequence name.
+- **Senses:** no range in the data, as for every enemy; they can be
+  measured as "Where the game keeps enemy numbers" says. It has a
+  `tail_eyeball` attachment (model). The maps' enemy finders that wake it
+  see all round to 2048 units (`hcr_intro_combat_enemyfinder`, whose
+  `OnFoundPlayer` ends its waiting sequence; the rooftop's
+  `2_590_rev_arena_zombie_enemyfinder` for its squad, on 1 s after the
+  arena trigger and off at 8 s) (map data).
+- **Targets:** the player; it picks a body by its distance from the player:
+  `vr_headcrab_runner_player_min_dist_from_zombie` 128,
+  `_max_dist_from_zombie` 2048 (cvar, s95, by their names). The rooftop's
+  four are a squad (`reviver_squad`). Which other NPCs it hates isn't in
+  the data.
+- **Movement and behaviour** (server.dll's schedules and tasks; how far,
+  cvar s95): it hides (`SCHED_RUNNER_HIDE`, `_HIDE_LONG`; 256 to 1024
+  units away, `vr_headcrab_runner_hide_dist_min`/`_max`), flees the player
+  (`SCHED_RUNNER_FLEE_FROM_PLAYER`, cooldown 10 s,
+  `vr_headcrab_runner_flee_cooldown`), changes position, and looks for a
+  body (`COND_RUNNER_FOUND_REVIVE_TARGET`, `SCHED_RUNNER_ATTEMPT_REVIVE`:
+  get a path to it, break into it, prepare, enter, `TASK_RUNNER_ENTER_HOST`;
+  `vr_headcrab_runner_entry_offset` 28). Inside a body it moves between
+  places on it (`reviver_node_attachment_head`, `_left_arm`, `_right_arm`,
+  `_left_leg`, `_right_leg`; `AE_REVIVER_SUBMERGE`, `_EMERGE`,
+  `MoveReviverTo`): 3 places (`vr_headcrab_runner_attached_location_count`,
+  skill_hlvr.cfg; Story 2), moving every 24 s
+  (`vr_headcrab_runner_attached_move_time_min`/`_max`, cvar s95). It
+  leaves a body when it must (`SCHED_RUNNER_ABANDON_HOST`,
+  `COND_REVIVER_ABANDON_HOST`; `OnReviverEscape`), waits up to 5 s for a
+  knocked-down body to get up (`vr_headcrab_runner_unragdoll_timeout`).
+  Between revives it waits 30 to 45 s
+  (`sk_headcrab_runner_revive_cooldown_min`/`_max`, skill_hlvr.cfg; Story
+  60 to 90, Easy 38 to 45). "Through walls and vents" is the maps' doing:
+  scripted sequences carry it through vents and doors (below); its own AI
+  runs on the nav mesh, and the maps block it with nav blockers
+  (`hcr_escape_nav_blocker`, `2_590_rev_arena_reviver_blocker`) and
+  brushes (`arena_hcr_blocker`). Hurt alone (s95, s96) it ran 200 to 260
+  units off at once.
+- **Attacks:**
+  - **Its spit** (`SCHED_RUNNER_RANGE_ATTACK1`, `rhc_ability_spit`; a
+    `runner_electric_spit`): 5 a hit (`sk_headcrab_runner_spit_damage`;
+    Story 2, Hard 10), travelling at 400 (`_spit_speed`), with a shock
+    lasting 4 s by its name (`_spit_shocktime`; Story 1, Easy 3)
+    (skill_hlvr.cfg); sound `PlayerDamage.Headcrab_Reviver_Ranged`
+    (server.dll).
+  - **The leap and face bite** (`rhc_aggro_jumpattack`,
+    `rhc_aggro_jumpattack_facebite` with `ACT_HEADCRAB_FACE_HUG_PLAYER`,
+    `SCHED_RUNNER_DISMOUNT_FACE`): 20 (`sk_headcrab_runner_melee_dmg`,
+    cvar s95); on the face at `vr_headcrab_runner_facehug_offset` 12 0 -6
+    (cvar). As the headcrab's face hug (chapters 1 to 3's entry).
+  - **The smoke cloud** (`rhc_ability_ink_cloud`,
+    `SCHED_RUNNER_SMOKE_BOMB`, `reviver_smoke_bomb.vpcf`): when the player
+    is nearer than 200 by its name (`vr_headcrab_runner_smokebomb_dist_min`,
+    cvar s95). What it does to a player's view isn't in the data: a
+    person-only check.
+  - **Through the body it takes** (`npc_zombie` `revivable=true` below):
+    the revived zombie's zap and storm.
+- **Health and damage taken:** 92 (`sk_headcrab_runner_health`,
+  skill_hlvr.cfg; Story 50, Easy 75, Hard 100; s95 read 92/92). Below 20 it
+  is hurt, by its name (`_health_hurt`; it has an injured walk), and `_health_repeateddmg` 30
+  and `sk_headcrab_runner_min_damage_between_revives` 4 (cvar) set, by
+  their names, how much damage in a row and between revives counts.
+  Buckshot counts a quarter (`sk_headcrab_runner_buckshot_dmgscale` 0.25,
+  cvar). One hitbox group: every hit on its body counts the same (model).
+  **Inside a body** it has 22 of its own (`vr_headcrab_runner_attached_health`;
+  Story 8, Easy 16, Hard 30), hits there count 0.25
+  (`_attached_dmg_scale`; Story and Easy 0.5, Hard 0.1) and one hit is
+  enough to make it move (`_attached_hit_count` 1, cvar) (skill_hlvr.cfg,
+  by their names). **It escapes death:** `sk_headcrab_runner_escapedeath_chance`
+  is 1 (skill_hlvr.cfg). **Measured:** damage through VScript didn't
+  behave like a gun's. Bullet damage 30 and 200 left one at 92 (s95); 10
+  took it to 82 (s96); on another, generic and club 30 did nothing, blast
+  30 took 30 and crush 300 took only 43, leaving it alive at 19 (s96). It
+  never died, so its heart never appeared (s95, s96). How a player's shots
+  hurt it is a person-only check.
+- **How the maps script it** (map data):
+  - **The vent** (`a3_hotel_lobby_basement`): a trigger makes it and holds
+    it at the vent; the next (`hcr_vent_intro_trigger`) drops it through
+    (`rhc_ss_intro_vent_drop`), loosens the vent's physics props, makes
+    sparks, Alyx is startled, and turns on the heart's pickup listener.
+    At the sequence's end this one is removed and `hcr_intro_combat_unit`
+    is made in its place.
+  - **The first fight** (lobby): it waits in a loop
+    (`rhc_scorpion_idle_lookaround_slow_loop`) until its enemy finder sees
+    the player. Its death removes the arena's blocking brushes, stops the
+    music, saves 2 s later and Alyx speaks (`first_reviver_killed`).
+  - **The lift** (lobby): a look trigger (or its failsafe) makes one that
+    plays `rhc_ss_reviver_disable_elevator` (a painting falls); it is
+    removed at the end and the lift's power-down effects follow 1.5 s
+    later.
+  - **The attract scene and the pit** (`a3_hotel_underground_pit`):
+    `npc_hcr_unit` sits on a "deactivated" zombie (`npc_zombie_unit`) by
+    a chair; a look trigger plays the attract sequence and Alyx's
+    `second_reviver_encounter`; the next trigger begins the revival:
+    `ForceRevive npc_zombie_unit` from a script event, a physics blast
+    knocks props over, Alyx speaks, and the zombie starts a scripted
+    schedule. A player's hit on it (`OnDamagedByPlayer`) also ends the
+    attract scene. When it leaves the body (`OnReviverEscape`) it runs out
+    through a door the map blows open (`hcr_door_relay_unlock`), is
+    removed at the sequence's end, and the game saves; the arena's items
+    and trigger appear. That trigger breaks a vent and `hcr_escape_unit`
+    enters the arena through it (`rhc_ss_vent_enter_pit_arena`), with four
+    revivable zombies of its group (`reviver_group` `arena`). Its death
+    saves, stops the music and Alyx speaks (`second_reviver_killed`).
+  - **The rooftop arena** (`a3_hotel_interior_rooftop`): two revivers are
+    made with 9999 health (`OverrideHealth`), squaring off at the player
+    (`rhc_ss_apartment_interior_squareoff_*`); a look, a hit
+    (`OnDamaged`) or a trigger makes them retreat
+    (`rhc_scorpion_idle`), and they are removed 8 s later or at a trigger.
+    Then the arena's two are made; a counter counts revivers inside bodies
+    (`2_590_revivers_reviving_count`, music while above 0), and two deaths
+    (`rev_arena_all_revivers_dead`) save (`SaveDangerous` 5), stop the
+    music and Alyx speaks (`third_reviver_killed`).
+  - **Ammo help:** in the pit and the rooftop, `trigger_player_out_of_ammo`
+    makes ammo (energy gun clips in the pit; in the rooftop one of two sets
+    at random, `logic_case`); picking up those clips (pit) or the heart
+    (rooftop) re-arms the triggers.
+  - **Music:** `OnReviverInhabit` and `OnReviverEscape` start and stop
+    the reviving music on all but the lobby's.
+- **How it dies:** `rhc_die`, then it dissolves (`AE_REVIVER_DISSOLVE`,
+  `reviver_dissolve_death.vpcf`) and drops its heart
+  (`AE_REVIVER_DROP_HEART`) (server.dll, model); seen in no run. The maps'
+  `OnDeath` outputs go to saves, music and Alyx's lines. Spawn flag 512
+  (fade corpse) is on all but the lobby's vent, fight and trailer ones.
+- **Alone:** no: one AI with its body, run in the host's game; its
+  templates, scripted scenes and `ForceRevive` are host-only logic
+  (leftovers rule 4).
+- **Need:** Shared, host decides: the reviver, its place, its health,
+  which body it is in and where on it, its leaving and its death; the
+  heart it drops is Shared, a player causes what happens to it next
+  (`prop_reviver_heart`). A client's shot is a request (as every enemy's).
+  Its spit, bite and smoke on a player are Per player, decided by the
+  host.
+- **Question:** it picks a body by its distance from "the player" (128 to
+  2048) and flees "the player": which player (m2's question 1)? Its face
+  bite on a client's player (m2's question 40). The attract scene's look
+  trigger and `OnDamagedByPlayer`: any player's look or hit (m2's question
+  4)? Alyx's reviver lines (m2's question 43). The out-of-ammo help reads
+  the host's player's ammo (m2's question 51).
+- **Built:** left for HM-294.
+
+#### `npc_zombie` `revivable=true`, `npc_zombie` `waitforrevival=true`
+
+As chapters 1 to 3's `npc_zombie`; only what is new here.
+
+- **First in:** `a3_hotel_underground_pit` (5 revivable, one of them also
+  `waitforrevival`), then `a3_hotel_interior_rooftop` (6 revivable); all
+  from templates (map data). No zombie in the lobby is revivable, so the
+  lobby's reviver fights without a body to take.
+- **What the keys do:** `revivable` (`m_bIsRevivable`): a reviver may take
+  the body. In s95 a revivable zombie killed (500 damage) while two
+  revivers were in the map stayed an `npc_zombie` at 1 health in its
+  ragdoll pose, and a reviver was on it 20 s later (on the body, sequence
+  `node_idle`). In s96, killed before any reviver existed, it became a
+  `prop_ragdoll` like any zombie, and the reviver spawned 2 s later never
+  went to it. `waitforrevival` (`m_bSpawnWaitForRevival`): it starts
+  dead, waiting for a reviver (the pit's `basement_zombie_2`).
+- **Also new on them:** a stored ragdoll pose (a key server.dll's strings
+  don't name, a list of bones and places) on four: they start lying in that
+  pose, and three get up when a trigger or a player's hit fires
+  `StopTemporaryRagdollAndSetEnemy !player` (the fourth waits for
+  revival); the output `OnDeathCanRevive`
+  (it died where a reviver may take it) removes that relay. `reviver_group`
+  `arena` on the pit's four (as the reviver's). `sprint_proclivity` 2 and
+  1.5 in the pit (above chapters 1 to 3's highest, 1), 0 on all six in the
+  rooftop. Looks: `zombie_style` `citizen_jacket`, `citizen_shirtless`,
+  `citizen_shirt` and `SOLO_hazmat_male`. Spawn flag 131072 on most (its
+  meaning isn't in the data). The pit's act-busy goal turns on and off
+  with `OnFoundEnemy`/`OnLostEnemy`.
+- **State (added):** revived or not, which reviver is in it and where
+  (head, an arm, a leg), its intro state (`m_bInReviverIntroBehavior`).
+- **Revived** (server.dll, by names): its graph gains `b_reviver_infested`,
+  `b_reviver_enter_host`, `b_reviver_abandon`, `b_reviver_zap`; the
+  reviver's light shows where it sits (`reviver_node_zombie_fx_*`,
+  `reviver_zombie_fx_*` between places). It **zaps** what comes near: 5
+  (`sk_zombie_reviver_zap_damage`, skill_hlvr.cfg; Story 1, Hard 8) within
+  100 units (`hl_zombie_reviver_zap_radius`, cvar s95); and sends **the
+  storm** (`npc_reviver_storm`, `AE_REVIVER_TELEGRAPH_STORM`,
+  `_LAUNCH_STORM`): 48 (`sk_reviver_storm_dmg`; Story 12, Hard 60), speed
+  300 (Story 500, Hard 200), shock 4 s (Story 1, Easy 3) (skill_hlvr.cfg),
+  radius 40, segments of 16 (`sk_reviver_storm_radius`,
+  `reviver_storm_max_segment`, cvar s95). It leaps away when the reviver
+  moves (`hl_zombie_reviver_leap_away` 1, cvar s95). Its health once
+  revived wasn't measured: s95's run, left longer, can read it with
+  `hle_info` once the reviver is on the body.
+- **Alone:** no, as the zombie.
+- **Need:** as the zombie (Shared, host decides), plus: revived or not,
+  the reviver's place on it and its light are Shared, host decides; the
+  storm is a shared NPC the host's game makes (its path and where it
+  strikes); a zap or storm on a player is Per player, decided by the host.
+- **Question:** a body a client's player shot down: may the host's
+  reviver take it (it is the host's zombie)? A zombie lying in a pose gets
+  up and sets "the player" as its enemy (`!player`) when a trigger fires:
+  which player (m2's question 2)?
+- **Built:** left for HM-294.
+
+#### `npc_maker`
+
+- **First in:** `a3_hotel_interior_rooftop`: 37, every one making a
+  poison headcrab (`npctype` `npc_headcrab_black`) (map data). Chapters 1
+  to 3 had `npc_template_maker` (its entry); `npc_maker` makes an NPC by
+  class name (`npctype`, `NPCTargetname`, `NPCSquadname`,
+  `additionalequipment` 0), not from a template.
+- **What they are:** all start off (`startdisabled`). Spawn radius 256,
+  one live child each. The groups:
+  - **The nest** (`blackcrabarea_nestcrab*`, 4): on at two triggers, a
+    crab every 40 or 100 s (`SpawnFrequency`), at least 64 units away
+    (`minspawndistance`), retrying every 3 or 5 s, up to 100
+    (`maxnpccount`), not where it can be seen (spawn flag 128, Half-Life
+    2's "don't spawn while visible"); each crab starts a scripted schedule.
+    Triggers raise it to 3 live crabs (`SetMaxChildren`), and so do 16
+    `trigger_traversal_invalid_spot`s (a player trying to teleport where
+    the map forbids); `blackcrabarea_killall_relay` turns them off.
+  - **The elevator shaft** (`elevshaft_crab_*`, 15, flag 32: endless): two
+    relays spawn from them 36 times over 18 s, each crab with 25 health
+    (`SetHealth`) climbing the shaft (`headcrabblack_elevator_climb_*`);
+    the relays retrigger themselves every 25 s until a stop relay, with a
+    pause and resume relay between.
+  - **One-off spawns** by trigger or relay (`Spawn`), each starting a
+    sequence: the toilet crab (`toiletcrab_1`, on touching its trigger;
+    the toilet breaking removes the maker), wall holes, ceiling holes,
+    rafters, a door frame, the bed, jumps through a door and off a ledge,
+    creeping crabs on a look trigger, two that fall as ragdolls when
+    boards break (`BecomeRagdoll`); throwing the circuit breaker spawns
+    the nest once more.
+  - **On spawn** (`OnSpawnNPC`): `Alpha` 0 then 255 on `!activator` (so a
+    crab doesn't pop in mid-sequence), the crab's sequence or schedule,
+    and on some `SetHealth` 20 or 25 (50 is a poison headcrab's,
+    `sk_headcrab_poison_health`, skill_hlvr.cfg).
+- **State:** on or off, live and total children, time to the next spawn.
+- **Changed by:** map logic (`Spawn`, `Enable`, `Disable`,
+  `SetMaxChildren`, `Kill`); the death of its child.
+- **Alone:** no: host-only logic (leftovers rule 4), and "don't spawn
+  while visible" tests that game's own player's view.
+- **Need:** the maker runs only in the host's game, which owns everything
+  it makes: each crab is a shared NPC (Shared, host decides), as chapters
+  1 to 3's `npc_headcrab_black`. The maker itself needs nothing sent.
+- **Question:** "Don't spawn while visible" and the 64-unit minimum use
+  the host's player only: should the nest also hold back while a client's
+  player looks at it? And the 16 teleport-refusal triggers that raise the
+  nest to 3: any player's refused teleport?
+- **Built:** left for HM-294.
+
+#### `point_zombie_noise_generator`
+
+- **First in:** `a3_c17_processing_plant`: one,
+  `254_14994_17_clam_cluster_noise_gen_b`, in a cluster of Xen clams
+  (`xen_foliage` `model=xen_v2_clam` with two
+  `trigger_xen_foliage_interaction` volumes, HM-287) about 280 units from
+  the level change to `a3_distillery` (map data).
+- **What it does:** it makes noise for zombies to hear. Its keys: `delay`
+  2, `suppresstime` 5, `accumulate` false, `accumulatelevel` 12. It is
+  `CZombieNoiseGenerator`, part of the zombie noise system (with
+  `CBlindZombieNoiseGameSystem`), and `hl_noise_generator_accumulate_time`
+  3, `hl_blind_zombie_noise_reject_distance` 60,
+  `_compressor_time` 3, `_compressor_offset` 0.2, `_min_filter` 0.3,
+  `_event_suppress_time` 1.5 (server.dll; cvar s95) belong to it. That is
+  how Jeff (`npc_zombie_blind`) finds the player: `a3_distillery`
+  (chapter 7) has Jeff and 61 of these. Here nothing fires it, it has no
+  outputs, and the map has no blind zombie: it is part of the clam
+  cluster prefab, and whether ordinary zombies hear it isn't in the data
+  (their own noise interest is 5 s, `hl_zombie_noise_interest_time`).
+- **State:** none worth sending (when it last made noise).
+- **Alone:** no: the noise is for the AI, which runs in the host's game.
+- **Need:** host only: the host's game runs it, and nothing in chapter 6
+  is changed by it, so nothing is sent. Chapter 7 decides how noise a
+  client's player makes reaches the host's noise system.
+- **Built:** left for HM-294.
+
+#### `npc_crow`
+
+- **First in:** `a3_station_street` (3), then `a3_hotel_interior_rooftop`
+  (4) and `a3_c17_processing_plant` (3); all from templates a player
+  trigger makes (map data). Model `models/creatures/crow/crow.vmdl`
+  (s95): idle, walk, run, eat, hop, take off, soar, land (model), no
+  hitboxes.
+- **State:** place, on the ground or flying, alive or gone.
+- **Changed by:** its AI (server.dll: walk and hop about, walk, run, hop
+  or fly away when an enemy is too close, `COND_CROW_ENEMY_TOO_CLOSE`,
+  `_WAY_TOO_CLOSE`; fly to a hint; a barnacle can take it); map logic;
+  damage.
+- **Health:** 1 (`sk_crow_health`, cvar s95; s95 read 1/1). One hit kills
+  it, and it is gone at once (s95: 100 damage, no body left).
+- **How the maps script it:** at the station and the plant (squads
+  `hotel_birds`, `crow_tactical_alpha_bravo_bird_squad`), a second
+  trigger starts a 1 s timer that sends each crow to an air hint
+  (`FlyToHint`, hint type 700); a trigger there filtered to crows removes
+  each that arrives; a counter of 3 stops the timer, but it counts deaths
+  (`OnDeath` and `OnKilled`, both, so one shot crow counts 2). The
+  rooftop's four ledge crows are deaf (`deaf` 1) and like the player (an
+  `ai_relationship`, disposition 3, applied when their template is made),
+  so they don't flee on their own; a trigger flies them off one by one
+  (0.1 to 1 s apart), a counter of 4 at the far trigger stops the timer.
+  Two `trigger_traversal_modifier_to_line`s in `a3_hotel_underground_pit`
+  also name that relay, which isn't in that map.
+- **Toward the player:** the station's and plant's crows flee the player
+  that comes near by their own AI; the rooftop's only fly when the map
+  says. The triggers that make them, and the station's and rooftop's
+  fly-away triggers, are the player's (spawn flag 1); the plant's
+  fly-away trigger is for NPCs (flag 2), so its crows leave when an NPC
+  walks in.
+- **Alone:** no: one AI in the host's game; templates and triggers are
+  host-only logic.
+- **Need:** Shared, host decides (place, flight, death); a client's shot
+  is a request.
+- **Question:** as the pigeons (m2's question 8): the host's crows flee
+  only the host's player by their AI (a client's avatar isn't a player to
+  them), and the map's triggers fire for the host's player. Should they
+  scatter for either player?
+- **Built:** left for HM-294.
+
+#### Headcrabs and zombies used in new ways (HM-289)
+
+HM-285's variant list has no new headcrab key in chapters 4 to 6: every
+headcrab here is a class chapters 1 to 3 already have (`npc_headcrab` 7,
+`npc_headcrab_armored` 2, `npc_headcrab_black` 24 placed or templated
+plus the 37 makers above), and chapters 1 to 3's entries hold. What is new
+is how they arrive (map data):
+
+- **Poison headcrabs from makers** (`npc_maker` above) and new scripted
+  spawns: out of a toilet (`headcrabblack_spawn_toilet_to_ground`, with the
+  toilet's own `headcrab_infestation_toilet_prop_*` on a separate actor),
+  wall and ceiling holes, rafters, a door frame, a window, the bed
+  (`infestation_intro_bedcrab`), through a door, off a ledge, up the
+  elevator shaft, and the nest's scripted schedules
+  (`a3_hotel_interior_rooftop`); and in `a3_hotel_street`'s stairwell
+  (falling from the ceiling, through a door).
+- **A classic headcrab on a mannequin** (`a3_hotel_street`,
+  `headcrab_classic_mannequin_massage`).
+- **Zombies' new scripted poses** (as chapters 1 to 3's act-busy
+  sequences): opening a door, dropping from the ceiling, a wall gap,
+  tripping over a railing, a slow get-up, leaning on walls
+  (`a3_hotel_lobby_basement`, `a3_hotel_interior_rooftop`,
+  `a3_c17_processing_plant`).
+
+Each is a `scripted_sequence` or `aiscripted_schedule` on a shared NPC:
+**Need** Shared, host decides, as chapters 1 to 3's scripted zombies and
+headcrabs (the sequence must play in every game). No new question beyond
+m2's question 1. **Built:** left for HM-294.
 
 ### Things a player touches (HM-286)
 
@@ -5655,6 +6067,22 @@ be measured):
   manhack come for that player?
 - The shotgun (8 pellets of 8), the pulse rifle (12) and the suppressor's
   gun (15) on a VR player: what does each player take, at what range?
+
+Added by HM-289 (no player without VR is attacked, and damage through
+VScript didn't hurt a reviver as a gun would, s95, s96):
+
+- Shooting a reviver alone and on a zombie's body: does every shot count,
+  and does it die and drop its heart where both players see it?
+- The reviver's spit (its 4 s shock): what does it do to a VR player's
+  hands or weapon, and does the other player see it hit?
+- The reviver's face bite: does it hold on like a headcrab, and can the
+  other player shoot it off?
+- The reviver's smoke cloud: does it cloud the view of the near player
+  only, and does the other player see the cloud?
+- A revived zombie's zap and lightning along the ground: does a client's
+  player take them, and see the reviver's light move on the body?
+- The crows at the station: do they fly off when the client's player walks
+  up to them, or only for the host's player?
 
 ## Nothing to replicate
 
