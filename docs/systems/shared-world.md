@@ -337,7 +337,11 @@ needed):
   drives the host; doors, buttons and triggers; a prop the client takes
   rests the same in both; enemies follow the host and hits go both ways; an
   activator-only output reaches one game; every player gets all resin
-  found; a repair the client's game refuses is named as stuck.
+  found; a repair the client's game refuses is named as stuck. That last
+  test sets `Config::repair_grace` and `Config::digest_every` (the client's
+  grace and the host's digest interval, `REPAIR_GRACE_MS` and
+  `DIGEST_EVERY` in play) to 300 ms and 250 ms, and counts look passes
+  instead of sleeping, so it takes about 3 s instead of 19 (HM-224).
 
 The [In-game check](check.md) and [bots and chapter runs](bots.md) test the
 shared world in the real game.

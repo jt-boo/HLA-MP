@@ -149,6 +149,9 @@ pub struct Host<T: Transport> {
     stale_requests: u64,
     /// When the next digest goes out (HM-40).
     next_digest: Instant,
+    /// How often the digest goes out: [`DIGEST_EVERY`] unless set shorter
+    /// for tests (HM-224).
+    digest_every: Duration,
     /// Digests sent (HM-40).
     digests: u64,
 }
@@ -192,8 +195,16 @@ impl<T: Transport> Host<T> {
             stale_motion: 0,
             stale_requests: 0,
             next_digest: Instant::now() + DIGEST_EVERY,
+            digest_every: DIGEST_EVERY,
             digests: 0,
         }
+    }
+
+    /// HM-224: sends the digest every `every` instead of [`DIGEST_EVERY`]
+    /// (for tests that wait on look passes).
+    pub fn set_digest_every(&mut self, every: Duration) {
+        self.digest_every = every;
+        self.next_digest = Instant::now() + every;
     }
 
     /// Digests sent so far (HM-40).
@@ -529,7 +540,7 @@ impl<T: Transport> Host<T> {
         if now < self.next_digest {
             return;
         }
-        self.next_digest = now + DIGEST_EVERY;
+        self.next_digest = now + self.digest_every;
         if !self.peers.is_empty() && self.world.is_listed() {
             self.send_digest();
         }

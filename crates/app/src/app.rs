@@ -113,6 +113,12 @@ pub struct Config {
     /// game's saves when [`Config::game_dir`] is known; with neither, our
     /// game changes level as soon as it hears of the host's.
     pub change_lock: Option<PathBuf>,
+    /// Client, for checks (HM-224): how long after a write our game's look
+    /// isn't compared. [`crate::world::REPAIR_GRACE_MS`] in play.
+    pub repair_grace: Duration,
+    /// Host, for checks (HM-224): how often the digest of the host's world
+    /// goes out. [`hlamp_net::digest::DIGEST_EVERY`] in play.
+    pub digest_every: Duration,
 }
 
 impl Config {
@@ -133,6 +139,8 @@ impl Config {
             hold_limit: levels::HOLD_LIMIT,
             follow_delay: Duration::ZERO,
             change_lock: None,
+            repair_grace: Duration::from_secs_f64(crate::world::REPAIR_GRACE_MS / 1000.0),
+            digest_every: hlamp_net::digest::DIGEST_EVERY,
         }
     }
 }
@@ -295,12 +303,13 @@ pub struct App<T: Transport> {
 impl<T: Transport> App<T> {
     /// Hosts a session on `transport`. Log lines go to `log`.
     pub fn host(transport: T, cfg: Config, log: Box<dyn FnMut(&str) + Send>) -> App<T> {
-        let host = Host::new(
+        let mut host = Host::new(
             transport,
             &cfg.name,
             ADDON_VERSION,
             cfg.map.as_deref().unwrap_or(""),
         );
+        host.set_digest_every(cfg.digest_every);
         App::new(Session::Host(host), cfg, log)
     }
 
@@ -312,7 +321,8 @@ impl<T: Transport> App<T> {
 
     fn new(session: Session<T>, cfg: Config, log: Box<dyn FnMut(&str) + Send>) -> App<T> {
         let now = Instant::now();
-        let world = WorldLink::new(matches!(session, Session::Host(_)));
+        let mut world = WorldLink::new(matches!(session, Session::Host(_)));
+        world.set_repair_grace(cfg.repair_grace);
         let game = vconsole::Client::connect(cfg.console.clone());
         let change_lock = cfg
             .change_lock

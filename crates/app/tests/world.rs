@@ -423,8 +423,18 @@ fn start_pair(net: Conditions) -> (FakeGame, FakeGame, Running, Running) {
 
 fn start_pair_with(
     net: Conditions,
+    maps: (BTreeMap<u32, Ent>, BTreeMap<u32, Ent>),
+    game_dir: Option<std::path::PathBuf>,
+) -> (FakeGame, FakeGame, Running, Running) {
+    start_pair_tuned(net, maps, game_dir, |_| {})
+}
+
+/// [`start_pair_with`], with both apps' configs changed by `tune` first.
+fn start_pair_tuned(
+    net: Conditions,
     (hm, cm): (BTreeMap<u32, Ent>, BTreeMap<u32, Ent>),
     game_dir: Option<std::path::PathBuf>,
+    tune: fn(&mut Config),
 ) -> (FakeGame, FakeGame, Running, Running) {
     let a = FakeGame::start(hm);
     let b = FakeGame::start(cm);
@@ -433,10 +443,12 @@ fn start_pair_with(
     let mut cfg = config(&a, "alice");
     cfg.map = Some(MAP.into());
     cfg.game_dir = game_dir.clone();
+    tune(&mut cfg);
     let host = Running::spawn(move |log| App::host(transport, cfg, log));
     let ct = LocalClient::connect_with(addr, net.for_end(1)).unwrap();
     let mut ccfg = config(&b, "bob");
     ccfg.game_dir = game_dir;
+    tune(&mut ccfg);
     let client = Running::spawn(move |log| App::join(ct, ccfg, log));
     wait_until("both worlds ready", || {
         a.ready() && b.ready() && client.stats().ready
@@ -1075,9 +1087,15 @@ fn every_player_gets_all_the_resin_found() {
 /// naming it (id, class, both values, what was tried), kept in
 /// `stuck_log` for the chapter run and `pair --world` to fail on, and it
 /// is still reported (looked at and asked for again) at the slower rate.
+/// HM-224: with a short repair grace and digest interval (the stuck rules
+/// themselves are unit tests in the app's world.rs), so it takes about a
+/// second, not 19.
 #[test]
 fn a_repair_the_client_s_game_refuses_is_stuck_and_named() {
-    let (_a, b, _host, client) = start_pair(Conditions::none());
+    let (_a, b, _host, client) = start_pair_tuned(Conditions::none(), maps(), None, |cfg| {
+        cfg.repair_grace = Duration::from_millis(300);
+        cfg.digest_every = Duration::from_millis(250);
+    });
     {
         let mut s = b.state.lock().unwrap();
         s.obs = vec!["WOBS id=4 ok=1 door=1".into(), "WOBS id=5 ok=0".into()];
@@ -1112,8 +1130,10 @@ fn a_repair_the_client_s_game_refuses_is_stuck_and_named() {
         "{prop}"
     );
     assert!(prop.contains("could not make it again"), "{prop}");
-    // Each ERROR line once, however long it stays stuck.
-    thread::sleep(Duration::from_secs(5));
+    // Each ERROR line once, however long it stays stuck: a few more look
+    // passes (each starts only once the one before has ended) add none.
+    let passes = st.digests + 4;
+    wait_until("four more look passes", || client.stats().digests >= passes);
     let log = client.log.lock().unwrap().clone();
     for id in [4, 5] {
         let head = format!("ERROR desync: entity {id} ");

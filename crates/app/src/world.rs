@@ -45,7 +45,7 @@
 //!   (`WNPCHIT`) goes to that player's game only (`hlamp_whurt`).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use hlamp_check::protocol::Tagged;
 use hlamp_check::world::{self as wl, Cause, Mode, NpcSample, Report, Sample, Went};
@@ -553,8 +553,11 @@ pub struct WorldLink {
     joining: bool,
     // ---- the desync repair (HM-40) ----
     /// Client: when (our clock, ms) each entity's state was last written to
-    /// our game: a look within [`REPAIR_GRACE_MS`] may be mid-change.
+    /// our game: a look within `grace_ms` may be mid-change.
     written_ms: BTreeMap<u32, f64>,
+    /// Client: how long after a write a look isn't compared (HM-224:
+    /// [`REPAIR_GRACE_MS`] unless set shorter for tests).
+    grace_ms: f64,
     /// Client: how each entity looked in our game at the last `WOBS`.
     obs: BTreeMap<u32, Obs>,
     /// Client: a look pass asked of our addon and not finished: when.
@@ -608,8 +611,16 @@ impl WorldLink {
         WorldLink {
             host,
             me: host.then_some(0),
+            grace_ms: REPAIR_GRACE_MS,
             ..WorldLink::default()
         }
+    }
+
+    /// HM-224: how long after a write a look isn't compared
+    /// ([`REPAIR_GRACE_MS`] by default; tests set it shorter). Kept across
+    /// [`WorldLink::start`].
+    pub fn set_repair_grace(&mut self, grace: Duration) {
+        self.grace_ms = grace.as_secs_f64() * 1000.0;
     }
 
     pub fn stats(&self) -> &WorldStats {
@@ -630,10 +641,11 @@ impl WorldLink {
     /// return the command that lists the new one.
     pub fn start(&mut self, map: &str) -> String {
         let keep = std::mem::take(&mut self.stats);
-        let (me, t0) = (self.me, self.t0);
+        let (me, t0, grace_ms) = (self.me, self.t0, self.grace_ms);
         *self = WorldLink::new(self.host);
         self.me = me;
         self.t0 = t0;
+        self.grace_ms = grace_ms;
         self.stats.reports = keep.reports;
         self.stats.changes = keep.changes;
         self.stats.requests = keep.requests;
@@ -1885,7 +1897,7 @@ impl WorldLink {
             if self
                 .written_ms
                 .get(&id)
-                .is_some_and(|t| now - t < REPAIR_GRACE_MS)
+                .is_some_and(|t| now - t < self.grace_ms)
             {
                 continue;
             }
@@ -2636,6 +2648,17 @@ mod tests {
     fn look(link: &mut WorldLink, line: &str) {
         link.obs_line(&tagged(&format!("HLAMP 3 WOBS {line}")))
             .unwrap();
+    }
+
+    /// HM-224: the repair grace is the real one unless set, and a set one
+    /// stays when our game loads a map.
+    #[test]
+    fn the_repair_grace_is_settable_and_kept_across_maps() {
+        let mut link = WorldLink::new(false);
+        assert_eq!(link.grace_ms, REPAIR_GRACE_MS);
+        link.set_repair_grace(std::time::Duration::from_millis(300));
+        link.start("a1_intro_world");
+        assert_eq!(link.grace_ms, 300.0);
     }
 
     #[test]
