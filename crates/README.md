@@ -1,6 +1,6 @@
 # crates: the HLA-MP desktop app (Rust)
 
-covers: Cargo.toml, Cargo.lock, crates/README.md
+covers: Cargo.toml, Cargo.lock, crates/README.md, tools/cargo_test_parallel.py, tools/test_cargo_test_parallel.py
 
 The desktop half of HLA-MP is a cargo workspace. `Cargo.toml` at the top of
 the repo lists the crates (each is a folder here) and the settings they
@@ -144,6 +144,34 @@ tests. What is covered:
   `Convars:RegisterCommand` in `addon/hlamp/scripts/vscripts/*.lua` must use
   its own name, because a second registration silently replaces the first.
 
+### All test binaries at once
+
+`cargo test --workspace` runs its 25 test binaries (and the doc tests) one
+after another; only the tests inside one binary run side by side. The slow
+ones (`bot/tests/pair.rs` and `bot/tests/bots.rs` about 11 s each,
+`app/src/lib.rs` 6 s, `app/tests/world.rs` and `two_apps.rs` 4 s) mostly
+wait on timers, so running them together saves most of the time:
+
+```
+python tools/cargo_test_parallel.py
+```
+
+runs the same tests with every binary at once: about 13 s on a warm build
+against about 55 s for `cargo test --workspace --no-fail-fast` (393 tests
+either way, measured for HM-225 on a 12-thread PC). It builds the tests with
+`cargo test --no-run`, starts each test binary from its package folder with
+what cargo would set (`CARGO`, `CARGO_MANIFEST_DIR`, the build scripts' link
+folders on `PATH`, which `steam-probe` needs for `steam_api64.dll`), and runs
+`cargo test --doc` as one more job. It prints a line per binary as it ends,
+the whole output of each that failed, and a `PASS`/`FAIL` total; the exit
+code is 0 only when everything passed, so it stands in for
+`cargo test --workspace --no-fail-fast` in the worker's and the reviewer's
+checks. Cargo arguments pass through (`-p hlamp-bot` runs one crate), and
+`--jobs N` caps how many binaries run at once (default: the number of CPUs).
+To run a few named tests, or see one binary's output as it comes, use
+`cargo test` itself. `python tools/test_cargo_test_parallel.py` tests how it
+reads cargo's output and the result lines.
+
 ### Formatting and lints
 
 Before a commit, format the workspace and commit the result with the round:
@@ -179,9 +207,12 @@ The tests have to pass on what is committed, not on the working tree:
    git worktree add --detach <scratch>/hlamp-check HEAD
    cd <scratch>/hlamp-check
    cargo fmt --all --check
-   CARGO_TARGET_DIR=<repo>/target/checkout cargo test --workspace --no-fail-fast
+   CARGO_TARGET_DIR=<repo>/target/checkout python tools/cargo_test_parallel.py
    cd <repo> && git worktree remove --force <scratch>/hlamp-check
    ```
+
+   (`cargo test --workspace --no-fail-fast` in place of the Python line runs
+   the same tests one binary at a time.)
 
    A copy of the repo builds into its own target folder, never the one
    `cargo test` in `<repo>` uses: cargo can reuse a crate built from the
@@ -271,6 +302,10 @@ from a route file. See [Bots and chapter runs](../docs/systems/bots.md).
   broke `hlamp_whurt`, so the tests now refuse duplicate names.
 - HM-40 (desync repair) and HM-51 (story cues) added the test groups named
   above.
+- HM-225 (audit P-6, finding F-16): `cargo test --workspace` ran its test
+  binaries one after another, most of the time spent waiting on timers;
+  `tools/cargo_test_parallel.py` runs them all at once, about 13 s instead
+  of 55 s.
 - HM-141 moved each crate's long "how to run it" section from this page to
   its part's page (the Steam probe to [Steam](steam/README.md)), leaving a
   short pointer here under the same heading.

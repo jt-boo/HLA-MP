@@ -15,7 +15,7 @@ it is, and the paths it covers. Pages under `systems/` say how a part works now.
 
 ## The desktop app (Rust)
 
-- [Workspace and building](../crates/README.md): the cargo workspace, how to build, test and run every crate, and the developer workflows. covers: `Cargo.toml`, `Cargo.lock`, `crates/README.md`
+- [Workspace and building](../crates/README.md): the cargo workspace, how to build, test and run every crate, and the developer workflows. covers: `Cargo.toml`, `Cargo.lock`, `crates/README.md`, `tools/cargo_test_parallel.py`, `tools/test_cargo_test_parallel.py`
 - [Console link](systems/console-link.md): the link to the game's developer console (VConsole over TCP), its packet codec and reconnecting client, and the fake console tests use. covers: `crates/vconsole/`, `crates/fake-console/`, `tools/vconsole_probe.py`
 - [Session protocol](../crates/net/README.md): the players' session: hello and versions, slots, joining and leaving, poses, the messages, the transport trait, the local transport and simulated network conditions. covers: `crates/net/Cargo.toml`, `crates/net/src/lib.rs`, `crates/net/src/msg.rs`, `crates/net/src/host.rs`, `crates/net/src/client.rs`, `crates/net/src/transport.rs`, `crates/net/src/local.rs`, `crates/net/src/conditions.rs`, `crates/net/tests/session.rs`
 - [Steam](../crates/steam/README.md): the session over Steam: the Steam Networking Messages transport, friends-only lobbies, join codes and invites, and the one-off Steam probe. covers: `crates/steam/`, `crates/steam-probe/`

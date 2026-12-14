@@ -44,6 +44,13 @@ Install Rust with [rustup](https://rustup.rs), then from the top of the repo:
 cargo test --workspace
 ```
 
+or, the same tests with every test binary running at once (about 13 s
+instead of about 55 s on a warm build; needs Python 3):
+
+```
+python tools/cargo_test_parallel.py
+```
+
 No game, headset or network is needed. Building the app, the player bundle
 and the checks that run the real game are described in
 [crates/README.md](crates/README.md).
