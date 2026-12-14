@@ -45,6 +45,7 @@ These tracked files belong to no part, on purpose:
 
 - `docs/research/` - research notes and run logs from earlier tickets: history, not how things work now.
 - `docs/projects/` - design docs of earlier projects: history, not how things work now.
+- `docs/audits/` - reports of the board's audit projects (what was looked at, the findings and their fixes, numbers before and after): history, not how things work now.
 - `reference/kcom/` - another project's code, kept only to read from; HLA-MP doesn't build or run it.
 - `.github/` - GitHub issue templates and funding links, not part of the program.
 - `LICENSE` - the license text.
