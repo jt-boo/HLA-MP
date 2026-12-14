@@ -918,8 +918,320 @@ it is shared: [enemies.md](enemies.md), "Grenades (HM-113)".
 
 ### NPCs that aren't enemies (HM-278)
 
-- `npc_vr_citizen_female` (a1_intro_world)
-- `npc_vr_citizen_male` (a1_intro_world)
+Everyone and everything alive in chapters 1 to 3 that doesn't fight: the
+citizens, the characters of the story (Olga, Russell, Eli, the
+vortigaunt), the snark in its jar, the background walkers, and the
+animals (pigeons, cats, rats). Besides what each one is and how it is
+shared, each says what it does toward "the player": whom it looks at,
+talks to, follows or flees from, and what the map checks against the
+player around it.
+
+**Evidence used.** The eight maps' entity lumps, templates included
+(`tools/entlump.py`, run on 2026-12-14, with `subject`, `target`,
+`disposition`, `filterclass`, `filtername`, `damagefilter`, `wakeradius`
+and `sleepstate` added to its keys): "map data" below. Measured runs are
+[enemies.md](enemies.md)'s "Citizens (HM-97)", "Scripted props and
+stand-ins (HM-120)" and "The props a scene's citizens hold (HM-121)", and
+HM-191 (the hideout's sustenance actors).
+
+**Only two classes.** The inventory's only non-hostile `npc_` classes in
+the batch are the two citizen classes, the one entry below. Every other
+character is played by a class that has its own entry: `generic_actor`
+and `npc_furniture` ("Map logic and scripted machinery"), `prop_dynamic`
+and `xen_flora_animatedmover`. The parts after the citizens add what
+those entries don't say about each character, under its name rather than
+a class, so the inventory's check reads them as notes, not entries.
+Checked against the inventory's blind spots:
+
+- **No `npc_pigeon` and no `npc_vortigaunt`.** Both names are in the map
+  data, but no entity has either class: `npc_pigeon` is the class of
+  `@filter_pigeon` (a filter in `a1_intro_world`), and the pigeons'
+  `FlyAway`, `GagDisable` and relationship outputs (`51_pigeon_rooftop`,
+  `pigeon_alley`, `273_3620_npc_pigeon_a`/`_b`, `51_pigeon_roof_1`/`_2`)
+  aim at names no entity in the map has, an older version's pigeons. The
+  vortigaunt is a `generic_actor` with the model
+  `vortigaunt_tunnels.vmdl`.
+- **No crows.** No crow model, name or class in the eight maps.
+- **The unreadable entities aren't NPCs.** The 16 entities the reader
+  can't read (`class=?`) hold, by their text, props (the hanging
+  monitors' screens, a carried box, a chair), roll-up door movers,
+  `func_brush` door blockers and the flashlight; none is a character.
+
+#### `npc_vr_citizen_male`, `npc_vr_citizen_female`
+
+- **First in:** `a1_intro_world` (26: 16 male, 10 female); 35 in the
+  batch: 8 male in `a1_intro_world_2` (the van crash's onlookers, made by
+  two templates), 1 in `a2_train_yard` (`citizen_shot`) (map data). Most
+  come from templates as the player walks in (`spawner_street_citizens`,
+  the bikers', Lamar and Linda's, the patio's).
+- **State:** place, facing, walk or run, which scripted sequence and
+  scene it is in, where its head and eyes look, clothing (four pieces,
+  some tinted), alive or removed. Health 8 (HM-97); they never fight.
+  Spawn flags: 4 and 512 (fade corpse) on 32; the two
+  `4754_transport_alley_citizen`s also 16384 (ignore the player's push);
+  `citizen_shot` also 128 (wait for a script); `patio_guy` and
+  `patio_guy_pt_2` only 512.
+- **Changed by:** templates (made as the player arrives); 31 scripted
+  sequences (map data), started by templates, relays and `trigger_once`s
+  the player walks through: walks across the street and courtyard, the
+  bikers, the bench, Lamar and Linda at the fridge window
+  (`ss_tv_citizens`), the van onlookers, `citizen_gets_shot_by_first_grunt`;
+  scenes (their lines and gestures: `lcs_tv_citizens` and the street's);
+  removal (`Kill` 47: 20 when their own sequence ends, 24 from relays and
+  triggers clearing a street once the player has passed, 3 at a
+  sequence's start); `citizen_trigger` removes `walk_05_man` where his
+  walk ends (`filter_citizen`, a name filter). Look inputs (below).
+- **Toward the player:**
+  - **Looks.** Their look-at is part of the character's animation graph,
+    and the maps switch it per citizen: `IgnorePlayer` (every `cit_*` and
+    `grumpy_bench_guy` at map spawn; the bikers'
+    `female_bike_walkoff` and `female_bike_hill`), `DisableLookAt`
+    (`cit_pickup_carry_james`, carrying the bakery box),
+    `DisableRandomLookAts` and `LookAtIgnoreHands` (the bikers),
+    `ForceLookAtTarget` (the two chair sitters at each other), and the
+    graph parameter `bLookAt=false` (Lamar and Linda). By the inputs'
+    names, a citizen not told otherwise looks at the player, their hands
+    and things around them; what exactly it picks is a person-only check.
+    Scenes that turn a citizen to the player:
+    `lcs_stair_crosser_player_lookat` (the apartment stairs, started by a
+    `trigger_once`) and `lcs_courtyard_apartment_lookats`.
+  - **Talks to:** "you" (Alyx) in their scenes (`lcs_tv_citizens` for
+    Lamar and Linda, the street's and courtyard's). No scene names a
+    second player; the lines play for whoever is there.
+  - **Follows, flees:** none. No citizen has a relationship, a follow
+    goal or a fear: every move is a scripted sequence. Only
+    `citizen_shot` is hurt, by a scripted sequence of the train yard's
+    first soldier (`logic_relay_combine_turn_around_alerted` starts
+    `ss_citizen_shot`); a damage filter (`citizen_damage_prevention`)
+    keeps shots off him before it.
+  - **What the map checks:** the player's place (the `trigger_once`s that
+    start their walks and scenes and later remove them), where the player
+    looks (a `trigger_look` among the removers), and nothing on the
+    citizen itself: no output from a citizen is wired in the batch.
+  - **The player's body:** a citizen without flag 16384 can be pushed by
+    the player walking into it (the flag's name); the two the transport
+    takes ignore that push.
+- **Alone:** no. Their sequences and the triggers that start and remove
+  them are host-only logic; before HM-97 a client's own
+  `ss_citizen_cautious` removed `citizen_cautious` early in the client's
+  game ([enemies.md](enemies.md), "Citizens (HM-97)"). Their look-at and
+  scene gestures are drawn by the animation graph, which a script can't
+  read (`GetSequence` reads `idle_subtle`, cycle 0), so a client's copy
+  can't be posed from what the host's game reads.
+- **Need:** Shared, host decides (place, move, sequence, clothing,
+  removal, the scripted shot); where its head turns: Needs a decision.
+- **Question:** a citizen that looks at "the player" looks at the host's
+  player in the host's game. In co-op, should each game's citizens look
+  at that game's own player (each game alone, the host's look not
+  shared), at the nearest player, or at the host's player in every game?
+  The same for a scene that turns a citizen to the player.
+- **Question:** a client's player walking into a citizen: should it push
+  the host's citizen (a request), or pass through?
+- **Built:** for HM-282.
+
+#### Olga (`generic_actor`, `a1_intro_world`)
+
+Two template-made actors, `olga_window` and `olga_alley`
+(`olga.vmdl`), in the window and laundry alley scenes. Driven by graph
+parameters: `bWindowScene` when made, `bWindowPlayerNear` when
+`lcs_hi_window_olga` starts, `bWindowNag` from two nag scenes on a timer
+(`timer_nag`, while the player doesn't come to the window),
+`bWindowExitEarly` from `trigger_cancel_olga_window` (the player walks on
+before she's done, which also kills the alley spawner and her alley
+scene), `bAlleyScene`, `bNextScene`, `bCancelAlleyScene`; removed at a
+scene's `OnTrigger3` and `OnTrigger16` and by
+`trigger_disable_citizen_spawners`. Turned off: `DisableRandomLookAts`,
+`LookAtIgnoreHands`, `DisableBlinking`.
+
+- **Toward the player:** she talks to Alyx through the window and in the
+  alley; after her intro, `lcs_window_olga_lookat_player` turns her to
+  the player (the scene's Question under `logic_choreographed_scene`).
+  The map checks the player's place (where the window scene starts, the
+  early exit) and time (the nags).
+- **Need:** Shared, host decides, as every `generic_actor`.
+- **Question:** the nags wait for "the player" to reach the window: with
+  two players, does one player at the window end the nags for both, and
+  does one walking on early cancel the scene for both (as now, whichever
+  trigger the host's game counts)?
+
+#### Russell (`generic_actor`, `a1_intro_world_2`)
+
+The actor `russell` (map data: model `lazlo.vmdl`) in his lab, the
+pistol and gloves tutorials. Scenes and relays set his graph's
+parameters: `bChoreoSafehouse`, `bPlanA`, `bPlanB`, `bMoveToTable`,
+`bMoveWindow`, `bLeaveWindow`, `bMoveToVan`, `NAGS` 1 to 3 (random-case
+nags), `bPlayerGrabsGun` (the player takes the pistol: the clip template
+and his ammo line), `bGiveClip` (when the pistol is chambered),
+`bHeadsetGrabbed` and `bHeadSetPutOn` (from `prop_russell_headset`).
+`LookAtIgnoreHands`, `DisableRandomLookAts`. Russell's later chapters
+are his voice through the headset (`prop_russell_headset`, "Things a
+player touches") and scenes such as `a2_train_yard`'s `vcd_russell_exit`.
+
+- **Toward the player:** he reacts to the player's body. Triggers
+  parented to him fire on the player's hands (`filter_hand`, class
+  `hl_prop_vr_hand`) at his head, back and either hand
+  (`bFlinchHead`, `bFlinchBack`, `bFlinchLeftHand`, `bFlinchRightHand`),
+  on the player's body near the same spots, on a thrown object
+  (`trigger_russell_physics`: `bFlinchPhysics`) and one at the window
+  (`bFlinchWindow`); a wave (`logic_handsup_listener` `OnHandsUp`:
+  `bReactWave`) and the bird gesture (`listener_gesture_bird`) get a
+  reaction; the geiger counter held near him counts towards an
+  achievement (`trigger_russell_geiger`, `geiger_counter`).
+- **Alone:** no: his scenes and parameters are host-only logic, and the
+  triggers fire only for the game's own hands.
+- **Need:** Shared, host decides (his scene state and parameters); a
+  client's touch is a request if it should count.
+- **Question:** a client's player touching, waving at or throwing
+  something at Russell: should he flinch or react for everyone, as he
+  does for the host's player? And who gets the geiger achievement, each
+  player for their own counter?
+
+His drone, `scanner_russell` (`generic_actor`, `scanner_cit_tech.vmdl`),
+is made by `spawner_scanner` with `bChoreoDroneEscort` and
+`ForceLookAtTarget(!player)`: it faces the player while it escorts
+Alyx, carries the headset and fires its beam particles. **Question:**
+whom does the drone face and escort with two players, the host's player
+in every game, or each game its own?
+
+#### Eli (`generic_actor`, `a1_intro_world` and `a2_train_yard`)
+
+- **`a1_intro_world`:** `eli` (`eli.vmdl`), made by a template at the end
+  of the chapter with the hallway soldiers and scanner, posed by
+  `ss_hallway`. The soldiers and scanner turn to `!player`
+  (`ForceLookAtTarget`); Eli doesn't.
+- **`a2_train_yard`:** `eli` with `eli_rescue_hanging_debris` and
+  `combine_memory_device`, in the rescue: 8 scenes, `bEliRescueScene`,
+  shown and hidden with `Alpha`, `DisableTeleportBuffer` when made. The
+  rescue moves on by the player: `eli_pod_look_trigger` (a
+  `trigger_look`: the player looking at the pod), `eli_rescue_*`
+  `trigger_once`s (the player's place), a gunshot (a game event resumes
+  `eli_rescue_4`), and a looping hanging line with random picks
+  (`eli_hanging_loop_counter`, a `logic_case`) while the player waits.
+- **Toward the player:** he talks to Alyx and waits for her; nothing he
+  does aims at a player's place.
+- **Need:** Shared, host decides.
+- **Question:** which player's look at the pod and which player's shot
+  move the rescue on (the `trigger_look` and game event Questions under
+  "Triggers and player checks" and `logic_gameevent_listener`)?
+
+#### The vortigaunt (`generic_actor`, `a2_hideout` and `a2_train_yard`)
+
+- **`a2_hideout`:** `vortigaunt` (`vortigaunt_tunnels.vmdl`, damage filter
+  `filter_dmg_vort`). The player rings the bell (`bell`, a
+  `prop_animinteractable`: `OnCompletionA_Forward`) to start
+  `relay_start_greeting`: the greeting scene, the room's lights, and
+  `point_player_speak` silencing the player's own lines until the scene
+  ends. Then the card show (`ss_cardshow`, `bLockRightHand`), cooking
+  (a headcrab gland parented to his hand, `bAimArm`), `bCardshowPreIdle`,
+  `b_InHideoutScene`, and random exit nags (`timer_exit_nags`,
+  `case_exit_nags`: `lcs_exit_nag_01` to `05`) while the player stays.
+  A thrown object at him (`trigger_phys_flinch`, off until the card show)
+  sets `bFlinch`. `trigger_player_jumpdown` removes him when the player
+  drops out. `LookAtIgnoreHands`, `DisableRandomLookAts`.
+- **The sustenance pair** (HM-191): `template_vortigaunt_sustenance` makes
+  `vortigaunt_sustenance` and `headcrab_sustenance` (a headcrab prop
+  actor); `ss_part05`'s `OnScriptEvent01` sets the headcrab's health to
+  0, and `lcs_northernstar_crab_toss`'s `OnCanceled` removes both. The
+  chapter 2 run finds both dead in the host's game and still there in the
+  client's (HM-191, open in P-2).
+- **`a2_train_yard`:** `vortigaunt` (damage filter `no_damage`), shown
+  and hidden by relays (`Alpha` 255 and 0) in the rescue, with its blast
+  effect (`vort_blast_fx`).
+- **Toward the player:** talks to Alyx, shows her the cards, waits and
+  nags while she stays; the map checks the player's hand on the bell,
+  a thrown object, and the player's place (the drop out).
+- **Need:** Shared, host decides; the bell is a player's grab (Shared, a
+  player causes it, `prop_animinteractable`).
+- **Question:** the greeting silences "the player": with two players,
+  should it silence both players' own lines (`point_player_speak`,
+  "The player's own systems")?
+
+#### The snark (`generic_actor`, `a1_intro_world`)
+
+`snark` (`snark.vmdl`) in a jar in the apartment, driven only by six
+`trigger_multiple`s around it: tapping the glass (`trigger_tapglass`,
+the player's hands: `filter_glasstap`, `hl_prop_vr_hand`) sets
+`b_glass_tap`; food dropped in (`trigger_cantouch`, `filter_dogfood`)
+and the player near it set `b_hungry`, `b_sleeping` and
+`ForceLookAtTarget(!player)`, `DisableRandomLookAts`. Feeding it is an
+achievement (`achievement_snark`, under `logic_achievement`).
+
+- **Toward the player:** it watches the player and reacts to a hand on
+  the glass and to food.
+- **Need:** Shared, host decides (its graph's state); a client's tap or
+  food is a request if it should count.
+- **Question:** the snark watches `!player`, the host's player: whom
+  should it watch in each game, and does a client's tap wake it for
+  everyone?
+
+#### Background walkers, scene cops and scanners (`npc_furniture`, `generic_actor`)
+
+The distant crowd and the Combine in the batch's scenes: 27 walkers and
+bikers (`npc_furniture` with `background_citizen_male_01.vmdl` and
+`background_citizen_female.vmdl`), 14 metrocops (`metrocop_choreo.vmdl`,
+with stunsticks), 15 scanners, and soldiers for scenes (`generic_actor`,
+17). All are on scripted sequences with no AI. In `a1_intro_world` the
+damage filter `prevent_entity_damage_by_player` is on the 27 walkers and
+bikers, their 5 bikes, 7 scanners, 4 pigeons and a metrocop, so a
+player's shot never touches them. Toward the player: the hallway soldier
+and scanner turn to `ForceLookAtTarget(!player)` at the end of chapter
+1, where a sequence's script event stuns the player
+(`relay_stun_player`). They are covered as `npc_furniture` and
+`generic_actor`; what is new here is the look at `!player` (the
+Question under the citizens and the snark).
+
+#### Pigeons (`prop_dynamic`, `npc_furniture`, `xen_flora_animatedmover`)
+
+- **First in:** `a1_intro_world`; in the batch 35 `prop_dynamic`
+  pigeons (`pigeon_prop.vmdl`: 11 in `a1_intro_world`, 24 in
+  `a1_intro_world_2`), 4 `npc_furniture` pigeons (`citizen_pigeon_*`,
+  `pigeon.vmdl`, damage filter `prevent_entity_damage_by_player`), 12
+  flying on paths (`xen_flora_animatedmover`, `pigeon_simple.vmdl`), and
+  particle birds (`particles_birds_evade_dropship`).
+- **State:** idling, flying off (a scattering sequence such as
+  `intro_world_beer_garden_c` or `intro_world_1_balcony_e_relative`), or
+  gone.
+- **Changed by:** map logic, set off by the player: `trigger_once` (41
+  inputs: walking near), `trigger_look` (10: looking at them), the
+  player's hands at the basement window (`@filter_hands`), a thrown object
+  (a physics trigger), Olga's window scene (`OnTrigger4`), a door, the
+  bread on the table (`pigeon_bread`: `EnableMotion` and a template's
+  physics explosion), and a gunshot in `a1_intro_world_2`
+  (`13948_pigeon_gunshot_*` relays); each sets the flying sequence and
+  removes the pigeon 4.5 to 8.2 s later (`Kill` 22 and 8).
+- **Toward the player:** they scatter from the player's place, look,
+  hands, throws and shots; nothing follows a player.
+- **Alone:** no. The scatter is host-only logic on a `prop_dynamic`
+  (sequence, then gone); only their idle loops and the flocks on paths
+  are each game's own (the leftovers rules: "idle loops out of phase",
+  "scenery on each game's clock").
+- **Need:** the scatter Shared, host decides (sequence and removal, as
+  `prop_dynamic`); idles and flocks each game alone.
+- **Question:** pigeons scattering for one player: should a client's
+  player walking near, looking at or shooting near the pigeons scatter
+  them for everyone (a request to the host), or only the host's player
+  (today's triggers), or each game's pigeons for its own player (each
+  game alone, so they differ)?
+
+#### Cats and rats (`prop_dynamic`, `xen_flora_animatedmover`)
+
+- **Cats:** 6 `prop_dynamic` cats in `a1_intro_world`'s apartments
+  (`cl_apt_*`, idle loops) and `cat_startle`, which leaps off its chair
+  (`anim_helper_cat_chair`), fades (`Alpha(0)` at 2.8 s) and goes (6 s)
+  when a physics-only `trigger_multiple` beside it fires: the chair or
+  another object moved into it, by the player's hands; 2 cats walk on
+  paths (`xen_flora_animatedmover`, one in each chapter 1 map).
+- **Rats:** 8 `prop_dynamic` rats in `a2_quarantine_entrance`
+  (`rat.vmdl`), each run off by the player: `trigger_once` (9),
+  `trigger_look` (16), a shot near them (`trigger_detect_bullet_fire`,
+  23) or a break (`func_breakable`, 7: the crate or bag they hide
+  behind), with a sound, then removed. Dead rats are `prop_ragdoll`s
+  (`rat_corpse.vmdl`).
+- **Toward the player:** both flee the player (place, look, shot, an
+  object the player moves) by map logic, never by AI.
+- **Need:** as the pigeons: the startle Shared, host decides; idles and
+  path walks each game alone.
+- **Question:** the pigeons' question, for the cat and the rats.
 
 ### Things a player touches (HM-273)
 
@@ -3070,6 +3382,49 @@ soldier's sight distance, field of view and hearing; a manhack's flying
 speed; a soldier's gun range. `manhack_flight_*`,
 `vr_manhack_deploy_velocity_threshold` and `combine_eyepos_*` printed
 nothing in s91 (not readable as cvars).
+
+**NPCs that aren't enemies (HM-278): design questions**
+
+1. A citizen, Olga, the snark or Russell's drone that looks at "the
+   player": in co-op, should each game's copy look at that game's own
+   player, at the nearest player, or at the host's player in every game?
+   And a scene that turns an actor to the player? (`npc_vr_citizen_*`,
+   `generic_actor`, `logic_choreographed_scene`)
+2. A client's player walking into a citizen: should it push the host's
+   citizen, or pass through? (`npc_vr_citizen_*`)
+3. Olga's nags wait for "the player" to come to the window, and walking
+   on early cancels her scene: with two players, does one player end the
+   nags or cancel the scene for both? (Olga)
+4. A client's player touching, waving at or throwing something at
+   Russell, tapping the snark's jar or feeding it: should he or it react
+   for everyone, as for the host's player? Who gets the geiger and snark
+   achievements? (Russell, the snark)
+5. The vortigaunt's greeting silences "the player": both players, or
+   only the one who rang the bell? (the vortigaunt)
+6. Pigeons, the cat and the rats scattering for one player: should a
+   client's player walking near, looking, shooting or moving an object
+   scatter them for everyone, only the host's player (today's triggers),
+   or each game's for its own player? (pigeons, cats and rats)
+
+**NPCs that aren't enemies (HM-278): checks only a person in VR can do**
+
+1. Walk past the street's and courtyard's citizens as the client's
+   player: do any turn their heads to you, to the host's player, or to
+   no one? (In single player, which citizens look at the player and when,
+   since the map data names only the inputs that turn it off.)
+2. Walk into a citizen in single player: does it step aside or get
+   pushed, and does the same happen to the client's player in co-op?
+3. Touch Russell's head, back and hands as the client's player, wave at
+   him and give him the bird: does he flinch and react as for the host's
+   player?
+4. Tap the snark's jar as the client's player: does it react?
+5. Walk up to the pigeons in the beer garden and on the balconies as the
+   client's player, then as the host's: do they fly off for both
+   players, and only once?
+6. Look at Olga, the citizens and the vortigaunt in their scenes as the
+   client's player: do their lips, faces and gestures play, or do they
+   stand still while their lines play ([enemies.md](enemies.md),
+   "Citizens (HM-97)", "Not checked yet")?
 
 ## Nothing to replicate
 
