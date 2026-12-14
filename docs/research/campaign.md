@@ -3003,6 +3003,547 @@ has gone up, `pitblocker`. It ends in the hotel's upper floor.
   `a3_hotel_interior_rooftop`. *Starts:* a place. *Need:* Shared, host
   decides (`trigger_changelevel`).
 
+### What co-op needs here (HM-292: the interior, the rooftop and the street)
+
+The second half of chapter 5, `a3_hotel_interior_rooftop` and
+`a3_hotel_street`, in the same shape as HM-291's part above (*Starts*,
+*Alone*, *Need*), in about the order a player meets them. Every one-off
+scripted entity that `tools/inventory.py --chapters 5` names for these two
+maps (their `SCRIPTED` lines: 110 and 147 names) is listed under its event,
+by name or by a pattern (`elevshaft_crab_*_seq`, `3296_64_*`). Found the
+same way: `tools/entlump.py` (templates included), `tools/randomlogic.py`,
+`tools/storycues.py` and `tools/campaign.py`. No route runs these maps, so
+*Alone* rests on the wiring. "Nothing fires it" and "not in the map" mean
+what they mean above. Design questions are marked **Question:** as above.
+The chapter line's "an `npc_maker` of 37 poison headcrabs" is 37
+`npc_maker`s of one poison headcrab each (`tools/campaign.py`, `MAKERS`),
+plus 6 `npc_template_maker`s.
+
+**The same all through both maps.** Russell's lines
+(`player_radio_stairwell`, `player_radio_alley`, `player_radio_infestation`,
+`player_radio_interior` in the hotel; `player_radio_substation`,
+`player_radio_street`, `167_player_radio_courtyard` outside): the
+voice-line rules, Question 43. Music and sound triggers (`snd_music_*`,
+`@snd_music_*`, the soundscapes, the skylight toggles `122_*_snd_*_toggle_trigger`,
+`substation_power_snd_ambient_temp_trigger`, the transition sounds): Each
+game alone. The interior cable pulse: at load
+`snd_music_pulse_deep_int_start` turns on
+`216_177_snd_hotel_cable_pulse_deep_interior_timer` and fires
+`216_177_snd_hotel_cable_deep_interior_relay` 10 s later; window and stair
+triggers switch between it and the outside one
+(`snd_music_ext_pulse_loop_start_relay`, `snd_music_int_pulse_loop_start_relay`
+and their stop relays, `216_181_snd_hotel_cable_deep_interior_relay`,
+`216_181_snd_hotel_cable_pulse_deep_interior_timer`): sounds and render
+curves, Each game alone. The stair triggers (`bsp_stair_animgraph_trigger_*`)
+and the place contexts (`trigger_multiple`s that add `playerat:car`,
+`:van`, `:hut`, `:trash`, `:tunnel`, `:elevator`, `:apartment` to
+`worldent` or `167_worldent`, neither in the map, so they do nothing): as
+the NPC; none. Hint instructors (`*_hint_mantle_delay`,
+`*_hint_jump_delay`, `*_hint_stand_delay`, `*_hint_crouch_delay` for
+`351_16557`, `1308_3382` and `167_22760`, shown 4 s after a place):
+Question 44. Pictures on hinges, toilets and taps by hand pose: Shared, a
+player causes it, as above. Combine lockers with a "start open" branch:
+Shared, a player causes it (the hack, Question 29); the items each one
+makes, Shared, host decides.
+
+#### `a3_hotel_interior_rooftop`
+
+**How it starts.** The pit's two triggers keep the player where they
+stood, relative to `landmark_pit_hotel_interior` (1504 -1808 464), in the
+hotel's ground floor. Five `info_player_start`s: 1682 -1817 279 (flagged;
+`info_hlvr_equip_player` at 1691 -1816 378), 1663 -1457 272, 1128 -1723
+544, 1272 -1592 680 and 1885 -2416 836. At load the `logic_auto`s start
+the Xen music and the interior pulse, light the three power units' "no
+power" lamps, test the four lockers' "start open" branches, turn the
+maintenance light off and set the teleport-invalid floors
+(`setup_invalid_tp_locations`). `flashlight_fail_trigger_1` (1525 -1803
+408, filtered to one class the dump doesn't name) sets what enters it to
+brightness 0 a second later. The way back (an unnamed `trigger_changelevel`
+to the pit at 1712 -1760 408) starts off and nothing turns it on.
+**Fail states:** 14 zombies, 9 poison headcrabs from templates and 37 from
+makers, 5 barnacles, 4 revivers (two that fight), 9 Xen bloaters (their
+entries); `ledge_fall_trigger` (a `trigger_hurt` below the window ledge,
+on once the crows come) and an unnamed `trigger_hurt` at 1140 -1420 328 (on
+from load). **Blocks:** the shaft, climbed by its ladder; the infestation's
+entrance door, locked behind the players after the lights go out; its exit
+door, locked once a player is past it; the Combine fence on the area's
+upper floor (`351_14301_cfence_barrier_brush`) until the lights go out; the
+fence gate's padlock; the two power doors (`pdoor_1_door`, `pdoor_2_door`)
+until hearts power them. It ends past `pdoor_1_door`.
+
+- **The ground floor's Xen growth.** Touches (`trigger_sharp`,
+  `trigger_tentacle`, filtered to hands), looks (`trigger_mattress_man`,
+  then `trigger_mattress_man_close`; `bloater_intro_trigger_look`, removed
+  when one of `7_8109_bloater_bathroom_1` to `7_8111_bloater_bathroom_1`
+  bursts) and Russell's lines; `locker_room_items_template` by place.
+  *Starts:* hands, looks, places. *Alone:* no (looks and touches are one
+  player's). *Need:* lines Per player (Question 43); the bloaters their
+  entry; the items Shared, host decides.
+- **The hall headcrabs.** A trigger at 1344 -1856 408 makes
+  `apt_hall_bhc_template_1` (two poison headcrabs drop from the ceiling with
+  dust and a sound); when both die (`apt_hall_bhc_counter`) Russell's
+  `convo_xen_foliage_touching_cancer`, 3 s later. *Starts:* a place, kills.
+  *Alone:* no (fights). *Need:* Shared, host decides; the line Per player.
+- **The shaft ladder.** `shaft_ladder_enable_trigger` (at the foot) turns on
+  the nine `shaft_ladder_handpose`s, `shaft_ladder_traversal_trigger` and the
+  teleport magnet `shaft_tp_magnet`; `shaft_ladder_disable_trigger` (at the
+  top) turns the hand holds and the traversal off; `shaft_tp_magnet_disable`
+  the magnet. *Starts:* places. *Alone:* yes. *Need:* Shared, host decides.
+  **Question** (HM-291's new one, the lobby's ladder): the first player up
+  turns the ladder off for the other.
+- **The stair zombie and barnacles.** A trigger at 1096 -1336 544 makes
+  `apt1_f2_zombie_stairs_template` (a zombie that walks down
+  `apt1_f2_zombie_stairs_path_1`); `apt1_f2_barnacle_stairs_1` and `_2` hang
+  over the stairs. *Starts:* a place. *Alone:* no. *Need:* Shared, host
+  decides; Question 41 (the barnacles).
+- **The window ledge and the crows.** A trigger at 1008 -1648 544 makes
+  `ledgecrows_template` (`ledgecrows_crow1` to `_crow4`, made to like the
+  player by `ledgecrows_like_player_relationship`, target `!player`) and
+  turns on `ledge_fall_trigger`. One at 776 -1630 544 fires
+  `ledgecrows_flyaway_relay` (each crow flies to its `ledgecrows_flyaway_node`
+  0.1 to 1 s apart), turns on `ledgecrows_flyaway_timer` (which fires the
+  relay again) and makes the three door zombies' templates
+  (`1308_3253_point_template_zombie` to `_3255`). A filtered trigger at the
+  far end removes each crow and counts it; at four the timer stops. The
+  ledge's traversal triggers (`traversal_trigger`, `traversal_window_ledge_trigger`),
+  a save (849 -1799 629) and the mantle hint (`1308_3382_hint_*_delay`).
+  *Starts:* places. *Alone:* yes once started (fixed delays). *Need:* the
+  crows Shared, host decides (`npc_crow`); Question 2 (the `!player`
+  relationship); the fall Question 46.
+- **The zombie party.** The sliding window (`window_sliding1`, a
+  `func_physbox` with its glass, and its hand pose) sends `zombieparty_mic`
+  `Enable` (not in the map); `zombieparty_window_state_trigger` turns the
+  window's traversal on while the window is open, and
+  `zombieparty_window_accessible` (`hl_vr_accessibility`) makes it slide
+  easier in single-controller mode (Question 48). `zombieparty_toiletzombie_trigger`
+  (894 -1354 608) unlocks and opens the toilet door 2 s later, makes
+  `1308_3251_point_template_zombie` (its door-opening act,
+  `1308_3251_scripted_sequence_zombie`, at 2.2 s) and fires
+  `zombieparty_wake_all_relay` 3 s later: the three zombies pounding the
+  boarded door (`1308_3253_scripted_sequence_zombie`,
+  `1308_3254_scripted_sequence_zombie`, `1308_3255_scripted_sequence_zombie`, which also
+  start when one is hurt) break through 0.4 to 1.4 s apart, and
+  `prefab_zombie_arm_hole` (not in the map). A blast in the room
+  (`zombieparty_explosion_detect`, `trigger_detect_explosion`) kills all
+  three. The two boards on the door (`1308_3090_wooden_board`,
+  `1308_3091_wooden_board`) creak when hit and, by a random pick
+  (`1308_3090_relay_break_or_fall`, `PickRandom`), break or fall
+  (`1308_3090_relay_removed_board`, `1308_3091_relay_removed_board`, their
+  nails and constraints). A trigger at 956 -1324 608 removes
+  `stairwell_clip_exploit_func_brush`; opening `door302` fires
+  `zombie_wallhole_stop_relay` (not in the map). A dead headcrab lies in a
+  toilet's cistern (`toiletflush_crab`, freed when the cistern breaks).
+  *Starts:* a place, a hit, a blast. *Alone:* no (fights; the boards'
+  pick is random). *Need:* the zombies Shared, host decides; the boards
+  Shared, host decides (the host's pick); the window Shared, a player
+  causes it (`func_physbox`).
+- **The infestation's way in.** A trigger at 1208 -1584 736 makes
+  `infest_intro_crab1_maker`'s and `infest_intro_crab2_maker`'s headcrabs
+  and turns on `infest_intro_looktrigger`; that look, or
+  `infest_intro_fallbacktrigger` (1512 -1584 736), fires
+  `infest_intro_relay`: the two scurry along the wall
+  (`infest_intro_crab1_seq`, `infest_intro_crab2_seq`, removed at the end;
+  a hit on one starts it too) and 1 s later the bed crab
+  (`infest_intro_bedcrab_maker`). The clown door (`clowndoor`) falling
+  through two filtered triggers detaches, is pushed and starts
+  `infest_intro_bedcrab_seq`. A trigger at 2012 -1584 736 turns on the four
+  nest makers, applies `blackcrabarea_crabs_relationship` (target `!player`)
+  and makes `bedcrabroom_template`. *Starts:* a place or a look, a door's
+  fall. *Alone:* no: the look is one player's. *Need:* Shared, host
+  decides; Question 4; Question 2.
+- **The poison headcrab area.** A save (2236 -1968 600). `playerproxy`
+  (`logic_playerproxy`) flickers or turns off the flashlight at four places
+  (two of them infestation triggers). Upstairs, a look at the Combine fence
+  (`combine_barrier_look_trigger`, removed at the lights out) plays
+  Russell's `hotel_interior_combine_shield`. A look at a lamp fires `blackcrabarea_light2_flicker_relay` (two lights
+  on, the two ceiling crabs: `infest_escape_ceiling_crab1_seq`,
+  `infest_escape_ceiling_crab2_seq`, removed at the end). A creaky board
+  (`blackcrabarea_creakyboard1_trigger`) drops `blackcrabarea_barnacle3`'s
+  tongue. The four nests (`blackcrabarea_nestcrab1_maker` to `_4_maker`,
+  each crab given `blackcrabarea_nestcrab1_sched` to `_nestcrab4_sched` 0.2
+  s after it is made); four `trigger_traversal_invalid_spot`s and a
+  trigger at 2400 -2032 606 raise each nest to three crabs. The basement
+  (`blackcrabarea_playerinbasement_trigger`): entering sets the crabs'
+  relationship back to default and opens `blackcrabarea_elevator_door1`
+  once; leaving makes them neutral and sets
+  `blackcrabarea_playernotinbasement_branch`; while that branch is true and
+  a crab is alone in the basement, `blackcrabarea_crabkill_trigger` (a
+  `trigger_hurt` for poison headcrabs) kills it. *Starts:* places, a look.
+  *Alone:* no (fights, a look). *Need:* the crabs Shared, host decides; the
+  flashlight Per player (`logic_playerproxy`). **Question (new):** the
+  basement branch follows the last player to enter or leave, so one player
+  leaving makes the crabs neutral and lets them die while the other is
+  still down there.
+- **The toilet crab.** `toiletcrab_1_trigger` (2350 -2101 573) has
+  `toiletcrab_1_maker` make a crab that climbs out of a toilet
+  (`toiletcrab_1_seq` and the seat's `toiletcrab_1_toilet_seq`, the seat an
+  `npc_furniture`, `toiletcrab_1_toilet`). Breaking the bowl fires
+  `toiletcrab_1_toiletbreak_relay` (the seat and its sequence removed, a
+  loose seat made by `toiletcrab_1_lid_phys_template`, the maker removed)
+  and `toiletcrab_1_killcrab_relay` (kills the crab, turned off 2 s after
+  its climb starts). *Starts:* a place, a player's shot. *Alone:* no.
+  *Need:* Shared, host decides; the bowl's break Shared, a player causes
+  it.
+- **The control room and the SMG.** The control room's door
+  (`blackheadcrabarea_controlroom_door`) and `blackcrabarea_controlroom_save_counter`
+  save (`auto_save`) once the door is shut with a player inside. The
+  SMG (`rapidfiregun1`, `item_hlvr_weapon_rapidfire`, on a table with its
+  clips in a crate): a look plays `hotel_find_rapid`; taking it fires
+  `rapidfiregun1_achieve` and, once the crate's clips are gone too
+  (`rapidfire_crate_ammogone_trigger`, `rapidfiregun1_pickup_counter`),
+  `rapidfiregun1_pickup_relay` shuts the door and lets the table and crate
+  fall. `controlroom_outofammo_trigger` makes a clip if a player runs out
+  while no ammo lies in the room. The locker `351_2845_combine_locker`
+  (hack). *Starts:* hands, a look, ammo. *Alone:* no. *Need:* the SMG
+  Shared, a player causes it (Question 32); the achievement Per player;
+  the door and table Shared, host decides; the clip Questions 26 and 51.
+- **The caged zombies.** A trigger at 2300 -2574 464 makes
+  `point_template_caged_zombies` (three zombies busy behind a fence,
+  `actbusy_zombies`). Shooting the gate's padlock (`351_14150_padlock`)
+  fires `351_14150_relay_break_lock`: the hasp and lock break, the gate
+  unlocks and opens (`351_14150_relay_open_door`), the nav opens, and
+  `controlroom_fencegate_padlock_break_relay` stops the act and sends
+  `zombie_1` at `!player`, and removes the out-of-ammo trigger. *Starts:* a
+  place, a player's shot. *Alone:* no. *Need:* Shared, a player causes it;
+  Questions 1 and 2.
+- **The lights out.** The circuit breaker (`room1_lights_circuitbreaker_switch`,
+  a `frankenswitch` pulled by hand; the first grab saves) fires
+  `controlroom_circuitbreaker_relay`: every light in the area off, the
+  Combine fence off (`351_14301_cfence_relay_disable`; nothing fires
+  `351_14301_cfence_relay_enable`), the infestation triggers on, the nests
+  refilled and the old nest crabs removed, the escape makers fired
+  (`infest_escape_start_maker`, `infest_escape_door1crab_maker`), the
+  entrance door shut and its lock armed (`blackcrabarea_entrancedoor_lock_relay`:
+  locked 5 s after it is fully shut), the control room door shut, the
+  elevator opened (`blackcrabarea_elevator_relay`: `blackcrabarea_elevator`,
+  a `func_movelinear`, opens, its ladder traversal on,
+  `blackcrabarea_elevator_doors` open; `blackcrabarea_elevatordoors`,
+  `blackcrabarea_elevator_woodslats` and `blackcrabarea_combine_gate` are
+  not in the map), the shaft crabs started 2 s later, the flashlight
+  allowed 3 s later (`playerproxy` `SetFlashlightEnable`) and Russell's
+  `hotel_interior_lights_out` at 3.5 s. *Starts:* a player's hands. *Alone:*
+  no. *Need:* the switch Shared, a player causes it
+  (`prop_animinteractable` `model=frankenswitch`); lights, fence, doors and
+  elevator Shared, host decides; the flashlight Per player
+  (`logic_playerproxy`; Question 31); Question 12 (the entrance door locks
+  out a player who isn't in).
+- **The escape.** Nine `crabarea_infestcrab_triggers` (places and looks;
+  a look's timeout fires it anyway) send crabs out of walls, doors,
+  ceilings and rafters, each made unseen and faded in:
+  `crab_wallspawn_01_seq` to `_03_seq`, `crab_jumpspawn_01_seq` and
+  `_02_seq` (then `crab_jumpspawn_02_sched`, which sends it at `!player`),
+  `crab_creepspawn_01_seq` to `_03_seq`, `blackcrabarea_infestcrab_4_seq`,
+  `blackcrabarea_infestcrab_5_seq`, `blackcrabarea_infestcrab9_seq` then
+  `blackcrabarea_infestcrab9_seq2`, `infest_escape_windowcrab_seq`, `infest_escape_door1crab_seq`,
+  `infest_escape_rafters_crab1_seq` to `_crab3_seq` and
+  `infest_escape_doorframe_crab1_seq`; with flashlight flickers and
+  `711_npc_maker_E` (not in the map). The elevator ledge's trigger fires
+  `blackcrabarea_boardbreak_relay` (two crabs fall as ragdolls through the
+  boards). The shaft crabs: `elevshaft_crabs_relay1` and
+  `elevshaft_crabs_relay2` fire each other every 25 s, making crabs that
+  climb the shaft and vanish (the 13 `elevshaft_crab_*_seq`: 0b_1b, 0c_1b,
+  0c_1c, 1b_2b, 1c_2b, 2a_3a, 2b_3b, 2c_3b, 2c_3c, 3a_4a, 3b_4b, 3c_4b and
+  3c_4c; six of the makers the relays name are not in the map, and the
+  3b_4b and 3c_4c makers nothing fires), paused
+  5 s after a player stands in `elevshaft_crabs_toggle_trigger` and resumed
+  10 s after they leave (`elevshaft_crabs_pause_relay`, `elevshaft_crabs_resume_relay`).
+  The jump and crouch hints (`351_16557_hint_*_delay`). At the top, the
+  exit door (`blackcrabarea_exitdoor`) shuts when a player leaves
+  `blackcrabarea_exitdoor_trigger`; once it is shut with a player in
+  `blackcrabarea_exitdoor_lock_trigger` beyond it, it locks and
+  `blackcrabarea_killall_relay` fires: the shaft crabs stop
+  (`blackcrabarea_elevatorcrabs_stop_relay`), a save 1.5 s later, the
+  kill volumes remove every NPC in the area, the sequences and barnacles
+  are removed and the nests turned off; opening it the first time makes
+  `infest_post_items_template`. *Starts:* places, looks, timers. *Alone:*
+  no (looks, fights). *Need:* the crabs Shared, host decides; the doors
+  Shared, host decides. **Question:** Question 12: the exit door locks
+  with the other player still inside the area, and everything left there
+  is removed.
+- **The reviver arena.** `rev_arena_zombie_2_trigger` (1848 -2392 832)
+  makes two zombies lying as ragdolls (`rev_arena_zombie_ragdoll_1_template`,
+  `_2_template`: a player's hit or a trigger near each,
+  `rev_arena_zombie_ragdoll_relay_1` and `_2`, stands them up with
+  `StopTemporaryRagdollAndSetEnemy` `!player`), items, starts the searching
+  sound (`2_590_rev_arena_reviver_searching_timer`, every 6 to 12 s, random)
+  and the intro: two revivers with 9999 health square off
+  (`2_590_rev_arena_intro_seq_idle_1`, `_idle_2`) until a look
+  (`2_590_rev_arena_intro_look_trigger`) or a hit fires
+  `2_590_rev_arena_intro_cancel`: they retreat (`2_590_rev_arena_intro_seq_retreat_1`,
+  `_retreat_2`) and are removed 8 s later or at their remove triggers.
+  `rev_arena_trigger_spawn_zombies` and `2_590_rev_arena_trigger_spawn_revivers`
+  (both 1576 -2160 816) start `rev_arena_relay_start` (four zombies on
+  looping paths, the music, ammo) and make the two revivers that fight
+  (`2_590_rev_arena_npc_3`, `_npc_4`, with an `npc_enemyfinder` on from
+  1 to 8 s; music by how many are inside a body). When both die
+  (`rev_arena_all_revivers_dead`): a save 2 s later, Russell's
+  `third_reviver_killed`, the music stops, the out-of-ammo triggers go off.
+  Until then `hcr_noammo_trigger_1` and `_2` make a clip at one of two
+  places picked at random (`hcr_noammo_pick_random_1`, `_2`,
+  `PickRandomShuffle`). A look plays `third_reviver_encounter`. *Starts:*
+  places, a look or a hit, ammo. *Alone:* no (fights, a look, random
+  picks). *Need:* Shared, host decides (`npc_headcrab_runner`,
+  `npc_zombie` `revivable=true`); the searching sound Each game alone;
+  the clip's place Shared, host decides (the host's pick); Questions 1, 2,
+  4, 26 and 51.
+- **The power doors.** Three power units take a battery or a heart:
+  `2_5851` (upper floor), `2_5859` and `2_5861` (the arena floor), each
+  with `*_powerunit_relay_battery_inserted`, `*_relay_reviver_inserted`,
+  `*_relay_reviver_removed` and `*_relay_start_hologram_delay` for
+  `2_5851`, `2_5859` and `2_5861`. `pdoor_1_door` (the way on) opens when
+  `2_5851` and `2_5861` are powered, `pdoor_2_door` (a side room with a
+  locker) when `2_5859` and `2_5861` are; taking a heart out turns its
+  units off and shuts the doors they held open. No battery lies in the
+  map, so the two fighting revivers' hearts open the way, moved between
+  units. A heart dropped where it can't be reached
+  (`hcr_heart_invalid_pos_trigger`) is removed and a new one made at the
+  arena (`hcr_heart_invalid_pos_template`); past 1840 -1432 848
+  (`hcr_heart_invalid_pos_trigger_prevent`) one is removed for good.
+  *Starts:* a player's hands. *Alone:* no. *Need:* the units Shared, a
+  player causes it (`trigger_lerp_object`, `prop_reviver_heart`); the
+  doors Shared, host decides. **Question** (HM-291's new one): taking a
+  heart out shuts a door on a player beyond it; here it has to be done to
+  open the second door.
+- **The lockers and the pool table.** `2_5877_combine_locker` and
+  `2_11759_combine_locker` (past `pdoor_1_door`) and `2_6661_combine_locker`
+  (past `pdoor_2_door`): a hack opens each, saves
+  (`rev_arena_save_lockers`) and makes its items. The pool table: ten
+  marked balls (`filter_activator_model` each) dropped in a pocket set
+  their branch; all ten make resin (`ball_reward_template`); balls that
+  fall off are teleported back. *Starts:* hacks, a player's hands. *Alone:*
+  no. *Need:* the lockers Shared, a player causes it (Question 29); the
+  balls Shared, a player causes it (Question 19), the reward Shared, host
+  decides.
+- **The level change (the end).** An unnamed `trigger_changelevel` at 2256
+  -1456 699 (on from load, `landmark_hotel_to_street` inside its box: a
+  touch fires it) goes to `a3_hotel_street`; `reviver_post_hall_items_trigger`
+  on the way. *Starts:* a place (past `pdoor_1_door`). *Need:* Shared,
+  host decides (`trigger_changelevel`).
+
+#### `a3_hotel_street`
+
+**How it starts.** The rooftop's trigger keeps the player where they
+stood, relative to `landmark_hotel_to_street` (2252 -1488 712), at the top
+of the substation. Five `info_player_start`s: 2304 -1436 704 (flagged;
+`info_hlvr_equip_player` at 2317 -1414 756), 971 36 80, 768 358 49, 1416
+859 224 and 742 1791 336. At load `cables_activate_idle` makes the five
+cables (`cable_template`: `cable_a` to `cable_e`, `npc_furniture`) and
+starts `substation_start_idle`, and the lockers' branches are tested. The way back (an unnamed `trigger_changelevel` at 2264 -1456 704)
+starts off and nothing turns it on. **Fail states:** 12 Combine soldiers
+(6 grunts, 4 captains, 2 chargers), 2 manhacks, 5 headcrabs and 2 poison
+headcrabs (their entries); the placed trip mines (7
+`item_hlvr_weapon_tripmine`); the spark traps (`trap_spark_trigger_hurt_1`,
+`_2`, filtered to hands, and `trap_spark_effect_1`, `_2`,
+`func_electrified_volume`) while their wires are powered; an unnamed
+`trigger_hurt` at 1480 965 -20 (on from load). **Blocks:** the substation's
+shields, the pod and the elevator, each in turn; the street's barriers
+until the fight starts; the wire puzzle's spark traps; the Combine fence
+`167_22509_cfence_barrier_brush`, which nothing turns off
+(`167_22509_cfence_relay_disable` and `_enable`: nothing fires them); the
+trip-mined door; `167_18697_return_jump_block` once a player is past it.
+It ends at the tenement's entrance.
+
+- **The substation's top.** Russell's lines
+  (`player_radio_substation_trigger_arrive`, the look
+  `player_radio_substation_trigger_controls`, `player_radio_substation_enter_trigger`
+  with `player_radio_substation_enter_delay`, 4 s), the vortigaunt music
+  (`snd_music_trigger_vorts`), `879_combine_locker` (hack, items), a health
+  station, `substation_items_template` by place. `trigger_substation_pulse`
+  turns on `cables_pulse_timer` and fires `substation_trigger_pulse`: the
+  pulse effects (`relay_cable_pulse`), `@snd_start_pulse_relay`, the pulse
+  sequences of the cables still joined (`ss_cable_pulse_a` to `_e`, through
+  `cable_pulse_a_isConnected` to `_e_isConnected`) and 12 s later the other
+  half of the idle loop (`alternating_idle_relay`, `ss_cable_idle_*_second_half`;
+  `ss_cable_idle_a` to `_e` the first half). *Starts:*
+  places, a look, then a timer. *Alone:* yes once started. *Need:* the
+  cables Shared, host decides (`npc_furniture`); sounds and effects Each
+  game alone; lines Per player; the station Question 27.
+- **The console and the five cables.** A knob (`console_selector_interact`,
+  `prop_animinteractable` `model=combine_switch_pulltwist_alt`) picks a
+  cable as it turns through five filtered indicator triggers; pulling the
+  lever (`console_opener_prop_handle_interact`, `model=lever_main_slide`)
+  with a cable picked opens its casing (`substation_casing_a_open` to `_e_open`:
+  `1065_256_200_relay_open` to `1065_256_204_relay_open` open the shields
+  `1065_256_200_cable_exploder_shield` to `1065_256_204_cable_exploder_shield`),
+  and letting go shuts it. The first use of both controls
+  (`console_hint_controls_used_count`) starts the static loop
+  (`substation_start_static`: `ss_cable_static_a` to `_e`, the pulse timer
+  off) and `console_hint_controls_hint_delay` (Russell's shooting hint, 120
+  s). Shooting a bolt (`prop_animating_breakable`) fires its
+  `1065_256_200_relay_ondestroy` to `1065_256_204_relay_ondestroy`: a zap,
+  3 s later an explosion and a physics push (`*_grav_trigger`, its
+  `trigger_physics` entry), the hoses burst in a random order
+  (`hose_a_release` to `hose_e_release`, `PickRandomShuffle`), the cable
+  cut (`substation_onbreak_*`, `ss_break_cable_*`), its console
+  choice removed with an alarm, `console_hint_controls_hint_success` and
+  `cables_any_cut_overwatch_relay` (once). (`substation_onbreak_c`, `_d` and
+  `_e` reset cable b's branch, not their own; with the pulse timer off by
+  then, nothing shows it.) Five cut (`substation_cut_counter`) fire
+  `cables_cut`: screens and red lights, the pod lowered (`@relay_lower_pod`:
+  `pod_hoist`) and let open, music, Russell's `substation_deactivate` and
+  the save before the vortigaunt (`substation_save_before_vort_trigger`).
+  `ss_cable_prepare_a` to `_e`, `substation_hack_started` and the hack
+  counter: only commented-out outputs name them. `relay_debug_inputopenall`
+  and the `relay_skipToScene_*` relays: nothing fires them.
+  `timer_open_pod_nags`: not in the map. *Starts:* a player's hands and
+  shots. *Alone:* no (the knob, the lever, the shots; the hoses random).
+  *Need:* the controls Shared, a player causes it (`prop_animinteractable`,
+  Question 22); shields, cables and the pod Shared, host decides; the bolts
+  Shared, a player causes it (`prop_animating_breakable`); the hoses Each
+  game alone (effects); lines Per player.
+- **The vortigaunt's pod.** Opening the pod by hand (`@pod_shell`,
+  `prop_animinteractable` `model=combine_vort_pod`) starts
+  `ss_pod_insides_open` (`pod_insides`, a `generic_actor`), whose event
+  fires `relay_vort_dialogue`: `lcs_vort_substation_freed` with
+  `vort_substation` (a `generic_actor`, harmed by nothing), sparks, and the
+  pod's clips removed after 34 to 36 s. It also plays
+  `lcs_vort_substation_russel_reaction` and stops saving
+  (`substation_player_proxy` `SetPreventSaving`) until the elevator reaches
+  the street. The scene's first cue turns on `trigger_player_on_catwalk`
+  and `timer_catwalk_nags` (every 15 to 30 s, random, `case_catwalk_nags`
+  plays one of `lcs_vort_catwalk_nag_01` to `_05`, shuffled). *Starts:* a
+  player's hands. *Alone:* no (hands; random nags). *Need:* the pod
+  Shared, a player causes it; the scenes Shared, host decides
+  (`logic_choreographed_scene`); the nag's pick Shared, host decides;
+  saving Question 47; Question 13.
+- **The catwalk and the elevator scene.** `trigger_player_on_catwalk`
+  (2353 -776 737) fires `relay_vort_substation_catwalk`:
+  `lcs_vort_substation_catwalk` (its second cue removes the vortigaunt and
+  fires `achieve_shut_down_substation`), the elevator raised by the
+  vortigaunt at 41.5 s (`ss_elevator_move` on `elevator_choreo_anim`, a
+  `ghost_actor`, carrying the car's door `elev_anim_door`), the door set
+  open and unlocked at 53.2 s, `clip_elevator` removed at 54.2 s. The nags
+  stop. `relay_vort_substation_catwalk_debug`: nothing fires it. *Starts:*
+  a place. *Alone:* yes once started (fixed delays). *Need:* Shared, host
+  decides; the achievement Per player; Question 13 (the first player on
+  the catwalk starts it).
+- **The substation elevator.** Shutting the car's door by hand
+  (`elev_anim_door`, `prop_animinteractable` `model=combine_elevator_car`)
+  plays `lcs_vort_substation_exit` (once) and unlocks the button. The
+  button (`elev_button_elevator`, a `func_button`, pressed through its hand
+  pose; `inside_elevator_button` animates) fires `elev_start_move`
+  (`trigger_player_on_elev_2` anchors whoever is on the car, the door
+  parented to it, the button locked, clips on, a shake) and Russell's
+  `post_hotel_vista_2` (`player_radio_post_vort_begin`). The car
+  (`elev_base_ent`, a `func_tracktrain`) goes down to `elev_path_floor_1`:
+  the door unlocks, saving comes back, a shake and an Overwatch line, and
+  `trigger_send_away` turns on; when nobody is left in it the car goes back
+  up, its door shuts, `elev_clip_prevent_reenter` turns on and
+  `elevator_save_on_exit` saves. `elev_door_lock` and `elev_door_unlock`:
+  nothing fires them. *Starts:* a player's hands and press, everyone
+  leaving. *Alone:* no. *Need:* the car Shared, host decides
+  (`func_tracktrain`); door and button Shared, a player causes it; being
+  carried and the shake Per player; chapter 4's elevator question (leave
+  with whoever is inside, or wait for both?).
+- **The street fight.** `street_trigger_combat` (2032 -1123 80) fires
+  `street_spawn_manhack`: two manhacks (`street_squad_mhack_1_template`,
+  `_2_template`), music and an announcement, and 9 s later
+  `street_combat_begin` (`street_squad_1_template`: a charger, a captain
+  and a grunt, each walking in by `street_charger_seq`, `street_officer_seq`,
+  `street_grunt_seq`, which make each look at `!player`) and
+  `wall_door_relay_open` (`barrier_opening_l` and `barrier_opening_r` open
+  in two steps; `temp_barrier_collision` is not in the map). Each squad
+  turns on `street_squad_1_npc_finder_1` for 5 s. Three dead
+  (`street_squad_1_reinforce_counter`) make `street_squad_2_template` (two
+  grunts) 2 s later; all five dead fire `overwatch_cooperate_relay` (a
+  sound, Russell's `overwatch_cooperate` at 12.1 s). The music stops at
+  `street_combat_end_all_music_failsafe` if not before.
+  `post_street_combat_item_trigger` and `street_items_template` by place.
+  *Starts:* a place, deaths. *Alone:* no (fights). *Need:* Shared, host
+  decides (`npc_combine_s`, `npc_manhack`); the barriers Shared, host
+  decides (`prop_dynamic`); Questions 1 and 2 (`ForceLookAtTarget`
+  `!player`).
+- **The laundry room's wire puzzle and spark traps.** The multitool on
+  `power_stake_1_start` (`info_hlvr_toner_*`): powering `toner_path_7`
+  fires `electrical_panel_1_explode` (the panel's door blows off 2 s
+  later); `toner_path_12` and `toner_path_13` turn on spark trap 1
+  (`trap_spark_timer_1_enable`) and trap 2 (`trap_spark_timer_2_enable`)
+  while they carry power: the hand-filtered `trigger_hurt`s, the
+  electrified volumes and sparks every 0.5 to 2 s, random
+  (`trap_spark_timer_1_1` to `trap_spark_timer_2_2`, firing
+  `trap_spark_start_1_1` to `trap_spark_start_2_2`). The last path
+  (`toner_path_11`) completes the port, turns both traps and
+  `trap_phys_trigger` off and the crafting station `418_46_crafting_station`
+  on. Until then `trap_phys_trigger` pushes away an object of a filtered
+  class pushed into the panel and makes `!player` drop what it holds. The
+  locker `418_358_combine_locker` starts open (its branch starts true). The
+  three washing machines: their doors and loaders turn by hand, and their
+  buttons test `418_422_isPowered` to `418_424_isPowered`, which start
+  false and nothing sets, so the drums (`418_422_drum_rotate`,
+  `418_423_drum_rotate`, `418_424_drum_rotate`, `func_rotating`) never
+  turn. *Starts:* a player's multitool and hands. *Alone:* no (the puzzle;
+  the sparks random). *Need:* the puzzle Shared, a player causes it; the
+  traps' on and off Shared, host decides; the sparks Each game alone
+  (`func_electrified_volume`); the panel Shared, host decides; Question 2
+  (`!player` drops); the station Question 30; the drums None.
+- **The courtyard patrol.** A trigger at 896 512 48 makes
+  `167_patrol_squad_1_template` (a captain on `167_patrol_squad_1_script_1`,
+  a patrol, and a grunt coming through a broken wall,
+  `167_patrol_squad_1_npc_2_seq`, with a line). Both dead fire
+  `167_patrol_squad_1_relay_reinforce`: a charger kicks a door open 1.75 s
+  later (`167_patrol_squad_2_charger_template`, `167_patrol_squad_2_charger_scripted`)
+  and Russell's `post_hotel_vista_1`. Places play `eli_returns` and, after
+  an overheard search, `saying_my_name` (19.5 s). Items by place
+  (`167_courtyard_ammo_template_1`, `167_building_04_item_template`,
+  `167_11866_building_04_items_template_2`) and the jump hint
+  (`167_22760_hint_*_delay`). *Starts:* places, deaths. *Alone:* no.
+  *Need:* Shared, host decides; Questions 1 and 2.
+- **The apartment building.** A trigger at 1344 1112 256 makes a headcrab
+  and an enemy finder (`167_18697_squad_interior_intro_template_1`); one at
+  1464 896 224 makes `167_18697_squad_interior_1_template` (a grunt, a
+  captain, three headcrabs) and its items; one at 1464 808 224 starts the
+  captain's `167_18697_squad_interior_1_seq_npc_2`. Four headcrabs dead
+  make another enemy finder. `167_18697_return_jump_block_trigger` turns
+  on a block behind the player. The stairwell: `167_18697_stairwell_headcrab_trigger_setup`
+  makes two poison headcrabs and items; a look or a failsafe place starts
+  `167_18697_stairwell_headcrab_seq_jump`, another place
+  `167_18697_stairwell_headcrab_seq_fall`. A trip-mined door: one mine
+  shatters the balcony glass, the other blows the door
+  (`167_18697_tripmine_trap_door_1`) open. *Starts:* places, a look, a
+  mine. *Alone:* no. *Need:* Shared, host decides; the mines Shared, a
+  player causes it (`item_hlvr_weapon_tripmine`); Question 12 (the
+  block); Question 4 (the look).
+- **The trip-mine lesson and the bridge squad.** A trigger shows the
+  multitool hint on the first mine (`167_18945_hint_multitool_on_tripmine_1`);
+  setting that mine off ends it and turns on the second hint's trigger,
+  ended by the second mine. Bottles knocked over free a bucket. The mine
+  at 605 1640 410 (hack difficulty easy), set off, blows the trip door
+  open and fires `167_18945_bridge_squad_relay_spawn`: a grunt and a
+  captain on the bridge fire at six `npc_bullseye`s in the apartment for
+  25 s (`167_18945_bridge_squad_set_bullseye_relationship`), talk
+  (`167_18945_bridge_squad_relay_speak`), and the bridge's nav is blocked.
+  `167_18945_bridge_squad_trigger` (936 1664 336) fires
+  `167_18945_bridge_squad_relay_start` (they look on, a relationship to
+  `!player` applied, items); `167_18945_bridge_squad_scripted_exit_trigger`
+  (1188 1352 256) reverts the relationships and sends them off patrolling.
+  `167_18945_bridge_squad_trigger_remove_npcs` removes an NPC that reaches
+  it; its kill trigger names `167_bridge_squad_trigger_remove_npcs` (not
+  in the map). *Starts:* places, a mine. *Alone:* no. *Need:* Shared,
+  host decides (`npc_bullseye`, `ai_relationship`); the mines Shared, a
+  player causes it; the hints Question 44; Question 2.
+- **The mannequin headcrab.** `167_mannequin_trigger_spawn_hc` (144 1440
+  368) makes `mannequin_template` (a headcrab on a mannequin); a look
+  (`167_mannequin_trigger_react`) or `167_mannequin_trigger_react_failsafe`
+  starts `mannequin_seq_massage`; its event or the headcrab's death fires
+  `mannequin_relay_phys_explode` (the mannequin pushed). The mannequin's
+  pickup and damage outputs name `logic_auto_player_intterupt` (not in the
+  map). *Starts:* a place or a look, a hit. *Alone:* no. *Need:* Shared,
+  host decides; Question 4.
+- **The cars.** `3296_64_*` and `3296_66_*` (sedans) and `3296_65_*` (a
+  van): glass, headlights, grilles, bonnets and tyres change look when shot
+  (counters and cases on damage), doors open, horns sound under a flat
+  hand. *Starts:* a player's shots and hands. *Alone:* no. *Need:*
+  Shared, a player causes it (as chapter 4's cars); the horns Shared, a
+  player causes it (sound).
+- **The other crafting station.** `167_18969_2024_crafting_station`, its
+  sparks every 4 to 10 s (`167_18969_env_spark_timer_1`, random).
+  *Need:* the station Question 30; the sparks Each game alone.
+- **The level change (the end).** `landmark_tenement_entrance_trigger`
+  (208 1656 216, on from load, `landmark_hotel_warehouse` inside its box:
+  a touch fires it) goes to `a3_c17_processing_plant`, past
+  `167_transition_door_1` and `_2`. *Starts:* a place. *Need:* Shared,
+  host decides (`trigger_changelevel`).
+
 ## Chapter 6: Arms Race
 
 `a3_c17_processing_plant`. 7 starts; level change to `a3_distillery`

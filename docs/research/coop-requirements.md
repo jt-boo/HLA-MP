@@ -6220,6 +6220,137 @@ is HM-292's.
   `a3_hotel_interior_rooftop` (landmark outside: stand in a box). Shared,
   host decides.
 
+The second half (HM-292): each one-off scripted event in
+`a3_hotel_interior_rooftop` and `a3_hotel_street`, one line each. The
+wiring, the entities in each event (all 110 and 147 names the inventory's
+`SCRIPTED` lines give for these maps) and the evidence for *Alone* are in
+[campaign.md](campaign.md), "Chapter 5", "What co-op needs here (HM-292)".
+**Built** is left for HM-294. What kills the player here: the zombies,
+poison headcrabs (37 makers of one each, and templates), barnacles,
+revivers, Combine soldiers, manhacks and headcrabs (their entries), the
+Xen bloaters, the placed trip mines (`item_hlvr_weapon_tripmine`), the
+street's spark traps while their wires carry power (`trigger_hurt`
+filtered to hands, `func_electrified_volume`), the ledge's fall
+(`ledge_fall_trigger`) and two unnamed `trigger_hurt`s on from load. The
+other fail states are blocks: the shaft ladder, the infestation's entrance
+door (locked behind the players at the lights out) and exit door (locked
+once a player is past it), the upper Combine fence until the lights go
+out, the padlocked gate, the two power doors (hearts), and in the street
+the substation's shields, pod and elevator in turn, the barriers until the
+fight starts, a Combine fence nothing turns off, a trip-mined door and a
+return block. Both maps' ways back start off and nothing turns them on.
+
+**`a3_hotel_interior_rooftop`**
+
+- Start: from the pit, relative to `landmark_pit_hotel_interior`; music
+  and the interior pulse at load. The level change Shared, host decides;
+  the pulse Each game alone.
+- Ground floor Xen growth (touch and look lines, bloaters): hands, looks.
+  Lines Per player (Question 43); bloaters their entry.
+- Hall headcrabs from the ceiling, Russell's line when both die: a place,
+  kills. Shared, host decides; the line Per player.
+- Shaft ladder (hand holds on at the foot, off at the top): places. Shared,
+  host decides; HM-291's ladder question.
+- Stair zombie and barnacles: a place. Shared, host decides; Question 41.
+- Window ledge crows (made to like `!player`, fly off on a timer), the
+  ledge's fall: places. Shared, host decides (`npc_crow`); Question 2;
+  Question 46.
+- Zombie party (the toilet zombie, three zombies through a boarded door,
+  a blast kills them; the boards break or fall at random; the sliding
+  window): a place, a hit, a blast, hands. Shared, host decides (the
+  boards' pick the host's); the window Shared, a player causes it
+  (`func_physbox`); its accessibility setting Question 48.
+- Infestation's way in (scurrying crabs, the clown door, nests turned
+  on): a place or a look. Shared, host decides; Questions 2 and 4.
+- Poison headcrab area (nests, the basement crab kill, flashlight
+  flickers, Russell's fence line): places, a look. Shared, host decides;
+  the flashlight Per player (`logic_playerproxy`). **Question (new):** the
+  basement branch follows the last player to enter or leave, so crabs turn
+  neutral and die while the other player is still down there.
+- Toilet crab: a place, a shot. Shared, host decides.
+- Control room and the SMG (look line, pickup drops the table, clip when
+  out of ammo, a locker): hands, a look, ammo. The SMG Shared, a player
+  causes it (Question 32); the achievement Per player; Questions 26 and
+  51; the locker Question 29.
+- Caged zombies and the padlocked gate: a place, a shot. Shared, a player
+  causes it; Questions 1 and 2.
+- Lights out (the circuit breaker: lights, fence, doors, the elevator
+  `func_movelinear`, the shaft crabs, the flashlight allowed): a player's
+  hands. Shared, a player causes it (`prop_animinteractable`
+  `model=frankenswitch`); the rest Shared, host decides; the flashlight Per
+  player (Question 31); Question 12 (the entrance door locks out a player
+  outside).
+- Escape (crabs from walls, doors, ceilings and the shaft on a 25 s loop,
+  the board break, the exit door's lock and kill-all): places, looks,
+  timers. Shared, host decides; Question 12 (the lock and the kill-all
+  with a player still inside).
+- Reviver arena (ragdoll zombies sent at `!player`, two intro revivers that
+  retreat at a look or a hit, four zombies and two revivers that fight,
+  a random clip when out of ammo, a save and a line when both die):
+  places, a look or a hit, ammo. Shared, host decides (the clip's pick the
+  host's); the searching sound Each game alone (random); Questions 1, 2,
+  4, 26 and 51.
+- Power doors (three units, two doors, no battery: the two hearts moved
+  between units; a lost heart remade): a player's hands. Shared, a player
+  causes it (`trigger_lerp_object`, `prop_reviver_heart`); the doors
+  Shared, host decides; HM-291's heart question.
+- Lockers and the pool table (ten pocketed balls make resin): hacks,
+  hands. Shared, a player causes it (Questions 19 and 29).
+- Level change (the end): an unnamed `trigger_changelevel` into
+  `a3_hotel_street` (landmark inside: a touch). Shared, host decides.
+
+**`a3_hotel_street`**
+
+- Start: from the rooftop, relative to `landmark_hotel_to_street`; the
+  substation's cables made at load. The level change Shared, host decides;
+  the cables Shared, host decides (`npc_furniture`).
+- Substation's top (Russell's lines, the cable pulse, a locker, a health
+  station): places, a look, a timer. Lines Per player; sounds and effects
+  Each game alone; the station Question 27.
+- Console and the five cables (a knob picks, a lever opens a shield, a shot
+  bolt cuts; hoses burst at random; five cut lower the pod): hands, shots.
+  The controls Shared, a player causes it (Question 22); shields, cables
+  and pod Shared, host decides; the hoses Each game alone.
+- Vortigaunt's pod (opened by hand; freed scene, Russell's reaction,
+  saving off until the street, nags every 15 to 30 s at random): a
+  player's hands. Shared, a player causes it; scenes and the nag's pick
+  Shared, host decides; Questions 13 and 47.
+- Catwalk and the elevator scene (the vortigaunt raises the car, leaves,
+  an achievement): a place. Shared, host decides (`logic_choreographed_scene`,
+  `ghost_actor`); the achievement Per player; Question 13.
+- Substation elevator (door shut by hand, button, anchored ride down,
+  returns when everyone has left): hands, a press. The car Shared, host
+  decides (`func_tracktrain`); door and button Shared, a player causes it;
+  being carried Per player; chapter 4's elevator question.
+- Street fight (manhacks, a charger, captain and grunt walking in, the
+  barriers opening, two grunts when three die, Russell's line when all
+  die): a place, deaths. Shared, host decides; Questions 1 and 2.
+- Laundry room wire puzzle and spark traps (sparks at random while a wire
+  carries power, the panel blows, the station turns on; objects pushed
+  in make `!player` drop them): the multitool. Shared, a player causes it;
+  traps Shared, host decides; sparks Each game alone; Question 2; the
+  station Question 30.
+- Laundry drums: their buttons test a branch nothing sets. None.
+- Courtyard patrol (a captain and grunt, a charger kicks a door when both
+  die, Russell's lines): places, deaths. Shared, host decides; Questions 1
+  and 2.
+- Apartment building (a squad and headcrabs, the stairwell crabs, a
+  trip-mined door, a return block): places, a look, mines. Shared, host
+  decides; Questions 4 and 12.
+- Trip-mine lesson and the bridge squad (two hints, a mine that opens the
+  door and brings a squad firing at `npc_bullseye`s for 25 s, a
+  relationship to `!player`): places, mines. Shared, host decides; the
+  hints Question 44; Question 2.
+- Mannequin headcrab: a place or a look, a hit. Shared, host decides;
+  Question 4.
+- Cars (glass, lights, grilles, tyres, horns): shots, hands. Shared, a
+  player causes it.
+- Second crafting station and its random sparks: the station Question 30;
+  sparks Each game alone.
+- Level change (the end): `landmark_tenement_entrance_trigger` into
+  `a3_c17_processing_plant` (landmark inside: a touch). Shared, host
+  decides.
+
 ### Chapter 6 (HM-293)
 
 To be written.
@@ -6347,6 +6478,35 @@ no route reaches these maps, so none of these was run):
 - The pit elevator with only the client's player inside: does the car
   carry them smoothly, and what happens to the host's player left below
   when the grates shut?
+
+Added by HM-292 (`a3_hotel_interior_rooftop`, `a3_hotel_street`; no route
+reaches these maps, so none of these was run):
+
+- The circuit breaker: when the client's player pulls it, do the lights go
+  out, the fence drop and the elevator open in both games, and does each
+  player's flashlight come on?
+- The infestation's doors: when one player is beyond the exit door and it
+  shuts, what happens to the other player still in the area (locked in,
+  and the kill-all volumes)?
+- The SMG on the control room table: when the client's player takes it,
+  does it go to them, and does the table fall in both games?
+- The rooftop's power doors: when the client's player moves a heart from
+  one unit to another, does the door shut and open in both games, and can
+  a player be shut on the far side?
+- The window ledge crows: do they fly off for the client's player too, and
+  does a client's player who falls off the ledge get hurt?
+- The substation console: can the client's player turn the knob and pull
+  the lever, and does the shield open in both games? When they shoot a
+  bolt, is the cable cut in both?
+- The vortigaunt's pod: when the client's player opens it, does the scene
+  play in both games, and does the client's player hear the vortigaunt
+  and Russell?
+- The substation elevator after the scene: when one player stays on the
+  catwalk, does the car wait, and does it go back up once both have
+  stepped off?
+- The laundry room's spark traps: does the client's player's hand get
+  hurt in the sparks, and do they stop for both when the last wire is
+  done?
 
 ## Nothing to replicate
 
