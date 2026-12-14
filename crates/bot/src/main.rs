@@ -181,9 +181,14 @@ problem. Both games are closed and the addon taken out afterwards.
                    player picks it up (hlamp_wtake stands in for the hands);
                    it must be gone in both games, both players given it, and
                    the host's game must run its pickup outputs once
-  --early         start the second game right after the host's (HM-57), so
-                   it waits at its main menu until its app joins and loads
-                   the host's map, as a friend's game often does
+  --after-load    start the second game only once the host's game runs the
+                   addon in its map (the order before HM-213). By default it
+                   starts right after the host's (HM-57), so it boots while
+                   the host loads (about 9 s sooner) and waits at its main
+                   menu until its app joins and loads the host's map, as a
+                   friend's game often does. --late always starts it after
+                   the host has played alone. (--early is still taken and
+                   does nothing.)
   --desync         desync repair (HM-40; with --world, on a map with doors
                    and props such as a2_quarantine_entrance): in the
                    client's game a door is opened, a prop moved and one
@@ -219,7 +224,7 @@ the two games' map, avatars and every shared entity (doors, buttons, props,
 puzzles, enemies) and prints what differs; entities the client's own game
 removed are listed apart, grouped by name. PASS only if no step differed.
 Takes pair's --bots, --setpos, --game-dir, --addon, --port, --show, --quiet,
---keep-addon, --net, --fast, --real-time and --early, and:
+--keep-addon, --net, --fast, --real-time and --after-load, and:
   --route FILE     the route to drive (default: crates/bot/routes/chapter2.route;
                    the format is in crates/bot/src/route.rs)
 
@@ -767,6 +772,7 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
                     })
                 }
                 "--early" => opts.early = true,
+                "--after-load" => opts.early = false,
                 "--desync" => opts.desync = true,
                 "--puzzles" => {
                     opts.puzzles = Some(match value("--puzzles")?.as_str() {
@@ -912,9 +918,10 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
     let second: RefCell<Option<game::Game>> = RefCell::new(None);
     let client_port = port + 1;
     let client_net = opts.net.for_end(1);
-    // The second game starts once the host's game runs the addon in the
-    // map, or with --early (HM-57) right away, so it waits at its main menu
-    // until its app joins and loads the host's map.
+    // The second game starts right away (HM-57, the default since HM-213),
+    // so it boots while the host loads and waits at its main menu until its
+    // app joins and loads the host's map; with --after-load or --late it
+    // starts once the host's game runs the addon in the map.
     let start_second = || -> Result<(), String> {
         game::close_instance_lock(first_pid, Duration::from_secs(60))
             .map_err(|e| format!("could not let a second copy start: {e}"))?;
@@ -930,7 +937,7 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
         *second.borrow_mut() = Some(g);
         Ok(())
     };
-    if opts.early {
+    if pair::starts_early(&opts) {
         if let Err(e) = start_second() {
             println!("FAIL: setup: {e}");
             for g in games.iter_mut() {

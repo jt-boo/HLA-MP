@@ -514,14 +514,21 @@ after every other step (it takes both games to another map):
    12 doors and props in the client's game must be as they were (state, and
    place within 16 units: resting props still settle a little).
 
-**`--early`** (HM-57) starts the second game right after the host's, so it
-waits at its main menu until its app joins and loads the host's map, as a
-player's game often does when they join a friend. Without it the second
-game starts once the host's map has loaded. With `--world` the client must
-still match every shared entity: such a game runs the addon before the map's
-`logic_auto` entities fire, so the addon's list waits for the first second
-of game time (`pair --world --map a2_quarantine_entrance --early`: 526 of
-526 matched; 515 before the fix).
+**The second game starts early** (HM-57; the default since HM-213): right
+after the host's, so it boots while the host's game loads and waits at its
+main menu until its app joins and loads the host's map, as a player's game
+often does when they join a friend. `--after-load` keeps the old order (the
+second game starts once the host's game runs the addon in its map), and
+`--late` always does, since its host plays alone first; `--early` is still
+taken and does nothing. With `--world` the client must still match every
+shared entity: such a game runs the addon before the map's `logic_auto`
+entities fire, so the addon's list waits for the first second of game time
+(`pair --world --map a2_quarantine_entrance --early`: 526 of 526 matched;
+515 before the fix). HM-213 measured it again before making it the default
+(release build, quiet): `pair --world --map a2_quarantine_entrance` matched
+553 of 553 either way, loading the map in 46.0 s instead of 51.8 s (the whole
+check 62.2 s instead of 68.1 s), and `chapter --route
+crates/bot/routes/elevator.route` passed.
 
 **`--late`** (HM-35; on `a2_pistol`) joins late: before the second game
 starts, the host's game plays alone. Its player walks into a `trigger_once`
@@ -747,7 +754,8 @@ rather than trusting the digests, which it checks. Takes `pair`'s `--bots`,
 `--setpos`, `--game-dir`, `--addon`, `--port`, `--show`, `--quiet`,
 `--keep-addon`, `--net`, `--fast`, `--real-time` (HM-54: at the default
 `--fast 4` the run takes about 5.5 minutes instead of 9.5 to 12) and
-`--early` (HM-57).
+`--after-load` (HM-213: the second game starts right after the host's by
+default).
 
 What it measured (HM-36, release build, four runs, two games and two bots):
 every run reached the end of the route, with three level changes (30, 36

@@ -337,10 +337,14 @@ route were drawn and matched in both games as at real time.
   5 s at most. Most other waits were already waits on a condition.
 - **Loading.** Starting the second game at once, so that it waits at its
   menu while the first loads the map, would save about 9 s. It was tried and
-  dropped: a game that is already at its menu when its app joins lists the
-  map's entities too early (before the map's `logic_auto` fires) and 11 of
-  `a2_quarantine_entrance`'s 526 entities stay unmatched, reproduced twice
-  (HM-57). Loading itself (about 47 s for the two games in turn, 33 to 48 s
+  first dropped: a game that is already at its menu when its app joins
+  listed the map's entities too early (before the map's `logic_auto` fires)
+  and 11 of `a2_quarantine_entrance`'s 526 entities stayed unmatched,
+  reproduced twice. HM-57 fixed that (the list waits for the first second of
+  game time: 526 of 526), and since HM-213 it is the default for `pair` and
+  `chapter` (`--after-load` keeps the old order): about 6 s saved on
+  `a2_quarantine_entrance` (map loaded in 46.0 s instead of 51.8 s, 553 of
+  553 matched either way). Loading itself (about 47 s for the two games in turn, 33 to 48 s
   a level change) can't be sped up.
 
 ### What it measured

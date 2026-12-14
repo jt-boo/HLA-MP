@@ -235,9 +235,12 @@ pub struct Options {
     /// players given it, and the host's game must run its pickup outputs
     /// once.
     pub weapons: Option<Solver>,
-    /// Start the second game early (`--early`, HM-57): right after the
-    /// host's, so it waits at its main menu until its app joins and loads
-    /// the host's map, as a friend's game often does in real play.
+    /// Start the second game early (HM-57): right after the host's, so it
+    /// waits at its main menu until its app joins and loads the host's map,
+    /// as a friend's game often does in real play. On by default since
+    /// HM-213 (it boots while the host loads, about 9 s sooner);
+    /// `--after-load` turns it off, and [`Options::late`] always starts the
+    /// second game after the host has played alone.
     pub early: bool,
     /// Check the desync repair (`--desync`, HM-40; with [`Options::world`],
     /// on a map with doors and props): see [`DESYNC_WITHIN`].
@@ -339,6 +342,14 @@ fn parse_weapons(list: &str) -> Vec<FoundWeapon> {
 /// The winch panel's two right buttons (`a2_hideout`): pressing both solves it.
 const WINCH_SOLUTION: &[&str] = &["8271_winch_buttons_c", "8271_winch_buttons_o"];
 
+/// Whether the second game starts right after the host's (HM-57, the
+/// default since HM-213) rather than once the host's game runs the addon in
+/// its map: not with `--after-load`, and never for a late join, whose host
+/// plays alone before the second game starts.
+pub fn starts_early(opts: &Options) -> bool {
+    opts.early && !opts.late
+}
+
 impl Default for Options {
     fn default() -> Options {
         Options {
@@ -371,7 +382,7 @@ impl Default for Options {
             late: false,
             resin: false,
             weapons: None,
-            early: false,
+            early: true,
             desync: false,
             chapter: None,
             record: None,
@@ -12219,6 +12230,23 @@ fn steps<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_second_game_starts_early_unless_told_not_to() {
+        // HM-213: by default it boots while the host's game loads.
+        assert!(starts_early(&Options::default()));
+        let after_load = Options {
+            early: false,
+            ..Options::default()
+        };
+        assert!(!starts_early(&after_load));
+        // A late join plays the host alone before the second game starts.
+        let late = Options {
+            late: true,
+            ..Options::default()
+        };
+        assert!(!starts_early(&late));
+    }
 
     #[test]
     fn found_weapons_are_read_from_wweapons() {
