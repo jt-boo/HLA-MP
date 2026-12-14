@@ -2231,3 +2231,103 @@ near the host's player.
   a soldier investigates a sound where it has a way there (in s121 it had a
   line of sight once turned); which of two stand-ins a squad picks
   (HM-301); a soldier's grenade picked up and thrown back (m4).
+
+### Manhacks and barnacles (HM-300)
+
+Probes s124 to s132 in `docs/research/enemies-runs/`, run on 2026-12-14 in
+quiet no-VR games with HM-297's stand-in (a citizen, `npc_vr_citizen_male`,
+padded to 100,000 health, neutral to the player and the other kinds by
+`ai_relationship`, held by `SetAbsOrigin`, `rendermode 10`; not solid
+where the table says so). New in the probe: `hle_hook` (any named outputs,
+here the barnacle's `OnGrab` and `OnRelease`) and `hle_listen` (any named
+game events) (addon/README.md). Every run finished; nothing closed the
+game.
+
+**Short answer.** The manhack takes the stand-in, but only once it has
+been brought to it: it never noticed one by sight or sound, and after a
+touch or one scripted flight to it, it fights it on its own for good,
+cutting about once a second at chest height, **1** a cut. The barnacle
+must **never** be given the stand-in: it ignores a citizen it isn't told
+to hate (30 s held under its tongue), and one it is told to hate it grabs
+at once, lifts a ragdoll copy of it to its mouth and kills the stand-in
+outright 3.5 to 5 s later, whatever its health. So a barnacle on a client
+stays each game's own (as today), and m4's lift can't come from the
+stand-in.
+
+#### The manhack (`npc_manhack`, `a2_drainage`)
+
+In `a2_drainage`, where the manhack's model is loaded (HM-95), in the
+corridor by HM-95's spot, mapped by s127 (floor 115 from 3875,-3450 to
+3600,-3750). `sk_manhack_melee_dmg` 15, `sk_manhack_health` 15, `skill` 2.
+
+| | What the manhack did | Runs |
+| --- | --- | --- |
+| Without the relationship | Nothing, 15 s held 320 away (a prop between) and 20 s walked past it, within 63 units. Whether it would hate a citizen on its own isn't shown: told to, it didn't notice either. | s128, s130 |
+| Sight | Never, told to hate it by class (rank 99): 25 s held 260 units in front of it with a clear line (s131), 25 s walked past and under it (s130), 30 s held behind a wall (s128, s129). It hovers bobbing 45 to 90 units without turning: its yaw stays 0 whatever it is spawned with or set to (`SetAngles` lasted under 5 s, s131). | s128 to s131 |
+| Sound | A combat `ai_sound` (type 1, 2000) at the stand-in: nothing. | s132 |
+| Touch | Walked into it (solid in s129, not solid in s131): cut as it passed (1 each), the manhack pushed off, and within 1.5 s `OnFoundEnemy` and it went for it. In s130 the stand-in passed 65 units under it, told to hate it, with no cut and nothing after. | s129, s130, s131 |
+| A scripted flight | One `aiscripted_schedule` (schedule 2, run to the stand-in, as the map's intro manhack is sent at `!player`): there in 2.2 s, then it cut the held stand-in 30 times in 33 s on its own, with no `OnFoundEnemy`. | s132 |
+| Schedule 3 (set as enemy, HM-298's nudge) | Fired `OnLostEnemy` and nothing more; it took the stand-in only when it was walked into it 20 s later. | s129 |
+| Chase | Once it has it, it follows a stand-in walking at 100 units a second, with its nav goal on it (54 units above its feet). | s129, s131 |
+| Not solid | Cuts land the same on a stand-in after `DisableCollision` (8 in 20 s, s129) and on one not solid from the start (s131, s132). | s129, s131, s132 |
+
+**Its cuts.** Every cut but one took **1** (52 of 53 over s129, s131 and
+s132, the manhack named as attacker); one in s131, as it charged at about 230
+units a second, took **101**, not explained. It cuts at 52 to 86 units
+above the floor (the citizen's chest), 50 to 80 units from the stand-in's
+feet, then backs off and comes again:
+
+| Run | Stand-in | Cuts | Every | Backs off to |
+| --- | --- | --- | --- | --- |
+| s129 | walked, then held and not solid | 13 in 37 s | 0.7 to 6 s | 85 to 270 units |
+| s131 | walked | 10 in 22 s | 0.6 to 5 s | 75 to 197 (half past 164) |
+| s132 | held | 30 in 33 s | 0.8 to 1.3 s | 71 to 90 |
+
+So the amount says nothing of the player's value: `skill_hlvr.cfg` gives
+15 a hit, and a no-VR player took 3, 3 and 4 (HM-95, s66). m2 counts each
+cut from the stand-in (amount 1, attacker a manhack) and gives the client
+the player's value; what a VR player takes per cut is a person-only
+check (coop-requirements.md, `npc_manhack`).
+
+#### The barnacle (`npc_barnacle`, `a2_pistol`)
+
+`a2_pistol`'s nine barnacles listed by s124 (mouths at 511 to 699, tongue
+tips 16 units above the floor, `barnacle_grab_trigger` at each tip); the
+runs used the lone one at 711,665 (`barnacle_with_resin`, mouth 511, tip
+352, floor 336), renamed `bar`. Its cvars as the requirements give them
+(pull 28 units over 4 s, 5 a pull, 9 or 17 once lifted, bite 50; health
+24). `a2_drainage` wasn't used: its barnacles are the same class.
+
+| | What the barnacle did | Runs |
+| --- | --- | --- |
+| Not told to hate it | Nothing: walked under the tongue and held there 30 s, solid, no grab, no damage. | s125 |
+| Told to hate it (class, rank 99) | `OnGrab` at once: 0.5 s after the relationship as it was walked out from under (s125, solid), or as it arrived under the tongue (s126, not solid). Not solid doesn't stop the tongue. | s125, s126 |
+| What it lifts | Not the stand-in: the game makes a `prop_ragdoll_attached` of the citizen, with its own copies of the clothes, at the tongue (417 one second after the grab, 470 after four, 478 at the end), while the stand-in itself stays where it is held. The ragdoll is visible: the stand-in's `rendermode 10` isn't on it. | s126 |
+| Kept on the avatar | Holding the stand-in by `SetAbsOrigin` every tick didn't stop it: while held or walked after the grab, something moved it up to 215 units between ticks (`drift`). | s125, s126 |
+| Its death | The stand-in's `OnDeath` fires at the grab; it is killed 5.2 s (s125) and 3.5 s (s126) after it: `entity_killed` with the barnacle as attacker and inflictor, damage bits 4202501 (crush, slash, always gib, remove no ragdoll), its whole 100,000 health in one hit. s126 also had a hit of 100 from the world 1.7 s after the grab. No pull hit of 5 came. | s125, s126 |
+| After | The dead citizen stays where it was held (`IsAlive` false), the ragdoll stays at the mouth, the barnacle lives (24). | s126 |
+
+So a barnacle treats a hated NPC as HL2's barnacle does any NPC: it turns
+it into a ragdoll and eats it. The stand-in can't take that and stay
+alive, and another class wouldn't help (it is what the barnacle does to
+every NPC). What remains for barnacles: they must never be told to hate a
+stand-in (they don't by default), and each game keeps its own barnacles
+grabbing its own player (as built, coop-requirements.md, `npc_barnacle`),
+which m4 starts from.
+
+#### What broke, and what is left (manhacks and barnacles)
+
+- **No crash** in nine runs.
+- **For HM-301 and m2:** the manhack needs bringing to a client, as the
+  scripted flying chase does today (HM-95's `flyAt`), or the map's own
+  scripted schedules at `!player`; once there, a touch or one schedule 2 at
+  the stand-in hands it over to its own AI, which keeps cutting and
+  following. Its cut reads 1 (once 101), so m2 gives the client the
+  player's value per cut. The barnacle gets no relationship to stand-ins
+  and stays per game.
+- **Not measured:** why the manhack doesn't see the stand-in (it saw the
+  host's player from far off in HM-95's pair runs); whether a manhack
+  goes for a citizen it isn't told to hate once it touches one; the 101
+  cut and the barnacle's 100 from the world; the map's own manhacks sent at
+  `!player` with a stand-in near; which of two stand-ins a manhack picks
+  (HM-301); a manhack held by a client (m4).

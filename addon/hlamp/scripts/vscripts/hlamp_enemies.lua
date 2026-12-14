@@ -769,6 +769,39 @@ Convars:RegisterCommand("hle_outputs", function(_, name)
     end
 end, "HM-27: report an entity's damage and death outputs", 0)
 
+-- hle_hook <ent> <output...>: HM-300. Report the named outputs of one entity
+--   (a barnacle's OnGrab, OnRelease), as hle_outputs does for its fixed list.
+-- hle_listen <event...>: HM-300. Print the named game events (HLEEVENT), for
+--   events hle_events doesn't list (barnacle_grabbed_zombie and the like).
+Convars:RegisterCommand("hle_hook", function(_, name, ...)
+    local e = byName(name)
+    if e == nil then
+        emit("HLEERR", "what=hook name=" .. tostring(name))
+        return
+    end
+    local scope = e:GetOrCreatePrivateScriptScope()
+    for _, out in ipairs({ ... }) do
+        local fname = "HLEHK_" .. out
+        scope[fname] = function(args)
+            emit("HLEOUT", "t=" .. f2(Time()) .. " name=" .. name .. " output=" .. out
+                .. " activator=" .. tostring(args and valid(args.activator)
+                    and (args.activator:GetClassname() .. ":" .. tostring(args.activator:GetName())))
+                .. " hp=" .. tostring(valid(e) and get(e, "GetHealth") or "gone"))
+        end
+        local ok = pcall(function() e:RedirectOutput(out, fname, e) end)
+        emit("HLEHOOK", "name=" .. name .. " output=" .. out .. " ok=" .. tostring(ok))
+    end
+end, "HM-300: report named outputs of an entity", 0)
+
+Convars:RegisterCommand("hle_listen", function(_, ...)
+    for _, ev in ipairs({ ... }) do
+        local ok = pcall(ListenToGameEvent, ev, function(data)
+            emit("HLEEVENT", "t=" .. f2(Time()) .. " event=" .. ev .. " " .. eventText(data))
+        end, nil)
+        emit("HLELISTEN", "event=" .. ev .. " ok=" .. tostring(ok))
+    end
+end, "HM-300: print named game events", 0)
+
 -- hle_near <x> <y> <z> <radius>: entities around a point (ragdolls, gibs).
 Convars:RegisterCommand("hle_near", function(_, x, y, z, r)
     local list = Entities:FindAllInSphere(Vector(tonumber(x), tonumber(y), tonumber(z)), tonumber(r) or 128)

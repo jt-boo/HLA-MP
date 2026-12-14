@@ -1,0 +1,47 @@
+# HM-300 (s126): s125 again with the stand-in kept as m2 would keep it
+# (rendermode 10, not solid), the barnacles told to hate it before it comes
+# near. Held 190 units away for 5 s, walked under the tongue at 50 units a
+# second and held there for 20 s, then let go for 20 s. What is near the
+# mouth (a ragdoll?) is listed after the grab.
+map a2_pistol
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd hle_listen barnacle_grabbed_zombie npc_grabbed_by_barnacle player_grabbed_by_barnacle player_released_by_barnacle
+cmd setpos 1100 400 340
+cmd hle_alias bar npc_barnacle 711 665 511
+cmd hle_hook bar OnGrab OnRelease OnDamaged OnDeath
+cmd hle_spawnasync cit npc_vr_citizen_male 900 665 344 180 rendermode 10
+wait 6
+cmd hle_standin cit 100000 1
+cmd hle_sinneutral cit npc_zombie npc_headcrab player
+cmd hle_sinrel npc_barnacle cit 1 99
+cmd hle_sinpath cit 0 900 665 344
+cmd hle_sinwatch 4 cit bar
+cmd echo HM300AWAY
+wait 5
+cmd hle_sinpath cit 50 900 665 344 711 665 344
+wait 3.8
+cmd hle_sinpath cit 0 711 665 344
+cmd echo HM300UNDER
+wait 1
+cmd hle_near 711 665 430 120
+wait 3
+cmd hle_near 711 665 430 120
+wait 16
+cmd hle_sinsum cit
+cmd hle_sinpath cit 0
+cmd echo HM300FREE
+wait 20
+cmd hle_sinsum cit
+cmd hle_info bar
+cmd hle_info cit
+cmd hle_near 711 665 430 120
+cmd hle_sinwatch 0
+cmd echo HM300DONE
+expect 10 HM300DONE

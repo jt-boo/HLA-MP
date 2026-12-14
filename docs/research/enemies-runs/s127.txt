@@ -1,0 +1,19 @@
+# HM-300 (s127): open floor in a2_drainage around HM-95's manhack spot
+# (3800,-3480), so the manhack runs can put a stand-in in clear sight of
+# it; and the manhack's cvars.
+map a2_drainage
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_floor 3800 -3480 300
+cmd hle_floor 3990 -3150 300
+cmd hle_floor 3700 -3600 300
+cmd hle_scan 3500 -3800 4200 -3000 50 116
+cmd hle_scan 3500 -3800 4200 -3000 50 0
+cmd hle_cvar sk_manhack_melee_dmg sk_manhack_health skill
+cmd echo HM300DONE
+expect 10 HM300DONE

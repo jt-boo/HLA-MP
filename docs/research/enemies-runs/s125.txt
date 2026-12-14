@@ -1,0 +1,58 @@
+# HM-300 (s125): a barnacle against HM-297's citizen stand-in in a2_pistol.
+# The barnacle is the map's own at 711,665 (mouth at 511, tongue tip at
+# 352, floor 336, s124; renamed bar). The stand-in is solid here (s126 is
+# the not-solid one), padded, neutral to zombies, headcrabs and the player,
+# not to the barnacle. Held 190 units away for 5 s, then walked under the
+# tongue and held there every tick (as m2 would keep it on an avatar)
+# for 30 s with no relationship; then the barnacles told to hate it and
+# it is walked out and back under for 30 s more; then let go (no more
+# SetAbsOrigin) for 25 s: does it lift it, bite it, eat it?
+map a2_pistol
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd hle_listen barnacle_grabbed_zombie barnacle_grabbed_grenade barnacle_killed_by_grenade player_grabbed_by_barnacle player_released_by_barnacle npc_grabbed_by_barnacle
+cmd setpos 1100 400 340
+cmd hle_alias bar npc_barnacle 711 665 511
+cmd hle_hook bar OnGrab OnRelease OnDamaged OnDeath
+cmd hle_spawnasync cit npc_vr_citizen_male 900 665 344 180
+wait 6
+cmd hle_standin cit 100000
+cmd hle_sinneutral cit npc_zombie npc_headcrab player
+cmd hle_sinpath cit 0 900 665 344
+cmd hle_sinwatch 4 cit bar
+cmd hle_info bar
+cmd echo HM300AWAY
+wait 5
+cmd hle_sinpath cit 50 900 665 344 711 665 344
+wait 3.8
+cmd hle_sinpath cit 0 711 665 344
+cmd echo HM300UNDER
+wait 30
+cmd hle_sinsum cit
+cmd hle_info bar
+cmd hle_sinrel npc_barnacle cit 1 99
+cmd echo HM300REL
+cmd hle_sinpath cit 50 711 665 344 900 665 344
+wait 3.8
+cmd hle_sinpath cit 50 900 665 344 711 665 344
+wait 3.8
+cmd hle_sinpath cit 0 711 665 344
+cmd echo HM300UNDER2
+wait 30
+cmd hle_sinsum cit
+cmd hle_info bar
+cmd hle_sinpath cit 0
+cmd echo HM300FREE
+wait 25
+cmd hle_sinsum cit
+cmd hle_info bar
+cmd hle_info cit
+cmd hle_sinwatch 0
+cmd echo HM300DONE
+expect 10 HM300DONE

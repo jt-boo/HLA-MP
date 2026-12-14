@@ -1,0 +1,22 @@
+# HM-300 (s124): where a2_pistol's barnacles hang. Every npc_barnacle with
+# its place, and the floor under each, so the stand-in runs can walk one
+# under a tongue the map placed.
+map a2_pistol
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_class npc_barnacle
+cmd hle_class barnacle_grab_trigger
+cmd hle_cvar barnacle_vr_pull_distance barnacle_vr_pull_duration barnacle_vr_next_pull_time barnacle_vr_damage_pull barnacle_vr_newlift_damage barnacle_vr_newlift_damage_interval barnacle_vr_nolift_damage barnacle_vr_damage_bite barnacle_bite_damage_interval sk_barnacle_health skill
+cmd hle_floor 711 665 340
+cmd hle_floor 900 665 340
+cmd hle_floor 604 1044 340
+cmd hle_floor -1524 1061 340
+cmd hle_floor -193 896 520
+cmd hle_scan 500 500 1000 800 25 336
+cmd echo HM300DONE
+expect 10 HM300DONE

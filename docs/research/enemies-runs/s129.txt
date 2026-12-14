@@ -1,0 +1,57 @@
+# HM-300 (s129): s128's manhack never moved (a prop stood between it and
+# the held stand-in). Here the stand-in is held 135 units from it in clear
+# sight in the same corridor, solid, rendermode 10. 10 s with no
+# relationship, 20 s told to hate it by class, then a combat ai_sound at
+# the stand-in (10 s), then an aiscripted_schedule that only sets the
+# stand-in as its enemy (schedule 3, as HM-298's nudge; 20 s), then the
+# stand-in walked at 100 units a second (20 s), then held and made not
+# solid (20 s).
+map a2_drainage
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd setpos 3990 -3150 260
+cmd hle_spawnasync cit npc_vr_citizen_male 3760 -3600 123 45 rendermode 10
+wait 6
+cmd hle_standin cit 100000
+cmd hle_sinneutral cit npc_manhack npc_zombie npc_headcrab player
+cmd hle_sinpath cit 0 3760 -3600 123
+cmd hle_spawnabs mh npc_manhack 3850 -3500 200 225
+wait 2
+cmd hle_outputs mh
+cmd hle_sinwatch 10 cit mh
+cmd echo HM300NOREL
+wait 10
+cmd hle_sinsum cit
+cmd hle_sinrel npc_manhack cit 1 99
+cmd echo HM300HELD
+wait 20
+cmd hle_sinsum cit
+cmd hle_spawnabs snd1 ai_sound 3760 -3600 140 0 soundtype 1 volume 2000 duration 5
+cmd hle_fire snd1 EmitAISound
+cmd echo HM300SOUND
+wait 10
+cmd hle_sinsum cit
+cmd hle_spawnabs sc aiscripted_schedule 3850 -3500 140 0 m_iszEntity mh goalent cit schedule 3 forcestate 3 interruptability 0
+cmd ent_fire sc StartSchedule
+cmd echo HM300NUDGE
+wait 20
+cmd hle_sinsum cit
+cmd hle_sinpath cit 100 3650 -3700 123 3880 -3460 123
+cmd echo HM300WALK
+wait 20
+cmd hle_sinsum cit
+cmd hle_sinpath cit 0 3760 -3600 123
+cmd ent_fire cit DisableCollision
+cmd echo HM300NOSOLID
+wait 20
+cmd hle_sinsum cit
+cmd hle_info mh
+cmd hle_sinwatch 0
+cmd echo HM300DONE
+expect 10 HM300DONE

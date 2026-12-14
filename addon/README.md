@@ -782,7 +782,11 @@ and how far that is from the stand-in, and the `hle_watchgraph`
 parameters); `hle_sinsum` totals the hits. `hle_sinrenudge <enemy>
 <schedule> [delay]` (HM-298) fires `StartSchedule` at an `aiscripted_schedule`
 each time the enemy fires `OnLostEnemy` (a headcrab does on every leap), so a
-schedule 3 can give it the stand-in back as its enemy (`HLESINNUDGE`). Its lines are tagged `HLAMP 1 HLE<kind>`.
+schedule 3 can give it the stand-in back as its enemy (`HLESINNUDGE`).
+`hle_hook <ent> <output...>` (HM-300) reports any named outputs of one
+entity (a barnacle's `OnGrab`, `OnRelease`) as `HLEOUT`, and `hle_listen
+<event...>` prints named game events `hle_events` doesn't list
+(`barnacle_grabbed_zombie` and the like) as `HLEEVENT`. Its lines are tagged `HLAMP 1 HLE<kind>`.
 
 ### The puzzle and physics research probe (`hlamp_puzzles.lua`)
 
