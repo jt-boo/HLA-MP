@@ -862,6 +862,27 @@ next to the settled compare above, which stays as it was.
   `_hlampcue`), map and run-time entities apart, first by place at first
   sight within 16 units, then in the order each game saw them. One left
   over in one game is an `exists` difference, with when it was there.
+- **Stand-ins** (HM-270, `stand_ins`): the client's game is compared as
+  its player sees it. Its copy of a shared actor (an enemy, a citizen,
+  `npc_furniture`, `generic_actor`) is hidden at alpha 0 while a puppet
+  (`hlamp_pup_<id>`, the copy's shared id) draws it, so while the puppet
+  exists the copy's track is the puppet's (place, attachment, angles,
+  sequence, cycle, alpha), under the copy's key, and anything parented to
+  the puppet counts as parented to the copy; before the puppet is made or
+  after it goes, the copy's own track counts, so a copy hidden with no
+  puppet still shows as hidden. An actor whose host track reads one
+  sequence at cycle 0 the whole recording (what a script reads of an
+  animation-graph actor: a citizen reads `idle_subtle` in a scene or
+  walking, [enemies](../research/enemies.md)) is compared with its puppet
+  by place, attachment and angles only; one whose cycle moves (a strider,
+  a helicopter) by its sequence too. The client's ragdoll of a dead enemy
+  (`hlamp_rag_<id>`) takes the enemy's name, or, when the recording never
+  saw the enemy, the name of the host's run-time ragdoll nearest it within
+  64 units at first sight. What is left unmatched on two matched parents,
+  of one class, named in one game and unnamed in the other, is paired in
+  the order each game saw it: the clothes a citizen's puppet wears are
+  the addon's own unnamed `prop_dynamic`s, the host's citizen's are named
+  (`shoes_standard`, `lower_standard`, ...).
 - **Times:** an entity the host shares (its lines carry an `id`) is
   compared with the client's game 100 ms later (`DELAY_MS`, HM-76); one
   each game runs alone at the same time. The other game is looked at
@@ -883,9 +904,12 @@ next to the settled compare above, which stays as it was.
   start, values at the worst moment. Lines go through `known.txt` like the
   others.
 - **What is meant to differ:** `crates/bot/routes/expected.txt`, one rule
-  per line, `WHAT | FIELDS | REASON` (`class:PATTERN` or `name:PATTERN`
-  with `*`; `*` or a comma list of the fields above; why). A broken line,
-  or a pattern of only `*`, is refused with its line number. A covered
+  per line, `WHAT | FIELDS | REASON` (`class:PATTERN`, `name:PATTERN`, or
+  both split by a space, which must both match (HM-270), with `*`, and `_`
+  for no name; `*` or a comma list of the fields above; why). A broken
+  line, or a pattern of only `*`, is refused with its line number. No rule
+  may cover the tester's three examples: a test lists their entities
+  (`no_repo_rule_covers_the_examples`). A covered
   difference isn't reported as one, but every rule is printed after the
   summary with how many differences and entities it covered, so a run
   shows what it didn't compare. A bug goes in `known.txt` with its
@@ -896,7 +920,12 @@ tracks pass; a different path to the same end, a train 20 units behind
 for 3 s, a sequence in one game only, playback stopped in one game, an
 entity hidden or missing in one game are caught; one sample of jitter
 isn't; a shared entity is compared at the client's playback time; rules
-cover what they name and are counted.
+cover what they name and are counted. Since HM-270 also: a hidden copy is
+compared through its puppet (a puppet left behind is caught, a copy with
+no puppet yet shows as hidden), a graph actor's still read isn't compared
+with its puppet's animation while a moving one is, the client's ragdoll
+takes its enemy's name, a rule naming class and name covers only both,
+and no rule in `expected.txt` covers the examples.
 
 #### In the chapter runs
 
@@ -954,10 +983,17 @@ compare, which is unchanged:
   client's puppets). Most are what HM-260's noise list expected: enemies
   and actors hidden in the client's game (alpha 0) while its puppets stand
   in for them, `prop_physics` at alpha 127 in the host's game and 112 in
-  the client's, loops out of phase. They aren't rules yet: P-7's next
-  tickets sort them into rules with reasons, `known.txt` lines and new
-  tickets. Until then a chapter run with the compare on fails on them;
-  `--no-tracks` gives the verdict of the settled compare alone.
+  the client's, loops out of phase. HM-270 sorted them: the hidden copies
+  are seen through their puppets ("Stand-ins" above) and `expected.txt`
+  has 19 rules, each with its reason (each game's own player and what
+  follows it, invisible helpers, glass pieces, Xen movers and idle loops).
+  What they leave (about 3,100 differences in a `chapter1.route` run and
+  2,700 in a `chapter2.route` run, the tester's examples among them) is
+  listed by kind in [P-7](../projects/P-7.md), "What is meant to differ
+  (HM-270)": real differences for P-7's next milestone to file, and the
+  ones not explained yet (the alpha 127 against 112 above among them). A
+  chapter run with the compare on still fails on them; `--no-tracks`
+  gives the verdict of the settled compare alone.
 - **The tester's examples** (HM-264): two short routes run the places the
   tester found broken by playing, each with its seeds in `seeds.txt`:
   `crates/bot/routes/flybys.route` (chapter 1's helicopters, dropships

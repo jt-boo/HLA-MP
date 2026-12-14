@@ -6,13 +6,49 @@
 #
 # One rule per line, three fields split by |:
 #   WHAT | FIELDS | REASON
-# WHAT: class:PATTERN or name:PATTERN (the name without the client's
-# _hlampcue), * standing for any run of characters; a pattern of only *
-# is refused. FIELDS: * or a comma list of exists, visible, alpha, place,
-# attachment, angles, parent, sequence, cycle, playback. REASON: why it is
-# meant to differ.
+# WHAT: class:PATTERN, name:PATTERN (the name without the client's
+# _hlampcue; _ for no name) or both split by a space (both must match),
+# * standing for any run of characters; a pattern of only * is refused.
+# FIELDS: * or a comma list of exists, visible, alpha, place, attachment,
+# angles, parent, sequence, cycle, playback. REASON: why it is meant to
+# differ.
 #
-# Keep rules narrow: a rule that covers too much hides real bugs.
+# Keep rules narrow: a rule that covers too much hides real bugs. No rule
+# may cover the tester's three examples (P-7, "The examples, caught"):
+# a test (no_repo_rule_covers_the_examples) checks it.
+#
+# The client's hidden copies of shared actors need no rule: the compare
+# sees them through their puppets, and the client's ragdoll of a dead
+# enemy by the enemy's name (tracks.rs, stand_ins; HM-270).
+# P-7.md, "What is meant to differ (HM-270)", says what each rule covered
+# in the chapter runs and what is left.
 
+# The client's own stand-ins.
 name:hlamp_pup_* | exists | the client's puppets of the host's actors exist only in the client's game (they stand in for its hidden copies)
+
+# Each game's own player and what follows that player.
 class:player | * | each game's player is its own player, standing and looking where that person does
+class:viewmodel | * | each game's player's own view model (hands and weapon), where that game's player is
+class:basemodelentity name:TeleportBuffer | * | each game's player's own teleport marker, made and moved where that game's player aims to move
+class:ai_foot_sweep name:NpcFootSweep | * | each game's player's own foot sweep (it keeps NPCs off the player's feet), at that game's player
+
+# The addon's own helpers, by design (rule 4: a client's enemies don't think).
+class:aiscripted_schedule | exists | an invisible order an enemy follows: the host's addon makes one to send a shared enemy after a player (hlamp_sch_<id>) and the host's map logic makes the map's own; a client's enemies don't think (rule 4), so its game has none
+
+# Invisible helpers, recorded only because they have a parent or a model:
+# nothing a player sees.
+class:physics_entity_solver | exists | an invisible helper the engine makes while two physics objects touch or are held together; each game makes its own
+class:instanced_scripted_scene | exists | an invisible scene player: the client plays the host's scenes as story cues (counted by the chapter run), so each game makes and removes these at its own times
+class:info_target | * | an invisible marker, recorded only because it has a parent
+class:trigger_* | * | an invisible volume, recorded only because it has a parent; a client's game disables the triggers that move the story (rule 4) and the host's decides
+class:npc_enemyfinder | * | an invisible helper NPC that finds targets for scripted enemies; it draws nothing
+class:npc_bullseye | * | an invisible target NPC that scripted enemies aim at; it draws nothing
+class:barnacle_grab_trigger | * | a barnacle's invisible grab volume; the host's barnacles grab (a client's enemies don't think, rule 4)
+
+# Things each game runs by itself that only dress the world.
+class:shatterglass_shard | * | the pieces of a broken pane: the break is shared (HM-70) and the settled compare checks the pane, but each game makes and drops its own pieces
+class:xen_flora_animatedmover | exists,place,attachment,angles,cycle | animated movers on paths (Xen floaters, the pigeon flocks, the cat): each game moves them on its own clock and its own player startles them; scenery, never story
+class:prop_dynamic name:*pigeon* | cycle | a pigeon's idle loop, on each game's own clock from its map load
+class:prop_dynamic name:*_rat_* | cycle | a rat's idle loop, on each game's own clock from its map load
+class:prop_dynamic name:cat_startle | cycle | the cat's idle loop, on each game's own clock from its map load
+class:prop_dynamic name:_ | cycle | an unnamed prop's idle loop (fans, wires, signs): nothing in the map can name it to start or stop it, so it loops on each game's own clock from its map load

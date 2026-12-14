@@ -16,17 +16,17 @@
 
 # HM-264 (P-7 m1): chapter 1's flybys and striders, caught by the
 # whole-world track compare (docs/projects/P-7.md, "The examples, caught").
-flybys.route | * | npc_furniture 205_6575_heli [ | HM-184 | the refuge's helicopter buzz: hidden (alpha 0) in the client's game while the host's flies
+flybys.route | * | npc_furniture 205_6575_heli [ | HM-184 | the refuge's helicopter buzz (seen through its puppet since HM-270: up to 33 units off the host's; before, its hidden copy read as hidden)
 flybys.route | * | prop_dynamic heli_0 | HM-184 | the skybox helicopters heli_01 to heli_03 loop on each game's own clock (places 1,000 to 1,800 apart)
 flybys.route | * | prop_dynamic dropship_0 | HM-184 | the skybox dropships set off later (or not yet) in the client's game
-flybys.route | * | npc_furniture strider [ | HM-184 | the street's strider: hidden (alpha 0) in the client's game while the host's walks
-flybys.route | * | npc_furniture 205_6573_6 | HM-184 | the rooftop striders: absent or hidden in the client's game
+flybys.route | * | npc_furniture strider [ | HM-184 | the street's strider (seen through its puppet since HM-270: its puppet about 1,460 units off the host's at attachment 1)
+flybys.route | * | npc_furniture 205_6573_6 | HM-184 | the rooftop striders: made later in the client's game, then their puppets 730 units off the host's at attachment 1
 flybys.route | * | _heli_flyby [ | HM-184 | a1_intro_world_2's skybox helicopter flybys stay on their pre_idle in the client's game
 flybys.route | * | _dropship_flyby [ | HM-184 | a1_intro_world_2's skybox dropship flyby stays on its pre_idle in the client's game
-chapter1.route | * | npc_furniture 205_6575_heli [ | HM-184 | the refuge's helicopter buzz: hidden (alpha 0) in the client's game while the host's flies
+chapter1.route | * | npc_furniture 205_6575_heli [ | HM-184 | the refuge's helicopter buzz (seen through its puppet since HM-270: up to 33 units off the host's; before, its hidden copy read as hidden)
 chapter1.route | * | prop_dynamic heli_0 | HM-184 | the skybox helicopters heli_01 to heli_03 loop on each game's own clock (places 1,000 to 1,800 apart)
 chapter1.route | * | prop_dynamic dropship_0 | HM-184 | the skybox dropships set off later (or not yet) in the client's game
-chapter1.route | * | npc_furniture strider [ | HM-184 | the street's strider: hidden (alpha 0) in the client's game while the host's walks
-chapter1.route | * | npc_furniture 205_6573_6 | HM-184 | the rooftop striders: absent or hidden in the client's game
+chapter1.route | * | npc_furniture strider [ | HM-184 | the street's strider (seen through its puppet since HM-270: its puppet about 1,460 units off the host's at attachment 1)
+chapter1.route | * | npc_furniture 205_6573_6 | HM-184 | the rooftop striders: made later in the client's game, then their puppets 730 units off the host's at attachment 1
 chapter1.route | * | _heli_flyby [ | HM-184 | a1_intro_world_2's skybox helicopter flybys stay on their pre_idle in the client's game
 chapter1.route | * | _dropship_flyby [ | HM-184 | a1_intro_world_2's skybox dropship flyby stays on its pre_idle in the client's game

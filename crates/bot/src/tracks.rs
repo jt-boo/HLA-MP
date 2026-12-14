@@ -17,7 +17,9 @@
 //!    client plays the host's samples that far behind, HM-76), both at the
 //!    same time for one each game runs alone. Fields: exists, visible,
 //!    alpha, place, attachment, angles, parent, sequence, cycle and
-//!    playback (stopped in one game).
+//!    playback (stopped in one game). The client's hidden copy of a shared
+//!    actor is seen through its puppet, and its ragdoll of a dead enemy
+//!    takes the enemy's name ([`stand_ins`], HM-270).
 //! 3. What is meant to differ comes from `crates/bot/routes/expected.txt`
 //!    ([`EXPECTED_FILE`], [`parse_expected`]), rules with a reason; each
 //!    rule is printed with what it covered, so a run shows what it didn't
@@ -170,9 +172,25 @@ pub struct Ent {
     pub samples: Vec<Sample>,
     /// When it went (bot's clock).
     pub gone: Option<f64>,
+    /// HM-270: a client's copy whose track is its puppet's ([`stand_ins`]).
+    pub puppet: bool,
 }
 
 impl Ent {
+    /// HM-270: its sequence never changes and its cycle stays 0 the whole
+    /// recording: what a script reads of an actor whose animation graph
+    /// plays what it shows (`docs/research/enemies.md`, "What a script
+    /// reads": a citizen reads `idle_subtle` and cycle 0 in a scene or
+    /// walking). Such a read says nothing about its animation.
+    fn reads_no_animation(&self) -> bool {
+        let Some(first) = self.samples.first() else {
+            return false;
+        };
+        self.samples
+            .iter()
+            .all(|s| s.s == first.s && s.y.map_or(true, |y| y == 0.0))
+    }
+
     fn first(&self) -> Option<f64> {
         self.samples.first().map(|s| s.t)
     }
@@ -383,6 +401,7 @@ pub fn parse_game<S: AsRef<str>>(lines: &[(f64, S)]) -> Game {
                         k,
                         samples: Vec::new(),
                         gone: None,
+                        puppet: false,
                     });
                     g.ents.len() - 1
                 });
@@ -456,7 +475,8 @@ pub enum What {
 /// One rule of `expected.txt`: a kind of difference that is meant to be.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Expected {
-    pub what: What,
+    /// Every part must match (HM-270: `class:X name:Y` names both).
+    pub what: Vec<What>,
     /// The fields it covers; empty means all.
     pub fields: Vec<Field>,
     pub reason: String,
@@ -488,18 +508,23 @@ pub fn glob(pat: &str, s: &str) -> bool {
 
 impl Expected {
     pub fn covers(&self, class: &str, name: &str, field: Field) -> bool {
-        let who = match &self.what {
+        let who = self.what.iter().all(|w| match w {
             What::Class(p) => glob(p, class),
             What::Name(p) => glob(p, name),
-        };
+        });
         who && (self.fields.is_empty() || self.fields.contains(&field))
     }
 
     pub fn describe(&self) -> String {
-        let what = match &self.what {
-            What::Class(p) => format!("class:{p}"),
-            What::Name(p) => format!("name:{p}"),
-        };
+        let what = self
+            .what
+            .iter()
+            .map(|w| match w {
+                What::Class(p) => format!("class:{p}"),
+                What::Name(p) => format!("name:{p}"),
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
         let fields = if self.fields.is_empty() {
             "*".to_string()
         } else {
@@ -531,20 +556,27 @@ pub fn parse_expected(text: &str) -> Result<Vec<Expected>, String> {
                 f.len()
             ));
         }
-        let what = if let Some(p) = f[0].strip_prefix("class:") {
-            What::Class(p.to_string())
-        } else if let Some(p) = f[0].strip_prefix("name:") {
-            What::Name(p.to_string())
-        } else {
-            return Err(format!(
-                "{EXPECTED_FILE} line {at}: WHAT must be class:PATTERN or name:PATTERN, not {}",
-                f[0]
-            ));
-        };
-        if matches!(&what, What::Class(p) | What::Name(p) if p.is_empty() || p == "*") {
-            return Err(format!(
-                "{EXPECTED_FILE} line {at}: a pattern that covers everything hides everything"
-            ));
+        let mut what = Vec::new();
+        for part in f[0].split_whitespace() {
+            let w = if let Some(p) = part.strip_prefix("class:") {
+                What::Class(p.to_string())
+            } else if let Some(p) = part.strip_prefix("name:") {
+                What::Name(p.to_string())
+            } else {
+                return Err(format!(
+                    "{EXPECTED_FILE} line {at}: WHAT must be class:PATTERN, name:PATTERN or both, not {}",
+                    f[0]
+                ));
+            };
+            if matches!(&w, What::Class(p) | What::Name(p) if p.is_empty() || p == "*") {
+                return Err(format!(
+                    "{EXPECTED_FILE} line {at}: a pattern that covers everything hides everything"
+                ));
+            }
+            what.push(w);
+        }
+        if what.is_empty() {
+            return Err(format!("{EXPECTED_FILE} line {at}: WHAT is empty"));
         }
         let fields = if f[1] == "*" {
             Vec::new()
@@ -742,8 +774,16 @@ fn match_ents(h: &Game, c: &Game) -> Vec<(usize, usize)> {
         let mut hu = vec![false; hs.len()];
         let mut cu = vec![false; cs.len()];
         let mut near = Vec::new();
+        // HM-270: what hangs on a parent is left to [`match_children`],
+        // which pairs it under its matched parent, not by place or walk
+        // order (two citizens sitting side by side wear their clothes
+        // within 16 units of each other's).
+        let free = |e: &Ent| e.samples.first().is_none_or(|s| s.p.is_none());
         for (a, &hi) in hs.iter().enumerate() {
             for (b, &ci) in cs.iter().enumerate() {
+                if !free(&h.ents[hi]) || !free(&c.ents[ci]) {
+                    continue;
+                }
                 if let (Some(p), Some(q)) = (h.ents[hi].bo, c.ents[ci].bo) {
                     let d = dist(p, q);
                     if d <= MATCH_DIST {
@@ -760,8 +800,12 @@ fn match_ents(h: &Game, c: &Game) -> Vec<(usize, usize)> {
                 out.push((hs[a], cs[b]));
             }
         }
-        let mut hr: Vec<usize> = (0..hs.len()).filter(|&a| !hu[a]).collect();
-        let mut cr: Vec<usize> = (0..cs.len()).filter(|&b| !cu[b]).collect();
+        let mut hr: Vec<usize> = (0..hs.len())
+            .filter(|&a| !hu[a] && free(&h.ents[hs[a]]))
+            .collect();
+        let mut cr: Vec<usize> = (0..cs.len())
+            .filter(|&b| !cu[b] && free(&c.ents[cs[b]]))
+            .collect();
         hr.sort_by_key(|&a| h.ents[hs[a]].k);
         cr.sort_by_key(|&b| c.ents[cs[b]].k);
         for (a, b) in hr.into_iter().zip(cr) {
@@ -769,6 +813,110 @@ fn match_ents(h: &Game, c: &Game) -> Vec<(usize, usize)> {
         }
     }
     out
+}
+
+/// HM-270: pairs what is still unmatched and hung on a parent at first
+/// sight under its matched parent (through [`stand_ins`]): same class,
+/// the same name first, then named in one game and unnamed in the other,
+/// each in the order each game saw them. The clothes a client dresses a
+/// citizen's puppet in (`hlamp_npcs.lua`, HM-97) are the addon's own
+/// unnamed `prop_dynamic`s on the puppet, the host's citizen's are named
+/// (`shoes_standard`, `lower_standard`, ...) or unnamed; by walk order alone
+/// every citizen's clothes would pair with another citizen's.
+fn match_children(h: &Game, c: &Game, pairs: &mut Vec<(usize, usize)>) {
+    let mut hu = vec![false; h.ents.len()];
+    let mut cu = vec![false; c.ents.len()];
+    let mut key_map: HashMap<&str, &str> = HashMap::new();
+    for &(a, b) in pairs.iter() {
+        hu[a] = true;
+        cu[b] = true;
+        key_map.insert(h.ents[a].key.as_str(), c.ents[b].key.as_str());
+    }
+    let parent = |e: &Ent| e.samples.first().and_then(|s| s.p.clone());
+    type Group = (Vec<usize>, Vec<usize>);
+    let mut groups: BTreeMap<(String, String), Group> = BTreeMap::new();
+    for (i, e) in h.ents.iter().enumerate() {
+        if hu[i] {
+            continue;
+        }
+        let Some(p) = parent(e) else { continue };
+        let Some(cp) = key_map.get(p.as_str()) else {
+            continue;
+        };
+        groups
+            .entry((e.class.clone(), cp.to_string()))
+            .or_default()
+            .0
+            .push(i);
+    }
+    for (i, e) in c.ents.iter().enumerate() {
+        if cu[i] {
+            continue;
+        }
+        let Some(p) = parent(e) else { continue };
+        if let Some(g) = groups.get_mut(&(e.class.clone(), p)) {
+            g.1.push(i);
+        }
+    }
+    let seen = |g: &Game, i: usize| g.ents[i].first().unwrap_or(0.0);
+    for (hs, cs) in groups.values() {
+        let mut hs: Vec<usize> = hs.clone();
+        let mut cs: Vec<usize> = cs.clone();
+        hs.sort_by(|&x, &y| seen(h, x).total_cmp(&seen(h, y)).then(x.cmp(&y)));
+        cs.sort_by(|&x, &y| seen(c, x).total_cmp(&seen(c, y)).then(x.cmp(&y)));
+        let mut hu = vec![false; hs.len()];
+        let mut cu = vec![false; cs.len()];
+        // The same name first, then named on one side and unnamed on the
+        // other; each in the order each game saw them.
+        let same = |a: &str, b: &str| a == b;
+        let one_unnamed = |a: &str, b: &str| a != b && (a == "_" || b == "_");
+        for ok in [&same as &dyn Fn(&str, &str) -> bool, &one_unnamed] {
+            for (x, &a) in hs.iter().enumerate() {
+                if hu[x] {
+                    continue;
+                }
+                if let Some(y) =
+                    (0..cs.len()).find(|&y| !cu[y] && ok(&h.ents[a].name, &c.ents[cs[y]].name))
+                {
+                    hu[x] = true;
+                    cu[y] = true;
+                    pairs.push((a, cs[y]));
+                }
+            }
+        }
+    }
+}
+
+/// HM-270: what hung on a parent and [`match_children`] couldn't pair (a
+/// parent in one game only, or none in the other) is paired as anything
+/// else is: by class, name and first walk, in the order each game saw it.
+fn match_leftovers(h: &Game, c: &Game, pairs: &mut Vec<(usize, usize)>) {
+    let mut hu = vec![false; h.ents.len()];
+    let mut cu = vec![false; c.ents.len()];
+    for &(a, b) in pairs.iter() {
+        hu[a] = true;
+        cu[b] = true;
+    }
+    type Group = (Vec<usize>, Vec<usize>);
+    let mut groups: BTreeMap<(&str, &str, bool), Group> = BTreeMap::new();
+    for (i, e) in h.ents.iter().enumerate().filter(|(i, _)| !hu[*i]) {
+        groups
+            .entry((&e.class, &e.name, e.w0))
+            .or_default()
+            .0
+            .push(i);
+    }
+    for (i, e) in c.ents.iter().enumerate().filter(|(i, _)| !cu[*i]) {
+        if let Some(g) = groups.get_mut(&(e.class.as_str(), e.name.as_str(), e.w0)) {
+            g.1.push(i);
+        }
+    }
+    for (hs, cs) in groups.into_values() {
+        let (mut hs, mut cs) = (hs, cs);
+        hs.sort_by_key(|&a| h.ents[a].k);
+        cs.sort_by_key(|&b| c.ents[b].k);
+        pairs.extend(hs.into_iter().zip(cs));
+    }
 }
 
 /// The moments one field differed: (time, host value, client value, how
@@ -810,12 +958,147 @@ fn spans_of(fails: &Fails, zero: f64) -> Option<(f64, f64, f64, usize, String, S
     ))
 }
 
+/// The client's puppet of a shared actor: `hlamp_pup_<id>` (HM-52, HM-120).
+pub const PUPPET_PREFIX: &str = "hlamp_pup_";
+
+/// The client's ragdoll of a shared enemy that died in the host's game:
+/// `hlamp_rag_<id>`, made from its puppet (`hlamp_npcs.lua`).
+pub const RAGDOLL_PREFIX: &str = "hlamp_rag_";
+
+/// HM-270: the client's game as a player sees it. The client hides its copy
+/// of each shared actor (alpha 0) and draws a puppet (`hlamp_pup_<id>`, a
+/// `prop_dynamic` at the host's actor's place and pose) instead, so:
+///
+/// - while the puppet exists, the copy's track is the puppet's (its place,
+///   angles, attachment, sequence, cycle and alpha), still under the copy's
+///   class, name and key, so it matches the host's actor; before the puppet
+///   is made and after it goes, the copy's own track counts (a copy hidden
+///   with no puppet still shows as hidden);
+/// - anything parented to the puppet counts as parented to the copy;
+/// - the client's ragdoll of an enemy the host's game killed
+///   (`hlamp_rag_<id>`) takes the copy's name, so it matches the ragdoll
+///   the host's game made of that enemy.
+///
+/// The puppets themselves stay in the game (one only the client has,
+/// `expected.txt`'s first rule).
+pub fn stand_ins(client: &Game) -> Game {
+    let mut g = client.clone();
+    let id_of = |e: &Ent| e.samples.iter().find_map(|s| s.id.clone());
+    let mut copy_by_id: HashMap<String, usize> = HashMap::new();
+    for (i, e) in g.ents.iter().enumerate() {
+        if e.name.starts_with(PUPPET_PREFIX) || e.name.starts_with(RAGDOLL_PREFIX) {
+            continue;
+        }
+        if let Some(id) = id_of(e) {
+            copy_by_id.entry(id).or_insert(i);
+        }
+    }
+    let mut alias: HashMap<String, String> = HashMap::new();
+    for p in 0..g.ents.len() {
+        let name = g.ents[p].name.clone();
+        if let Some(id) = name.strip_prefix(RAGDOLL_PREFIX) {
+            if let Some(&c) = copy_by_id.get(id) {
+                g.ents[p].name = g.ents[c].name.clone();
+            }
+            continue;
+        }
+        let Some(id) = name.strip_prefix(PUPPET_PREFIX) else {
+            continue;
+        };
+        let Some(&c) = copy_by_id.get(id) else {
+            continue;
+        };
+        let pup = g.ents[p].clone();
+        let Some(from) = pup.first() else { continue };
+        let until = pup.gone.unwrap_or(f64::INFINITY);
+        alias.insert(pup.key.clone(), g.ents[c].key.clone());
+        let copy = &mut g.ents[c];
+        let cid = id_of(copy);
+        let resume = pup
+            .gone
+            .and_then(|t| copy.at(t).cloned().map(|s| Sample { t, ..s }));
+        let mut samples: Vec<Sample> = copy
+            .samples
+            .iter()
+            .filter(|s| s.t < from || s.t >= until)
+            .cloned()
+            .collect();
+        samples.extend(pup.samples.iter().map(|s| Sample {
+            id: cid.clone(),
+            ..s.clone()
+        }));
+        samples.extend(resume);
+        samples.sort_by(|a, b| a.t.total_cmp(&b.t));
+        copy.samples = samples;
+        copy.puppet = true;
+    }
+    if !alias.is_empty() {
+        for e in &mut g.ents {
+            for s in &mut e.samples {
+                if let Some(k) = s.p.as_ref().and_then(|p| alias.get(p)) {
+                    s.p = Some(k.clone());
+                }
+            }
+        }
+    }
+    g
+}
+
+/// How near (units, at first sight) a client's `hlamp_rag_<id>` whose
+/// enemy this recording never saw must be to a ragdoll the host's game
+/// made, to be that one: a body lies within a few units of the same
+/// enemy's in the other game, and two bodies seldom lie this close.
+pub const RAGDOLL_MATCH_DIST: f64 = 64.0;
+
+/// HM-270: a client's ragdoll still named `hlamp_rag_<id>` after
+/// [`stand_ins`] (its enemy died in an earlier step, so this recording has
+/// no copy to name it by) takes the name of the nearest ragdoll the host's
+/// game made (not a map one), if within [`RAGDOLL_MATCH_DIST`] at first
+/// sight and no other client ragdoll is nearer to it.
+fn name_ragdolls(host: &Game, client: &mut Game) {
+    let hosts: Vec<&Ent> = host
+        .ents
+        .iter()
+        .filter(|e| e.class == "prop_ragdoll" && !e.w0)
+        .collect();
+    let mut near = Vec::new();
+    for (ci, c) in client.ents.iter().enumerate() {
+        if c.class != "prop_ragdoll" || !c.name.starts_with(RAGDOLL_PREFIX) {
+            continue;
+        }
+        for (hi, h) in hosts.iter().enumerate() {
+            if let (Some(p), Some(q)) = (h.bo, c.bo) {
+                let d = dist(p, q);
+                if d <= RAGDOLL_MATCH_DIST {
+                    near.push((d, hi, ci));
+                }
+            }
+        }
+    }
+    near.sort_by(|x, y| x.0.total_cmp(&y.0).then((x.1, x.2).cmp(&(y.1, y.2))));
+    let mut hu = vec![false; hosts.len()];
+    let mut cu = vec![false; client.ents.len()];
+    for (_, hi, ci) in near {
+        if !hu[hi] && !cu[ci] {
+            hu[hi] = true;
+            cu[ci] = true;
+            client.ents[ci].name = hosts[hi].name.clone();
+        }
+    }
+}
+
 /// Compares both games' recordings of a step. `rules` say what is meant
 /// to differ; a difference one covers goes to that rule's count, not to
-/// [`Report::found`].
+/// [`Report::found`]. The client's game is seen through its stand-ins
+/// ([`stand_ins`]).
 pub fn compare(host: &Game, client: &Game, rules: &[Expected], opts: &Options) -> Report {
+    let mut client = stand_ins(client);
+    name_ragdolls(host, &mut client);
+    let client = &client;
     let zero = host.start;
-    let pairs = match_ents(host, client);
+    let mut pairs = match_ents(host, client);
+    match_children(host, client, &mut pairs);
+    match_leftovers(host, client, &mut pairs);
     let mut rep = Report {
         covered: vec![Vec::new(); rules.len()],
         host_ents: host.ents.len(),
@@ -883,6 +1166,10 @@ pub fn compare(host: &Game, client: &Game, rules: &[Expected], opts: &Options) -
         let h = &host.ents[a];
         let c = &client.ents[b];
         let shift = if h.shared() { opts.client_delay } else { 0.0 };
+        // HM-270: a puppet plays named sequences; an actor whose graph
+        // plays what it shows reads one sequence at cycle 0 throughout, so
+        // only where it is (place, attachment, angles) can be compared.
+        let animation = !(c.puppet && h.reads_no_animation());
         let lo = host.ready.max(client.ready - shift);
         let hi = host.stop.min(client.stop - shift);
         let mut fails: BTreeMap<Field, Fails> = BTreeMap::new();
@@ -1005,6 +1292,9 @@ pub fn compare(host: &Game, client: &Game, rules: &[Expected], opts: &Options) -
                     show(cs.p.as_deref()),
                     0.0,
                 );
+            }
+            if !animation {
+                continue;
             }
             if hs.s.is_some()
                 && cs.s.is_some()
@@ -1470,6 +1760,204 @@ mod tests {
         assert_eq!(r.found[0].client, "hidden (alpha 0)");
     }
 
+    /// HM-270: the client's hidden copy (alpha 0) of a shared zombie and
+    /// its puppet `hlamp_pup_7`, which goes where `pup` says from `from` s.
+    fn puppeted(pup: fn(f64) -> [f64; 3], from: f64) -> Vec<(&'static str, &'static str, Track)> {
+        vec![
+            (
+                "npc_zombie",
+                "z",
+                Box::new(|_| {
+                    Some(St {
+                        al: 0,
+                        shared: true,
+                        ..st([0.0; 3])
+                    })
+                }),
+            ),
+            (
+                "prop_dynamic",
+                "hlamp_pup_7",
+                Box::new(move |t: f64| (t >= from).then(|| st(pup(t)))),
+            ),
+        ]
+    }
+
+    fn walker() -> Vec<(&'static str, &'static str, Track)> {
+        vec![(
+            "npc_zombie",
+            "z",
+            Box::new(|t: f64| {
+                Some(St {
+                    shared: true,
+                    ..st([20.0 * t, 0.0, 0.0])
+                })
+            }),
+        )]
+    }
+
+    #[test]
+    fn a_hidden_copy_is_compared_through_its_puppet() {
+        let rules = parse_expected("name:hlamp_pup_* | exists | the puppets").unwrap();
+        // The puppet walks where the host's zombie walks: nothing differs,
+        // though the copy itself is hidden and still.
+        let r = run(&walker(), &puppeted(|t| [20.0 * t, 0.0, 0.0], 0.0), &rules);
+        assert!(r.found.is_empty(), "{:#?}", r.differences());
+        assert_eq!(r.covered[0].len(), 1);
+        // The puppet stays behind: the zombie's place differs.
+        let r = run(&walker(), &puppeted(|_| [0.0; 3], 0.0), &rules);
+        assert_eq!(r.found.len(), 1, "{:#?}", r.differences());
+        assert_eq!(r.found[0].field, Field::Place);
+        assert!(r.found[0].line().contains("npc_zombie z"));
+    }
+
+    #[test]
+    fn a_graph_actors_animation_is_not_compared_with_its_puppets() {
+        let rules = parse_expected("name:hlamp_pup_* | exists | the puppets").unwrap();
+        let playing = |t: f64| -> Option<St> {
+            Some(St {
+                s: 3,
+                y: (t * 0.3).fract(),
+                ..st([0.0; 3])
+            })
+        };
+        let copy_and_puppet = || -> Vec<(&'static str, &'static str, Track)> {
+            vec![
+                (
+                    "npc_furniture",
+                    "cit",
+                    Box::new(|_| {
+                        Some(St {
+                            al: 0,
+                            shared: true,
+                            ..st([0.0; 3])
+                        })
+                    }),
+                ),
+                ("prop_dynamic", "hlamp_pup_7", Box::new(playing)),
+            ]
+        };
+        // The host's citizen reads one sequence at cycle 0 (its graph plays
+        // the scene): only its place is compared.
+        let still: Vec<(&str, &str, Track)> = vec![(
+            "npc_furniture",
+            "cit",
+            Box::new(|_| {
+                Some(St {
+                    shared: true,
+                    ..st([0.0; 3])
+                })
+            }),
+        )];
+        let r = run(&still, &copy_and_puppet(), &rules);
+        assert!(r.found.is_empty(), "{:#?}", r.differences());
+        // A host's actor whose cycle moves (a strider, a helicopter) is
+        // compared with its puppet's sequence.
+        let flying: Vec<(&str, &str, Track)> = vec![(
+            "npc_furniture",
+            "cit",
+            Box::new(|t: f64| {
+                Some(St {
+                    s: 5,
+                    y: (t * 0.3).fract(),
+                    shared: true,
+                    ..st([0.0; 3])
+                })
+            }),
+        )];
+        let r = run(&flying, &copy_and_puppet(), &rules);
+        assert!(
+            r.found.iter().any(|d| d.field == Field::Sequence),
+            "{:#?}",
+            r.differences()
+        );
+    }
+
+    #[test]
+    fn a_hidden_copy_without_its_puppet_is_caught() {
+        let rules = parse_expected("name:hlamp_pup_* | exists | the puppets").unwrap();
+        let r = run(&walker(), &puppeted(|t| [20.0 * t, 0.0, 0.0], 3.0), &rules);
+        let hidden: Vec<&Difference> = r
+            .found
+            .iter()
+            .filter(|d| d.field == Field::Visible)
+            .collect();
+        assert_eq!(hidden.len(), 1, "{:#?}", r.differences());
+        assert!(hidden[0].to < 3.1, "{}", hidden[0].line());
+    }
+
+    /// HM-270: a citizen's named clothes in the host's game and the
+    /// unnamed ones its puppet wears in the client's are the same things.
+    #[test]
+    fn a_puppets_unnamed_clothes_match_the_actors_named_ones() {
+        let lines = |l: &[&str]| -> Vec<(f64, String)> {
+            let mut out = vec![(
+                0.0,
+                "HLAMP 3 TRKSTART t=0.00 map=m hz=5.00 label=x role=- frame=1".to_string(),
+            )];
+            for t in 0..=10 {
+                let t = f64::from(t) * 0.2;
+                for (i, x) in l.iter().enumerate() {
+                    let (c, n, p, al, id) = {
+                        let f: Vec<&str> = x.split(' ').collect();
+                        (f[0], f[1], f[2], f[3], f[4])
+                    };
+                    if t == 0.0 {
+                        out.push((t, format!("HLAMP 3 TRKE t={t:.2} i={i} key={c}/{n}/1 c={c} n={n} w0=1 born=0 bo=0,0,0 pk={p}")));
+                    }
+                    out.push((t, format!("HLAMP 3 TRK t={t:.2} i={i} o=0,0,0 a=0,0,0 s=- y=- al={al} p={p} at=- id={id}")));
+                }
+                out.push((
+                    t,
+                    format!("HLAMP 3 TRKSAMPLE seq=0 t0={t:.2} t1={t:.2} n=1 changed=1 frames=1"),
+                ));
+            }
+            out.push((2.0, "HLAMP 3 TRKSTOP t=2.00 label=x samples=1 lines=0 bytes=0 frames=0 secs=2 frame=1 why=asked".to_string()));
+            out
+        };
+        let h = parse_game(&lines(&[
+            "npc_vr_citizen_male cit - 255 7",
+            "prop_dynamic shoes_standard npc_vr_citizen_male/cit/1 255 -",
+        ]));
+        let c = parse_game(&lines(&[
+            "npc_vr_citizen_male cit - 0 7",
+            "prop_dynamic hlamp_pup_7 - 255 -",
+            "prop_dynamic _ prop_dynamic/hlamp_pup_7/1 255 -",
+        ]));
+        let rules = parse_expected("name:hlamp_pup_* | exists | the puppets").unwrap();
+        let r = compare(&h, &c, &rules, &Options::default());
+        assert!(r.found.is_empty(), "{:#?}", r.differences());
+        assert_eq!(r.matched, 2);
+    }
+
+    #[test]
+    fn the_clients_ragdoll_takes_its_enemys_name() {
+        let mut g = parse_game(&record(
+            &[
+                (
+                    "npc_zombie",
+                    "z",
+                    Box::new(|_| {
+                        Some(St {
+                            shared: true,
+                            ..st([0.0; 3])
+                        })
+                    }),
+                ),
+                (
+                    "prop_ragdoll",
+                    "hlamp_rag_7",
+                    Box::new(|_| Some(st([0.0; 3]))),
+                ),
+            ],
+            1.0,
+            0.0,
+            0.0,
+        ));
+        g = stand_ins(&g);
+        assert_eq!(g.ents[1].name, "z");
+    }
+
     #[test]
     fn one_game_only_and_gone_early_are_caught() {
         let h: Vec<(&str, &str, Track)> = vec![
@@ -1586,6 +2074,22 @@ mod tests {
         assert!(parse_expected("class:x | speed | why").is_err());
         assert!(parse_expected("class:* | * | why").is_err());
         assert!(parse_expected("class:x | * | ").is_err());
+        assert!(parse_expected("class:x name:* | * | why").is_err());
+        assert!(parse_expected(" | * | why").is_err());
+    }
+
+    /// HM-270: `class:X name:Y` covers only what matches both.
+    #[test]
+    fn a_rule_can_name_class_and_name() {
+        let r = parse_expected("class:prop_dynamic name:*pigeon* | cycle | loops").unwrap();
+        assert!(r[0].covers("prop_dynamic", "51_pigeon_a", Field::Cycle));
+        assert!(!r[0].covers("npc_furniture", "51_pigeon_a", Field::Cycle));
+        assert!(!r[0].covers("prop_dynamic", "heli_01", Field::Cycle));
+        assert!(!r[0].covers("prop_dynamic", "51_pigeon_a", Field::Place));
+        assert_eq!(
+            r[0].describe(),
+            "expected.txt line 1: class:prop_dynamic name:*pigeon* | cycle"
+        );
     }
 
     #[test]
@@ -1604,6 +2108,44 @@ mod tests {
             .join("x.route");
         let rules = load_expected_for(&p).unwrap();
         assert!(!rules.is_empty());
+    }
+
+    /// HM-270: no rule may hide the tester's three examples (P-7, "The
+    /// examples, caught"): chapter 1's flybys and striders, the opening
+    /// train and the floating cardboard.
+    #[test]
+    fn no_repo_rule_covers_the_examples() {
+        let p = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("routes")
+            .join("x.route");
+        let rules = load_expected_for(&p).unwrap();
+        let examples = [
+            ("npc_furniture", "205_6575_heli"),
+            ("npc_furniture", "strider"),
+            ("npc_furniture", "205_6573_687_strider_top_of_building"),
+            ("generic_actor", "strider_evac"),
+            ("prop_dynamic", "heli_01"),
+            ("prop_dynamic", "heli_03"),
+            ("prop_dynamic", "dropship_02"),
+            ("prop_dynamic", "dropship_03"),
+            ("prop_dynamic", "3969_heli_flyby"),
+            ("prop_dynamic", "3970_heli_flyby"),
+            ("prop_dynamic", "3975_dropship_flyby"),
+            ("prop_dynamic", "205_6573_700_vfx_footstep_animated_object"),
+            ("func_movelinear", "@traincar_movelinear"),
+            ("prop_dynamic", "train_arrival_props"),
+            ("prop_dynamic", "traincar_door_prop"),
+            ("skybox_reference", "@skybox_reference"),
+            ("prop_welded_physics_to_target", "sp_vort_eye_barge25"),
+            ("prop_welded_physics_to_target", "sp_vort_eye_hall_b"),
+        ];
+        for (class, name) in examples {
+            for f in Field::ALL {
+                if let Some(r) = rules.iter().find(|r| r.covers(class, name, f)) {
+                    panic!("{} covers {class} {name} {}", r.describe(), f.name());
+                }
+            }
+        }
     }
 
     /// HM-263: a step with a level change has a recording per map; each
