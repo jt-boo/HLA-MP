@@ -612,6 +612,56 @@ local\tk = { a = 1 }
         );
     }
 
+    /// The most a project's design doc (`docs/projects/P-<n>.md`) may hold.
+    /// Every ticket in a project reads its design doc first, so it holds the
+    /// goal, the milestones, the active milestone's plan and its open
+    /// decisions; settled rules go on the living pages and the dated record
+    /// in `P-<n>-history.md` (HM-228: P-1.md had grown to 112 KB).
+    const PROJECT_DOC_MAX_BYTES: u64 = 40_000;
+
+    /// A project's design doc, not its history or anything else in the folder.
+    fn is_project_doc(name: &str) -> bool {
+        name.strip_prefix("P-")
+            .and_then(|rest| rest.strip_suffix(".md"))
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    }
+
+    #[test]
+    fn project_docs_stay_short() {
+        assert!(is_project_doc("P-1.md"));
+        assert!(is_project_doc("P-12.md"));
+        assert!(!is_project_doc("P-1-history.md"));
+        assert!(!is_project_doc("P-.md"));
+        assert!(!is_project_doc("README.md"));
+        let dir = repo_root().join("docs").join("projects");
+        let mut seen = 0;
+        let mut long = Vec::new();
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let entry = entry.unwrap();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !is_project_doc(&name) {
+                continue;
+            }
+            seen += 1;
+            let len = entry.metadata().unwrap().len();
+            if len > PROJECT_DOC_MAX_BYTES {
+                long.push(format!("{name}: {len} bytes"));
+            }
+        }
+        assert!(
+            seen >= 2,
+            "only {seen} project docs found in {}",
+            dir.display()
+        );
+        assert!(
+            long.is_empty(),
+            "these design docs are over {PROJECT_DOC_MAX_BYTES} bytes, and every ticket in \
+             their project reads them; move settled rules to the living pages \
+             (docs/README.md) and the dated record to docs/projects/P-<n>-history.md:\n{}",
+            long.join("\n")
+        );
+    }
+
     /// The version the addon prints is the one in its addoninfo.txt.
     #[test]
     fn addon_version_matches_addoninfo() {

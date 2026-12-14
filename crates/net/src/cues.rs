@@ -1,7 +1,7 @@
 //! Story cues (HM-51): scenes, sounds, music, speech lines, fades, moving
 //! parts and teleports the host's story starts, played in every game.
 //!
-//! The rules (`docs/projects/P-1.md`, "Story cues"; the maps' wiring and
+//! The rules (`docs/systems/shared-world.md`, "Story cues"; the maps' wiring and
 //! what the game showed are in `docs/research/chapter.md`, "Story cues"):
 //!
 //! - **The host's game starts them.** A client's game doesn't run the

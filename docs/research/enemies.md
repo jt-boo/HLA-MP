@@ -2,7 +2,7 @@
 
 history: see docs/systems/shared-world.md
 
-Research for P-1 m3 (see `docs/projects/P-1.md`, "m3 plan" and the
+Research for P-1 m3 (see `docs/projects/P-1-history.md`, "m3 plan" and the
 Decisions entry "Enemies are kept in sync"), ticket HM-27. The design asks
 for every player to see the same enemies: the host's AI decides, and every
 other game shows the same enemies in the same places, moving the same way,

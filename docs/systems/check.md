@@ -304,6 +304,14 @@ history is left out (`LINE_POINTER_HISTORY`): projects' docs under
 docs/projects/ and the research run logs in docs/research/*-runs/. Outside
 a git checkout the test says so and checks nothing (HM-186).
 
+**Design docs stay short.** `project_docs_stay_short` fails when a
+project's design doc (`docs/projects/P-<n>.md`) is over 40,000 bytes
+(`PROJECT_DOC_MAX_BYTES`), naming it. Every ticket in a project reads its
+design doc first, so it holds the goal, the milestones, the active
+milestone's plan and its open decisions; settled rules go on the living
+pages and the dated record in `docs/projects/P-<n>-history.md`, which the
+test leaves out (HM-228: P-1.md had grown to 112 KB of decisions).
+
 ## Limits
 
 - It needs the real game, Steam running and signed in, and the PC it runs on;

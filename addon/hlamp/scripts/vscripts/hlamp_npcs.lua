@@ -33,7 +33,7 @@ local localPlayer = S.localPlayer
 local setAt = S.setAt
 
 ---------------------------------------------------------------------------
--- Enemies (HM-32; docs/projects/P-1.md, "Enemies"; the measurements are in
+-- Enemies (HM-32; docs/systems/shared-world.md, "Enemies"; the measurements are in
 -- docs/research/enemies.md, "As built (HM-32)"). Enemies think only in the
 -- host's game.
 --

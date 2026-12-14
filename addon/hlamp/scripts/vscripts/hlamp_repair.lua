@@ -27,8 +27,8 @@ local FOLLOW_WAIT = S.FOLLOW_WAIT
 local REST_FIXES = S.REST_FIXES
 
 ---------------------------------------------------------------------------
--- The desync repair (HM-40; docs/projects/P-1.md, "Finding and repairing
--- desyncs"). When the host's digest comes, a client's app asks how every
+-- The desync repair (HM-40; docs/systems/shared-world.md, "The desync
+-- digest"). When the host's digest comes, a client's app asks how every
 -- shared entity looks in this game now, read from the game, not from what
 -- the host said: there or gone, a door open, shut or on its way, a puzzle,
 -- a wheel's turn, a button's presses, where a prop rests. The app holds each

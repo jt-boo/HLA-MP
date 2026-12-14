@@ -13,7 +13,7 @@ are inside it.
 **License credit:** KCOM is MIT licensed, "Copyright (c) 2022 KiwifruitDev"
 (header of every `.cs` and `.lua` file; `reference/kcom/LICENSE.md` says the project license
 is MIT). That credit must move into HLA-MP's own license file when KCOM's code
-or ideas are carried over (decision in `docs/projects/P-1.md`).
+or ideas are carried over (decision in `docs/projects/P-1-history.md`).
 
 ## Source tags
 
@@ -372,7 +372,7 @@ author's view after v3:
   only damage and death (ragdoll for all).
   **HLA-MP note:** HLA-MP does not follow this choice. Enemies must be kept
   in sync (positions, animation and state, damage and death) so every player
-  sees the same fight; it is a requirement in `docs/projects/P-1.md`
+  sees the same fight; it is a requirement in `docs/projects/P-1-history.md`
   (milestone m3). It is harder than v4's plan: the game runs its AI
   separately in every copy, so the host must own the enemies and the other
   games must stop their own AI and follow the host's.

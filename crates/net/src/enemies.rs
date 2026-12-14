@@ -1,6 +1,6 @@
 //! Enemies (HM-32): the host's AI, copies in every other game.
 //!
-//! The rules (`docs/projects/P-1.md`, "Enemies"; the measurements are in
+//! The rules (`docs/systems/shared-world.md`, "Enemies"; the measurements are in
 //! `docs/research/enemies.md`, "As built (HM-32)"):
 //!
 //! - **Enemies think only in the host's game.** A client's game keeps its

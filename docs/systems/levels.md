@@ -154,7 +154,7 @@ machine: 30 of 30 with 6 copies at once beside 16 CPU-burning processes
 
 ## Decisions
 
-The full reasoning is in [P-1](../projects/P-1.md), "Level changes,
+The full reasoning is in [P-1's history](../projects/P-1-history.md), "Level changes,
 checkpoints and respawn (HM-34)", from the measurements in
 [the chapter research](../research/chapter.md).
 

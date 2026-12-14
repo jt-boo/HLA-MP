@@ -2,7 +2,7 @@
 
 history: see docs/systems/shared-world.md
 
-Research for P-1 m3 (see `docs/projects/P-1.md`, "m3 plan"), ticket HM-26.
+Research for P-1 m3 (see `docs/projects/P-1-history.md`, "m3 plan"), ticket HM-26.
 It answers two questions before the world is shared:
 
 1. Does chapter 2, The Quarantine Zone, have everything m3's doneWhen names
@@ -768,7 +768,7 @@ client's player stayed behind.
 | Can the addon load a table from another file? | Yes: `require("hlamp_storycues")` |
 | A scene's class name | `logic_choreographed_scene` isn't found by `FindByClassname`; the addon picks cue entities by name from the wiring table instead |
 
-**How they are shared** (`docs/projects/P-1.md`, "Story cues play from the
+**How they are shared** (`docs/projects/P-1-history.md`, "Story cues play from the
 host's game"): the host's addon hooks the outputs wired to each cue (and a
 scene's own `OnStart`) and reports it, the host's app keeps it as the
 entity's state (a count, the input, the parameter, the delay), and a

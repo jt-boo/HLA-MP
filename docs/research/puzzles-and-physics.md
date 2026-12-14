@@ -2,7 +2,7 @@
 
 history: see docs/systems/shared-world.md
 
-Research for P-1 m3 (see `docs/projects/P-1.md`, "m3 plan"), ticket HM-28.
+Research for P-1 m3 (see `docs/projects/P-1-history.md`, "m3 plan"), ticket HM-28.
 The design asks for puzzles to be shared (solved by one player, solved for
 everyone, and watched while it happens where possible) and for physics
 objects to be the same in every game. This doc lists every puzzle kind in
@@ -304,7 +304,7 @@ which are moving; it reads 0 for all of them, p1, p3.)
 
 HM-31 built the physics design the tester asked for: whoever holds a prop
 moves it, and its rest is the truth. The rules are in
-`docs/projects/P-1.md` ("Physics props"); the code is `hlamp_net::props`
+`docs/projects/P-1-history.md` ("Physics props"); the code is `hlamp_net::props`
 (ownership, epochs, playback, the send budget), `app/src/world.rs` (the
 app's part) and the addon's "Physics props" section (`addon/README.md`).
 
@@ -381,7 +381,7 @@ gloves' pull and catch, and pushes by a player's hands or body.
 
 HM-33 built the puzzle recommendation above, with one change asked for in
 review: a puzzle is never sent as "fire this output" but as **state** the
-host owns, versioned like a door (`docs/projects/P-1.md`, "Puzzles are state
+host owns, versioned like a door (`docs/projects/P-1-history.md`, "Puzzles are state
 the host owns"). The code is the addon's "Puzzles" section
 (`addon/README.md`), `app/src/world.rs` and `hlamp_check::world`
 (`puzzle_kind`, `output_flags`).

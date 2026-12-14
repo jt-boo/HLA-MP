@@ -23,7 +23,7 @@ local transformOf = S.transformOf
 
 ---------------------------------------------------------------------------
 -- The shared world (protocol 3, HM-29). The rules are in
--- docs/projects/P-1.md ("Replication rules"); the lines and commands are in
+-- docs/systems/shared-world.md ("How it works"); the lines and commands are in
 -- addon/README.md.
 --
 -- hlamp_wlist host|client lists the entities HLA-MP shares (WENT lines,
@@ -2834,7 +2834,7 @@ local MOVES_PER_LINE = 8
 local SPAWN_N = 1000000 -- `n` of spawned entities starts here
 local CAUSE_WINDOW = 5.0 -- seconds a player's hit, hold or throw still counts
 local GRAB_RANGE = 80   -- units from a hand to the object it picked up
--- Physics props (HM-31; docs/projects/P-1.md, "Physics props").
+-- Physics props (HM-31; docs/systems/shared-world.md, "Physics props").
 local PROP_FAST = 1 / 30 -- seconds between looks at the props (held and thrown ones are sent each look)
 local PROP_SLOW = 0.1   -- a prop moving by itself is sent 10 a second
 local SETTLE = 0.5      -- seconds without moving before a prop has settled

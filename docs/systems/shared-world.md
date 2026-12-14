@@ -368,7 +368,7 @@ shared world in the real game.
 - **Each game keeps its own debris and ragdolls,** which nobody can interact
   with in a way that matters, rather than streaming them.
 - The rules were set in the shared-world project's design doc
-  ([P-1](../projects/P-1.md), history) and measured in
+  ([P-1's history](../projects/P-1-history.md)) and measured in
   [puzzles and physics](../research/puzzles-and-physics.md),
   [enemies](../research/enemies.md) and [chapter](../research/chapter.md).
 

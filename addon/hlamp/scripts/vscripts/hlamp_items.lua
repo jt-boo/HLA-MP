@@ -20,7 +20,7 @@ local localPlayer = S.localPlayer
 local WF_REMOVED = S.WF_REMOVED
 
 ---------------------------------------------------------------------------
--- Resin (HM-43; docs/projects/P-1.md, "Every player gets all the resin").
+-- Resin (HM-43; docs/systems/shared-world.md, "Resin").
 --
 -- A resin item is shared like any other item (whoever stores it removes it
 -- for everyone), and what it was worth goes to every player: when our

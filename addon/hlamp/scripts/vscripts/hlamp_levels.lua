@@ -21,8 +21,7 @@ local fmt = S.fmt
 local within = S.within
 
 ---------------------------------------------------------------------------
--- Level changes, checkpoints and respawn (HM-34; docs/projects/P-1.md,
--- "Level changes, checkpoints and respawn").
+-- Level changes, checkpoints and respawn (HM-34; docs/systems/levels.md).
 --
 -- The app turns on `buddha 1` in every game, so a player's health stops at
 -- 1 instead of dying (a death would load a save in that game). This addon

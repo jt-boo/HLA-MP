@@ -1,7 +1,8 @@
 //! Level changes, checkpoints and respawn (HM-34): reading the game's own
 //! console lines and the addon commands that move or bring back our player.
-//! The decisions are in `docs/projects/P-1.md` ("Level changes, checkpoints
-//! and respawn"); [`crate::app`] does them.
+//! How it works is in `docs/systems/levels.md` (the reasoning in
+//! `docs/projects/P-1-history.md`, "Level changes, checkpoints and respawn");
+//! [`crate::app`] does it.
 //!
 //! - **The host leads level changes.** When the host's game prints
 //!   `Changelevel <map> <landmark>` the host tells everyone at once
@@ -55,8 +56,8 @@ pub const FOLLOW_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
 /// own commands still answer at once. KCOM froze its games with it while
 /// waiting for players, in VR. The game's own pause (`setpause`) stops
 /// game time too, but it is the pause the player sees and it names the
-/// player who paused in the console; see `docs/projects/P-1.md`, "Level
-/// changes: everyone arrives together".
+/// player who paused in the console; see `docs/systems/levels.md` (HM-46:
+/// everyone arrives together).
 pub const FREEZE: &str = "sv_cheats 1;host_timescale 0";
 
 /// Lets a held game go, back at its usual speed (1 in play; a check may

@@ -1,7 +1,7 @@
 //! The shared world: entity ids, their state, and the rules that keep every
 //! game on the host's numbers (protocol 3, HM-29).
 //!
-//! The rules (`docs/projects/P-1.md`, "Replication rules"):
+//! The rules (`docs/systems/shared-world.md`, "How it works"):
 //!
 //! - **Two kinds of world message.** STATE ([`EntState`]: removed, open,
 //!   locked, fired, solved, broken, health, owner, rest transform, spawn;

@@ -1,5 +1,5 @@
 //! Physics props (HM-31): who simulates each one, what is sent, and how
-//! other games play it back. The rules are in `docs/projects/P-1.md`
+//! other games play it back. The rules are in `docs/systems/shared-world.md`
 //! ("Physics props") and the measurements behind them in
 //! `docs/research/puzzles-and-physics.md`.
 //!

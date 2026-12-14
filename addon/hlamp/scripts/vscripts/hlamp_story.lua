@@ -30,7 +30,7 @@ local mapName = S.mapName
 local prefixed = S.prefixed
 
 ---------------------------------------------------------------------------
--- Story cues (HM-51; docs/projects/P-1.md, "Story cues";
+-- Story cues (HM-51; docs/systems/shared-world.md, "Story cues";
 -- docs/research/chapter.md, "Story cues").
 --
 -- A client's game doesn't run the story (rule 4), so a scene, sound, music
