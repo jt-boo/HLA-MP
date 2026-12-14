@@ -357,7 +357,10 @@ fn fails_fast_when_the_game_is_gone() {
     .unwrap_err();
     client.close();
     assert_eq!(f.step, "connect");
-    assert!(start.elapsed() < Duration::from_secs(5));
+    // check::run gives up after about 250 ms, and close doesn't wait for the
+    // connect attempt still running (HM-221: it used to take 2 s).
+    let took = start.elapsed();
+    assert!(took < Duration::from_secs(1), "took {took:?}");
 }
 
 #[test]

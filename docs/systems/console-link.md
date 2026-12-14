@@ -84,7 +84,12 @@ Commands are written straight to the socket from the caller's thread
 read events; `wait_connected` and `wait_for_line` wait for a connection or for
 a new (not buffered) line a test accepts, and drop the other events they see
 while waiting. `close`, or dropping the client, shuts the socket and joins the
-thread.
+thread, which sees the stop within about 100 ms. The one exception is a
+connect attempt in progress: it can't be cut short, and on Windows a connect to
+a port nothing listens on (the game has quit) takes about 2 s, so `close`
+returns at once and leaves the thread to exit on its own when the attempt ends
+(HM-221; before, every run that closed the client after the game quit waited
+out that attempt).
 
 ```rust
 use std::time::Duration;
@@ -164,7 +169,9 @@ Its output shows the tester's Steam name and paths: keep captures in
   `Decoder`, and its unit tests (exact `CMND` bytes, long packets, the 65535
   limit, text at byte 40, unknown kinds, one byte at a time, a broken length).
 - `crates/vconsole/src/client.rs`: `Client`, `Options`, `Event`, `SendError`,
-  the buffered markers and the background thread.
+  the buffered markers and the background thread. Its own test
+  `close_does_not_wait_for_a_connect_attempt` checks that closing during a
+  long connect attempt returns within 500 ms.
 - `crates/vconsole/src/lib.rs`: what the crate exports.
 - `crates/fake-console/src/lib.rs`: `FakeConsole` and its `Builder`.
 - `crates/fake-console/tests/client.rs`: the client against the fake console

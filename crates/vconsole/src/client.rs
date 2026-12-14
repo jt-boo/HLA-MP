@@ -110,6 +110,10 @@ impl std::error::Error for SendError {}
 struct Shared {
     stream: Mutex<Option<TcpStream>>,
     stop: AtomicBool,
+    /// True while the thread may be inside `TcpStream::connect_timeout`,
+    /// which can't be woken: closing then leaves the thread to finish on its
+    /// own instead of waiting for it (HM-221).
+    connecting: AtomicBool,
 }
 
 /// A running VConsole connection. Dropping it closes the connection.
@@ -126,6 +130,7 @@ impl Client {
         let shared = Arc::new(Shared {
             stream: Mutex::new(None),
             stop: AtomicBool::new(false),
+            connecting: AtomicBool::new(false),
         });
         let (tx, rx) = mpsc::channel();
         let worker = shared.clone();
@@ -215,7 +220,12 @@ impl Client {
         }
     }
 
-    /// Closes the connection and stops the background thread.
+    /// Closes the connection and stops the background thread. Returns at
+    /// once if the thread is in a connect attempt: that can't be cut short
+    /// (on Windows a connect to a port nothing listens on takes about 2 s),
+    /// so the thread is left to see the stop flag when it ends and exit on
+    /// its own. Otherwise it waits for the thread, which takes at most about
+    /// 100 ms.
     pub fn close(mut self) {
         self.shutdown();
     }
@@ -226,7 +236,13 @@ impl Client {
             let _ = s.shutdown(Shutdown::Both);
         }
         if let Some(t) = self.thread.take() {
-            let _ = t.join();
+            // `run` sets `connecting` before it checks `stop`, and we set
+            // `stop` before we read `connecting`, so either the thread sees
+            // the stop and never connects, or we see it connecting and don't
+            // wait.
+            if !self.shared.connecting.load(Ordering::SeqCst) {
+                let _ = t.join();
+            }
         }
     }
 }
@@ -240,8 +256,14 @@ impl Drop for Client {
 const POLL: Duration = Duration::from_millis(100);
 
 fn run(opts: Options, shared: Arc<Shared>, tx: Sender<Event>) {
-    while !shared.stop.load(Ordering::SeqCst) {
-        let reason = match TcpStream::connect_timeout(&opts.addr, opts.connect_timeout) {
+    loop {
+        shared.connecting.store(true, Ordering::SeqCst);
+        if shared.stop.load(Ordering::SeqCst) {
+            break;
+        }
+        let connected = TcpStream::connect_timeout(&opts.addr, opts.connect_timeout);
+        shared.connecting.store(false, Ordering::SeqCst);
+        let reason = match connected {
             Ok(stream) => serve(&opts, &shared, &tx, stream),
             Err(e) => format!("could not connect to {}: {e}", opts.addr),
         };
@@ -334,5 +356,32 @@ fn serve(opts: &Options, shared: &Shared, tx: &Sender<Event>, mut stream: TcpStr
                 return "nobody is listening".into();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// HM-221: closing while the thread is in a long connect attempt must not
+    /// wait for it. On Windows a connect to a port nothing listens on takes
+    /// about 2 s; elsewhere it is refused at once, and the test still checks
+    /// that close is quick.
+    #[test]
+    fn close_does_not_wait_for_a_connect_attempt() {
+        let addr = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let client = Client::connect(Options {
+            retry_delay: Duration::from_millis(10),
+            connect_timeout: Duration::from_secs(5),
+            ..Options::new(addr)
+        });
+        thread::sleep(Duration::from_millis(100));
+        let start = Instant::now();
+        client.close();
+        let took = start.elapsed();
+        assert!(took < Duration::from_millis(500), "close took {took:?}");
     }
 }
