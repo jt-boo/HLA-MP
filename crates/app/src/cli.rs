@@ -53,7 +53,8 @@ usage:
                                 (default 29000)
              --no-window        no window: status goes to the terminal
              --status-log FILE  also write the status lines to FILE
-             --secs N           stop after N seconds
+             --console-log FILE write every game console line to FILE
+             --secs N          stop after N seconds
              --remove-addon     take the addon out of the game at the end
 
   host / join (the app core without a launcher; the game must be running):
@@ -178,6 +179,7 @@ pub fn parse_launch(argv: &[String]) -> Result<LaunchArgs, String> {
             }
             "--no-window" => window = false,
             "--status-log" => status_log = Some(PathBuf::from(value("--status-log")?)),
+            "--console-log" => plan.console_log = Some(value("--console-log")?.into()),
             "--secs" => {
                 let secs: f32 = value("--secs")?
                     .parse()
@@ -395,7 +397,7 @@ mod tests {
         let a = l(
             "--host --transport local --listen 127.0.0.1:5001 --novr --quiet --no-window \
                    --status-log s.log --secs 90 --map a1_intro_world --name host --vconport 29010 \
-                   --remove-addon --game-dir G --addon A",
+                   --remove-addon --game-dir G --addon A --console-log c.log",
         )
         .unwrap();
         assert_eq!(
@@ -408,6 +410,7 @@ mod tests {
         assert!(!a.plan.vr && !a.window && a.plan.remove_addon);
         assert_eq!(a.plan.view, View::Quiet);
         assert_eq!(a.status_log, Some(PathBuf::from("s.log")));
+        assert_eq!(a.plan.console_log, Some(PathBuf::from("c.log")));
         assert_eq!(a.plan.stop_after, Some(Duration::from_secs(90)));
         assert_eq!(a.plan.map.as_deref(), Some("a1_intro_world"));
         assert_eq!(a.plan.port, 29010);

@@ -187,6 +187,7 @@ Other options:
 | `--vconport N` | the console port to start the game with (default 29000) |
 | `--no-window` | no window: status goes to the terminal |
 | `--status-log FILE` | also write every status line to FILE |
+| `--console-log FILE` | write every line the game's console prints to FILE (checks: the launcher is the game's only console client, so nothing else can read it; the lines can show the Steam name and paths, so keep the file outside the repo) |
 | `--secs N` | stop after N seconds |
 | `--remove-addon` | take the addon out of the game at the end |
 
@@ -201,7 +202,8 @@ A one-PC check with a bot:
 
 ```
 hlamp launch --host --transport local --listen 127.0.0.1:27150 --novr --quiet \
-  --no-window --status-log status.log --secs 90 --vconport 29020 --remove-addon
+  --no-window --status-log status.log --console-log console.log --secs 90 \
+  --vconport 29020 --remove-addon
 hlamp-bot join 127.0.0.1:27150 --count 1 --seconds 12   # once the log says "game: playing"
 ```
 
@@ -287,3 +289,6 @@ at the picked map, the start map list). None needs Steam or the game.
 - HM-141 and HM-145 (2026-12-13): the launcher sections moved here from
   [Workspace and building](../../crates/README.md), then this page was
   written as the Launcher page of the living docs.
+- HM-188 (2026-12-14): `--console-log FILE`, so the bundle check can read
+  the game's console (for `HELLO` and Lua errors) while the launcher holds
+  the only console connection.

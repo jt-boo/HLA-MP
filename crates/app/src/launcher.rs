@@ -104,6 +104,8 @@ pub struct Plan {
     pub port: u16,
     /// Take the addon out of the game again when done (checks).
     pub remove_addon: bool,
+    /// Write every game console line here (checks, HM-188).
+    pub console_log: Option<PathBuf>,
     /// Stop by itself after this long (checks).
     pub stop_after: Option<Duration>,
     /// Host only: how resin is shared (HM-43; default everyone).
@@ -126,6 +128,7 @@ impl Plan {
             addon_src: None,
             port: DEFAULT_PORT,
             remove_addon: false,
+            console_log: None,
             stop_after: None,
             resin: hlamp_net::resin::Mode::Everyone,
             hold_limit: crate::levels::HOLD_LIMIT,
@@ -553,6 +556,15 @@ fn play<T: Transport>(
     deadline: Option<Instant>,
     extra: &mut dyn Extra,
 ) -> Result<String, String> {
+    // Opened before the game starts, so a bad path fails with nothing to
+    // close. Console lines can show the Steam name and paths: checks keep
+    // the file outside the repo.
+    let console_log = match &plan.console_log {
+        Some(p) => {
+            Some(File::create(p).map_err(|e| format!("could not write {}: {e}", p.display()))?)
+        }
+        None => None,
+    };
     let (game_dir, mut started) = prepare_game(plan, report)?;
 
     let console = SocketAddr::from(([127, 0, 0, 1], plan.port));
@@ -575,6 +587,11 @@ fn play<T: Transport>(
     } else {
         App::join(transport, cfg, log)
     };
+    if let Some(mut f) = console_log {
+        app.tap_console(Box::new(move |l: &str| {
+            let _ = writeln!(f, "{}", l.trim_end());
+        }));
+    }
 
     let mut next_status = Instant::now();
     let mut was_in = false;
