@@ -196,6 +196,47 @@ def bundle_files(folder):
     return out
 
 
+# What may sit at the top of a bundle folder the script made. An existing
+# HLA-MP folder under --out is only removed when it holds nothing else.
+BUNDLE_TOP = {"hlamp.exe", "steam_api64.dll", "addon", "README.txt", "LICENSE.txt"}
+
+
+def _real(path):
+    return os.path.normcase(os.path.realpath(path))
+
+
+def folder_problem(folder, root=ROOT):
+    """Why the bundle folder must not be replaced, or None when it's safe.
+
+    The folder is always called HLA-MP, like a default clone of this repo, so
+    --out set to the folder holding the clone would name the repo itself.
+    Refuse the repo or anything holding it, and only replace an existing
+    folder that looks like a bundle this script made (or an empty one)."""
+    f, r = _real(folder), _real(root)
+    try:
+        holds_repo = os.path.commonpath([f, r]) == f
+    except ValueError:  # different drives
+        holds_repo = False
+    if holds_repo:
+        return ("the bundle folder %s is the repo or holds it; pick another --out"
+                % folder)
+    if not os.path.lexists(folder):
+        return None
+    if not os.path.isdir(folder) or os.path.islink(folder):
+        return "%s exists and is not a bundle folder; move it or pick another --out" % folder
+    names = set(os.listdir(folder))
+    if not names:
+        return None
+    looks_made = (names <= BUNDLE_TOP
+                  and os.path.isfile(os.path.join(folder, "hlamp.exe"))
+                  and os.path.isdir(os.path.join(folder, "addon", "hlamp")))
+    if not looks_made:
+        return ("%s already exists and does not look like a bundle (only %s are "
+                "expected, with hlamp.exe and addon/hlamp); not deleting it. Move "
+                "it or pick another --out" % (folder, ", ".join(sorted(BUNDLE_TOP))))
+    return None
+
+
 def write_text(path, text):
     # CRLF, so Notepad on any Windows shows the lines.
     with open(path, "w", encoding="utf-8", newline="\r\n") as f:
@@ -211,6 +252,13 @@ def main():
     ap.add_argument("--no-zip", action="store_true", help="only make the folder")
     args = ap.parse_args()
 
+    # Checked before the build, so a bad --out stops at once.
+    out = os.path.abspath(args.out)
+    folder = os.path.join(out, NAME)
+    problem = folder_problem(folder)
+    if problem:
+        sys.exit(problem)
+
     if not args.no_build:
         run(["cargo", "build", "--release", "-p", "hlamp", "--features", "steam"], ROOT)
     release = os.path.join(target_dir(), "release")
@@ -222,8 +270,9 @@ def main():
     dll = find_steam_dll(release)
     check_imports(exe)
 
-    out = os.path.abspath(args.out)
-    folder = os.path.join(out, NAME)
+    problem = folder_problem(folder)  # again: the build took a while
+    if problem:
+        sys.exit(problem)
     if os.path.exists(folder):
         shutil.rmtree(folder)
     os.makedirs(folder)

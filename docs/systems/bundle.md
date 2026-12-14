@@ -36,31 +36,40 @@ the top-level `Cargo.toml`; `<commit>` is `git rev-parse --short HEAD`, or
 
 ## How it works
 
-1. **Build.** Unless `--no-build`, it runs the cargo command above at the
+1. **Check `--out`.** Before building (and again just before deleting),
+   `folder_problem` looks at `<--out>/HLA-MP`. The folder has the same name
+   as a default clone of the repo, so `--out ..` from the repo, or `--out`
+   naming the folder that holds the clone, would name the repo itself. The
+   script stops with a message when that folder is the repo or holds it, is
+   a file, or exists but doesn't look like a bundle it made: only
+   `hlamp.exe`, `steam_api64.dll`, `addon`, `README.txt` and `LICENSE.txt`
+   at its top, with `hlamp.exe` and `addon/hlamp` among them (an empty
+   folder is fine too). Anything else is left alone, for you to move.
+2. **Build.** Unless `--no-build`, it runs the cargo command above at the
    repo root. The build for players turns on the `steam` feature; how the
    workspace builds and which toolchain it needs is on
    [Workspace and building](../../crates/README.md).
-2. **Find the parts.** `target/release/hlamp.exe` (or under
+3. **Find the parts.** `target/release/hlamp.exe` (or under
    `CARGO_TARGET_DIR`) must exist, and so must `addon/hlamp/addoninfo.txt`.
    `steam_api64.dll` is searched for under
    `release/build/steamworks-sys-*/out/` and
    `release/build/steamworks-sys/*/out/` (older and newer cargo layouts); if
    several builds left one, the newest file wins. Any of these missing stops
    the script with a message naming it.
-3. **Check the program's DLLs.** It reads `hlamp.exe`'s PE headers itself
+4. **Check the program's DLLs.** It reads `hlamp.exe`'s PE headers itself
    (plain and delay-loaded imports, no extra tools) and stops if the program
    needs any DLL other than `steam_api64.dll`, an `api-ms-win-*` name, or one
    on its list of DLLs every Windows PC has (`SYSTEM_DLLS`: kernel32, user32,
    ws2_32, bcrypt, ucrtbase and the like). This catches, for example, a
    MinGW runtime DLL that would make the program fail on a player's PC.
-4. **Fill the folder.** It deletes any old `HLA-MP/` under `--out`, then
+5. **Fill the folder.** It deletes the old `HLA-MP/` under `--out`, then
    copies the program, the DLL and the addon, and writes `README.txt` and
    `LICENSE.txt` with Windows line endings so Notepad shows the lines.
-5. **Check the folder.** The files in it must be exactly the expected set:
+6. **Check the folder.** The files in it must be exactly the expected set:
    the four top-level files plus every file under `addon/hlamp` in the repo.
    Anything extra or missing stops the script and lists the difference. So
    no game file, log or stray build output can end up in what players get.
-6. **Zip.** Unless `--no-zip`, it replaces any zip of the same name and
+7. **Zip.** Unless `--no-zip`, it replaces any zip of the same name and
    writes the folder's files into it, deflated, in sorted order.
 
 The launcher finds the addon at `addon/hlamp` next to `hlamp.exe` by
@@ -88,9 +97,10 @@ game folder by hand.
 ## Where it lives
 
 - `tools/make_bundle.py`: the whole script. `main` runs the steps;
-  `find_steam_dll`, `pe_imports` and `check_imports` do steps 2 and 3;
+  `folder_problem` is step 1's check;
+  `find_steam_dll`, `pe_imports` and `check_imports` do steps 3 and 4;
   `readme_text` and `license_text` write the two text files;
-  `expected_files` and `bundle_files` make the step 5 check.
+  `expected_files` and `bundle_files` make the step 6 check.
 - What it packs: `crates/hlamp` (the program, see
   [The launcher](launcher.md)), `addon/hlamp`, `docs/guide.md`, `LICENSE`
   and `reference/kcom/LICENSE.md`.
@@ -100,7 +110,7 @@ game folder by hand.
 ## Decisions
 
 - **Only files from this repo, the build and the Steamworks redistributable.**
-  The bundle never carries game files; the exact-set check in step 5 makes
+  The bundle never carries game files; the exact-set check in step 6 makes
   that a rule the script enforces rather than a habit.
 - **Check the program's imports at bundle time.** A build that quietly needs
   a toolchain DLL works on the developer's PC and fails on a player's; the
@@ -126,3 +136,6 @@ game folder by hand.
 - HM-141: the bundle's section moved here from
   [Workspace and building](../../crates/README.md); HM-154 made this the
   whole page.
+- HM-227 (audit P-6, finding F-19): the script refuses an `--out` whose
+  `HLA-MP` folder is the repo, holds it, or isn't a bundle it made, instead
+  of deleting it; `tools/test_make_bundle.py` covers it.
