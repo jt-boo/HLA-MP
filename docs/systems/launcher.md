@@ -23,7 +23,7 @@ Run `hlamp` with no arguments for the window:
     every player gets all the resin anyone stores; off, whoever stores it
     keeps it.
   - **Start at**: the host's map, from a drop-down list: chapter 1's start
-    (`a1_intro_world`), then chapter 2's three maps (`a2_quarantine_entrance`,
+    (Entanglement, `a1_intro_world`), then chapter 2's three maps (`a2_quarantine_entrance`,
     `a2_pistol`, `a2_hideout`), the chapter the shared-world milestone covers.
     A `--map` given to `hlamp launch` that isn't one of them is added to the
     list and picked.
@@ -292,3 +292,5 @@ at the picked map, the start map list). None needs Steam or the game.
 - HM-188 (2026-12-14): `--console-log FILE`, so the bundle check can read
   the game's console (for `HELLO` and Lua errors) while the launcher holds
   the only console connection.
+- HM-242 (2026-12-14): the **Start at** list names chapter 1 Entanglement,
+  as the game does (it said "Entry Point").

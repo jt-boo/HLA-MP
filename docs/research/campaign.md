@@ -69,9 +69,6 @@ These 21 maps are every map in `game/hlvr/maps` except `startup` (the main
 menu's background) and the `_commentary` copies. Each chapter starts at the
 beginning of its first map, so a chapter run can load that map directly.
 
-(The launcher's start list calls chapter 1 "Entry Point"; the game calls it
-Entanglement.)
-
 ## Summary
 
 From `--summary`. "Next map" is the level change into the next map in the

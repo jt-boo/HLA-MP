@@ -44,7 +44,7 @@ pub const DEFAULT_MAP: &str = "a1_intro_world";
 pub const START_MAPS: &[(&str, &str)] = &[
     (
         "a1_intro_world",
-        "Chapter 1, Entry Point: start (a1_intro_world)",
+        "Chapter 1, Entanglement: start (a1_intro_world)",
     ),
     (
         "a2_quarantine_entrance",
