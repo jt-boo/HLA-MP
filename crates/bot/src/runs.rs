@@ -88,6 +88,12 @@ pub struct Record {
     pub cues: Cues,
     /// Wall time of the whole run, games started and closed included.
     pub seconds: u64,
+    /// HM-214: of `seconds`, starting the games until the host's game
+    /// reached its main menu (the addon copied, both games launched),
+    /// and closing them afterwards (both quit, the addon removed). These
+    /// are what keeping the games open between runs could save.
+    pub start_seconds: f64,
+    pub close_seconds: f64,
     /// When it finished, UTC (`2026-12-11T23:38:26Z`).
     pub finished: String,
 }
@@ -350,7 +356,7 @@ impl Record {
         let r = &self.repairs;
         let c = &self.cues;
         format!(
-            "{{\n  \"route\": {},\n  \"maps\": {},\n  \"run\": {},\n  \"net\": {},\n  \"seed\": {},\n  \"result\": {},\n  \"failure\": {},\n  \"steps\": {},\n  \"steps_done\": {},\n  \"steps_differed\": {},\n  \"differed\": {differed},\n  \"stuck\": {},\n  \"repairs\": {{\n    \"found\": {},\n    \"repaired\": {},\n    \"made_again\": {},\n    \"unknown_removed\": {},\n    \"drift_put_back\": {},\n    \"restored\": {},\n    \"requests\": {},\n    \"by_name\": {by_name}\n  }},\n  \"cues\": {{\n    \"needed\": {},\n    \"played\": {},\n    \"missing\": {},\n    \"worst_late_ms\": {},\n    \"missed\": {}\n  }},\n  \"seconds\": {},\n  \"finished\": {}\n}}\n",
+            "{{\n  \"route\": {},\n  \"maps\": {},\n  \"run\": {},\n  \"net\": {},\n  \"seed\": {},\n  \"result\": {},\n  \"failure\": {},\n  \"steps\": {},\n  \"steps_done\": {},\n  \"steps_differed\": {},\n  \"differed\": {differed},\n  \"stuck\": {},\n  \"repairs\": {{\n    \"found\": {},\n    \"repaired\": {},\n    \"made_again\": {},\n    \"unknown_removed\": {},\n    \"drift_put_back\": {},\n    \"restored\": {},\n    \"requests\": {},\n    \"by_name\": {by_name}\n  }},\n  \"cues\": {{\n    \"needed\": {},\n    \"played\": {},\n    \"missing\": {},\n    \"worst_late_ms\": {},\n    \"missed\": {}\n  }},\n  \"seconds\": {},\n  \"start_seconds\": {:.1},\n  \"close_seconds\": {:.1},\n  \"finished\": {}\n}}\n",
             s(&self.route),
             list(&self.maps, "  "),
             s(&self.run),
@@ -377,6 +383,8 @@ impl Record {
             c.worst_late_ms,
             list(&c.missed, "    "),
             self.seconds,
+            self.start_seconds,
+            self.close_seconds,
             s(&self.finished),
         )
     }
@@ -454,6 +462,45 @@ pub fn table_row(chapter: &str, runs: &[Record]) -> String {
     )
 }
 
+/// HM-214: one line for the end of `hlamp-bot runs`: what starting and
+/// closing the games cost across its runs, and so what keeping both games
+/// open between them could save at most (every run but the first starting
+/// them, every run but the last closing them; loading the route's first
+/// map again isn't saved, so it isn't counted).
+pub fn games_line(runs: &[Record]) -> String {
+    let all: u64 = runs.iter().map(|r| r.seconds).sum();
+    let starts: Vec<String> = runs
+        .iter()
+        .map(|r| format!("{:.0}", r.start_seconds))
+        .collect();
+    let closes: Vec<String> = runs
+        .iter()
+        .map(|r| format!("{:.0}", r.close_seconds))
+        .collect();
+    let n = runs.len();
+    // fold from 0.0: an empty f64 sum is -0.0, which prints as "-0".
+    let saved: f64 = runs
+        .iter()
+        .skip(1)
+        .map(|r| r.start_seconds)
+        .fold(0.0, |a, b| a + b)
+        + runs
+            .iter()
+            .take(n.saturating_sub(1))
+            .map(|r| r.close_seconds)
+            .fold(0.0, |a, b| a + b);
+    let share = if all == 0 {
+        0.0
+    } else {
+        saved * 100.0 / all as f64
+    };
+    format!(
+        "starting the games {} s, closing them {} s: keeping them open between runs would save at most {saved:.0} s of {all} s ({share:.0}%)",
+        starts.join(" + "),
+        closes.join(" + "),
+    )
+}
+
 /// `unix` seconds as `YYYY-MM-DDTHH:MM:SSZ` (UTC).
 pub fn utc(unix: u64) -> String {
     let days = (unix / 86_400) as i64;
@@ -523,6 +570,8 @@ mod tests {
                 missed: vec!["cue 55 Trigger missing in the client's game".into()],
             },
             seconds: 95,
+            start_seconds: 12.4,
+            close_seconds: 3.0,
             finished: "2026-12-11T23:38:26Z".into(),
         }
     }
@@ -586,6 +635,8 @@ mod tests {
             "\"missing\": 1",
             "\"worst_late_ms\": 120",
             "\"seconds\": 95",
+            "\"start_seconds\": 12.4",
+            "\"close_seconds\": 3.0",
             "\"finished\": \"2026-12-11T23:38:26Z\"",
         ] {
             assert!(j.contains(k), "{k} not in {j}");
@@ -659,6 +710,22 @@ mod tests {
             table_row("1", &[a, b, c]),
             "| 1 | `elevator.route` | PASS (80s) | FAIL: 1 step(s) differed, seed 101 (95s) | FAIL: stopped at step 2/3, seed 102 (95s) | | bad (seed A): 1 step(s) | |"
         );
+    }
+
+    #[test]
+    fn the_games_line_counts_what_reuse_could_save() {
+        let r = |start: f64, close: f64| Record {
+            seconds: 100,
+            start_seconds: start,
+            close_seconds: close,
+            ..sample()
+        };
+        // Runs 2 and 3 start (10 + 12), runs 1 and 2 close (3 + 4).
+        assert_eq!(
+            games_line(&[r(11.0, 3.0), r(10.0, 4.0), r(12.0, 5.0)]),
+            "starting the games 11 + 10 + 12 s, closing them 3 + 4 + 5 s: keeping them open between runs would save at most 29 s of 300 s (10%)"
+        );
+        assert!(games_line(&[]).ends_with("at most 0 s of 0 s (0%)"));
     }
 
     #[test]

@@ -263,6 +263,11 @@ pub struct Options {
 /// (docs/research/testing-without-vr.md, "Faster runs").
 pub const FAST: f32 = 4.0;
 
+/// HM-214: the timing table's phase for the host's game booting, from the
+/// start of the check until it reached its main menu and the host app began
+/// loading the map in it.
+pub const STARTING: &str = "start the host's game";
+
 /// Whose game solves the puzzles in the puzzles step (HM-33).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Solver {
@@ -11826,9 +11831,32 @@ fn steps<'a>(
     // and its app start. One map load at a time, and the host adds the
     // client's avatar well after its addon started (HM-22).
     let map = opts.map.clone();
+    // HM-214: the host's game booting (until it is at its main menu and the
+    // app begins loading the map) is its own phase, apart from loading the map, so the timing table
+    // shows what starting the games costs each run. Both share `opts.load`.
+    let t0 = Instant::now();
+    rig.until(
+        STARTING,
+        opts.load,
+        &|r| {
+            format!(
+                "the host's game did not reach its main menu (the host app is {:?})",
+                r.players[0].app.state()
+            )
+        },
+        &|r| {
+            matches!(
+                r.players[0].app.state(),
+                GameState::Loading(_) | GameState::Running(_)
+            )
+        },
+    )?;
+    if let Some(Ok(mut r)) = opts.record.as_ref().map(|s| s.lock()) {
+        r.start_seconds += t0.elapsed().as_secs_f64();
+    }
     rig.until(
         "load the map",
-        opts.load,
+        opts.load.saturating_sub(t0.elapsed()),
         &|r| {
             format!(
                 "the host app did not get the addon running in {} (it is {:?})",

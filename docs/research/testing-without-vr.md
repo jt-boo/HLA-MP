@@ -347,6 +347,22 @@ route were drawn and matched in both games as at real time.
   553 matched either way). Loading itself (about 47 s for the two games in turn, 33 to 48 s
   a level change) can't be sped up.
 
+**HM-214** split the host's game booting from the first map load in the
+timing table ("start the host's game": until the game is at its main menu
+and the app starts loading the map) and records starting and closing the
+games in each `runs` results file. Measured on `elevator.route`'s three runs
+(release, quiet, 2026-12-13): starting took 9.6 to 9.7 s a run (0.2 s of it
+copying the addon and launching both games; the client's game boots while
+the host's loads its map, so it adds nothing), loading the map with both
+games 36 s, closing both games 3 s. Keeping both games open between the
+three runs (the audit's finding P-6-F-4) would save at most 25 s of 334 s
+there (8%), and about 25 s of a full chapter's three runs of 10 minutes or
+more (under 5%), while the route's first map would still have to load again
+each run. So `runs` still starts and closes its games for each run: the
+saving doesn't pay for proving that a reused game starts the route from the
+same state. `runs` prints the line again at the end of every use, should
+that change.
+
 ### What it measured
 
 Release build, quiet, 2026-12-10, one run each unless said. Seconds of the

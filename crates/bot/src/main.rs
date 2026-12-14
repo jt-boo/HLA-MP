@@ -682,6 +682,7 @@ fn runs(argv: &[String]) -> ExitCode {
     for l in &lines {
         println!("  {l}");
     }
+    println!("  {}", runs::games_line(&records));
     println!("table row for docs/projects/P-2.md:");
     println!("{}", private.scrub(&runs::table_row(&chapter, &records)));
     if records.iter().all(|r| r.passed) {
@@ -960,6 +961,12 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
         Ok(App::join(t, cfg, log("client app")))
     };
     let mut client: Option<App<LocalClient>> = None;
+    // HM-214: the addon copied and the games launched count as starting
+    // them; pair::run adds the wait for the host's game to answer.
+    let setup = started.elapsed();
+    if let Some(Ok(mut r)) = sink.as_ref().map(|s| s.lock()) {
+        r.start_seconds += setup.as_secs_f64();
+    }
     let result = {
         let first_game = &mut games[0];
         pair::run(
@@ -977,6 +984,7 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
     }
 
     // Close what we started, pass or fail.
+    let closing = Instant::now();
     host.shutdown();
     if let Some(c) = client.as_mut() {
         c.shutdown();
@@ -1018,8 +1026,15 @@ fn pair(argv: &[String], chapter: bool, sink: Option<hlamp_bot::runs::Sink>) -> 
         left.push(format!("the addon is still in {}", addon_path.display()));
     }
 
+    let closed = closing.elapsed();
+    say(&format!(
+        "starting the games took {:.1}s before the check, closing them {:.1}s",
+        setup.as_secs_f32(),
+        closed.as_secs_f32()
+    ));
     let total = started.elapsed().as_secs();
     if let Some(Ok(mut r)) = sink.as_ref().map(|s| s.lock()) {
+        r.close_seconds = closed.as_secs_f64();
         match &result {
             Ok(_) if !left.is_empty() => r.failure = Some(format!("cleanup: {}", left.join("; "))),
             Ok(_) => r.passed = true,

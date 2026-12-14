@@ -868,10 +868,13 @@ its own games started and closed as `chapter` does:
   `step: ERROR line` at the step it first appeared in (each is also a
   difference of that step, so the run fails), the repairs (the desync repair's counts and what it put back by
   name, the client's own changes put back), the story cues needed, played
-  and missed, the run's time and when it finished (UTC). They come from the
+  and missed, the run's time (with `start_seconds` and `close_seconds`, its
+  part spent starting and closing the games, HM-214) and when it finished (UTC). They come from the
   run's own data, not its console text, and the home folder, user name and
   PC name are replaced (`<home>`, `<user>`, `<pc>`) in every string.
-- **At the end** it prints one line per run and a row in the shape of the
+- **At the end** it prints one line per run, a line with what starting and
+  closing the games cost in each run and so what keeping them open between
+  runs could save at most (HM-214), and a row in the shape of the
   table in `docs/projects/P-2.md` (`--chapter N` fills its first column);
   the join/leave/reload and headset columns are left to fill by hand. Exit
   code 0 if all three passed, 1 if not, 2 for a usage problem.
@@ -903,7 +906,10 @@ commands a frame at most, a tenth of what the game takes before "Command
 buffer full"), and a
 chapter step whose only differences are the ones the last step ended with
 doesn't look again. Every run ends with a table of where its time went
-(phase, fixed waits, waiting on a condition, sped up). The measurements and
+(phase, fixed waits, waiting on a condition, sped up); its first phase,
+"start the host's game", is the host's game booting to its main menu, apart
+from "load the map" (HM-214), and a line after it says how long starting
+the games took before the check and closing them took after it. The measurements and
 why 4: `docs/research/testing-without-vr.md`, "Faster runs".
 
 ### A bad network (`--net`)
