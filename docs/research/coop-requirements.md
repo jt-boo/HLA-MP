@@ -5162,8 +5162,9 @@ map data (a player's own action, or host-only logic) before any run.
   balcony's glass, blows a door open with physics explosions
   (`trip_door_phys_explode_1`, `_2`), swaps the door's glass and spawns
   the bridge squad (`bridge_squad_relay_spawn`); in both maps it ends the
-  multitool hints. In `a3_c17_processing_plant`'s trap room six mines fire
-  `270_trip_fake_explosive_death`, which sends `!player`
+  multitool hints. In `a3_c17_processing_plant`'s trap room five mines
+  (and 21 explosive cans and drums, when hurt) fire
+  `270_trip_fake_explosive_death` (HM-293 counted them), which sends `!player`
   `PerformFakeExplosiveDeath` unless the player has walked out
   (`270_trip_fake_explosive_death_trigger_disable`).
 - **Alone:** no: a hack is one player's, the beam is crossed in one game,
@@ -6353,7 +6354,106 @@ return block. Both maps' ways back start off and nothing turns them on.
 
 ### Chapter 6 (HM-293)
 
-To be written.
+Each one-off scripted event in `a3_c17_processing_plant`, one line each:
+what starts it and its Need. The wiring, the entities in each event (all
+115 the inventory's `SCRIPTED` lines name for this map) and the evidence
+for *Alone* are in [campaign.md](campaign.md), "Chapter 6", "What co-op
+needs here"; each class is covered by its entry above. **Built** is left
+for HM-294. What kills the player here: the zombies, poison headcrabs,
+barnacles, grunts, captains, chargers, suppressors and manhacks (their
+entries); the trap room's fake explosive death
+(`270_trip_fake_explosive_death`: `!player` `PerformFakeExplosiveDeath`
+when one of its five mines or 21 cans and drums goes off while it is on);
+trip mines and explosive cans; and the shed's wire trap
+(`shack_path_trap_trigger_hurt_1`, hands only, with `trap_spark_effect_1`)
+while its path carries power. The other fail states are blocks: the
+scissor lift, doors locked until a place, three padlocked doors, five
+boards, the trap room's two-hand door, its doors shut behind the players
+at the yard, the shed's padlock, a Combine fence nothing turns off, the
+scanner scene's clips and the yard's puzzle. The way back
+(`landmark_tenement_apt1_entrance_trigger`) starts off and nothing turns
+it on.
+
+**`a3_c17_processing_plant`**
+
+- Start: from `a3_hotel_street`, relative to `landmark_hotel_warehouse`;
+  the pod music, the lift's reset and the accessibility query at load. The
+  level change Shared, host decides; music Each game alone; Question 48.
+- Mantle, jump, stand and crouch hints: only the jump hints are wired
+  (places). Question 44.
+- Officer's search (a captain with a glove light, lines and light on fixed
+  delays, runs when he sees a player): a place, a look. Shared, host
+  decides; Questions 1 and 4.
+- Suppressor's introduction (unkillable, backs down a hall fighting three
+  held zombies, retreats; random distant sounds): places, a look, a
+  player's shot. Shared, host decides; sounds Each game alone; Questions
+  1, 2 and 4.
+- Scissor lift (a `prop_dynamic` played up and down; the `func_tracktrain`
+  and `func_rotating` never move): a player's hands on the hoist box and
+  its buttons. The platform Shared, host decides; box and buttons Shared,
+  a player causes it (Question 19); being carried Per player; chapter 4's
+  elevator question; Questions 2 and 48.
+- First crafting station and its random sparks: the station Question 30;
+  sparks Each game alone.
+- Vista (Russell, the substation's removal sound; the sky explosions never
+  run) and the balcony door: places. Sounds Each game alone; line Per
+  player; door Shared, host decides.
+- Control room zombie (a ragdoll that wakes on `!player`, barnacles): a
+  place, a hit. Shared, host decides; Questions 2 and 41.
+- Factory and alley doors' padlocks: shots. Shared, a player causes it.
+- Suppressor ambush (roll from cover, barnacles; a later place unlocks the
+  blocked doors and removes it if alive): places. Shared, host decides;
+  Question 3. **Question (new):** one player walking on removes the
+  suppressor the other may be fighting.
+- Five boards: a shot or a push; random break or fall. Shared, a player
+  causes it (the host's pick).
+- Construction rooms (ragdoll zombies woken on `!activator` or `!player`,
+  a hanging body, the hardware zombie, two poison headcrab entrances):
+  places, a look, hands, hits. Shared, host decides; the body Shared, a
+  player causes it; Questions 2 and 4.
+- Hallway zombies (three posed, random breaths, all three move when a door
+  opens): a place, a door. Shared, host decides; breaths Each game alone.
+- Small courtyard crows (fly off when an NPC walks in): places. Shared,
+  host decides (`npc_crow`).
+- Sweep (two searching grunts, a suppressor after the first death that
+  retreats at half health, a fourth grunt): places, a soldier finding a
+  player, deaths. Shared, host decides; Questions 1, 3 and 4.
+- Dumpster headcrabs and the courtyard exit squad: places. Shared, host
+  decides; Questions 1 and 4.
+- Trap room (the mine hints, the trap zombie and window bullseye, the
+  two-hand door, five mines and 21 cans, the fake death and its on and off
+  triggers, the achievement, the padlocked gate): places, a look, two
+  hands, mines, shots. The door and mines Shared, a player causes it
+  (Question 23); the fake death Question 46; the achievement Per player;
+  hints Question 44. **Question (new):** the trap's on and off follows the
+  last player to cross its triggers.
+- Tunnel barnacles: places. Shared, host decides; Question 41.
+- Yard and the resupply squad (a grunt checks the power unit; a captain
+  and a suppressor when he notices; the trap room's doors shut behind):
+  places, soldiers noticing, deaths. Shared, host decides; Questions 1, 3
+  and 12.
+- Power unit (a battery or a heart; sparks, the charger, the shed's port
+  and station, three reinforcements 1 s later; a lost battery remade in
+  the shed): a player's hands. The battery Shared, a player causes it
+  (`item_hlvr_prop_battery`); unit and reinforcements Shared, host
+  decides; the charger Question 27; HM-291's heart question.
+- Shed (the padlocked door and its headcrab, the wire paths, the wire trap,
+  the second crafting station, random sparks): a shot, the multitool, a
+  hack. Paths Shared, a player causes it (`info_hlvr_toner_*`); door and
+  trap Shared, host decides; sparks Each game alone; the station Question
+  30.
+- Pallet mover (two powered levers move the pallet and the crane
+  platform): a player's hand. Levers Shared, a player causes it (Question
+  22); pallet and platform Shared, host decides (`func_movelinear`,
+  `phys_slideconstraint`).
+- Scanner's return (after the shed locker's hack: three scenes on looks,
+  the drone shot down, the return squad, which comes at once if a player
+  walks ahead): a hack, looks, places. Shared, host decides
+  (`generic_actor`, `logic_choreographed_scene`); Questions 2, 4 and 13.
+- Way out (the clam cluster's zombie noise, the fence, a line to an entity
+  not in the map): places. The noise host only; the rest None.
+- Level change (the end): `landmark_processing_to_distillery_trigger` into
+  `a3_distillery` (on from load: a touch). Shared, host decides.
 
 ### Design questions for chapters 4 to 6
 
@@ -6507,6 +6607,27 @@ reaches these maps, so none of these was run):
 - The laundry room's spark traps: does the client's player's hand get
   hurt in the sparks, and do they stop for both when the last wire is
   done?
+
+Added by HM-293 (`a3_c17_processing_plant`; no route reaches this map,
+so none of these was run):
+
+- The scissor lift: when the client's player holds the hoist box and
+  presses up, does the platform rise in both games, and does a player
+  standing on it ride smoothly in their own headset?
+- The hoist box: if the client's player carries it too far, does it drop
+  from their hand, or from the host's player's?
+- The trap room's lift door: can the client's player lift it with both
+  hands and does it stay up for both? Can two players lift it together?
+- The trap room's mines: when a mine or a can goes off near the client's
+  player, what happens to them, and to the host's player elsewhere?
+- The power unit: when the client's player puts the battery in, does the
+  unit take it, and do the sparks, the health charger and the shed's
+  port come on in both games?
+- The pallet levers: when the client's player pulls one, does the pallet
+  or the crane platform move in both games?
+- The scanner's return: when the client's player hacks the shed's locker
+  and looks at the drone, do the three scenes play in both games, and
+  does the client's player hear Russell?
 
 ## Nothing to replicate
 

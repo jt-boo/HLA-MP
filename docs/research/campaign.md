@@ -3555,6 +3555,448 @@ doors; 2 wire puzzles (11 paths), 3 sphere-trace hacks, 2 crafting stations,
 5 grunts, 4 captains, 3 chargers, 5 suppressors, 2 manhacks, 13 zombies, 5
 poison headcrabs, 16 barnacles. 106 hand poses, 9 traversal points.
 
+### What co-op needs here (HM-293)
+
+`a3_c17_processing_plant`'s one-off scripted events, in about the order a
+player meets them (the seven starts give the order: the warehouse, the
+factory floors, the construction rooms, the small courtyard, the trap room,
+the tunnel, the yard and its shed), in the same shape as chapters 4 and
+5's parts (*Starts*, *Alone*, *Need*; the Need values of
+[coop-requirements.md](coop-requirements.md), "What each Need means").
+Every one-off scripted entity that `tools/inventory.py --chapters 6` names
+for this map (its `SCRIPTED` lines, 115 names) is listed under its event,
+by name or by a pattern (`1517_772*_relay_removed_board`). Found with
+`tools/entlump.py` (the wiring, templates included), `tools/randomlogic.py`
+(what is random), `tools/storycues.py` (no fades, teleports or shakes;
+three scenes, the music and the pallet mover) and `tools/campaign.py`
+(starts, level changes, saves). No route runs this map yet, so *Alone*
+rests on the wiring. Each class is covered in general by its entry in
+coop-requirements.md (chapters 1 to 3's, or chapters 4 to 6's kind
+entries, HM-286 to HM-289); the short list there ("Chapter 6") points back
+here. "Nothing fires it" means no output in the map's wiring, templates
+included, names it; "not in the map" means an output names an entity the
+map doesn't have; "commented out" means the map's makers wrote `//` or
+`\\` before an output or a name, so it never fires. Spawnflags are read as
+coop-requirements.md's "Map logic and scripted machinery (HM-287)" says
+(flag 1: players, flag 2: NPCs). Design questions are marked
+**Question:**; a number is one already in "Design questions for chapters 1
+to 3", and a new one is left for HM-294 to number.
+
+**The same all through the map.** Russell's lines (`player_radio_vista`,
+`player_radio_factory_interior`, `player_radio_court_small`,
+`player_radio_construction`: `point_player_speak`s on places, looks and
+deaths): the voice-line rules ("Sound and voice lines Alyx hears"),
+Question 43. The music and sound triggers (`snd_music_*`,
+`@snd_music_tripmines`, `snd_combat_music1`, `2` and `_inter` with their
+relays and death counters, the skylight toggles `366_*_snd_*_toggle_trigger`,
+the soundscapes): Each game alone. The stair trigger
+(`bsp_stair_animgraph_trigger`, NPCs only) sets an NPC's
+`b_isonstairs_override`: Shared, host decides, as the NPC. The hint
+instructors (`254_16706_hint_*_delay`, `1517_7505_hint_*_delay`,
+`1519_3090_hint_*_delay`, each a mantle, jump, stand and crouch delay):
+only the jump ones are wired; three `hint_jump_trigger`s show the jump
+hint 4 s after a player walks in and end it on leaving, and nothing fires
+the mantle, stand and crouch delays. Question 44. The wrecked car
+(`254_15056_car_*`), the two trucks (`254_16475_*`, `254_16476_*`) and the
+van (`254_16963_*`: glass on counters, `254_16963_van_headlight_left` and
+`254_16963_van_headlight_right`, `254_16963_van_front_grille`,
+`254_16963_van_hood` that bounce and change look when shot, the tyres
+`254_16963_van_left_front_tyre`, `254_16963_van_right_front_tyre`,
+`254_16963_van_left_rear_tyre`, `254_16963_van_right_rear_tyre` that
+flinch, a bumper shot loose, doors by hand, a tailgate a hinge motor
+closes): Shared, a player causes it, as chapter 4's cars. The three Combine
+lockers (`254_2183_1620_combine_locker` in the yard, `254_16189_combine_locker`
+in the shed, `1517_1920_combine_locker` after the ambush), each with a
+"start open" branch tested at load and a light: a player's hack (sphere
+trace) opens one and makes its items (`yard_locker_1_template`,
+`yard_locker_2_template`, `supp_locker_template_1`): Shared, a player
+causes it (Question 29); the items Shared, host decides. Item templates
+made at a place or on a door's opening (`yard_item_*`, `tunnel_item_template_1`,
+`porto_items_template`, `hardware_zombie_room_items_template`,
+`ragdoll_dangler_hall_items_template`, `1519_12_sgun_items_hall_template_1`,
+`sweep_end_items_template`, `shed_items_template`): Shared, host decides.
+
+**How it starts.** `a3_hotel_street`'s level change keeps the player where
+they stood, relative to `landmark_hotel_warehouse` (400 -1504 904), at the
+top of the warehouse. Seven `info_player_start`s: 364 -1548 884 (flagged;
+`info_hlvr_equip_player` at 379 -1552 944), 345 -1587 881, 35 -2629 304,
+574 -3744 326, -1284 -3917 280, -658 -3496 48 and -1938 -2186 180. At load
+the `logic_auto`s start the vortigaunt pod music
+(`snd_music_start_vort_pod_seq`), turn the shed's light off
+(`shack_setup_lights`) and the yard's health charger off, start the crane's
+and the hoist box's cables, stop the crane platform and the hoist box being
+pulled with the gloves, light the power unit's "no power" lamp, test the
+three lockers' "start open" branches, unlatch the trap room's exit door,
+make `@point_template_hearing_flowers_start` (an empty template), run the
+scissor lift down at ten times speed (`1517_3301_lift_logic_setup`) and
+ask `acccessibility` (`hl_vr_accessibility`) whether single-controller mode
+is on. The way back (`landmark_tenement_apt1_entrance_trigger` to
+`a3_hotel_street`) starts off and nothing turns it on. **Fail states:** 13
+zombies, 5 poison headcrabs, 16 barnacles, 5 grunts, 4 captains, 3
+chargers, 5 suppressors, 2 manhacks (their entries); the trap room's fake
+explosive death (`270_trip_fake_explosive_death`); trip mines and
+explosive cans and drums; and the wire trap in the shed
+(`shack_path_trap_trigger_hurt_1`, a `trigger_hurt` for hands only, with
+`trap_spark_effect_1`, a `func_electrified_volume`, while `shack_path_8`
+carries power). There is no other `trigger_hurt` and no fall kill.
+**Blocks:** the scissor lift (the way to the upper floor); doors locked
+until a place (`interior_door_return_1`, `balcony_door`,
+`blocked_door_prop_1` and `_2`); three padlocked doors until the padlock
+is shot (`door_factory_interior`, `alley_locked_door_1`, the trap room's
+gate `270_2108_padlock_door`); five boards; the trap room's door lifted
+with two hands; its entrance and exit doors, shut and latched behind the
+players when they reach the yard; the shed's padlocked door; a Combine
+fence (`254_8344_cfence_barrier_brush`) whose relays nothing fires; the
+scanner scene's clips; and the yard's puzzle (the power unit, the shed's
+wire paths, the pallet levers). It ends at
+`landmark_processing_to_distillery_trigger`.
+
+- **The officer in the warehouse.** A trigger at 336 -1628 936 fires
+  `officer_intro_relay_spawn_npc` (`officer_intro_template_npc`: a captain,
+  `officer_intro_npc`, blind to patrols and set to ignore barnacles,
+  `officer_relation_ignore_barnacle`). A look
+  (`officer_intro_look_trigger_start`, from 168 -1752 936 down to the
+  scissor lift) or its failsafe fires `officer_intro_relay_begin_sequence`:
+  `officer_intro_seq_search` (a search round the lift below), with
+  `officer_intro_relay_chatterbox` (its `SEARCHING` line at 0, 2, 8, 15, 22
+  and 38 s) and `officer_intro_relay_flashlight` (its glove light on and
+  off at fixed times, 9.2 to 34.2 s). Seeing a player
+  (`OnPatrolBlindBroken`), a thrown object in `officer_intro_trigger_phys`
+  or `officer_intro_trigger_cancel` (77 -2034 644) fires
+  `officer_intro_relay_retreat`: the search, lines and light are cancelled
+  and it runs (`officer_intro_schedule_retreat`); the search's end or
+  `officer_intro_trigger_remove_npc` (NPCs only) removes it.
+  `officer_intro_relay_debug_start`: nothing fires it. *Starts:* places, a
+  look, a soldier seeing a player. *Alone:* no (one AI; the delays are
+  fixed once it starts). *Need:* Shared, host decides (the captain's
+  entry); Questions 1 and 4.
+- **The suppressor's introduction.** `supp_snd_hint_near_trigger` (344
+  -1800 408) swaps the suppressor's distant sounds from far to near
+  (`supp_snd_hint_far_random_timer` and `supp_snd_hint_near_random_timer`:
+  every 6 to 12 s a random pick of a short or medium sound; the long one is
+  commented out). `1517_197_supp_intro_trigger_setup` (400 -1984 408) fires
+  `1517_197_supp_intro_relay_setup`: the suppressor
+  (`1517_197_supp_intro_combine_template_1`, 10000 health, a relationship
+  to `!player`) is made and the near sounds stop.
+  `1517_197_supp_intro_trigger_begin` (392 -2208 408) fires
+  `1517_197_supp_intro_relay_begin`: three zombies
+  (`1517_197_supp_intro_zombie_template_1`, 10000 health, held there by
+  `1517_197_supp_intro_zombie_timer_keep_alive`) are scripted onto it
+  (`1517_197_supp_intro_zombie_scripted_sch_1`,
+  `1517_197_supp_intro_zombie_scripted_sch_2`,
+  `1517_197_supp_intro_zombie_scripted_sch_3`; the first leans on a wall,
+  `1517_197_supp_intro_seq_zombie_1_reveal`, and turns on it 2 s in), and
+  it backs down the hall firing (`1517_197_supp_intro_seq_fight`). At the
+  fight's end `1517_197_supp_intro_relay_seq_end` drops the zombies to 50
+  health and opens their blocker, and if a player has hurt the suppressor
+  fires `1517_197_supp_intro_relay_retreat_combine` (as do the look
+  `1517_197_supp_intro_trigger_look_retreat` and its failsafe): it retreats
+  gagged (`1517_197_supp_intro_combine_script_sch_retreat_1`) and is
+  removed where it arrives. When the three zombies die its relationship is
+  reverted and its finder turned on. A player's shot stops a zombie's
+  schedule; a trigger at 384 -2496 392 reverts the zombies' relationship
+  to `!player` and removes a barrel blocker. *Starts:* places, a look, a
+  player's shot. *Alone:* no (fights; the sound picks are random). *Need:*
+  Shared, host decides (the suppressor's entry); the distant sounds Each
+  game alone; Questions 1, 2 and 4.
+- **The scissor lift.** The platform is `1517_3301_lift_prop_animated` (a
+  `prop_dynamic` whose animation is played up or down);
+  `1517_3301_lift_tracktrain_mover` (a `func_tracktrain` on two
+  `path_track`s) never moves, because the outputs that would start it are
+  commented out, and nothing fires its light
+  (`1517_3301_lift_tracktrain_light_base_1`, a `func_rotating`). The hoist
+  box (`lift_button_box`, a `prop_physics` on a cable) unlocks its up and
+  down buttons (`lift_button_up`, `lift_button_down`,
+  `func_physical_button`s) while it is held, or for good in
+  single-controller mode (`acccessibility` freezes the box). Up held fires
+  `lift_button_logic_up` and `1517_3301_lift_logic_extend`: unless at the
+  top it plays up, with sounds, and turns on
+  `1517_3301_lift_trigger_player_inside`, which anchors whoever stands on
+  it; letting go stops it; down fires `1517_3301_lift_logic_retract`.
+  Height triggers stop it at the top and the bottom. Carrying the box out
+  of `lift_button_box_trigger_release` makes `!player` drop what it holds.
+  On the platform, `1517_3301_lift_button_attached_down` lowers it once,
+  with a failure spark and sound; the up button has no outputs, the two
+  `_jiggery_pokery` brushes' button outputs never fire, and `test` and
+  `1517_3301_lift_button_logic_*` are not in the map. Past the lift,
+  `interior_door_trigger_unlock` unlocks `interior_door_return_1`, turns on
+  the far sound trigger and swaps the teleport-invalid spots for a clip
+  (`backtrack_lift_expoit_clip`); `backtrack_trigger` swaps them back.
+  *Starts:* a player's hands on the box and a button. *Alone:* yes once
+  pressed (no randomness), but the press is one player's. *Need:* the
+  platform Shared, host decides (a mover); the box and buttons Shared, a
+  player causes it (Question 19); being carried Per player; chapter 4's
+  elevator question (leave with whoever is on it); Question 2 (the drop on
+  `!player`); Question 48 (single-controller mode).
+- **The first crafting station.** `1517_4537_2024_crafting_station`
+  (point-search hack) and its sparks every 4 to 10 s from load
+  (`1517_4537_env_spark_timer_1`, random). *Starts:* a player's hack; the
+  sparks a timer. *Alone:* the sparks no (random). *Need:* the station
+  Question 30; the sparks Each game alone.
+- **The vista.** A trigger at -160 -2232 864 fires
+  `skybox_sub_disconnect_begin`: Russell's `construction_yard_vista` 2 s
+  later, the substation's removal sound, Overwatch 6 s later.
+  `skybox_sub_disconnect_cables` does nothing (its output is commented
+  out), so `skybox_sub_disconnect_pre_amble` (sky explosions every 0.3 to
+  0.7 s by a random pick, `skybox_sub_explode_preamble_random`) never runs.
+  A trigger at -208 -1852 792 unlocks `balcony_door`. *Starts:* places.
+  *Alone:* yes. *Need:* sounds Each game alone; the line Per player
+  (Question 43); the door Shared, host decides.
+- **The control room zombie.** A trigger at 212 -2076 720 makes
+  `control_zombie_template_1` (a zombie lying as a ragdoll among crates),
+  three barnacles (`factory_int_up_barnacle_template`), real crates in
+  place of the fakes, and Russell's `asks_about_eli`. A trigger at -112
+  -2104 720 or a player's hit fires `control_zombie_relay_wake_1`: it gets
+  up with `!player` as its enemy and a blast throws the crates. The vent
+  cover (`vent_door`) turns its traversal on while it is open. *Starts:*
+  places, a hit. *Alone:* no. *Need:* Shared, host decides; Questions 2
+  and 41.
+- **The factory door.** Shooting its padlock fires
+  `1517_7273_relay_break_lock`: `door_factory_interior` unlocks and is
+  pushed open; `lift_save_2` saves near it. *Starts:* a player's shot.
+  *Alone:* yes. *Need:* the padlock Shared, a player causes it; the door
+  Shared, host decides.
+- **The suppressor ambush.** `supp_battle_trigger_setup` (-252 -2464 312)
+  makes `supp_battle_combine_template_1` (a suppressor with its finder; two
+  barnacles drop their tongues; a relationship to barnacles);
+  `supp_battle_trigger_begin` starts `supp_battle_seq_surprise` (a roll
+  from cover, looking at `!player`) and its `AMBUSH` line. Its death has
+  Russell say `suppressor_finished` and frees a barrel.
+  `supp_battle_scripted_sch_1`: nothing fires it. A trigger at -112 -2712
+  400 (players) fires `blocked_door_relay_start` (unlocks
+  `blocked_door_prop_1` and `_2`) and removes the suppressor if it is
+  still alive; one at -256 -2736 408 plays Russell's `post_hotel_vista_3`
+  and saves (`supp_post_fight_save`). *Starts:* places. *Alone:* no
+  (fights). *Need:* Shared, host decides (the suppressor's entry);
+  Question 3. **Question (new):** a player walking on past the blocked
+  doors removes the suppressor the other player may still be fighting.
+- **The boarded way.** Five boards (`1517_7724` to `1517_7728`, at -593
+  -2526): a hit creaks one and picks at random (`1517_772*_relay_break_or_fall`)
+  whether it breaks or falls (`1517_772*_relay_removed_board`, its nails
+  and constraints). *Starts:* a player's shot or push. *Alone:* no (a
+  random pick). *Need:* Shared, a player causes it (`prop_physics`, the
+  host's pick).
+- **The construction rooms.** `const_room_setup_room_trigger` (72 -2696
+  304) makes `const_room_template_1` (two zombies lying as ragdolls) and 3 s
+  later arms a hanging body: taking the ammo by it
+  (`ragdoll_dangler_zombie_trigger`) or moving its hammer or hat fires
+  `ragdoll_dangler_zombie_relay_activate` (blood, a push).
+  `const_room_wake_zombies_trigger` wakes the first zombie with
+  `!activator` as its enemy and makes `hardware_zombie_template_1`; a
+  trigger at 576 -3088 316 or a player's hit wakes the second. A look
+  (`hardware_zombie_trigger_look`) or its failsafe fires
+  `hardware_zombie_relay_start`: planks fall and are blown aside, and the
+  zombie's `hardware_zombie_scripted_seq` plays. A trigger at 664 -2788
+  444 makes `const_room_hc_template_1`: one poison headcrab jumps through
+  a door (`const_room_hc_seq_enter_1`), one drops from a ceiling hole
+  (`const_room_hc_seq_enter_2`). In the second room
+  (`const_room_2_zombie_template_1`, made at 144 -3456 216) a place or a
+  hit wakes them on `!player`. *Starts:* places, a look, hands, hits.
+  *Alone:* no. *Need:* Shared, host decides; the body Shared, a player
+  causes it; Questions 2 and 4.
+- **The hallway zombies.** `1519_12_sgun_trigger_zombie_telegraph` (80
+  -2696 304) makes three zombies in place
+  (`1519_12_165_point_template_zombie_wall_gap`,
+  `1519_12_166_point_template_zombie_ceiling_drop`,
+  `1519_12_167_point_template_zombie`) and turns on
+  `1519_12_sgun_zombie_timer_breathing` (a breath every 6 to 10 s,
+  random). Opening `1519_12_sgun_door_1` or `_2` by hand fires
+  `1519_12_sgun_relay_combat_begin`: the breathing stops and
+  `1519_12_165_ss_const_wall_gap`, `1519_12_166_ss_const_zombie_ceiling_drop`
+  (two planks fall) and `1519_12_167_ss_const_zombie_slow_recover` begin;
+  `1519_12_sgun_zombie_template_1` is not in the map. *Starts:* a place, a
+  door opened by hand. *Alone:* no (fights; the breaths are random).
+  *Need:* Shared, host decides; the breaths Each game alone.
+- **The alley door.** Shooting its padlock fires
+  `alley_locked_door_1_relay_break_lock`: `alley_locked_door_1` unlocks
+  and is pushed open. *Starts:* a player's shot. *Alone:* yes. *Need:* as
+  the factory door.
+- **The small courtyard's crows.** A trigger at 350 -3527 439 makes
+  `crow_template_1` (three crows) and saves. `crow_relay_fly_away` is fired
+  by a trigger at 136 -4432 208 for NPCs (flag 2): `crow_counter_timer`
+  then sends the crows to `crow_hint_fly_to` each tick; a crow-only trigger
+  at the far end removes them, and `crow_counter` stops the timer at 3
+  (deaths, each counted twice by `OnDeath` and `OnKilled`; a removed crow
+  doesn't count, so the timer may run on with nothing to send). *Starts:* a
+  place, then an NPC walking in. *Alone:* no. *Need:* Shared, host decides
+  (`npc_crow`).
+- **The sweep.** `sweep_trigger_spawn_npc` (677 -3907 223) makes
+  `sweep_template_1` (two grunts, blind to patrols, searching:
+  `sweep_npc_1_seq_investigate`, `sweep_npc_2_seq_investigate`, looking
+  at `!player`), turns on Russell's `got_company` look 1 s later and
+  removes the dumpster headcrabs. Both searches turn `sweep_npc_1`'s
+  blindness off (7 and 8 s in), so `sweep_npc_2` stays blind until it
+  finds a player. A grunt finding a player fires `sweep_relay_found_player`
+  (the searches cancelled, `sweep_scripted_npc_1` and `sweep_scripted_npc_2`
+  started) and the combat music. The first death makes the suppressor
+  1.5 s later (`sweep_template_suppressor_1`); at half health or
+  `sweep_npc_suppressor_retreat_trigger` (626 -4424 288) it jumps down
+  (`sweep_npc_3_seq_jump_down`), moves its sentry to the alley, and a
+  fourth grunt comes (`sweep_template_4`), whose schedule
+  `sweep_scripted_npc_4` names `sweep_npc_2`, not the new grunt. Three
+  deaths: music. *Starts:* places, a soldier finding a player, deaths,
+  half health. *Alone:* no. *Need:* Shared, host decides; Questions 1, 3
+  and 4.
+- **The dumpster headcrabs and the courtyard exit squad.** A trigger at -64
+  -3264 248 makes two poison headcrabs (`dumpster_bhc_template_1`, `_2`)
+  and a zombie body with an item (`courtyard_exit_zombie_template_1`); one
+  at -52 -3172 248 fires `dumpster_bhc_relay_begin_emerge`:
+  `dumpster_bhc_seq_1_emerge`, `dumpster_bhc_seq_2_emerge` 4 s later,
+  debris from three `env_entity_maker`s, a finder for 10 s. A trigger at
+  116 -4096 208 makes `courtyard_exit_squad_template_1` (a charger and a
+  suppressor walking in aiming, `courtyard_exit_squad_schedule_1`,
+  `courtyard_exit_squad_schedule_2`), stopped by finding a player or an
+  NPC trigger; music until both die. *Starts:* places, a soldier finding a
+  player. *Alone:* no. *Need:* Shared, host decides; Questions 1 and 4.
+- **The trap room.** A trigger at -908 -3700 280 shows the multitool hint
+  on a mine outside (`270_hint_multitool_on_tripmine_1`, ended when that
+  mine goes off), and one saves (`270_save_tripmines`).
+  `270_trip_trap_trigger_spawn` (-1120 -3288 296) makes the trap zombie
+  (`270_trip_trap_zombie_template`), items, and an `npc_bullseye` behind a
+  window that shatters it when hurt (a trigger removes it later); a look
+  (`270_trip_trap_trigger_start`) or its failsafe starts the zombie's
+  lean (`270_trip_trap_scripted_wall_start`), then its walk
+  (`270_trip_trap_zombie_aischedule_walk`). The door into the mines
+  (`270_trip_trap_door`, `prop_animinteractable` `model=twohandlift`) is
+  lifted with two hands; at the top it stays, starts the trip-mine music
+  and, 1 s later, `270_trip_trap_hint_hack_start` (the hint on a second
+  mine, `270_hint_multitool_on_tripmine_2`). A trigger at -1456 -3960 224
+  makes `270_trip_template_1` (five mines and 21 explosive cans and
+  drums) and `270_trip_save_1` saves. Any of those mines going off, or any
+  can or drum being hurt, fires `270_trip_fake_explosive_death` (once):
+  `!player` `PerformFakeExplosiveDeath`. Walking through
+  `270_trip_fake_explosive_death_trigger_disable` (by the exit) turns it
+  off and gives `270_achieve_tricky_trippy_trappy_room` (once);
+  `270_trip_fake_explosive_death_trigger_enable` turns it on again. The
+  gate (`270_2108_padlock_door`): shooting its padlock fires
+  `270_2108_relay_break_lock` and `270_2108_relay_open_door` (unlock, a
+  blast, open). A trigger at -1051 -3764 168 stops the music. *Starts:*
+  places, a look, two hands, a mine or a shot. *Alone:* no (one player's
+  hands; the mines). *Need:* the door Shared, a player causes it
+  (Question 23); the mines Shared, a player causes it
+  (`item_hlvr_weapon_tripmine`); the zombie Shared, host decides; the
+  fake death Question 46; the achievement Per player; the hints Question
+  44. **Question (new):** the trap's on and off follows the last player to
+  cross its two triggers, so one player walking out turns it off while
+  the other is still among the mines, and one walking back turns it on
+  for both.
+- **The tunnel barnacles.** `tunnel_barnacle_trigger_spawn` (-984 -3868
+  168) makes six barnacles (`tunnel_barnacle_template_1`) and items;
+  `tunnel_barnacle_trigger_tongue` (-808 -3440 48) drops two tongues 0.5 s
+  apart. *Starts:* places. *Alone:* yes once made. *Need:* Shared, host
+  decides; Question 41.
+- **The yard and the resupply squad.** `resupply_trigger_spawn` (-808
+  -3104 48) makes `resupply_template_1` (a grunt, blind to patrols, set to
+  ignore barnacles, walking to check the power unit) and yard items, and
+  fires `vis_courtyard_large_enable`, which shuts and latches the trap
+  room's entrance and exit doors behind the players.
+  `resupply_trigger_seq_start` (-741 -2743 112) starts
+  `resupply_seq_check_battery_1` (looking at `!player`, its
+  `ELECTRICALBOX` line). The grunt seeing, hearing or being hurt, or
+  `resupply_trigger_seq_cancel` (-1152 -2448 48), fires
+  `resupply_relay_template_2`: a captain and a suppressor
+  (`resupply_template_2`, `resupply_scripted_2`, `resupply_scripted_3`).
+  Two deaths make an enemy finder; three save (dangerous) and fire
+  `resupply_squad_dead_speak_distillery` (Russell's `enter_distillery` 8 s
+  later). *Starts:* places, a soldier seeing or hearing a player, deaths.
+  *Alone:* no. *Need:* Shared, host decides; Questions 1 and 3; Question
+  12 (the doors shut behind the first player into the yard).
+- **The power unit.** Walking near (`254_2183_1621_trigger_open_power_unit`)
+  opens it and shows the battery hologram 2.5 s later
+  (`254_2183_1621_powerunit_relay_start_hologram_delay`). It takes a
+  battery (`254_2183_1621_powerunit_trigger_battery`, a
+  `trigger_lerp_object`: `254_2183_1621_powerunit_relay_battery_inserted`)
+  or a reviver's heart (`254_2183_1621_powerunit_relay_reviver_inserted`,
+  undone on removal by `254_2183_1621_powerunit_relay_reviver_removed`;
+  no reviver is in this map). Either sparks (`resupply_battery_spark_relay`),
+  turns on the health charger, the shed's wire port and crafting station
+  (`shack_path_6_port_1_enable`), sends `worldspawn` `Output_BatteryInserted`,
+  and 1 s later fires `resupply_reinforce_spawn`: a charger, a grunt and a
+  captain 0, 1 and 4 s apart (`resupply_reinforce_template_1` to `_3`,
+  each with `resupply_reinforce_schedule_*`), and a cover spot moved; three
+  deaths save. The map's one battery lies in the shed by its locker; a
+  battery dropped where it can't be fetched
+  (`resupply_battery_trigger_invalid`, `_vertical` and two clip layers) is
+  removed and a new one made in the shed (`resupply_battery_invalid_template`).
+  *Starts:* a player's hands. *Alone:* yes once in. *Need:* the battery
+  Shared, a player causes it (`item_hlvr_prop_battery`); the unit and the
+  reinforcements Shared, host decides; the charger Question 27; HM-291's
+  heart question.
+- **The shed.** `shack_setup_trigger` (-1928 -2368 140) makes a headcrab
+  body in a cabinet, a barnacle, five Xen clams, a poison headcrab at a
+  window (`shack_bhc_template_1`, `shack_bhc_seq_1`) and items. Shooting
+  the padlock (`shed_padlock_name`) or hurting the crab fires
+  `shack_bhc_relay_begin`: the crab comes out, and 1.5 s later two
+  branches blow the door (`shed_door`) open. The wire paths
+  (`shack_path_1` to `shack_path_11`, two ports): with the unit powered,
+  port 6 shows; `shack_path_11` done fires `shack_path_11_complete_relay`
+  (port 1 shown while a player is near it, sparks); `shack_path_5` done
+  powers the pallet panel (`pallet_panel_power_on`); `shack_path_9` blows
+  an electrical panel's door open and sparks
+  (`shack_path_9_fx_spark_timer_1`, 2 to 5 s) while powered;
+  `shack_path_8` turns on the wire trap and its sparks
+  (`shack_path_8_fx_spark_timer_1`, `shack_path_8_fx_spark_timer_2`) while
+  powered. `shack_path_wire_2_fx_spark_1_timer`: nothing fires it. The
+  second crafting station `254_2183_1855_crafting_station`. *Starts:* a
+  player's shot, the multitool, a hack. *Alone:* yes for the paths' wiring
+  (fixed); no for the sparks (random). *Need:* the paths Shared, a player
+  causes it (`info_hlvr_toner_*`); the door and the trap Shared, host
+  decides (`func_electrified_volume`, `trigger_hurt`); the sparks Each game
+  alone; the station Question 30.
+- **The pallet mover.** With power, `pallet_lever_template` replaces the
+  two dead levers (`pallet_lever_unpowered`, which only click) with
+  `pallet_lever` (three positions fire `pallet_logic_retract`,
+  `pallet_logic_stop` and `pallet_logic_extend`, which move
+  `pallet_move_linear`, a `func_movelinear`, at 35) and
+  `pallet_lever_vertical` (`pallet_logic_phys_lower`, `pallet_logic_phys_stop`
+  and `pallet_logic_phys_raise` set the crane platform's slide to -40, 0
+  and 40); at either end a "stuck" sound. *Starts:* a player's hand on a
+  lever. *Alone:* yes once set. *Need:* the levers Shared, a player causes
+  it (`prop_animinteractable` `model=desk_lever02`, Question 22); the
+  pallet and platform Shared, host decides (`func_movelinear`,
+  `phys_slideconstraint`).
+- **The scanner's return.** Hacking the shed's locker
+  (`254_16189_locker_hack_plug` `OnPuzzleSuccess`) fires
+  `scanner_return_start`: Russell's drone is made (`scanner_return_template`:
+  `scanner_return_npc`, a `generic_actor` looking at `!player`), a clip
+  shuts the door, a look and its failsafe are turned on, and
+  `resupply_return_spawn_early` (-963 -2517 48) is turned on. The look
+  (`scanner_return_trigger_look`) or failsafe fires `scanner_return_spawn`:
+  `scanner_return_choreo_look_whos_back` 1 s later, then
+  `scanner_return_choreo_say_hi` (`scanner_return_say_hi`), and the shed
+  door opens away from `!player` (`scanner_return_door_clear`, with a
+  blocker if it swings into the way). 3.8 s into the second scene a look
+  (`scanner_return_trigger_start`) or its failsafe fires
+  `scanner_return_choreo_return`: the drone flies off and is shot down
+  (the `scanner_return_gunfire` particle, sparks, sound; the `env_gunfire`
+  named `//scanner_return_gunfire` is never used), `scanner_return_end`
+  brings the return squad, and `scanner_return_explode` breaks a physics
+  copy (`spawner_scanner_explode`). The return squad
+  (`resupply_return_template_1`: a captain, a charger, two manhacks, a
+  finder removed 3 s after a player hurts the captain;
+  `resupply_return_schedule_1`, `resupply_return_schedule_2`; held as
+  sentries while in `resupply_return_sentry_trigger`) comes at once if a
+  player reaches `resupply_return_spawn_early` first; four deaths save.
+  *Starts:* a hack, looks, places. *Alone:* yes once started (fixed
+  delays); no for the fight. *Need:* the drone and scenes Shared, host
+  decides (`generic_actor`, `logic_choreographed_scene`); Questions 2, 4
+  and 13 (one player walking ahead brings the squad while the other
+  watches the scene).
+- **The way out.** A Xen clam cluster with
+  `254_14994_17_clam_cluster_noise_gen_b` (the zombie noise,
+  `point_zombie_noise_generator`: nothing fires it, no blind zombie here;
+  its entry), the Combine fence that stays on, and
+  `@distillery_transition_door`. A trigger at -2396 -2960 432 sends
+  `@player_speak_radio` the `distillery_vodka` line, not in the map, so it
+  never plays. *Starts:* places. *Need:* the noise host only; the rest
+  None.
+- **The level change (the end).** `landmark_processing_to_distillery_trigger`
+  (on from load, at -2264 -2984 364) goes to `a3_distillery`: a touch;
+  its landmark (`@landmark_processing_to_distillery`, -2192 -2936 396) is
+  outside its box, so a route fires it by name. Nothing must be true first
+  but reaching it. *Starts:* a place. *Need:* Shared, host decides
+  (`trigger_changelevel`).
+
 ## Chapter 7: Jeff
 
 `a3_distillery`. 1 start; level change to `a4_c17_zoo` (unnamed, landmark
