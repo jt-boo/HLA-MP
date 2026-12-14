@@ -475,8 +475,8 @@ units from the host's place. It fails only when it can't be set up.
 Results are in `docs/research/enemies.md` ("Puppets and props (HM-62)").
 
 `--shots DIR` (HM-52, with `--enemies`; in watch mode, or quiet with
-`HLAMP_QUIET_WINDOW=1` set, HM-65: a quiet game with no window saves blank
-pictures) then puts each
+`HLAMP_QUIET_WINDOW=1` set, HM-65: otherwise a quiet game draws into a
+64 x 36 window, HM-269, too small for a picture worth looking at) then puts each
 game's player in front of up to three of the host's living enemies and has
 each game take a picture (`jpeg_screenshot`), saved in `DIR` as `<id>-host.jpg` and
 `<id>-client.jpg` for comparing side by side. Pictures can show personal

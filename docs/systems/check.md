@@ -151,14 +151,16 @@ outside the repo (the board's `.board/tmp/`). What the dumps showed is in
    already running, `install_shared` keeps the copy that is there when its
    files match and fails at setup when they differ.
 3. **Start the game** (`game.rs`). The command line is always
-   `-novr -console -vconsole -vconport <port> -novid`. Quiet adds `-nowindow
-   -nosound` and starts the process on a separate hidden Windows desktop
-   (`hlamp_check`): with `-nowindow` alone the game still owned an invisible
-   window that took the keyboard focus. With `HLAMP_QUIET_WINDOW` set (to
-   anything but empty) a quiet game gets a 960x540 window on that hidden
-   desktop instead of `-nowindow`, so it draws and `jpeg_screenshot` saves
-   real pictures (they are blank with `-nowindow`); it costs the GPU work of
-   drawing. Watch adds `-windowed -w W -h H` from the layout, `-nosound` for
+   `-novr -console -vconsole -vconport <port> -novid`. Quiet adds `-windowed
+   -w 64 -h 36 -nosound` and starts the process on a separate hidden Windows
+   desktop (`hlamp_check`), so the tiny window is never seen and never takes
+   the keyboard focus (HM-269: it replaced `-nowindow`, which wrote a crash
+   file at every start; see the design notes). With `HLAMP_QUIET_WINDOW` set
+   (to anything but empty) a quiet game gets a 960x540 window on that hidden
+   desktop instead, so `jpeg_screenshot` saves pictures worth looking at.
+   Every game it starts saves its window size in `video.txt`, so the
+   player's own copy is kept and put back when the last copy closes, quiet
+   or watch. Watch adds `-windowed -w W -h H` from the layout, `-nosound` for
    copies after the first, and `+mouse_disableinput 1 +cl_mouseenable 0
    +unbindall`. The game's own start-up output, which contains the Steam ID,
    is not passed through: it is started with no standard handles.
@@ -366,6 +368,25 @@ Workshop Tools, running quietly), and the plan in [P-1](../projects/P-1.md).
 - **Quiet by default, on a hidden desktop.** `-nowindow` alone still took the
   keyboard focus with an invisible window; only a separate desktop stops the
   game taking the focus, so the PC can be used while checks run.
+- **A tiny hidden window, not `-nowindow` (HM-269).** With `-nowindow` the
+  game made a 0 x 0 picture buffer about 8 s in (`CreateTexture2D FAILED`,
+  `Width = 0`, then an assert in `dxfunctions.h(118)`, "logging minidump"),
+  so every quiet start wrote a 2 MB `crash_hlvr` file to Steam's dumps folder
+  and buried real crashes. Measured with `hlamp-check --ping-only` and
+  `-condebug`: windows of 320 x 180, 64 x 64, 64 x 36 and 16 x 16 all started
+  with no such line and no crash file (the game saved the size asked for in
+  `video.txt`); 64 x 36 keeps the 16:9 shape with some margin. Cost, on
+  `hlamp-bot chapter --route crates/bot/routes/arrival.route --quiet` (two
+  games, three map loads), three runs each: 144, 145 and 144 s with the
+  64 x 36 window against 138, 137 and 138 s with `-nowindow`, so about 6 s
+  (4%) more, all of it in the map loads (about 2 s each: 31 against 29 s,
+  27 against 24.5 s); the GPU sat at 30% and 22 W either way (`nvidia-smi`
+  every second). A 16 x 16 window cost the same (146 s), so the cost is
+  drawing at all, not its size. Next to P-6's baselines
+  (`docs/audits/P-6.md`: a map load of 46 s, whole chapters of 363 to
+  646 s) that is a few percent. Every `-nowindow` run of the route added a
+  crash file; no windowed one did. `-nowindow` is gone: nothing measured
+  called for it beyond those 2 s a map.
 - **Watch mode is remembered in a file outside the repo**, so one command
   switches every later test run, of every tool, and nothing personal is
   committed.

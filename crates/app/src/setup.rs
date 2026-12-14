@@ -575,7 +575,7 @@ mod tests {
         assert!(!vr.iter().any(|a| a == "-novr"), "VR is the game's default");
 
         let quiet = game_args(29011, false, View::Quiet);
-        for want in ["-novr", "-vconsole", "-nowindow", "-nosound", "29011"] {
+        for want in ["-novr", "-vconsole", "-windowed", "-nosound", "29011"] {
             assert!(
                 quiet.iter().any(|a| a == want),
                 "{want} missing from {quiet:?}"

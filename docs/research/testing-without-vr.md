@@ -262,6 +262,12 @@ the keyboard focus. What a real run showed:
   the two options, off). Watch mode (HM-9, `hlamp-check mode watch`, see
   `crates/README.md`) turns them off for every run until it is switched back,
   and lays several copies' windows out side by side with sound from one.
+- **Later (HM-269): a tiny window in place of `-nowindow`.** About 8 s into
+  every `-nowindow` start the game made a 0 x 0 picture buffer
+  (`CreateTexture2D FAILED`, then an assert in `dxfunctions.h(118)`) and
+  wrote a crash file to Steam's dumps folder. Quiet games now start with
+  `-windowed -w 64 -h 36` on the same hidden desktop instead: no failure, no
+  crash file, about 2 s more per map load. See `docs/systems/check.md`.
 - **Start-up order matters.** The game loads a `startup` map for the main
   menu after VConsole already answers. `addon_enable` / `addon_play` sent
   before that map's `has joined the game` line were lost (the next map loaded

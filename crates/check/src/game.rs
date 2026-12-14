@@ -4,12 +4,17 @@
 //! (`docs/research/testing-without-vr.md`). By default it also runs
 //! **quietly**, so a check doesn't get in the way of someone using the PC:
 //! - `-nosound`: no sound;
-//! - `-nowindow`: no visible game window;
-//! - and it is started on a **separate, hidden Windows desktop**. With
-//!   `-nowindow` alone the game still owns an invisible window that takes the
-//!   keyboard focus (a real run showed it as the foreground window), so keys
-//!   typed elsewhere would go to it. On its own desktop it can't take the
-//!   focus at all.
+//! - `-windowed -w 64 -h 36`: a tiny window (HM-269; 960 x 540 with
+//!   [`QUIET_WINDOW`], for pictures), which nobody sees because
+//! - it is started on a **separate, hidden Windows desktop**. On its own
+//!   desktop the game can't take the keyboard focus at all.
+//!
+//! Quiet games used `-nowindow` until HM-269. That still left an invisible
+//! window that took the focus (hence the hidden desktop), and about 8 s in
+//! the game made a 0 x 0 picture buffer (`CreateTexture2D FAILED`, an assert
+//! in `dxfunctions.h`), writing a crash file to Steam's dumps folder at every
+//! start. A tiny window avoids that for about 2 s more per map load
+//! (measured in `docs/systems/check.md`, design notes).
 //!
 //! VScript and VConsole work the same. In **watch mode** ([`crate::view`])
 //! all three are off: the game gets a normal window of a set size, placed so
@@ -46,15 +51,21 @@ pub fn exe(game_dir: &Path) -> PathBuf {
 /// files ([`save_key_settings`]).
 pub const WATCH_NO_INPUT: [&str; 3] = ["mouse_disableinput 1", "cl_mouseenable 0", "unbindall"];
 
-/// HM-65: set (to anything but empty) for quiet games to draw into a window
-/// on the hidden desktop instead of running with `-nowindow`, so pictures
-/// (`jpeg_screenshot`, `hlamp-bot pair --shots`) work without showing anything
-/// or taking the focus. It costs the GPU work of drawing, so it is off unless
+/// HM-65: set (to anything but empty) for quiet games to draw into a
+/// 960 x 540 window on the hidden desktop instead of the tiny one, so
+/// pictures (`jpeg_screenshot`, `hlamp-bot pair --shots`) show something
+/// without showing anything on screen or taking the focus. Off unless
 /// pictures are wanted.
 pub const QUIET_WINDOW: &str = "HLAMP_QUIET_WINDOW";
 
-/// The size of that hidden window.
+/// The size of that hidden window for pictures.
 pub const QUIET_WINDOW_SIZE: (u32, u32) = (960, 540);
+
+/// HM-269: the size of a quiet game's hidden window when no pictures are
+/// wanted, in place of `-nowindow` (which made the game write a crash file
+/// at every start). Sizes down to 16 x 16 started cleanly; 64 x 36 keeps the
+/// picture window's 16:9 shape with some margin.
+pub const QUIET_TINY_SIZE: (u32, u32) = (64, 36);
 
 /// How to start the game.
 #[derive(Clone, Debug)]
@@ -84,22 +95,24 @@ impl Launch {
         args.push("-novid".into());
         match self.view {
             View::Quiet => {
-                if quiet_window {
-                    // HM-65: a window on the hidden desktop, so the game
-                    // draws and `jpeg_screenshot` saves real pictures
-                    // (`-nowindow` saves blank ones). Still no sound and
-                    // never the focus.
-                    let (w, h) = QUIET_WINDOW_SIZE;
-                    args.extend([
-                        "-windowed".into(),
-                        "-w".into(),
-                        w.to_string(),
-                        "-h".into(),
-                        h.to_string(),
-                    ]);
+                // Always a window on the hidden desktop: no sound and never
+                // the focus. HM-269: a tiny one by default, since with
+                // `-nowindow` the game made a 0 x 0 picture buffer about 8 s
+                // in and wrote a crash file to Steam's dumps folder at every
+                // start. HM-65: a 960 x 540 one with `HLAMP_QUIET_WINDOW`,
+                // so `jpeg_screenshot` saves pictures worth looking at.
+                let (w, h) = if quiet_window {
+                    QUIET_WINDOW_SIZE
                 } else {
-                    args.push("-nowindow".into());
-                }
+                    QUIET_TINY_SIZE
+                };
+                args.extend([
+                    "-windowed".into(),
+                    "-w".into(),
+                    w.to_string(),
+                    "-h".into(),
+                    h.to_string(),
+                ]);
                 args.push("-nosound".into());
             }
             View::Watch { window, sound } => {
@@ -337,8 +350,8 @@ pub fn command_line(exe: &Path, args: &[String]) -> String {
 pub struct Game {
     #[cfg(windows)]
     proc: Option<win::Process>,
-    /// Set in watch mode: the game folder whose `video.txt` and key binding
-    /// files to put back.
+    /// The game folder whose `video.txt` (and, after a watch run, key
+    /// binding files) to put back.
     restore_video: Option<PathBuf>,
 }
 
@@ -353,12 +366,14 @@ impl Game {
         }
         #[cfg(windows)]
         {
-            let mut restore_video = None;
+            // Every game this tool starts has a window, whose size the game
+            // saves in `video.txt` (HM-269: quiet ones too), so the player's
+            // own copy is put back when the last copy closes.
+            save_video_settings(game_dir)?;
             if let View::Watch { .. } = launch.view {
-                save_video_settings(game_dir)?;
                 save_key_settings(game_dir)?;
-                restore_video = Some(game_dir.to_path_buf());
             }
+            let restore_video = Some(game_dir.to_path_buf());
             let cmdline = command_line(&exe, &launch.args());
             let desktop = launch.view.is_quiet().then_some(DESKTOP);
             // A watch window opens without taking the focus.
@@ -860,8 +875,10 @@ mod win {
 mod tests {
     use super::*;
 
+    /// HM-269: a quiet game gets a tiny window (on the hidden desktop), never
+    /// `-nowindow`, which made it write a crash file at every start.
     #[test]
-    fn quiet_launch_has_no_window_and_no_sound() {
+    fn quiet_launch_has_a_tiny_window_and_no_sound() {
         let a = Launch {
             port: 29000,
             view: View::Quiet,
@@ -876,7 +893,11 @@ mod tests {
                 "-vconport",
                 "29000",
                 "-novid",
-                "-nowindow",
+                "-windowed",
+                "-w",
+                "64",
+                "-h",
+                "36",
                 "-nosound"
             ]
         );
