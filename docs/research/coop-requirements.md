@@ -3226,6 +3226,93 @@ brushes, the hallway's shove back).
   the gate scene's end; random jolt timers. Shared, host decides; who
   rides as `trigger_teleport` (RQ-28: the arriving train).
 
+### Chapter 2 (HM-280)
+
+Each map's one-off scripted events, one line each: what starts it and its
+Need. The wiring, the entities in each event (all 203 the inventory's
+`SCRIPTED` lines name for these maps) and the evidence for *Alone* are in
+[campaign.md](campaign.md), "Chapter 2", "What co-op needs here"; each
+class is covered by its entry above. What kills the player here: the
+barnacles, the zombies and the headcrabs (their entries); the boiling pot
+in `a2_hideout` only burns a hand (`trigger_hurt`). The other fail states
+are blocks: the quarantine shield's brush until the console is done, the
+battery put back when it falls out of reach, the teleport clips in front
+of rising zombies, the boarded passage, the rebar in the train doors, the
+roller doors.
+
+**`a2_quarantine_entrance`**
+
+- Opening train ride and arrival (the start): the map's load, the player
+  in the car's copy, then fixed delays and the scene's cues. Shared, host
+  decides; who is moved into the real car as `trigger_teleport`, the
+  copy's border as `point_teleport`. Not alone (RQ-28). Question 1.
+- First corpses, the drum on the stairs: looks, place, shots. Lines as
+  `point_player_speak`; the drum Shared, a player causes it.
+- Two padlocks (and the barnacles' dropped tongues): a player's shot.
+  Shared, a player causes it; the ammo check as
+  `logic_gameevent_listener`.
+- Rats: places, looks, shots. Shared, host decides (cats and rats).
+- Multitool and the wire puzzle: the player's place, then a player's
+  multitool; random spark timers. Shared, a player causes it
+  (`info_hlvr_toner_*`); the equip Per player.
+- Locker hack: a player's hack. Shared, a player causes it
+  (`info_hlvr_holo_hacking_plug`).
+- Console and the quarantine door: places, then a player's battery and
+  hands. Shared, a player causes it (`item_combine_console`); the doors,
+  screens and battery reset Shared, host decides (RQ-23).
+- Level change (the end): `to_tunnels`, a player walking in. Shared, host
+  decides (`trigger_changelevel`).
+
+**`a2_pistol`**
+
+- Start: the door shut and locked behind, a line. Shared, host decides.
+- First health vial and wrist pockets: a pickup or place. Per player
+  (`info_hlvr_equip_player`).
+- Zombie behind the fence: place, look, then a player's shot at the
+  padlock. Shared, host decides; the padlock Shared, a player causes it;
+  `!player` in the enemy finder is the map-relationship question.
+- Boarded passage: place, zombies, shots; random break or fall. Shared,
+  host decides (`prop_physics`, constraints).
+- Office and crafting station: place, `OnPlayerNear`. The zombie Shared,
+  host decides; the station Per player (`prop_hlvr_crafting_station`).
+- Train cars and their zombies: places, shots, damage. Shared, host
+  decides (`scripted_sequence`, `npc_zombie`); the teleport clips as
+  `point_teleport` (RQ-31).
+- Train doors' rebar: a player's shot or hands. Shared, a player causes
+  it (`prop_animinteractable`).
+- Surprise zombie: place or damage. Shared, host decides.
+- First headcrabs (vent, pipe, room): a look or place. Shared, host
+  decides (`npc_template_maker`, `aiscripted_schedule`).
+- Crank wheel, roller door and level change (the end): a player's hands,
+  then `to_hideout`. Shared, a player causes it (`prop_animinteractable`,
+  RQ-22); the level change Shared, host decides.
+
+**`a2_hideout`**
+
+- Start: the second crank wheel, the roller door, the roof headcrab:
+  hands, place. Shared, a player causes it; the headcrab Shared, host
+  decides.
+- Zombie at the glass: a look or place. Shared, host decides
+  (`func_shatterglass`).
+- Barge view puzzle: places, any player's (`trigger_multiple` touch all).
+  Shared, host decides (`prop_welded_physics_to_target`). Not alone
+  (RQ-29). Question 2.
+- Winch panel and the eye door: a player's presses. Shared, a player
+  causes it (`func_physical_button`). Question 3.
+- Coup gate and the hall of cardboard: hands or place; a random push
+  timer. Shared, host decides (RQ-29). Question 2.
+- Vortigaunt's greeting (saving off from here to the pit): a hand on the
+  bell, place. Shared, host decides (the vortigaunt); the bell Shared, a
+  player causes it; saving as `logic_playerproxy`.
+- Kitchen and the boiling pot: a look or timeout, hands; random lines.
+  Shared, host decides; eating and burn lines Per player.
+- Cardboard show: the first player into the big room; random nags and
+  reactions. Shared, host decides. Question 4.
+- Northern Star and the drop: places. Shared, host decides (HM-191,
+  RQ-25). Question 5.
+- Level change (the end): `change_level_to_headcrabs_tunnel` at the pit's
+  bottom. Shared, host decides.
+
 ### Design questions and person-only checks
 
 Gathered here as each kind's ticket writes its entries; HM-282 and the
@@ -3543,6 +3630,45 @@ nothing in s91 (not readable as cvars).
 6. The train car as the client's player: the doors closing, the jolts
    and rumble, and the fade into `a2_quarantine_entrance`, inside the car
    with the host's player.
+
+**Chapter 2 (HM-280): design questions**
+
+1. A client's game that loads `a2_quarantine_entrance` after the host's
+   arrival scene has opened the doors: should its player start in the
+   car's copy (no longer moved on) or in the real car with the host's?
+   (the opening train)
+2. The floating cardboard drops while any player stands in the middle of
+   the room and flies back when all have left: count every player, as the
+   map counts the one? (the barge and the hall, `a2_hideout`)
+3. The winch panel tests any two presses: if two players each press one
+   button at once, is that one try? (`a2_hideout`)
+4. The card show starts when the first player walks into the big room,
+   and the roller door closes behind them: wait for every player, or shut
+   the other out (chapter 1's Question 2, with a door)?
+5. The vortigaunt is removed when the first player jumps into the pit:
+   wait for every player, or let a second player still at the gate see
+   him vanish?
+
+**Chapter 2 (HM-280): checks only a person in VR can do**
+
+1. The opening train ride as the client's player: the city going past the
+   doors, the jolts and rumble, the stop, the doors opening, and the move
+   into the real car beside the host's player.
+2. The wire puzzle as the client's player: turning a junction with your
+   own multitool, and watching the host's player turn one: does the power
+   flow show in both headsets?
+3. The quarantine console as the client's player: the battery, the
+   console's fingers and screens, and the quarantine door opening.
+4. The barge and hall cardboard from the right spot as the client's
+   player: does the picture form, and does it fall when the other player
+   walks into the middle?
+5. The winch panel with both players pressing buttons.
+6. The vortigaunt's scenes as the client's player: the bell, the greeting,
+   the kitchen, the card show and the star toss; eating a gland and
+   putting a hand in the pot.
+7. Teleporting in front of a rising zombie in the train cars as the
+   client's player: are you moved back, and is the host's player moved
+   (RQ-31)?
 
 ## Nothing to replicate
 

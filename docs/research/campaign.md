@@ -864,6 +864,443 @@ too: `shoot client 4522_npc_zombie_spawning_a head` (the bench zombie by the
 first train cars) finds the enemy's shared id by name and shoots it with
 `hlamp_wshoot` until it is dead in both games.
 
+### What co-op needs here (HM-280)
+
+Chapter 2's one-off scripted events, map by map, in the order a player
+meets them, in the same shape as chapter 1's (*Starts*, *Alone*, *Need*;
+the Need values of [coop-requirements.md](coop-requirements.md), "What each
+Need means"). Every one-off scripted entity that `tools/inventory.py
+--chapters 2-2` names for these maps (its `SCRIPTED` lines, 203 names) is
+listed under its event, by name or by a pattern (`28677_hint_*_delay`).
+Found with `tools/entlump.py` (the wiring), `tools/randomlogic.py` (what is
+random), `tools/campaign.py` (starts, level changes, saves) and the
+whole-world compare's runs (P-7.md, "m1: what the compare found"). Each
+class is covered in general by its entry in coop-requirements.md; the
+short list there ("Chapter 2") points back here. "Nothing fires it" means
+no output in the map's wiring, templates included, names it: the makers'
+leftovers. Design questions are marked **Question:**.
+
+**The same in every map here.** The climbing hints (`trigger_multiple`s
+that start a `*_hint_*_delay` relay, which shows a
+`point_instructor_event` 4 s later unless the player leaves): Per player
+(the `point_instructor_event` Question). The out-of-ammo spots
+(`trigger_player_out_of_ammo` and a `logic_case` that picks where a clip
+appears, `PickRandomShuffle`): the `trigger_player_out_of_ammo` Question.
+Russell's lines (`speech_radio`, a `point_player_speak`, on looks and
+places): the voice-line rules ("Sound and voice lines Alyx hears").
+
+**`a2_quarantine_entrance`: how it starts.** The level change from
+`a1_intro_world_2` keeps the player where they stood in that map's train
+car, relative to `@landmark_traincar`: here that is a copy of the car in a
+room of its own (around 3232 2453 500), not the car the player walks out
+of. (`info_player_start` at 3246 2417 453 is where a map loaded directly
+puts the player; the second one at -2280 2195 12 is the makers' own.) A
+new game here (not a level change) sets the player's health to 48
+(`logic_auto` `OnNewGame`). Fail states: the nine barnacles (they kill
+whoever they lift); nothing else hurts. Blocks: the Combine shield over the
+quarantine door until the console is done (`block_quarantine_tunnel`, a
+`func_brush`), the battery put back where it started when it falls out of
+reach, and `traincar_border_trigger` while the train rides. It ends at
+`to_tunnels`.
+
+- **The opening train ride and arrival** (RQ-28). At the map's spawn,
+  `@traincar_movelinear` (speed 400) carries the city outside the car past
+  it (its children `train_arrival_props`: walls, lamps, signs, trees and
+  buildings) and `@skybox_reference` is parented to it; `traincar_move_relay`
+  starts the ride's jolts and rumble (`traincar_timer`, and
+  `traincar_move_timer` every 0.7 to 2 s, knock the crates with small
+  explosions; `timer_rumblers` and `train_haptic_timer` shake and buzz the
+  controllers); `19621_219_traincar_door_prop` starts shut. The player in
+  the car (`trigger_arrival`, a `trigger_once`) starts, 5 s later,
+  `traincar_tunnel_relay` (the mover goes back, the props show,
+  `19632_relay_arrive_at_platform` clears the tunnel vignette) and, 5.5 s
+  later, `vcd_arrival` (Russell over the radio). Its cue 1 fires
+  `traincar_stop_relay` (the jolts stop, two crates break loose, the stop
+  shake); cue 2 fires `relay_train_arrival`: a save, the music, the skybox
+  unparented and put back (`skybox_teleport`), the door smoke, both cars'
+  doors open (`traincar_door_open_relay`, two of that name: the real car's
+  `traincar_door_prop` and, through `19621_219_traincar_door_open_relay`,
+  the copy's), and `traincar_teleport` (a `trigger_teleport`) turns on and
+  moves whoever is in the copy to the real car (`traincar_destination_target`,
+  -865 2453 450). Until then `traincar_border_trigger` puts a player who
+  steps out of the copy back in it (`traincar_border_teleport`, a
+  `point_teleport` aimed at `!player`). Not part of it: `19632_mover_tunnel_lights`
+  `19632_timer_moving_lights` and `19632_train_tunnel_relay` (the timer
+  starts off and nothing turns it on, so its counter never fires the
+  relay; nothing sends the mover its `FireUser1`), and `traincar_door_close_relay`
+  and `19621_219_traincar_door_close_relay` (nothing fires them).
+  *Starts:* the map's load and the player in the car, then fixed delays
+  and the scene's cues. *Alone:* no: the whole-world compare sees the
+  host's train world about 1,490 units ahead for the first 1.9 s
+  (`@traincar_movelinear` and all 23 `train_arrival_props`, RQ-28), and
+  `@skybox_reference` 2,855 units apart with different parents just before
+  the level change. *Need:* Shared, host decides (the mover, the scene and
+  the doors); who is moved to the real car needs a decision (the
+  `trigger_teleport` Question), and so does the copy's border teleport
+  (the `point_teleport` Question). **Question:** a client's player who
+  loads in after the host's scene has opened the doors: where does it
+  start, in the copy (now no longer moved on) or in the real car?
+- **The first corpses, the drum and the stairs.** Looks at the first dead
+  zombie (`trigger_first_zombie`) and the portaloo (`trigger_look_toilet`)
+  play lines. The oil drum on the stairs (`stairs_drum`) is woken and let
+  move by `relay_stairs_drum` when it is hit or when the stairs' padlock
+  breaks; walking past (`relay_fake_barrel_sound`) plays its fall's sound
+  only. *Starts:* the player's look, place, shot. *Need:* lines as above;
+  the drum Shared, a player causes it (`prop_physics`).
+- **The two padlocks.** Shooting `18986_padlock` (up the stairs) fires
+  `18986_relay_break_lock`: the padlock and hasp break, the door opens
+  away from the player (`18986_relay_open_door`), the drum falls, and
+  if the player has picked up no ammo yet (`listener_ammo_pickup`, a game
+  event, into `logic_player_picked_up_ammo`) Russell says to find some.
+  Shooting `18981_padlock` (the barnacle room) does the same through
+  `18981_relay_break_lock` and `18981_relay_open_door`, and makes two
+  barnacles drop their tongues (`barnacle_intro_items` at once, `barnacle_2`
+  1 s later) with Russell's warning. *Starts:* a player's shot. *Alone:*
+  yes once shot (fixed delays). *Need:* Shared, a player causes it; whose
+  ammo counts is the `logic_gameevent_listener` Question.
+- **The rats.** Rats on fixed animations that run off when a player comes
+  near, looks or shoots near them: `19551_rat_garbage_bag` and
+  `19551_rigged_garbage_bag` (a look, then behind glass; breaking the
+  glass sends it off), `19551_rat_staircase`,
+  `19551_rat_quaratine_barnacle_room_floor`, `19551_rat_quaratine_zombie_leg`,
+  `19551_rat_rafters_1` to `19551_rat_rafters_4` (looks; the fourth can be
+  shot dead, `19551_relay_rat_4_die`). *Starts:* the player's place, look
+  and shots (`trigger_look`, `trigger_detect_bullet_fire`). *Alone:* no:
+  each waits for its own game's player. *Need:* Shared, host decides
+  ("Cats and rats"; Question 6 of "NPCs that aren't enemies").
+- **The multitool and the wire puzzle.** Walking up to the conduit
+  (`toner_trigger`) fires `multitool_relay`: the multitool is equipped
+  (`multitool_equip`, an `info_hlvr_equip_player`) and its lesson shown
+  (it also sends `russell_hack_intro` and `russell_exit` inputs, names this
+  map doesn't have), the port shows (`toner_port`), and `timer_wire_sparks`
+  (every 2.5 to 4.5 s) fires `relay_wire_sparks`, a chain of seven spark
+  effects at 0.1 s steps. Each powered path does its part: path 1 starts
+  `timer_use_junction` (the junction hint), path 2 stops the sparks, path
+  3 lights the cage light, path 5 opens `powered_combine_door`, marks the
+  port done and enables the look at the health station, path 7 starts
+  `timer_outlet` (every 2 to 4 s, sparks at the outlet). *Starts:* the
+  player's place, then a player's hands on the multitool (the junctions).
+  *Alone:* no: two random timers. *Need:* Shared, a player causes it (the
+  puzzle, `info_hlvr_toner_*`); the equip Per player; the sparks Shared,
+  host decides, or each game alone if a spark's timing doesn't matter
+  (it changes nothing else). Also here: the two-handed barrels' hint
+  (`math_ggpickup_count_moved_props`, filter `filter_ggpickup_barrel`) and
+  the health station's lesson (`item_healthcharger`, its own entry).
+- **The locker hack.** Hacking `27788_locker_hack_plug` (an
+  `info_hlvr_holo_hacking_plug`) opens `27788_combine_locker`, lights it
+  and makes its ammo (`template_ammo_locker`); a save that has it open
+  starts it open (`27788_start_open_branch`). *Starts:* a player's hack.
+  *Need:* Shared, a player causes it (the hack's own Question: should the
+  other player see it played?).
+- **The console and the quarantine door.** Walking up to the console
+  (two `trigger_once`s) fires `relay_activate_console` (the lower
+  `console_doors_lower` open, the console made: `17670_relay_console_spawn`
+  `ForceSpawn`s `17670_combine_console`, as at the map's spawn) and
+  `relay_activate_console_upper` (`console_doors_upper` open, then
+  `console_screen_1` to `console_screen_4` open one by one 3.2 to 3.8 s
+  later). The battery (`template_battery_for_puzzle`, made at spawn by
+  `relay_spawn_battery`) is put back where it started whenever it falls into
+  one of five `trigger_multiple`s around the room (filter
+  `filter_battery_for_puzzle`: `KillHierarchy`, then made again). Placing
+  it and finishing the console (`item_combine_console`, `OnCompleted`):
+  the console's fingers animate (`17670_combine_console_fingers_left`,
+  `17670_combine_console_fingers_right`), a save, `block_quarantine_tunnel` removed,
+  `relay_deactivate_console_upper` closes the screens, and 1 s later
+  `relay_shut_off_shield` opens `quarantine_door_seal` and `building_door`,
+  starts the tunnel's particles and the Xen tentacle, and makes the
+  floating plants (`19551_point_template_plug_floaters`).
+  `relay_turn_on_shield` (shield on) is never fired. *Starts:* the
+  player's place, then a player's battery and hands. *Alone:* yes once
+  started (fixed delays), but the m1 compare's runs saw the console's doors
+  and screens differ, and one run's client game lost
+  `relay_deactivate_console_upper` (RQ-23). *Need:* Shared, a player
+  causes it (`item_combine_console`; Question 10 of "Things a player
+  touches"); the doors and screens Shared, host decides; the battery's
+  reset Shared, host decides (whose battery is put back is the console's
+  question too).
+- **How it ends.** Past the opened door, the tunnel's look and music
+  triggers, and `to_tunnels` (a `trigger_changelevel` the player walks
+  into; its landmark `@tunnels_intro_landmark` stands inside it) loads
+  `a2_pistol`. Nothing must be true first except the open door (the
+  `func_brush` gone). `@transition_trigger` and an unnamed
+  `trigger_changelevel` are the train's copy of `a1_intro_world_2`'s end,
+  disabled with nothing enabling them. *Starts:* a player walking in (in co-op today, the host's player;
+  a client's player waits). *Need:* Shared, host decides (the
+  `trigger_changelevel` entry).
+
+**`a2_pistol`: how it starts.** The level change puts the player beside
+`@tunnels_intro_landmark` (`info_player_start` at 935 436 337 for a map
+loaded directly); at spawn `@intro_door` is shut and locked behind the
+player and 2 s later Alyx says she is locked in. The way back
+(`to_tunnels`, `to_entrance`) is disabled. Fail states: zombies, headcrabs
+and barnacles (the kind entries); the blocks are the teleport clips in
+front of rising zombies (below), the boarded passage the zombies break,
+and the rebar through the train doors. It ends at `to_hideout`, behind
+the crank wheel's roller door.
+
+- **The first health vial and the wrist pockets.** `template_first_health_vial`
+  (at spawn); picking it up, or walking on past the door (a
+  `trigger_once`), fires `wrist_pocket_relay` (`wrist_pocket_equip`). *Starts:* a player's pickup or
+  place. *Need:* Per player (the equip; the `info_hlvr_equip_player` Question).
+- **The zombie behind the fence.** `npc_zombie_spawning_a` stands at the
+  locked gate on `zombie_spawn_sequence` (pounding; its script event hits
+  the sign against the fence, `relay_sign_hit_fence`). Hearing it
+  (`trigger_hear_zombie`) and seeing it (`trigger_look_zombie`, or the
+  failsafe) play lines. Shooting the gate's padlock (`6372_padlock`:
+  `6372_relay_break_lock`, `6372_relay_open_door`) fires
+  `relay_first_shoot_lock`: the zombie's relationship reverts, the enemy
+  finder is told about `!player`, and `logic_relay_spawning_zombie` lets
+  it out (`logic_relay_kick_back_from_door`); damaged while the gate is
+  still shut, it plays `zombie_spawn_sequence_damaged` instead. A barnacle
+  eating it is heard through a game event (`listener_barnacle_killed_zombie`).
+  *Starts:* a player's place, look and shot. *Alone:* yes once shot
+  (fixed), but whom it goes for is the enemy questions'. *Need:* Shared,
+  host decides (the scripted zombie, `scripted_sequence`); the padlock
+  Shared, a player causes it; "the player" the finder remembers is the
+  map relationship Question (Question 5 of "Headcrabs, zombies and
+  barnacles").
+- **The boarded passage.** `template_zombies` (walking on) and
+  `template_spawn_zombies_2` make zombies that hate the boards
+  (`relationship_zombies_hate_boards`, aimed at `bullseye_boards`). A
+  board hit (by a zombie or a player) creaks, and each of
+  `2691_wooden_board` to `2695_wooden_board` (four boards: 2691, 2692,
+  2693, 2695) either breaks or is knocked loose
+  (`2691_relay_break_or_fall` and the others, `PickRandom`), then
+  `2691_relay_removed_board`, `2692_relay_removed_board`,
+  `2693_relay_removed_board`, `2695_relay_removed_board` free it; three
+  gone (`counter_break_boards`) unblock the way. A player who gets over
+  the boards first (`trigger_if_player_navs_over_boards`) removes two
+  zombies further on (`4517_npc_zombie_leaning_on_wall`,
+  `4539_npc_zombie_spawning_a`). *Starts:* the player's place, then
+  zombies and shots. *Alone:* no: each board's break or fall is random.
+  *Need:* Shared, host decides (the boards as `prop_physics` and
+  constraints by P-1's rules).
+- **The office and the crafting station.** Walking in (a `trigger_once`)
+  or coming near `7939_crafting_station` (`OnPlayerNear`) fires
+  `relay_activate_prefab_zombie_examine_machine`: a zombie gets up there
+  (`7942_logic_relay_spawning_zombie`, `7942_zombie_spawn_sequence`; also
+  its own trigger and its damage). Upgrading saves on the way out
+  (`upgrade_autosave_trigger`, `SaveDangerous`); the health station has no
+  battery (a line). *Starts:* the player's place. *Need:* the zombie
+  Shared, host decides; the station Per player (its own entry, Question
+  12 of "Things a player touches").
+- **The train cars and their zombies.** Walking along the platform
+  starts each zombie's rise (`scripted_sequence`s on zombies that stand
+  in place until then), each from a `trigger_once` at its place, its own
+  damage, or a shot that kills a bullseye on the platform's explosive
+  (`bullseye_explosion_platform_a`, `_b`): `4522_logic_relay_spawning_zombie`
+  (the bench zombie; `4522_zombie_spawn_sequence`), `5432_logic_relay_spawning_zombie`
+  to `5436` (`5432_zombie_spawn_sequence` to `5436_zombie_spawn_sequence`;
+  `5433_logic_relay_spawning_zombie` turns its zombie to look at
+  `!player`), `7836_logic_relay_spawning_zombie` (`7836_zombie_spawn_sequence`),
+  `5928_logic_relay_spawning_zombie` (`5928_zombie_spawn_sequence`, the
+  further cars), the leaning zombie (`4517_ss_zombie_lean_on_pillar`) and
+  `4539_zombie_spawn_sequence` (made 2 s after a player walks into
+  `trigger_resource_analyzer`; its script event breaks a window). While a
+  zombie rises, `5432_teleport_clip_in_front_of_zombies` (and 5434, 5435,
+  7836) moves a player who teleports in front of it back with a fade
+  (a `point_teleport` aimed at `!player`; RQ-31). The train-top barnacles
+  are removed as the player reaches the cars (`relay_remove_barnacles`).
+  The music follows the player's place (`snd_opvar_set_aabb`) and how
+  near the zombies are (`logic_npc_counter_aabb`). Not part of it:
+  `relay_on_slide_doors_open` and the `*_relay_remove_zombie_window`
+  relays (nothing fires them), `@power_out_prefab` (a name this map
+  doesn't have). *Starts:* the player's place, shots, damage. *Alone:*
+  yes once each rise starts (fixed), but the compare's runs see the
+  client's puppets 10 to 56 units off their host zombie, clips that stay
+  with a hidden copy, and ragdolls in one game only (P-7.md, HM-270).
+  *Need:* Shared, host decides (`scripted_sequence`, the zombie entry);
+  the clips' teleport needs a decision (the `point_teleport` Question).
+- **The train doors' rebar.** A rebar holds each pair of sliding doors
+  shut (`9074_rebar`, `9075_rebar`): shooting it or pulling it out (a hand
+  in `9074_filter_hands` lets it be picked up) breaks its constraint and
+  unlocks the doors (`prop_animinteractable`); opening 9074's fully
+  (`OnCompletionD`) fires `@relay_train_door_teleport_blocker` (the
+  teleport blocker off, the nav unblocked). *Starts:* a player's shot or
+  hands. *Need:* Shared, a player causes it (Question 4 of "Things a
+  player touches" for two hands on one door).
+- **The surprise zombie.** Walking on (a `trigger_once`) makes
+  `template_surprise_zombie` and 0.25 s later `relay_surprise_zombie`
+  pushes it through a door (`ss_surprise_zombie`, `zombie_doors` on its
+  push-through animation); damaging it first does the same. *Starts:* the
+  player's place. *Need:* Shared, host decides.
+- **The first headcrabs.** A save and a sound on the way in. Looking at
+  the vent (`look_trigger_for_hc_intro`), or walking past without looking
+  (`no_look_trigger_for_hc_intro`, 1 s later and a different line),
+  fires `relay_hc_intro_sequence`: the vent panel falls, a headcrab is
+  made (`spawn_vent_ragdoll`) and plays `ss_vent_headcrab` 1.5 s later;
+  its script event 2 opens the headcrab door (`relay_open_headcrab_door`).
+  Four more boards (`5822_wooden_board` to `5825_wooden_board`, the same
+  break-or-fall chooser, `5822_relay_removed_board` to
+  `5825_relay_removed_board`). Further on, `relay_start_sequences` turns
+  on `template_maker`: the pipe headcrab (`headcrab_pipe_spawn`, two
+  sequences of that name, on `npc_headcrab_pipe_spawn_prop`), and the
+  next trigger makes `room_headcrab` with its schedule `ss_room_headcrab`
+  (an `aiscripted_schedule`). Killing it fires `@snd_headcrabs_killed_relay`
+  (its sound stops). *Starts:* the player's look or place. *Alone:* yes
+  once started (fixed delays), but the m1 gate's `--no-tracks` run lost
+  `room_headcrab`'s corpse in the client's game (P-7.md). *Need:* Shared,
+  host decides (`npc_template_maker`, `aiscripted_schedule`, the
+  headcrab entries).
+- **How it ends: the crank wheel and the roller door.** At spawn
+  `4464_135_template_interactive_wheel` makes the wheel; turning it
+  (`Position`) moves `4464_139_verticaldoor_movelinear` (the roller door,
+  `4464_139_verticaldoor_prop`) to match, and fully open it stays open
+  (`4464_139_relay_rollerdoor_disable`). `4464_139_relay_rollerdoor_close`
+  is never fired. Beyond it `to_hideout` (its landmark inside it; the host's player walking in) loads
+  `a2_hideout`. Must be true first: the door open far enough to pass.
+  *Starts:* a player's hands. *Alone:* yes once turned, but RQ-22 saw the
+  hideout's copy of this door end differently in the two games. *Need:*
+  Shared, a player causes it (`prop_animinteractable`, Question 4 of
+  "Things a player touches").
+
+**`a2_hideout`: how it starts.** The level change puts the player by
+`@tunnels_landmark`, at the roller door the crank wheel opened in
+`a2_pistol` (`info_player_start` at 1152 1843 0; the other at -864 -280
+-264 is for a map loaded directly near the hideout). At spawn
+`4910_135_template_interactive_wheel` makes a second crank wheel. Fail
+states: the zombie and the two headcrabs; the boiling pot burns a hand
+put in it (`trigger_burn_player`, a `trigger_hurt` filtered to hands, with
+`burn_fx`, a `func_combine_barrier` used as its look, never turned). From
+the bell to the pit, saving is off (`@playerproxy` `SetPreventSaving`,
+then `SetEnableSaving`). It ends by dropping into the pit:
+`change_level_to_headcrabs_tunnel`.
+
+- **The roof headcrab and the roller door.** The crank wheel
+  (`4910_135_interactive_wheel`) moves `4910_139_verticaldoor_movelinear`
+  as in `a2_pistol`; fully open, or walking under it (a `trigger_multiple`),
+  fires `@relay_intro_hc_sequence`: boxes knocked over and 0.1 s later
+  the headcrab on the roof (`2663_ss_headcrab_on_roof`). Killing it turns
+  off `fake_roof_hc_trigger` (which would make a headcrab from
+  `template_new_headcrab_DELETE`, a name the map doesn't have).
+  `4910_139_relay_rollerdoor_close` is never fired. *Starts:* a player's
+  hands, the player's place. *Alone:* yes once started; the compare saw
+  the roof headcrab's puppet on its spawn `pre_idle` (P-7.md). *Need:*
+  Shared, a player causes it (the wheel); the headcrab Shared, host
+  decides.
+- **The zombie at the glass.** A look at the window (`trigger_look`), or
+  3 s after walking near, fires `logic_relay_start_glass_smash`:
+  `ss_zombie_smash_glass` (its script event breaks
+  `zombie_shatterglass_target`, a `func_shatterglass`) on a zombie with 12
+  health. *Starts:* the player's look or place. *Need:* Shared, host
+  decides; the glass Shared (`func_shatterglass`).
+- **The barge view puzzle** (the first floating cardboard, RQ-29). Entering
+  the room (`trigger_start_barge_viewpuzzle`) turns on the welds of the 29
+  `sp_vort_eye_barge*` pieces and their particles and magic sounds
+  (`@snd_start_magic_sounds`, `snd_magic_timer`): they fly to their
+  targets and make a picture from one spot. Walking into the middle
+  (`trigger_reset_barge_viewpuzzle`) drops them, walking out pulls them up
+  again; the eye room (`trigger_start_eyepuzzle_effects`) drops them for
+  good. *Starts:* the player's place (`OnStartTouchAll`, `OnEndTouchAll`:
+  any player). *Alone:* no: the compare sees the host's pieces fly and the
+  client's stay where the map put them, 142 to 421 units apart (RQ-29,
+  `cardboard.route`). *Need:* Shared, host decides
+  (`prop_welded_physics_to_target`). **Question:** the pieces fall while
+  any player stands in the middle: count every player, as the map counts
+  the one (`trigger_multiple`'s "touch all")?
+- **The winch panel and the eye door.** Sixteen buttons
+  (`8271_winch_buttons_*`, `func_physical_button`); each press lights a
+  progress light; two presses are tested (`8271_button_counter`): the
+  right two (c and o, `8271_solution_counter`) fire
+  `8271_relay_puzzle_success` (green, a save, `relay_open_eye_door`: the
+  eye door rises, `eye_door_move_linear` and `eye_door_model`, the
+  teleport clip off; `timer_sound_overwatch`, once 7 to 15 s later, the
+  overwatch voice); any other two fire `8271_relay_puzzle_fail` (red, then
+  `8271_relay_reset_buttons` 3 s later pushes them all out).
+  `relay_puzzle_button_pushed` (a winch button left from an older design)
+  is never fired. *Starts:* a player's presses. *Alone:* yes (fixed),
+  except whose two presses count. *Need:* Shared, a player causes it.
+  **Question:** two players each press one button: does the panel count
+  them as one try (it counts any two presses)?
+- **The coup gate and the hall of cardboard.** Opening the coup gate
+  (`coup_gate`, `prop_door_rotating_physics`) or walking into it
+  (`trigger_coop_door`) fires `relay_release_cardboard`: the 51
+  `sp_vort_eye_hall*` pieces weld in four waves 0.1 to 0.5 s apart, the
+  cardboard push stops (`relay_stop_cardboard_moving`), the hall's look
+  and dismantle triggers turn on. Before it, 8 s after a player reaches
+  the gate, `relay_start_cardboard_moving` sets `timer_cardboard_explosion`
+  (every 1 to 3 s) knocking the loose cardboard about. In the hall,
+  standing in `trigger_eye_puzzle_dismantle` drops the pieces
+  (`relay_trigger_eye_puzzle_dismantle_TurnOff`), leaving pulls them up
+  (`relay_trigger_eye_puzzle_dismantle_TurnOn`). Looks at the murals play
+  lines; the hall's magic sounds start with the welds
+  (`@snd_start_magic_sounds_puzzle`). *Starts:* a player's hands or place,
+  a random timer. *Alone:* no:
+  the random timer, and the compare sees the hall pieces apart as the
+  barge's. *Need:* Shared, host decides. Same Question as the barge's.
+- **The vortigaunt's greeting.** Ringing the bell (`bell`, a
+  `prop_animinteractable`) fires `relay_start_greeting`: `lcs_greeting`
+  (its cues: `ss_greeting`, the door raised by `ss_door_raise`,
+  `ss_part_a_full` on `vortigaunt`, `cage_prop`, `vort_table` and
+  `pickup_headcrab`, and `lcs_part_a_full`), the player's own lines
+  silenced, the lights, saving off, a caged headcrab's scream (random,
+  `case_headcrabs_scream`). Stepping into the kitchen
+  (`trigger_player_enter_kitchen`) shuts `door` behind the player
+  (`ss_door_close`). The three caged headcrabs (`cage_crab_01` to
+  `cage_crab_03`) react to a player near them and scream when one dies.
+  `relay_setup_vort_2019` sets the actors' graph at spawn. *Starts:* a
+  player's hand on the bell, the player's place. *Alone:* no (random
+  screams). *Need:* Shared, host decides (the vortigaunt's entry, its
+  silencing Question); the bell Shared, a player causes it.
+- **The kitchen and the boiling pot.** Looking at the vortigaunt
+  (`trigger_look_at_vortigaunt`, or its timeout) starts `lcs_kitchen` and
+  `ss_kitchen_end`: he boils `pickup_headcrab` (health 0), the gland
+  parented to his hand, the crabs scream (`lcs_headcrab_scream_01` to
+  `03`), then `lcs_vort_kitchen_to_cardshow` and `ss_kitchen_to_cardshow`
+  (the roller door up: `roller_door` on `ss_roller_door_raise`; glands to
+  eat). Squeezing a gland near the mouth (`*_trigger_eat_gland`) plays one
+  of `lcs_player_eat_gland_02` and
+  `lcs_player_eat_gland_03` at random; a hand in the pot burns
+  (`trigger_player_burn_react`: one of `lcs_player_hurt_01` to `03`). The
+  kitchen's `rotator_02` and `rotator_04` (`func_rotating`) don't start on
+  and nothing turns them. *Starts:* a player's look or a timeout, a
+  player's hands. *Alone:* no: random lines. *Need:* Shared, host decides;
+  the eating and burn lines Per player (the player's own lines).
+- **The cardboard show.** Walking into the big room
+  (`trigger_player_in_big_room`, enabled when the kitchen scene ends)
+  closes the roller door (`ss_roller_door_close`) and 6 s later starts
+  `lcs_cardboard_show` (`ss_cardshow`; the pod's magic,
+  `@snd_start_magic_sounds_pod`, and its card stand-in, which `ss_vort_pod`
+  removes when it ends; `lcs_kitchen` moved that sequence into place): cue 2 lowers the barrier
+  (`ss_exit_barrier` on `exit_barrier`) and opens the gate
+  (`relay_open_gate`, the script-turned `rotator_door`); at its end the
+  exit nags start (`timer_exit_nags`, every 10 to 15 s, a random one of
+  `lcs_exit_nag_01` to `05`) and a thrown object makes him flinch
+  (`trigger_phys_flinch`: one of `lcs_vort_phys_reaction_01` to `04` at
+  random). Before the room, entrance nags (`timer_entrance_nags`, every
+  6 to 10 s: `lcs_entrance_nag_01` to `04`). `relay_close_gate` is never
+  fired. *Starts:* the player's place, then fixed cues; random nags.
+  *Alone:* no (random nags and reactions). *Need:* Shared, host decides.
+  **Question:** the show starts when the first player walks into the big
+  room and the roller door closes behind them: wait for every player
+  (the chapter 1 Question 2 again, with a door that shuts the other out)?
+- **The Northern Star and the drop.** Jumping down at the gate
+  (`trigger_player_jumpdown`) removes `vortigaunt` and makes
+  `template_vortigaunt_sustenance` (`vortigaunt_sustenance`,
+  `headcrab_sustenance`) at the pit's edge; reaching the pit's floor
+  (`trigger_headcrab_toss`) starts the star chant (`lcs_pre_star_idle_chant`)
+  and 10 s later `ss_part05`: `lcs_northernstar_crab_toss` (the star
+  thrown, the headcrab's health 0). After it, the roller door rises and
+  closes again. `trigger_vort_achievement` (further down) cancels the
+  scene, turns saving back on and gives the achievement.
+  `relay_headcrab_ragdoll`, `relay_start_headcrab_toss` and
+  `relay_prep_headcrab_toss` are never fired. *Starts:* the player's
+  place. *Alone:* no: HM-191 (open in P-2) finds the sustenance pair dead
+  in the host's game and still there in the client's (RQ-25). *Need:*
+  Shared, host decides. **Question:** the vortigaunt is removed when the
+  first player jumps down: a second player still up at the gate sees him
+  vanish.
+- **How it ends.** `change_level_to_headcrabs_tunnel` (its landmark
+  `@tunnels_2_landmark` inside it), at the bottom of the pit, loads
+  `a2_headcrabs_tunnel`. Must be true first: the gate open (the card
+  show's cue 2). `to_pistol` (the way back) is disabled. *Starts:* a player dropping to the bottom (the host's
+  player, as above). *Need:* Shared, host decides (the
+  `trigger_changelevel` entry).
+- **The makers' skips.** `dev_relay_skipToScene_cardboardShow` and
+  `dev_relay_skipToScene_star_toss` (with `ss_skip_helper`), and
+  `dev_relay_skipToScene_greeting`: nothing in play fires them. *Starts:*
+  only the makers' console. *Need:* none (never fired in play).
+
 ## Chapter 3: Is or Will Be
 
 **Maps:** `a2_headcrabs_tunnel`, `a2_drainage`, `a2_train_yard`.
