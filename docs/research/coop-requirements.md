@@ -1533,21 +1533,515 @@ gas-filled room's fail state). The player's own state is HM-275's.
 
 ### The player's own systems (HM-275)
 
-The classes that set or read the player's own state, and the systems that
+The classes that set or read the player's own state, then the systems that
 aren't one entity: the player's body, health, inventory, resin and ammo,
-saves and checkpoints, level changes, Alyx's voice lines and hints.
+weapons, gloves and multitool, death, saves and checkpoints, level changes,
+the view, voice lines and particles.
 
-- `info_hlvr_equip_player` (a1_intro_world)
-- `info_player_start` (a1_intro_world)
-- `logic_achievement` (a1_intro_world)
-- `logic_playerproxy` (a1_intro_world)
-- `point_clientcommand` (a1_intro_world)
-- `point_hlvr_player_input_modifier` (a1_intro_world)
-- `point_instructor_event` (a1_intro_world)
-- `haptic_relay` (a1_intro_world_2)
-- `hl_vr_accessibility` (a1_intro_world_2)
-- `point_training_gravity_gloves` (a1_intro_world_2)
-- `point_player_speak` (a2_quarantine_entrance)
+**Evidence.** The maps' entity lumps (`tools/entlump.py`, with the equip
+and input-modifier keys added by name for this ticket), every input the
+batch sends to `!player` or to these classes and what sends it, and the
+game's event names the addon listens to (`player_drop_ammo_in_backpack`,
+`player_drop_resin_in_backpack`, `player_using_healthstation`,
+`game_saved`). What a session does about health, death, saves and level
+changes is [Level changes](../systems/levels.md) and the
+[player guide](../guide.md) ("What stays each player's own", "When someone
+dies"); resin is [Shared world](../systems/shared-world.md)'s "Resin". The
+items a player picks up have their entries under "Things a player touches"
+above; this part covers what they become once they are the player's.
+
+**One player per game.** As "What 'the player' means in the host's game"
+says above, every input aimed at `!player` and every equip, hint, speech
+line and proxy input reaches that game's own player only. In this batch the
+map gives the player things this way (14 `info_hlvr_equip_player`s, glove
+power, teleport, health), takes some away for a while (hands hidden,
+teleport off, the hallway shock) and can kill them outright
+(`PerformFakeExplosiveDeath`, `trigger_hurt`). Most are fired by map logic
+that a single player's action sets off. So the recurring question of this
+part: when one player does the thing, does every player get the result?
+HM-91 answered it for weapons found in the world (every player gets one).
+
+#### `info_hlvr_equip_player`
+
+- **First in:** `a1_intro_world` (an unnamed one, equips nothing at map
+  start: the player begins with empty hands); 14 in the batch, in every
+  map. What each gives:
+  - In `a1_intro_world_2`: `inventory_gravity_gloves` (the gloves, from
+    `relay_give_gravity_gloves` when `math_count_hands_in_machine` hits
+    its max: the player's hands in Russell's machine), `backpack_equip`
+    (backpack and inventory, from `gate_opened_relay` after the lock
+    breaks, or at once in single-controller mode through
+    `accessibility_backpack`), `debug_gravity_gloves_equip` (a debug
+    relay's), and an empty start one.
+  - In `a2_quarantine_entrance`: `multitool_equip` (multitool and wrist
+    pockets' holder key `itemholder`, from `multitool_relay`, which
+    `toner_trigger` fires when the player walks up to the first toner
+    port), and a start one (gloves, backpack, pistol).
+  - In `a2_pistol`: `wrist_pocket_equip` (`itemholder`, from
+    `wrist_pocket_relay`: a `trigger_once`, or picking up
+    `first_health_vial`).
+  - One per later map with `equip_on_mapstart` and a starting kit for a
+    map loaded directly: pistol, gloves, backpack, multitool from
+    `a2_pistol` on; flashlight and shotgun from `a2_drainage`; resin 10,
+    15, 20, 25 and 35 and 50 pistol rounds from `a2_pistol` to
+    `a2_train_yard`; 8 shotgun shells from `a2_drainage`. None has
+    `allow_removal`, so an equip never takes anything away.
+- **State:** what the player carries: gloves, backpack, multitool, wrist
+  pockets, flashlight, weapons, and on a direct start ammo and resin.
+- **Changed by:** `EquipNow` from relays that a player's own doing sets
+  off (hands in the machine, a trigger at the toner port, a pickup); map
+  start.
+- **Alone:** no. Each relay fires in the game where its player did the
+  thing; the host's game runs the shared logic (above), so the equip
+  reaches the host's player when anyone does it there, and a player who
+  never does it in their own game gets nothing. The direct-start kit runs
+  in every game at map start, but a player arriving by level change keeps
+  what they carried ([Level changes](../systems/levels.md)).
+- **Need:** what the player holds is Per player; the moment of equipping
+  follows a shared event, so Needs a decision.
+- **Question:** when one player puts their hands in the glove machine,
+  walks up to the toner port or picks up the first health pen, does every
+  player get the gloves, the multitool or the wrist pockets (as HM-91 does
+  for weapons), or must each player do it?
+- **Built:** for HM-282 (HM-91 for weapons).
+
+#### `info_player_start`
+
+- **First in:** `a1_intro_world`; 14 in the batch, one or two per map
+  (where the map begins when loaded directly; [campaign.md](campaign.md)
+  lists them as `START`).
+- **State:** none; a place.
+- **Changed by:** nothing; read once at a direct load.
+- **Alone:** yes: every game reads the same start. Two players loading a
+  map directly start in one spot; a player arriving by level change starts
+  at the landmark instead.
+- **Need:** Each game alone. Where a second player stands after that is
+  the checkpoint's and the arrival's ([Level
+  changes](../systems/levels.md)).
+- **Built:** for HM-282.
+
+#### `logic_achievement`
+
+- **First in:** `a1_intro_world` (`achievement_snark`); 12 in the batch
+  (the van ride, the figurine, catching ammo, the Geiger counter, the
+  slide, the quarantine, the barrel darkness, the shotgun, the heart, the
+  vort scene, the train wreck).
+- **State:** a Steam achievement, outside the game world.
+- **Changed by:** `FireEvent` (12) from triggers, relays and a counter.
+- **Alone:** no, but nothing in play reads it. Achievements are off in a
+  session anyway: HLA-MP turns cheats on ([Level
+  changes](../systems/levels.md), "Limits").
+- **Need:** Per player; nothing to send.
+- **Built:** for HM-282.
+
+#### `logic_playerproxy`
+
+- **First in:** `a1_intro_world` (`@player_proxy`, no inputs there); 6 in
+  the batch. What maps send it: `SetFlashlightDisable` and
+  `SetFlashlightEnable` (`a2_drainage`, `a2_train_yard`: the flashlight
+  goes off in lit places and back in dark ones), `SetMuzzleFlashEmitLightEnable`
+  (`a2_headcrabs_tunnel`, 8 trigger volumes: whether a shot lights the
+  dark tunnel), `SetPreventSaving` and `SetEnableSaving` (`a2_hideout`'s
+  greeting, `a2_train_yard`'s train ride and Eli's rescue search).
+- **State:** settings on that game's own player: flashlight allowed, a
+  shot's light, saving allowed.
+- **Changed by:** triggers a player walks into, relays, a `logic_auto`.
+- **Alone:** no: the triggers and relays fire where a player walks or the
+  host's logic runs, so a client's player keeps the flashlight setting of
+  wherever its own game last set it.
+- **Need:** Per player for the flashlight and the shot's light (each
+  player's own, set by where that player is); saving is the host's
+  (Shared, host decides), since only the host's autosave is a checkpoint.
+- **Built:** for HM-282.
+
+#### `point_clientcommand`
+
+- **First in:** `a1_intro_world`, once: `command_change_level`, which
+  `relay_stun_player` sends `map a1_intro_world_2` 1.5 s after the
+  hallway shock.
+- **State:** none; the level change it starts.
+- **Changed by:** `Command` from that relay.
+- **Alone:** no: covered by [Level changes](../systems/levels.md)
+  (HM-90, `hlamp_mapcmd`): the host's map command is the level change
+  everyone follows; [campaign.md](campaign.md), "Level changes".
+- **Need:** Shared, host decides.
+- **Built:** for HM-282 (HM-90).
+
+#### `point_hlvr_player_input_modifier`
+
+- **First in:** `a1_intro_world` (`player_hide_hands`: hands hidden;
+  `player_supress_teleport`: teleport off), for the opening title and
+  balcony; 3 in the batch, the third `a2_train_yard`'s
+  `mission_fail_suppress_teleport` (both), turned on by
+  `mission_fail_start_relay`. `a1_intro_world` also turns teleport on and
+  off through `!player.EnableTeleport` (`logic_auto` at a new game,
+  `relay_teleported_to_refuge` 15 s after the refuge).
+- **State:** that game's own player's hands shown or hidden, teleport on
+  or off.
+- **Changed by:** `Enable`, `Disable` from relays (`relay_end`, debug
+  skips, the mission fail).
+- **Alone:** no: started-on ones apply in every game at load, but they end
+  by host-only relays; a client's player can stay without hands or
+  teleport until its own copy of the relay runs.
+- **Need:** Per player (the player's own hands and movement); when it
+  ends is Shared, host decides, and applies to every player the scene
+  holds.
+- **Question:** the train yard's mission fail takes away hands and
+  teleport: from every player, or only the one who failed (ties to
+  question 9 of the map-logic list)?
+- **Built:** for HM-282.
+
+#### `point_instructor_event`
+
+- **First in:** `a1_intro_world` (teleport, quick turn, menu, ladder
+  hints); 51 in the batch, 17 in `a2_quarantine_entrance` (multitool,
+  toner, health station, scavenging, crouch, mantle and jump hints).
+- **State:** a hint shown to the player or not.
+- **Changed by:** `ShowHint` (51) and `EndHint` (27) from relays (41),
+  `trigger_once` (18), `trigger_multiple` (14), game event listeners, a
+  toner path, a clip's pickup, a health station; 2
+  `SetTargetPlayerToActivator` from `toner_trigger`.
+- **Alone:** no: most are started by triggers or relays the host's player
+  or host logic sets off. P-1 kept them per player and local (P-1 history,
+  "What stays per player"; [chapter.md](chapter.md)), so a client's player
+  sees a hint only when its own game's trigger fires.
+- **Need:** Per player.
+- **Question:** a hint started by the host's logic (the multitool lesson,
+  the health station lesson): show it to every player who hasn't done the
+  thing yet, or only to the player whose action started it?
+- **Built:** for HM-282.
+
+#### `haptic_relay`
+
+- **First in:** `a1_intro_world_2` (`train_feedback_haptic`); 2 in the
+  batch, the other in `a2_quarantine_entrance`'s arrival train. Both get
+  `OnHandEvent` 0 and 1 (each hand) from `train_haptic_timer`: the
+  train's rumble in the controllers. `relay_give_gravity_gloves` also
+  sends `!player.ApplyContinuousHapticPulse`.
+- **State:** vibration in that game's own player's controllers.
+- **Changed by:** a `logic_timer` while the train runs; the gloves' relay.
+- **Alone:** no: the timer is started with the train (host logic), the
+  pulse by one player's gloves.
+- **Need:** Per player, started by the shared ride (Shared, host decides).
+- **Built:** for HM-282.
+
+#### `hl_vr_accessibility`
+
+- **First in:** `a1_intro_world_2` (`accessibility_backpack`,
+  `accessibility_gg_install`); 3 in the batch. Each asks whether the
+  player plays with one controller (`QuerySingleControllerMode`, from
+  `ammo_template_relay` and `relay_reveal_gloves`) and, if so, equips the
+  backpack early, counts one hand as both in the glove machine
+  (`math_count_hands_in_machine SetValue 1`) or, in
+  `a2_headcrabs_tunnel`, shortens the hanging zombie's and the vort
+  wheel's movers (see `func_movelinear` above).
+- **State:** one player's setting; what it changes in the map.
+- **Changed by:** the player's own options; queries from relays.
+- **Alone:** no: each game answers for its own player, and the answer
+  changes shared things.
+- **Need:** Needs a decision (question 3 of the map-logic list: whose
+  setting counts).
+- **Built:** for HM-282.
+
+#### `point_training_gravity_gloves`
+
+- **First in:** `a1_intro_world_2`, once: `gg_training`, turned on by
+  `training_start_relay`; `OnComplete` runs `pistol_give_relay`.
+  Before it, both intro maps send `!player.SetGrabbityGlovePowerLevel 0`
+  1 s after map spawn (no glove pull before the gloves are installed).
+- **State:** the training running and done; what it counts is that
+  game's own player's pulls.
+- **Changed by:** the player pulling the training's objects with the
+  gloves.
+- **Alone:** no: one player's pulls. HM-93 made `OnComplete` shared: a
+  client's goes to the host, whose game runs it
+  ([campaign.md](campaign.md), "Things a player without VR can't do").
+- **Need:** Shared, a player causes it (completing it); doing the training
+  is Per player.
+- **Question:** does the first player to finish move both on, or must
+  every player finish it before Russell hands over the pistol?
+- **Built:** for HM-282 (HM-93).
+
+#### `point_player_speak`
+
+- **First in:** `a2_quarantine_entrance` (`speech_radio`: Russell on the
+  radio); 12 in the batch, in every map from there. Chapter 1's lines are
+  scenes instead (`logic_choreographed_scene` above).
+- **State:** a line Alyx says or hears on the radio; the response
+  contexts it keeps (`player_found_flashlight`).
+- **Changed by:** `SpeakConcept` (100, a concept such as
+  `speech:first_dead_barnacle`, `speech:alyx_shotgun_struggle`,
+  `flashlight_failure`), `AddContext` (8), `RemoveContext` (3),
+  `SilencePlayer` (4), from triggers and look triggers (59), relays,
+  enemies' deaths (barnacles, zombies, headcrabs), a health station, the
+  shotgun's pickup.
+- **Alone:** no: started by host logic or by a player's own doing; story
+  cues (HM-51) make a line a cue that every game plays when the host's
+  does ([chapter.md](chapter.md), "Story cues"). The response system picks
+  among a concept's lines in each game, so two games may say different
+  variants.
+- **Need:** Shared, host decides (when a line plays); the voice is in each
+  player's own ears (Per player).
+- **Question:** both players are Alyx. Lines a player's own doing starts
+  (the shotgun struggle, a first kill): should every player hear them, or
+  only the player who did it? And should Russell's radio speak to both?
+- **Built:** for HM-282 (HM-51).
+
+#### The player's body and hands
+
+- **First in:** `a1_intro_world`, from the first frame: a head and two
+  hands, hidden during the title (`player_hide_hands` above).
+- **State:** where the head and hands are, each hand's pose and what it
+  holds; crouching (a hint in `a2_quarantine_entrance`), climbing and
+  mantling (`trigger_traversal_*` above).
+- **Changed by:** the player's headset and controllers; teleport and
+  climbs; map teleports (`point_teleport` above); a barnacle's pull.
+- **Alone:** no: each player's body exists only in their own game.
+- **Need:** Per player; what others must see of it: the head, the hands,
+  what a hand holds, a hand's pose on a handle, a player lifted by a
+  barnacle. Maps read it through triggers, look triggers and hands up
+  (all under "Triggers and player checks" above).
+- **Built:** for HM-282.
+
+#### Health, damage and healing
+
+- **First in:** `a1_intro_world_2`: `van_crash_relay` sends
+  `!player.SetHealth 48` as the van crashes; `a2_quarantine_entrance`'s
+  `logic_auto` does the same at a new game there. Damage first comes in
+  chapter 2 (zombies, headcrabs, barnacles) and from `trigger_hurt`
+  (above). Healing: health stations (`a2_quarantine_entrance`) and health
+  pens (`a2_pistol`), entries `item_healthvial`, `item_healthcharger`
+  above.
+- **State:** that player's health.
+- **Changed by:** enemies, hurts, falls and explosions; map logic
+  (`SetHealth`); a station or a pen.
+- **Alone:** no: health belongs to one game's player, and the `SetHealth`
+  relays reach only the host's player.
+- **Need:** Per player. Others don't need to see it unless the user wants
+  it (below); a map reads it only through the station's outputs.
+- **Question:** the van crash leaves Alyx hurt: should every player's
+  health drop to 48, or only the host's? And should players see each
+  other's health (on the avatar, or not at all)?
+- **Built:** for HM-282.
+
+#### The backpack and inventory
+
+- **First in:** `a1_intro_world_2`, `backpack_equip` when the gate's lock
+  breaks (above). It holds ammo (`player_drop_ammo_in_backpack`), resin
+  (`player_drop_resin_in_backpack`) and, over the shoulder, grenades and
+  health pens.
+- **State:** what that player carries.
+- **Changed by:** the player's hands (putting in, taking out); level
+  changes carry it.
+- **Alone:** no: each player's own.
+- **Need:** Per player. Others must see what a player takes out (it is
+  then a held item, a shared thing), not the backpack's contents.
+- **Built:** for HM-282.
+
+#### The wrist pockets
+
+- **First in:** `a2_pistol`, `wrist_pocket_equip` (above), after the
+  multitool's holder key in `a2_quarantine_entrance`.
+- **State:** the one or two small items a player keeps on their wrists.
+- **Changed by:** the player's hands.
+- **Alone:** no: each player's own.
+- **Need:** Per player; whether others see what sits on a wrist is a
+  person-only check.
+- **Built:** for HM-282.
+
+#### Resin, crafting stations and weapon upgrades
+
+- **First in:** resin in `a2_quarantine_entrance`
+  (`item_hlvr_crafting_currency_small` above); the first crafting station
+  in `a2_headcrabs_tunnel`, another in `a2_train_yard`
+  (`prop_hlvr_crafting_station` above). A map loaded directly sets the
+  resin count (10 to 35, `info_hlvr_equip_player` above).
+- **State:** that player's resin count; their weapons' upgrades.
+- **Changed by:** storing resin; spending it at a station.
+- **Alone:** no: by [Shared world](../systems/shared-world.md)'s "Resin",
+  the host counts what was found and each game gives its own player the
+  rest (`--resin everyone`), and spending stays each player's own. The
+  [player guide](../guide.md) says each player upgrades their own weapons.
+- **Need:** Per player (the count and the upgrades); finding it is shared
+  by that rule.
+- **Built:** for HM-282 (HM-43).
+
+#### Ammo
+
+- **First in:** `a1_intro_world_2`: pistol clips on the table and the
+  balcony (`item_hlvr_clip_energygun` above); shotgun shells in
+  `a2_headcrabs_tunnel`. A direct start sets 50 pistol rounds (from
+  `a2_pistol`) and 8 shells (from `a2_drainage`).
+- **State:** the clip in the weapon, the round in the chamber, what is in
+  the backpack.
+- **Changed by:** pickups, a reload (a clip from the backpack into the
+  pistol, shells into the shotgun), firing;
+  `trigger_player_out_of_ammo` (above) reads it.
+- **Alone:** no: each player's own.
+- **Need:** Per player. Others must see a reload's clip in the hand and the
+  shots; the map reads it only in the out-of-ammo triggers.
+- **Built:** for HM-282.
+
+#### Each weapon as carried
+
+- **First in:** the pistol in `a1_intro_world_2` (picked up from Russell's
+  table after the gloves' training, `item_hlvr_weapon_energygun` above);
+  the shotgun in `a2_headcrabs_tunnel` (from the hanging zombie,
+  `item_hlvr_weapon_shotgun` above). No other weapon in chapters 1 to 3;
+  grenades a player carries and throws come later.
+- **State:** which weapons that player has, which is in hand, its
+  upgrades, its ammo.
+- **Changed by:** the pickup or the equip; the player's hands (switching
+  and firing); the crafting station.
+- **Alone:** no: each player's own; a shot's effect on the world (a hit
+  enemy, a prop, a bullet trigger) is in the other games only when sent
+  ([Shared world](../systems/shared-world.md): a shot is a request,
+  `REACH_SHOT`).
+- **Need:** having it Per player; a shot's result Shared, a player causes
+  it. Others must see the weapon in the hand, its muzzle flash and hear
+  the shot.
+- **Built:** for HM-282 (HM-91).
+
+#### The gravity gloves and pulling objects
+
+- **First in:** `a1_intro_world_2`: glove power held at 0 from map spawn,
+  the gloves installed by Russell's machine (`inventory_gravity_gloves`),
+  then the training (`point_training_gravity_gloves` above).
+- **State:** that player's gloves (installed or not); a prop the gloves
+  have locked onto or are pulling.
+- **Changed by:** the player's hands (point, flick, catch).
+- **Alone:** no: the gloves are one player's; a pulled prop is a shared
+  thing and its flight is a prop claim by that player ([Shared
+  world](../systems/shared-world.md), "Physics props").
+- **Need:** the gloves Per player; the pull Shared, a player causes it.
+  Others must see the prop fly to the puller's hand.
+- **Built:** for HM-282.
+
+#### The multitool
+
+- **First in:** `a2_quarantine_entrance`, `multitool_equip` (above); used
+  on the toner ports and the hacks met there and after
+  (`info_hlvr_toner_port`, `info_hlvr_holo_hacking_plug` above).
+- **State:** that player has it; what it is plugged into.
+- **Changed by:** the player's hands.
+- **Alone:** no: one player's tool; what it solves is shared by those
+  entries.
+- **Need:** Per player; the puzzle it works on is Shared, a player causes
+  it.
+- **Built:** for HM-282.
+
+#### The flashlight
+
+- **First in:** `a2_headcrabs_tunnel` (`item_hlvr_prop_flashlight`
+  above); from `a2_drainage` a direct start gives it. Maps turn it off and
+  on with `logic_playerproxy` (above).
+- **State:** that player's light on or off.
+- **Changed by:** the pickup; the proxy's inputs; the player.
+- **Alone:** no: each player's own.
+- **Need:** Per player; whether others see its beam is a person-only
+  check (question 13 of the touch list asks whether the second player gets
+  one).
+- **Built:** for HM-282.
+
+#### Death and what follows it
+
+- **First in:** chapter 2's enemies and `trigger_hurt` (kills at 500
+  damage from `a1_intro_world_2`). Two ways the map kills outright:
+  `trigger_hurt` and `a2_drainage`'s 88 explosive drums and cans
+  (`oildrum001_explosive`, `explosive_jerrican_1`) whose first
+  `OnHealthChanged` sends `!player.PerformFakeExplosiveDeath` (the
+  gas-filled room). A relay that kills its activator can also kill the
+  host's player when a route fires it ([campaign.md](campaign.md),
+  chapter 3).
+- **State:** alive or dead; in the game, a death loads the last save.
+- **Changed by:** damage; those inputs.
+- **Alone:** no: a death reloads one game and undoes its share of the
+  world, so [Level changes](../systems/levels.md) decided nobody dies:
+  health stops at 1 and the player comes back at the checkpoint or beside
+  another player.
+- **Need:** Per player, under that rule.
+- **Question:** whose death ends the game: none (today's rule), or should
+  a death that the map scripts as a fail (the gas room, the train yard's
+  mission fail) restart the scene for every player? And a drum one player
+  shoots: does it kill only the host's player (the map's `!player`), the
+  shooter, or everyone in the room?
+- **Built:** for HM-282 (HM-34).
+
+#### Saves and checkpoints
+
+- **First in:** `a1_intro_world` (`logic_autosave` above); `a2_hideout`
+  is the first map that stops saving (`SetPreventSaving` in the greeting,
+  `SetEnableSaving` after the vort scene), and `a2_train_yard` does it on
+  the train ride and Eli's rescue.
+- **State:** a save file in each game; the last checkpoint.
+- **Changed by:** autosaves, the proxy's saving switch, the player's own
+  save.
+- **Alone:** no: by [Level changes](../systems/levels.md) the host's
+  autosave is the checkpoint and moves every other player to the host's;
+  each game saves in a folder of its own ([player guide](../guide.md)).
+- **Need:** Shared, host decides.
+- **Question:** loading a save with two players: whose save is loaded
+  (the host's), and does a client's player keep what it carried or take
+  what the host's save says? What does a checkpoint mean for a player who
+  is far away or busy (pulled to the host mid-fight)?
+- **Built:** for HM-282 (HM-34).
+
+#### Level changes
+
+- **First in:** `a1_intro_world`'s map command, then the
+  `trigger_changelevel`s (both above); [campaign.md](campaign.md)'s
+  "Level changes" lists every one in the batch.
+- **State:** which map each game is in; what each player carries across.
+- **Changed by:** the host's player reaching the end.
+- **Alone:** no: [Level changes](../systems/levels.md): the host leads,
+  each player keeps their own health, ammo and inventory, everyone arrives
+  together.
+- **Need:** Shared, host decides; what a player carries is Per player.
+- **Built:** for HM-282 (HM-34, HM-46, HM-90).
+
+#### The player's view and fades
+
+- **First in:** `a1_intro_world`: fades (`env_fade` above), hands hidden
+  and teleport off for the title, the hallway shock
+  (`relay_stun_player`: `!player.ShockForTime 1.5`, then the level
+  change); shakes and the train's vignette (`env_shake`,
+  `env_spherical_vignette` above).
+- **State:** what that player's headset shows on top of the world.
+- **Changed by:** host logic (relays, scenes).
+- **Alone:** no: started by host-only logic; fades are story cues, shakes
+  and the shock are not.
+- **Need:** Per player, started by the host (Shared, host decides when).
+- **Built:** for HM-282 (HM-51).
+
+#### Sound and voice lines Alyx hears
+
+- **First in:** chapter 1's scenes (Russell, Alyx), the radio in
+  `a1_intro_world`'s apartment (`point_soundevent` above); Russell on the
+  radio from `a2_quarantine_entrance` (`point_player_speak` above);
+  music (`snd_music_*`).
+- **State:** what plays and where.
+- **Changed by:** host logic, a player's actions, the player's place
+  (soundscapes, sound volumes).
+- **Alone:** partly: [chapter.md](chapter.md)'s "Story cues": every game
+  plays the host's cues; soundscapes and the player's own sounds are each
+  game's own.
+- **Need:** cues Shared, host decides; the mix around a player Per player.
+- **Built:** for HM-282 (HM-51).
+
+#### Particles tied to the player
+
+- **First in:** `a1_intro_world_2`: the gloves' install sparks
+  (`sound_gg_installed_spark`) and the gloves' pull effects; the pistol's
+  muzzle flash and its light (`SetMuzzleFlashEmitLightEnable` above), a
+  health station's and a pen's healing (`a2_quarantine_entrance`,
+  `a2_pistol`).
+- **State:** effects on that player's hands or weapon.
+- **Changed by:** the player's own doing.
+- **Alone:** no: each game draws them for its own player only.
+- **Need:** Per player; others should see a remote player's muzzle flash
+  and glove pull (with the weapon and gloves above). Map particles are
+  under "Sound and effects" above.
+- **Built:** for HM-282.
 
 ### Design questions and person-only checks
 
@@ -1655,6 +2149,52 @@ can do**
    in `a1_intro_world_2`)?
 5. Watching the van crash and the opening train from the client's
    headset: is the scene and the skybox where it should be?
+
+**The player's own systems (HM-275): design questions**
+
+1. When one player puts their hands in the glove machine, walks up to the
+   first toner port or picks up the first health pen, does every player
+   get the gloves, the multitool or the wrist pockets, or must each do it?
+   (`info_hlvr_equip_player`)
+2. The train yard's mission fail hides hands and turns teleport off: for
+   every player or only the one who failed?
+   (`point_hlvr_player_input_modifier`)
+3. A hint the host's logic starts (the multitool lesson, the health
+   station lesson): show it to every player who hasn't done it yet, or only
+   the one whose action started it? (`point_instructor_event`)
+4. Gravity-glove training: does the first player to finish move both on,
+   or must every player finish? (`point_training_gravity_gloves`)
+5. Both players are Alyx: should Alyx's own lines that one player's doing
+   starts (the shotgun struggle, a first kill) be heard by every player,
+   and should Russell's radio speak to both? (`point_player_speak`)
+6. The van crash sets Alyx's health to 48: every player's, or the host's
+   only? And should players see each other's health? (health)
+7. Whose death ends the game: none (today's rule, nobody dies), or should
+   a scripted fail (the gas room, the train yard) restart the scene for
+   every player? A drum one player shoots in the gas room: does it kill
+   the host's player (the map's `!player`), the shooter, or everyone
+   there? (death)
+8. Loading a save with two players: the host's save, and does a client's
+   player keep what it carried? What does a checkpoint mean for a player
+   who is far away or mid-fight when the host's game autosaves? (saves)
+
+**The player's own systems (HM-275): checks only a person in VR can do**
+
+1. How the other player's body looks: head, hands, a hand's pose on a
+   handle, what a hand holds, being lifted by a barnacle.
+2. The other player's weapon: is it in their hand, do you see its muzzle
+   flash and hear the shot, and see a reload's clip?
+3. A prop the other player pulls with the gloves: does its flight to
+   their hand look right?
+4. The train's rumble in the client's controllers, on the opening ride
+   and the arrival in chapter 2.
+5. The title in `a1_intro_world` with the client's player: are its hands
+   hidden and teleport off until the title ends, and do they come back?
+6. What sits in the other player's wrist pockets, and the other player's
+   flashlight beam in the dark tunnel: seen or not, and does it matter?
+7. Russell's radio and Alyx's lines in the client's headset: heard at the
+   right moment, once?
+8. The hallway shock at the end of chapter 1 as the client's player.
 
 ## Nothing to replicate
 
