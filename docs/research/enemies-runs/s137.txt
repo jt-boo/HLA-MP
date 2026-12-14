@@ -1,0 +1,74 @@
+# HM-301 (s137): side effects of a stand-in, a2_train_yard's yard strip.
+# sA held at 2000,300 solid; sB held at 2400,300 not solid (DisableCollision),
+# both rendermode 10, padded, neutral to everything.
+# 1. Shots and sight: hle_sintrace (shot, sight and player-solid masks) through
+#    each at chest height, and through empty floor at 2800 for comparison.
+# 2. Props: a traffic drum dropped from 150 units onto each; where it rests.
+# 3. The host's player: put at 1600,300; sB then walks through it (1400 to
+#    1800 at 100 units a second); HLESINPL reads the player's place.
+# 4. An npc_enemyfinder (as the maps place them: spawnflags 66052, all round,
+#    2048 units) 300 units from sA: does it find a stand-in it isn't told to
+#    hate, and one it is (ai_relationship by name, rank 99)?
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd hle_events
+cmd setpos 1000 -300 0
+cmd hle_spawnasync sA npc_vr_citizen_male 2000 300 8 180 rendermode 10
+cmd hle_spawnasync sB npc_vr_citizen_male 2400 300 8 180 rendermode 10
+wait 6
+cmd hle_standin sA 100000
+cmd hle_standin sB 100000 1
+cmd hle_sinneutral sA npc_zombie npc_headcrab npc_combine_s npc_enemyfinder player
+cmd hle_sinneutral sB npc_zombie npc_headcrab npc_combine_s npc_enemyfinder player
+cmd hle_sinpath sA 0 2000 300 2
+cmd hle_sinpath sB 0 2400 300 2
+wait 1
+cmd echo HM301TRACE
+cmd hle_sintrace 1900 300 50 2100 300 50
+cmd hle_sintrace 2300 300 50 2500 300 50
+cmd hle_sintrace 2700 300 50 2900 300 50
+cmd hle_sintrace 2000 200 30 2000 400 30
+cmd hle_sintrace 2400 200 30 2400 400 30
+cmd echo HM301PROPS
+cmd hle_spawnasync drA prop_physics 2000 300 150 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnasync drB prop_physics 2400 300 150 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnasync drC prop_physics 2800 300 150 0 model models/props/traffic_drum/traffic_drum.vmdl
+wait 5
+cmd hle_info drA
+cmd hle_info drB
+cmd hle_info drC
+cmd hle_sinsum sA
+cmd hle_sinsum sB
+cmd echo HM301FINDER
+cmd hle_spawnasync ef npc_enemyfinder 2000 0 40 90 spawnflags 66052 StartOn 1 FieldOfView -1 MaxSearchDist 2048 squadname hm301sq
+wait 2
+cmd hle_hook ef OnFoundEnemy OnLostEnemy OnAcquireEnemies OnFoundPlayer
+cmd hle_sinpick 4 sA,sB ef
+wait 10
+cmd hle_sinrel npc_enemyfinder sA 1 99
+cmd echo HM301FINDERHATE
+wait 10
+cmd echo HM301PLAYER
+cmd setpos 1600 300 0
+wait 2
+cmd hle_sinpath sB 100 1400 300 2 1800 300 2
+wait 12
+cmd hle_sinpath sB 0 1600 300 2
+wait 4
+cmd hle_sinpath sB 0 2400 300 2
+cmd setpos 1600 300 0
+wait 1
+cmd hle_sinpath sA 100 1400 300 2 1800 300 2
+wait 12
+cmd hle_sinpath sA 0 2000 300 2
+wait 2
+cmd hle_sinsum sA
+cmd hle_sinsum sB
+cmd hle_sinpick 0 -
+cmd echo HM301DONE
+expect 10 HM301DONE

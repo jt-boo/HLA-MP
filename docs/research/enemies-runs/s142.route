@@ -1,0 +1,39 @@
+# HM-301 (s142): a stand-in in a quiet pair run. Is a stand-in in the host's
+# game shared to the client, and what does P-7's whole-world compare report?
+# The host's game makes two citizen stand-ins with the research probe, held
+# at the client's player as m2 would hold them (rendermode 10, not solid,
+# padded, neutral): hlamp_sin_c1, named as the addon names its own entities
+# (hlamp_world.lua shares nothing named hlamp*), and sin_plain, named like
+# any NPC. Nothing else changes; the compare runs as in every chapter run.
+#
+#   hlamp-bot chapter --route docs/research/enemies-runs/s142.route --quiet
+map a2_train_yard
+
+step arrival
+host 2400 300 0
+client 1600 300 0
+wait 8
+
+step the probe on the host
+cmd host sv_cheats 1
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 3
+
+step a stand-in named hlamp_sin_c1 at the client's player
+cmd host hle_spawnasync hlamp_sin_c1 npc_vr_citizen_male 1600 300 8 180 rendermode 10
+wait 3
+cmd host hle_standin hlamp_sin_c1 100000 1
+cmd host hle_sinneutral hlamp_sin_c1 npc_zombie npc_headcrab npc_combine_s player
+cmd host hle_sinpath hlamp_sin_c1 0 1600 300 2
+wait 10
+
+step a stand-in named sin_plain beside it
+cmd host hle_spawnasync sin_plain npc_vr_citizen_male 1650 300 8 180 rendermode 10
+wait 3
+cmd host hle_standin sin_plain 100000 1
+cmd host hle_sinneutral sin_plain npc_zombie npc_headcrab npc_combine_s player
+cmd host hle_sinpath sin_plain 0 1650 300 2
+wait 10
+
+step both held
+wait 5

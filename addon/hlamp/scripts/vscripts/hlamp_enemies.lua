@@ -2158,6 +2158,79 @@ Convars:RegisterCommand("hle_sinrenudge", function(_, name, sched, delay)
         .. " hooked=" .. tostring(ok1 and ok2))
 end, "HM-298: set an enemy's enemy again after each OnLostEnemy", 0)
 
+-- hle_sinpick <hz> <standin,standin,...> <enemy...>: HM-301. Two or more
+--   stand-ins at once. HLESINPICK per enemy at hz: its place and health, per
+--   stand-in its distance (d_<name>) and a line of sight (los_<name>, as
+--   hle_sinwatch's), and the stand-in its nav goal is nearest (goalnear,
+--   goal2: how far): the one it is walking to. HLESINPL with the host's
+--   player's place (does a stand-in push it?). No enemies: stop.
+-- hle_sintrace <x y z> <x y z>: HM-301. Traces between two points with the
+--   shot, sight and player-solid masks; HLESINTRACE with what each hit (does
+--   a stand-in stop a shot, a look or a player?).
+SIN.pick = { hz = 0, last = -1, sins = {}, names = {} }
+
+Convars:RegisterCommand("hle_sinpick", function(_, hz, sins, ...)
+    SIN.pick = { hz = tonumber(hz) or 0, last = -1, sins = {}, names = { ... } }
+    for n in string.gmatch(tostring(sins or ""), "[^,]+") do
+        table.insert(SIN.pick.sins, n)
+    end
+    emit("HLESINPICKON", "hz=" .. tostring(SIN.pick.hz) .. " sins=" .. #SIN.pick.sins .. " n=" .. #SIN.pick.names)
+end, "HM-301: which of several stand-ins each enemy goes for", 0)
+
+SIN.pickTick = function(now)
+    local w = SIN.pick
+    if w.hz <= 0 or #w.names == 0 or now - w.last < 1 / w.hz - 0.001 then
+        return
+    end
+    w.last = now
+    local pl = player()
+    if pl ~= nil then
+        emit("HLESINPL", "t=" .. f2(now) .. " pos=" .. v3(pl:GetAbsOrigin()))
+    end
+    for _, n in ipairs(w.names) do
+        local e = byName(n)
+        if e == nil then
+            emit("HLESINPICK", "t=" .. f2(now) .. " name=" .. n .. " gone=1")
+        else
+            local ep = e:GetAbsOrigin()
+            local gp = get(e, "NpcNavGoalActive") and get(e, "NpcNavGetGoalPosition") or nil
+            local parts, best, bestD = {}, "-", nil
+            for _, sn in ipairs(w.sins) do
+                local se = byName(sn)
+                if se ~= nil then
+                    local tr = { startpos = e:GetCenter() + Vector(0, 0, 16), endpos = se:GetCenter(),
+                        mask = 33570827, ignore = e }
+                    local okT = pcall(TraceLine, tr)
+                    local los = okT and ((not tr.hit) or tr.enthit == se) and "1" or "0"
+                    table.insert(parts, "d_" .. sn .. "=" .. f2((ep - se:GetAbsOrigin()):Length()) .. " los_" .. sn .. "=" .. los)
+                    if gp ~= nil then
+                        local gd = (gp - se:GetAbsOrigin()):Length()
+                        if bestD == nil or gd < bestD then
+                            best, bestD = sn, gd
+                        end
+                    end
+                end
+            end
+            emit("HLESINPICK", "t=" .. f2(now) .. " name=" .. n .. " pos=" .. v3(ep) .. " hp=" .. tostring(get(e, "GetHealth"))
+                .. " " .. table.concat(parts, " ") .. " goalnear=" .. best .. " goal2=" .. (bestD and f2(bestD) or "-")
+                .. ((watch.graph and #watch.graph > 0) and (" " .. graphText(e, watch.graph)) or ""))
+        end
+    end
+end
+
+Convars:RegisterCommand("hle_sintrace", function(_, ax, ay, az, bx, by, bz)
+    local a = Vector(tonumber(ax) or 0, tonumber(ay) or 0, tonumber(az) or 0)
+    local b = Vector(tonumber(bx) or 0, tonumber(by) or 0, tonumber(bz) or 0)
+    for _, m in ipairs({ { "shot", 1174421507 }, { "sight", 33570827 }, { "playersolid", 33636363 } }) do
+        local tr = { startpos = a, endpos = b, mask = m[2] }
+        local ok = pcall(TraceLine, tr)
+        local hit = tr.enthit
+        emit("HLESINTRACE", "mask=" .. m[1] .. " ok=" .. tostring(ok) .. " hit=" .. tostring(tr.hit)
+            .. " frac=" .. f2(tr.fraction or -1) .. " pos=" .. (tr.pos and v3(tr.pos) or "-")
+            .. " ent=" .. (valid(hit) and (hit:GetClassname() .. ":" .. tostring(hit:GetName())) or "-"))
+    end
+end, "HM-301: does a stand-in stop a trace", 0)
+
 thisEntity:SetContextThink("hle_think297", function()
     local now = Time()
     for name, s in pairs(SIN.list) do
@@ -2179,6 +2252,11 @@ thisEntity:SetContextThink("hle_think297", function()
     if not ok then
         emit("HLEERR", "what=sinwatch err=" .. tostring(err))
         SIN.watch.hz = 0
+    end
+    ok, err = pcall(SIN.pickTick, now)
+    if not ok then
+        emit("HLEERR", "what=sinpick err=" .. tostring(err))
+        SIN.pick.hz = 0
     end
     return 0
 end, 0)

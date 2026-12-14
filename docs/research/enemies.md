@@ -2331,3 +2331,121 @@ which m4 starts from.
   cut and the barnacle's 100 from the world; the map's own manhacks sent at
   `!player` with a stand-in near; which of two stand-ins a manhack picks
   (HM-301); a manhack held by a client (m4).
+
+### Target choice and side effects (HM-301)
+
+Probes s133 to s143 in `docs/research/enemies-runs/` (s142 is a pair-run
+route), run on 2026-12-14 in quiet no-VR games with HM-297's stand-in (a
+citizen, `npc_vr_citizen_male`, padded to 100,000 health, neutral to the
+enemies and the player by `ai_relationship`, held by `SetAbsOrigin`,
+`rendermode 10`, not solid unless a table says so). New in the probe:
+`hle_sinpick` (each enemy's distance and line of sight to several stand-ins,
+and which one its nav goal is on; the host's player's place) and
+`hle_sintrace` (what a trace with the shot, sight and player-solid masks
+hits) (addon/README.md). Every run finished; nothing closed the game. The
+recipe these lead to is in `docs/projects/P-8.md`, "The stand-in recipe".
+
+**Short answer.** With two stand-ins hated at the same rank, a zombie goes
+for the nearer one it sees and switches as they move; a soldier keeps the
+one it has until that one is well away; a headcrab leaps at the one it
+sees. But the rank beats distance: a zombie passed a stand-in hated at rank
+0 for one hated at rank 99 more than twice as far (s143), so stand-ins must
+carry the rank the host's player has, not HM-297's 99. Side effects: a
+stand-in named like any NPC is shared and drawn, visibly, in the client's
+game; one named `hlamp_*` is not shared, but P-7's whole-world compare
+reports it and its clothes as present only in the host's game. Not solid
+(`DisableCollision`) doesn't take it out of traces: it stops a soldier's
+bullets meant for an enemy behind it. A map trigger that kills NPCs removed
+a stand-in at once (solid or not).
+
+#### Which of two stand-ins (s133 to s136, s143)
+
+| Kind | Layout | What it did | Runs |
+| --- | --- | --- | --- |
+| Zombie | cA 250 in front, cB 600; same rank (99) | Went for cA (goal on it within 0.3 s of the relationship), 3 swipes. When they swapped places (cA 800 behind it, cB 140 in front) it had its goal on cB within 2.2 s and swiped it 7 times. While both walked across each other at 100 units a second its goal moved to whichever was nearer, four times in 23 s (`OnFoundEnemy` each time), and it swiped both (cA 2, cB 1). | s133 |
+| Soldier | cA 300 in front, cB 700; same rank | Shot cA (30 hits in 20 s) and threw at it. After the swap cA was still the nearer (327 against 378 once the soldier had stepped back) and it kept shooting it (44 against 1). While they walked it kept cA even when cB passed 43 units from it and cA was 432 away; it changed to cB (`OnFoundEnemy`) only when cA was 737 away and cB 284, and then kept cB. | s134 |
+| Classic headcrab | three headcrabs, cA (150 and 104 away, in sight) and cB (in sight of one only) | The two that saw only cA leapt at it once each (missed, as HM-298's deliberate miss) and then sat. The third, facing cB 120 units off, never noticed either in 50 s, nor did two made later with both in sight (s136). So a headcrab's choice is the stand-in it sees; with two in sight none chose in these runs. | s135, s136 |
+| Zombie, ranks | cA 250 at rank 0, cB 600 at rank 99 | Went straight past cA to cB (goal on cB from the first tick, sprinting) and swiped cB 4 times. With cB made neutral, it turned to cA at once (rank 0) and swiped it 3 times. | s143 |
+
+So the AI's own choice works between stand-ins: nearest for a zombie,
+sticky for a soldier (it keeps its enemy, as HL2's soldiers do), the one in
+sight for a headcrab; nothing of ours is needed (P-8's design question 1).
+A hate at rank 0 is enough for a zombie to find and attack a stand-in.
+
+#### The host's game and the client's (s142)
+
+A quiet pair run (`hlamp-bot chapter --route
+docs/research/enemies-runs/s142.route --quiet`; `a2_train_yard`, host's
+player at 2400,300, client's at 1600,300): the host's game made two stand-ins
+with the probe at the client's player, `hlamp_sin_c1` and then `sin_plain`.
+
+- **`hlamp_sin_c1`** (named as the addon names its own entities, which
+  `hlamp_world.lua` never shares): no copy or puppet in the client's game.
+  The whole-world compare reported, in each step after it was made:
+  `exists: npc_vr_citizen_male hlamp_sin_c1: host present, client absent`,
+  the same for its four clothes (`baseballcap_curls`, `shoes_leather` and
+  two unnamed `prop_dynamic`s, parented to it) and a `TeleportBuffer`
+  (`basemodelentity`) parented to it. The recorder read alpha 255 for the
+  stand-in and its clothes: `rendermode 10` isn't alpha, so the compare
+  can't tell it is unseen.
+- **`sin_plain`** was shared as any NPC: the client's game made a copy and a
+  puppet (`hlamp_pup_1349`) with clothes, drawn at alpha 255 at the client's
+  own feet ("1 living enemies' puppets look like the host's (1 with
+  clothing)"); the compare matched the stand-in to its puppet and reported
+  its children.
+
+Every other difference in the run was there before the stand-ins (the two
+players standing apart, the floating Xen flora, alpha on four props).
+
+#### What else a stand-in touches (s137 to s141)
+
+| What | Result | Runs |
+| --- | --- | --- |
+| Traces | A trace through a stand-in at chest height, with the shot, sight or player-solid mask, stops on it, solid or not solid alike; through empty floor nothing. | s137 |
+| Real bullets | A soldier fighting a zombie with a not-solid stand-in (neutral to both, hated by neither) between them: 2 of the soldier's 7-damage bullets meant for the zombie hit the stand-in (the zombie took the other 6 and died). Once after the zombie died the stand-in took one hit of 28 from the soldier, not explained. | s138 |
+| Props | A traffic drum dropped from 150 units onto a solid and a not-solid stand-in both ended upright on the floor 28 units to the side; one dropped on empty floor landed on its side. Whether either held the drum up for a moment wasn't watched. | s137 |
+| The host's player | A stand-in moved through the player by `SetAbsOrigin` every tick, solid (s137) or not (s138), didn't move it (0 units in both). | s137, s138 |
+| `npc_enemyfinder` | One made as the maps make theirs (spawn flags 66052, all round, 2048 units) found the no-VR player (`OnFoundPlayer` several times a second) but not a stand-in 300 units off in clear sight: not in 10 s unhated, and, hated (rank 99), only when it started to move 30 s later (`OnFoundEnemy`, then `OnLostEnemy` naming it). | s137 |
+| Map triggers that act on NPCs | `a1_intro_world`'s unnamed `trigger_multiple` at -970,2790 (NPCs, no filter, `OnTrigger` kills `!activator`) removed a solid stand-in and a not-solid one in the tick each was moved into it. | s139 |
+| `a2_pistol`'s boards | Every zombie there hates `bullseye_boards` at rank 4. A zombie made next to the boards (two places), and the map's own two near them, never moved or found anything in 65 s in either run, stand-in or not, so the boards question isn't answered. In s141 one board broke in the tick the stand-in was moved across the boards' line (`break_prop`; no zombie near it), and the bullseye was gone 25 s later; in s140 the same move broke nothing. | s140, s141 |
+
+**From the map data** (`tools/entlump.py`, chapters 1 to 3; subjects,
+dispositions and ranks are among the keys it can't name):
+
+- **Relationships:** 18 `ai_relationship`s; their targets are `!player` (8:
+  pigeons, and `a2_train_yard`'s zombies and soldiers liking the player
+  during their fights), named bullseyes (`bullseye_boards`,
+  `9658_fake_player`, `bullseye_second_combine`), named zombies and
+  soldiers, and the class `npc_combine_s`. None names a citizen class or a
+  name a stand-in would carry, so none reaches a stand-in; but the ones at
+  `!player` make enemies spare the host's player and not a client's
+  stand-in.
+- **Triggers that NPCs set off** (spawn flags with NPCs or everything):
+  despawn triggers that kill `!activator` (the one above; `a1_intro_world`'s
+  `metrocop_trigger` and `citizen_trigger` and `a1_intro_world_2`'s
+  `van_street_trigger`, each filtered to one named entity or model);
+  13 of `a2_train_yard`'s 16 `trigger_hurt`s (clients and NPCs: the trains);
+  stair triggers that set an animgraph parameter on `!activator`
+  (`a2_pistol`, `a2_headcrabs_tunnel`); the zombie brick-wall triggers and
+  `filter_headcrab_fall` (filtered to their own NPCs); two teleports behind
+  `filter_multi`s.
+- **`logic_npc_counter_aabb`** (`a2_pistol` 3, `a2_headcrabs_tunnel` 1, all
+  `zombie_counter*`, off until enabled): the only output is
+  `OnMinPlayerDist1` to the music's drums. Not probed; at worst a stand-in
+  counted would move the drums.
+- **`npc_enemyfinder`s:** 9 (`a2_pistol` 1, `a2_headcrabs_tunnel` 3,
+  `a2_drainage` 3, `a2_train_yard` 2); s137's says they find a
+  stand-in only when told to hate it, and late.
+
+#### What broke, and what is left (HM-301)
+
+- **No crash** in eleven runs and one pair run.
+- **For m2:** the recipe in `docs/projects/P-8.md`. Above all: the rank
+  (s143), the name (s142), the clothes and children (s142), bullets the
+  stand-in catches (s138), and kill triggers (s139).
+- **Not measured:** the rank the game gives the host's player (the recipe
+  starts from 0); a headcrab choosing between two stand-ins both in sight
+  (none noticed a second one); `a2_pistol`'s boards with a working zombie,
+  and why no zombie moved there; `logic_npc_counter_aabb` with a stand-in in
+  its box; whether a dropped prop rests on a stand-in for a moment; the
+  hit of 28; a manhack's choice (it notices none by sight, HM-300).

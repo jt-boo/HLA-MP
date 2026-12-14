@@ -1,0 +1,57 @@
+# HM-301 (s141): s140 again with the zombie made elsewhere (s140's, at
+# 200,1150, never moved, found nothing and read a falling speed all run).
+# Was (s140): a stand-in against a2_pistol's boarded window. Every zombie
+# there hates bullseye_boards (201,984,435, just north of the boards at y 963)
+# at rank 4 (relationship_zombies_hate_boards, map data); hitting it breaks
+# the boards (OnDamaged -> Break). Floor 384 both sides (mapped before this
+# run with hle_floor and hle_scan: y 975 to 1100 north, 850 to 925 south).
+# A zombie zb at 200,1150 facing south; stand-in sb hated by zombies (class,
+# rank 99). 1. sb held north, 200,1060, on the zombie's side: does it go for
+# sb or the boards? 2. sb moved south of the boards, 200,880: does it pound
+# the boards to get through? 3. sb taken far away (450,450,340, out of
+# sight): does it go back to the boards?
+map a2_pistol
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd setpos 450 450 340
+cmd hle_spawnasync sb npc_vr_citizen_male 450 650 340 270 rendermode 10
+wait 6
+cmd hle_standin sb 100000 1
+cmd hle_sinneutral sb npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinpath sb 0 260 1040 386
+cmd hle_hook bullseye_boards OnDamaged OnDeath
+cmd hle_hook 2691_wooden_board OnBreak
+cmd hle_hook 2692_wooden_board OnBreak
+cmd hle_hook 2693_wooden_board OnBreak
+cmd hle_hook 2695_wooden_board OnBreak
+cmd hle_spawnasync zb npc_zombie 100 1050 390 0
+wait 3
+cmd hle_outputs zb
+cmd hle_info zb
+cmd hle_watchgraph b_walking b_melee b_rage
+cmd hle_sinpick 4 sb,bullseye_boards zb 7942_npc_zombie_spawning_a 4522_npc_zombie_spawning_a
+cmd hle_sinrel npc_zombie sb 1 99
+cmd echo HM301NORTH
+wait 20
+cmd hle_sinsum sb
+cmd hle_sinpath sb 0 200 880 386
+cmd echo HM301SOUTH
+wait 25
+cmd hle_sinsum sb
+cmd hle_info bullseye_boards
+cmd hle_sinpath sb 0 450 450 340
+cmd echo HM301AWAY
+wait 20
+cmd hle_sinsum sb
+cmd hle_info zb
+cmd hle_info bullseye_boards
+cmd hle_class prop_physics
+cmd hle_sinpick 0 -
+cmd echo HM301DONE
+expect 10 HM301DONE

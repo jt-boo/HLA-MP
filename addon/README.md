@@ -786,7 +786,12 @@ schedule 3 can give it the stand-in back as its enemy (`HLESINNUDGE`).
 `hle_hook <ent> <output...>` (HM-300) reports any named outputs of one
 entity (a barnacle's `OnGrab`, `OnRelease`) as `HLEOUT`, and `hle_listen
 <event...>` prints named game events `hle_events` doesn't list
-(`barnacle_grabbed_zombie` and the like) as `HLEEVENT`. Its lines are tagged `HLAMP 1 HLE<kind>`.
+(`barnacle_grabbed_zombie` and the like) as `HLEEVENT`. `hle_sinpick <hz>
+<standin,standin,...> <enemy...>` (HM-301) prints, per enemy, its distance
+and line of sight to each of several stand-ins and the one its nav goal is
+on (`HLESINPICK`), and the host's player's place (`HLESINPL`); `hle_sintrace
+<x y z> <x y z>` prints what a trace between two points hits with the shot,
+sight and player-solid masks (`HLESINTRACE`). Its lines are tagged `HLAMP 1 HLE<kind>`.
 
 ### The puzzle and physics research probe (`hlamp_puzzles.lua`)
 

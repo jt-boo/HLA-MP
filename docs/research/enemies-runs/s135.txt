@@ -1,0 +1,52 @@
+# HM-301 (s135): target choice, the classic headcrab. Two citizen stand-ins
+# kept as m2 would keep them, both hated by headcrabs at the same rank (one
+# ai_relationship per stand-in by name, rank 99), at HM-298's a2_pistol spot.
+# Three headcrabs as in s113: hc1 at 450,450 and hc3 at 420,500, nearer cA
+# (450,600); hc2 at 500,740, nearer cB (620,720). 25 s held; then the two swap
+# places for 25 s. Which one does each leap at, and does it switch?
+# Read: HLESINPICK (goalnear, d_ and los_ per stand-in), HLESINHIT per name.
+map a2_pistol
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd hle_spawnasync cA npc_vr_citizen_male 450 600 340 270 rendermode 10
+cmd hle_spawnasync cB npc_vr_citizen_male 620 720 340 270 rendermode 10
+wait 6
+cmd hle_standin cA 100000 1
+cmd hle_standin cB 100000 1
+cmd hle_sinneutral cA npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinneutral cB npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinpath cA 0 450 600 340
+cmd hle_sinpath cB 0 620 720 340
+cmd hle_spawnasync hc1 npc_headcrab 450 450 336 90
+cmd hle_spawnasync hc2 npc_headcrab 500 740 340 240
+cmd hle_spawnasync hc3 npc_headcrab 420 500 336 70
+wait 2
+cmd hle_outputs hc1
+cmd hle_outputs hc2
+cmd hle_outputs hc3
+cmd hle_watchgraph b_walking b_ranged_attack b_threat_display
+cmd hle_sinpick 4 cA,cB hc1 hc2 hc3
+cmd hle_sinrel npc_headcrab cA 1 99
+cmd hle_sinrel npc_headcrab cB 1 99
+cmd echo HM301HELD
+wait 25
+cmd hle_sinsum cA
+cmd hle_sinsum cB
+cmd hle_sinpath cA 0 620 720 340
+cmd hle_sinpath cB 0 450 600 340
+cmd echo HM301SWAP
+wait 25
+cmd hle_sinsum cA
+cmd hle_sinsum cB
+cmd hle_info hc1
+cmd hle_info hc2
+cmd hle_info hc3
+cmd hle_sinpick 0 -
+cmd echo HM301DONE
+expect 10 HM301DONE

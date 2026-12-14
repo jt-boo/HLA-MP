@@ -1,0 +1,44 @@
+# HM-301 (s139): map triggers that act on NPCs. a1_intro_world has an
+# unnamed trigger_multiple at -970,2790,58 (spawn flags 4098: NPCs, no filter)
+# whose OnTrigger kills !activator (map data). A stand-in held there: is it
+# removed? sK1 solid, then sK2 not solid (DisableCollision), each held 8 s at
+# the trigger's middle; then a plain citizen, not a stand-in (sK3), as the
+# control. HLESINGONE and hle_info show what went.
+map a1_intro_world
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd hle_floor -970 2790 58
+cmd hle_spawnasync sK1 npc_vr_citizen_male -700 2600 100 180 rendermode 10
+cmd hle_spawnasync sK2 npc_vr_citizen_male -700 2650 100 180 rendermode 10
+wait 6
+cmd hle_standin sK1 100000
+cmd hle_standin sK2 100000 1
+cmd hle_sinneutral sK1 player
+cmd hle_sinneutral sK2 player
+cmd hle_sinpath sK1 0 -700 2600 100
+cmd hle_sinpath sK2 0 -700 2650 100
+cmd hle_info sK1
+cmd hle_info sK2
+wait 2
+cmd echo HM301SOLID
+cmd hle_sinpath sK1 0 -970 2790 40
+wait 8
+cmd hle_info sK1
+cmd echo HM301NOSOLID
+cmd hle_sinpath sK2 0 -970 2790 40
+wait 8
+cmd hle_info sK2
+cmd echo HM301PLAIN
+cmd hle_spawnasync sK3 npc_vr_citizen_male -970 2790 40 180
+wait 8
+cmd hle_info sK3
+cmd hle_info sK1
+cmd hle_info sK2
+cmd echo HM301DONE
+expect 10 HM301DONE

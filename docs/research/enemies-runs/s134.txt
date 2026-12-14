@@ -1,0 +1,55 @@
+# HM-301 (s134): target choice, the Combine soldier. Two citizen stand-ins (two
+# clients) kept as m2 would keep them, both hated by soldiers at the same rank
+# (one ai_relationship per stand-in by name, rank 99), in a2_train_yard's yard
+# strip. A soldier at 1800,300 facing +x; cA 300 in front of it, cB 700 in
+# front. 20 s held; then the two swap distances (cA jumps 400 behind it, cB to
+# 300 in front) for 20 s; then both walk at 100 units a second across each
+# other for 25 s. Which one does it go for, and does it switch as they move?
+# Read: HLESINPICK (goalnear, d_ and los_ per stand-in), HLESINHIT per name.
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd setpos 1000 -300 0
+cmd hle_spawnasync cA npc_vr_citizen_male 2100 260 8 180 rendermode 10
+cmd hle_spawnasync cB npc_vr_citizen_male 2500 340 8 180 rendermode 10
+wait 6
+cmd hle_standin cA 100000 1
+cmd hle_standin cB 100000 1
+cmd hle_sinneutral cA npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinneutral cB npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinpath cA 0 2100 260 2
+cmd hle_sinpath cB 0 2500 340 2
+cmd hle_spawnasync cs npc_combine_s 1800 300 8 0
+wait 3
+cmd hle_outputs cs
+cmd hle_watchgraph b_walking b_aim b_firing b_throw_grenade b_crouch
+cmd hle_sinpick 4 cA,cB cs
+cmd hle_sinrel npc_combine_s cA 1 99
+cmd hle_sinrel npc_combine_s cB 1 99
+cmd hle_nades 70
+cmd echo HM301HELD
+wait 20
+cmd hle_sinsum cA
+cmd hle_sinsum cB
+cmd hle_sinpath cA 0 1400 260 2
+cmd hle_sinpath cB 0 2100 340 2
+cmd echo HM301SWAP
+wait 20
+cmd hle_sinsum cA
+cmd hle_sinsum cB
+cmd hle_sinpath cA 100 1400 260 2 2500 260 2
+cmd hle_sinpath cB 100 2500 340 2 1400 340 2
+cmd echo HM301WALK
+wait 25
+cmd hle_sinsum cA
+cmd hle_sinsum cB
+cmd hle_info cs
+cmd hle_sinpick 0 -
+cmd echo HM301DONE
+expect 10 HM301DONE

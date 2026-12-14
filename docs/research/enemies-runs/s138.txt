@@ -1,0 +1,63 @@
+# HM-301 (s138): side effects, again (s137's player test was void: the player
+# landed 76 units off the stand-in's line). a2_train_yard's yard strip.
+# 1. The host's player at 1600,300, settled; sN (not solid) walks through it,
+#    1400 to 1800 at 100 units a second, 12 s; HLESINPL reads the player.
+# 2. Real bullets: a soldier (1500,300, facing +x) and a zombie (2100,300,
+#    facing it) that hate each other as the game makes them; sN held between
+#    them at 1800,300, neutral to both and hated by neither. Does sN take the
+#    soldier's bullets meant for the zombie, or the zombie's swipes?
+# 3. The same with sS (solid) in sN's place and a new zombie.
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd setpos 1600 300 0
+cmd hle_spawnasync sN npc_vr_citizen_male 2400 300 8 180 rendermode 10
+cmd hle_spawnasync sS npc_vr_citizen_male 2400 150 8 180 rendermode 10
+wait 6
+cmd hle_standin sN 100000 1
+cmd hle_standin sS 100000
+cmd hle_sinneutral sN npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinneutral sS npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinpath sN 0 2400 300 2
+cmd hle_sinpath sS 0 2400 150 2
+cmd setpos 1600 300 0
+wait 3
+cmd hle_sinpick 4 sN,sS sN
+cmd echo HM301PLAYER
+cmd hle_sinpath sN 100 1400 300 2 1800 300 2
+wait 12
+cmd hle_sinpath sN 0 1800 300 2
+cmd setpos 1000 -300 0
+cmd echo HM301BULLETS
+cmd hle_spawnasync cs npc_combine_s 1500 300 8 0
+cmd hle_spawnasync z1 npc_zombie 2100 300 8 180
+wait 3
+cmd hle_outputs cs
+cmd hle_outputs z1
+cmd hle_watchgraph b_aim b_firing b_melee
+cmd hle_sinpick 4 sN,sS cs z1
+wait 20
+cmd hle_sinsum sN
+cmd hle_info z1
+cmd hle_info cs
+cmd echo HM301SOLID
+cmd hle_sinpath sN 0 2400 300 2
+cmd hle_sinpath sS 0 1800 300 2
+cmd hle_spawnasync z2 npc_zombie 2100 300 8 180
+wait 2
+cmd hle_outputs z2
+cmd hle_sinpick 4 sN,sS cs z2
+wait 20
+cmd hle_sinsum sS
+cmd hle_sinsum sN
+cmd hle_info z2
+cmd hle_info cs
+cmd hle_sinpick 0 -
+cmd echo HM301DONE
+expect 10 HM301DONE

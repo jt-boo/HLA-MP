@@ -1,0 +1,54 @@
+# HM-301 (s133): target choice, the zombie. Two citizen stand-ins (two
+# clients) kept as m2 would keep them, both hated by zombies at the same rank
+# (one ai_relationship per stand-in by name, rank 99), in a2_train_yard's yard
+# strip. A zombie at 2000,300 facing +x; cA 250 in front of it, cB 600 in
+# front. 20 s held; then the two swap distances (cA jumps 600 behind it, cB to
+# 250 in front) for 20 s; then both walk at 100 units a second across each
+# other for 25 s. Which one does it go for, and does it switch as they move?
+# Read: HLESINPICK (goalnear, d_ and los_ per stand-in), HLESINHIT per name.
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd setpos 1000 -300 0
+cmd hle_spawnasync cA npc_vr_citizen_male 2250 260 8 180 rendermode 10
+cmd hle_spawnasync cB npc_vr_citizen_male 2600 340 8 180 rendermode 10
+wait 6
+cmd hle_standin cA 100000 1
+cmd hle_standin cB 100000 1
+cmd hle_sinneutral cA npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinneutral cB npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinpath cA 0 2250 260 2
+cmd hle_sinpath cB 0 2600 340 2
+cmd hle_spawnasync z1 npc_zombie 2000 300 8 0
+wait 3
+cmd hle_outputs z1
+cmd hle_watchgraph b_walking b_melee b_rage b_sprinting
+cmd hle_sinpick 4 cA,cB z1
+cmd hle_sinrel npc_zombie cA 1 99
+cmd hle_sinrel npc_zombie cB 1 99
+cmd echo HM301HELD
+wait 20
+cmd hle_sinsum cA
+cmd hle_sinsum cB
+cmd hle_sinpath cA 0 1400 260 2
+cmd hle_sinpath cB 0 2250 340 2
+cmd echo HM301SWAP
+wait 20
+cmd hle_sinsum cA
+cmd hle_sinsum cB
+cmd hle_sinpath cA 100 1400 260 2 2600 260 2
+cmd hle_sinpath cB 100 2600 340 2 1400 340 2
+cmd echo HM301WALK
+wait 25
+cmd hle_sinsum cA
+cmd hle_sinsum cB
+cmd hle_info z1
+cmd hle_sinpick 0 -
+cmd echo HM301DONE
+expect 10 HM301DONE

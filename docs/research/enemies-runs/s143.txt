@@ -1,0 +1,46 @@
+# HM-301 (s143): does the relationship's rank beat distance? s133's layout:
+# a zombie at 2000,300 facing +x; cA 250 in front, told hated at rank 0; cB
+# 600 in front, hated at rank 99. 25 s held, then cA alone (cB's hate set to
+# neutral, rank 0) 15 s: does a rank 0 hate still bring the zombie? If the
+# zombie passes cA for cB, m2's stand-ins must carry the host's player's rank,
+# not 99, or every enemy prefers a client to the host.
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd setpos 1000 -300 0
+cmd hle_spawnasync cA npc_vr_citizen_male 2250 260 8 180 rendermode 10
+cmd hle_spawnasync cB npc_vr_citizen_male 2600 340 8 180 rendermode 10
+wait 6
+cmd hle_standin cA 100000 1
+cmd hle_standin cB 100000 1
+cmd hle_sinneutral cA npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinneutral cB npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinpath cA 0 2250 260 2
+cmd hle_sinpath cB 0 2600 340 2
+cmd hle_spawnasync z1 npc_zombie 2000 300 8 0
+wait 3
+cmd hle_outputs z1
+cmd hle_watchgraph b_walking b_melee b_rage b_sprinting
+cmd hle_sinpick 4 cA,cB z1
+cmd hle_sinrel npc_zombie cA 1 0
+cmd hle_sinrel npc_zombie cB 1 99
+cmd echo HM301HELD
+wait 25
+cmd hle_sinsum cA
+cmd hle_sinsum cB
+cmd hle_sinrel npc_zombie cB 4 0
+cmd hle_sinpath cB 0 2900 340 2
+cmd echo HM301ALONE
+wait 15
+cmd hle_sinsum cA
+cmd hle_sinsum cB
+cmd hle_info z1
+cmd hle_sinpick 0 -
+cmd echo HM301DONE
+expect 10 HM301DONE
