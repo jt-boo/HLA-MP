@@ -792,7 +792,10 @@ or changed difference or go stale; take a line out when its ticket is done
 (the bot can't read the board, so a done ticket shows only as its line
 going unmatched). A broken line is refused with its line number before any
 game starts. Add a line only for a difference an open ticket tracks, with
-TEXT narrow enough to match that difference alone.
+TEXT narrow enough to match that difference alone. A difference no ticket
+tracks yet (one a project's baseline records, say) isn't left only in a
+doc: it's filed on the board as a suggestion, and the doc names that
+suggestion beside it (HM-230); its line goes in here once it's a ticket.
 
 What it measured (HM-36, release build, four runs, two games and two bots):
 every run reached the end of the route, with three level changes (30, 36
