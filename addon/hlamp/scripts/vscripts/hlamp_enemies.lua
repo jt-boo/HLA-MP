@@ -257,17 +257,48 @@ Convars:RegisterCommand("hle_try", function(_, name, method, ...)
         .. " value=" .. tostring(shown))
 end, "HM-27: call one method on an entity", 0)
 
--- hle_spawnabs <name> <class> <x> <y> <z> [yaw] [key value ...]: spawns at
--- a world position, with extra keyvalues.
-Convars:RegisterCommand("hle_spawnabs", function(_, name, class, x, y, z, yaw, ...)
+-- The key values of hle_spawnabs and hle_spawnasync.
+local function spawnKv(name, x, y, z, yaw, extra)
     local kv = {
         targetname = name,
         origin = string.format("%s %s %s", x, y, z),
         angles = "0 " .. (tonumber(yaw) or 0) .. " 0",
     }
-    local extra = { ... }
     for i = 1, #extra - 1, 2 do
         kv[extra[i]] = extra[i + 1]
+    end
+    return kv
+end
+
+-- Spawns through SpawnEntityFromTableAsynchronous, which loads what the
+-- entity needs before it spawns (HM-268, probes s86 and s87): HLESPAWNQ
+-- when asked, HLESPAWN with how long it took when it is made.
+local function spawnAsync(name, class, kv)
+    local asked = Time()
+    local ok, err = pcall(SpawnEntityFromTableAsynchronous, class, kv, function(e)
+        if valid(e) then
+            emit("HLESPAWN", "name=" .. name .. " class=" .. class .. " i=" .. e:GetEntityIndex()
+                .. " at=" .. v3(e:GetAbsOrigin()) .. " model=" .. tostring(get(e, "GetModelName"))
+                .. " async=1 took=" .. f2(Time() - asked))
+        else
+            emit("HLEERR", "what=spawnasync name=" .. name .. " class=" .. class .. " e=" .. tostring(e))
+        end
+    end, nil)
+    emit("HLESPAWNQ", "name=" .. name .. " class=" .. class .. " ok=" .. tostring(ok)
+        .. " err=" .. string.gsub(tostring(err), "%s", "_"))
+end
+
+-- hle_spawnabs <name> <class> <x> <y> <z> [yaw] [key value ...]: spawns at
+-- a world position, with extra keyvalues. HM-268: a class or model this
+-- map hasn't loaded goes through spawnAsync (s69's soldier in a2_pistol,
+-- spawned at once, logged "SetModel to nonresident asset" and closed the
+-- game).
+Convars:RegisterCommand("hle_spawnabs", function(_, name, class, x, y, z, yaw, ...)
+    local kv = spawnKv(name, x, y, z, yaw, { ... })
+    if Entities:FindByClassname(nil, class) == nil
+        or (kv.model ~= nil and Entities:FindByModel(nil, kv.model) == nil) then
+        spawnAsync(name, class, kv)
+        return
     end
     local e = SpawnEntityFromTableSynchronous(class, kv)
     if valid(e) then
@@ -277,6 +308,12 @@ Convars:RegisterCommand("hle_spawnabs", function(_, name, class, x, y, z, yaw, .
         emit("HLEERR", "what=spawn name=" .. name .. " class=" .. class)
     end
 end, "HM-27: spawn an entity at a world position", 0)
+
+-- hle_spawnasync <name> <class> <x> <y> <z> [yaw] [key value ...]: as
+-- hle_spawnabs, always through spawnAsync (HM-268).
+Convars:RegisterCommand("hle_spawnasync", function(_, name, class, x, y, z, yaw, ...)
+    spawnAsync(name, class, spawnKv(name, x, y, z, yaw, { ... }))
+end, "HM-268: spawn an entity once what it needs is loaded", 0)
 
 -- hle_go <ent> <x> <y> <z>: NpcForceGoPosition (run).
 Convars:RegisterCommand("hle_go", function(_, name, x, y, z, run)

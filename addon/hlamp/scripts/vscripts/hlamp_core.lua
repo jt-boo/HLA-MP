@@ -87,6 +87,68 @@ local function transformOf(e)
     return { p.x, p.y, p.z, a.x, a.y, a.z }
 end
 
+-- HM-268: models load first. An entity made with a model (or of a class)
+-- this map hasn't loaded sets a model the game doesn't hold: the game logs
+-- "SetModel to nonresident asset", writes a crash file and can close
+-- (a soldier in a2_pistol, docs/research/enemies.md). So:
+-- resident(class, model) is true when an entity of `class` is in the map
+-- and, if `model` is given, one with that model: then what it needs is
+-- loaded.
+local function resident(class, model)
+    local okC, c = pcall(Entities.FindByClassname, Entities, nil, class)
+    if not okC or c == nil then
+        return false
+    end
+    if model == nil or model == "" then
+        return true
+    end
+    local okM, m = pcall(Entities.FindByModel, Entities, nil, model)
+    return okM and m ~= nil
+end
+
+-- spawnReady(class, kv, done) makes an entity as
+-- SpawnEntityFromTableSynchronous would, and calls done(e) with it (or
+-- nil). When resident(class, kv.model), it is made now: done runs before
+-- it returns, and it returns the entity. Otherwise it is made through
+-- SpawnEntityFromTableAsynchronous, which loads what it needs first (a
+-- fraction of a second, probes s86 and s87): it returns nil, and done runs
+-- when the entity is made. One made after the map changed or the script
+-- stopped is removed, and done isn't called.
+local function spawnReady(class, kv, done)
+    if resident(class, kv.model) then
+        local ok, e = pcall(SpawnEntityFromTableSynchronous, class, kv)
+        e = (ok and valid(e)) and e or nil
+        if done ~= nil then
+            done(e)
+        end
+        return e
+    end
+    local map = mapName()
+    local owner = S.owner
+    S.asyncSpawns = (S.asyncSpawns or 0) + 1
+    local ok = pcall(SpawnEntityFromTableAsynchronous, class, kv, function(e)
+        if not valid(e) then
+            e = nil
+        end
+        if mapName() ~= map or (owner ~= nil and not valid(owner)) then
+            if e ~= nil then
+                UTIL_Remove(e)
+            end
+            return
+        end
+        if done ~= nil then
+            local okD, err = pcall(done, e)
+            if not okD then
+                emit("ERROR", { { "where", "spawn" }, { "what", err } })
+            end
+        end
+    end, nil)
+    if not ok and done ~= nil then
+        done(nil)
+    end
+    return nil
+end
+
 ---------------------------------------------------------------------------
 -- State. It lives in HLAMP, a global of this script's scope: every module
 -- included into the scope shares it, and a second ent_create (a new
@@ -124,3 +186,5 @@ S.mapName = mapName
 S.fmt = fmt
 S.transformOf = transformOf
 S.wrap = wrap
+S.resident = resident
+S.spawnReady = spawnReady

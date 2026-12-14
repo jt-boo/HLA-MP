@@ -682,20 +682,28 @@ do
                 end
                 m = dir .. m .. ".vmdl"
             end
-            local ok, c = pcall(SpawnEntityFromTableSynchronous, "prop_dynamic", {
+            -- HM-268: a piece of clothing's model may not be loaded here
+            -- (S.spawnReady); one made after its wearer went is removed.
+            S.spawnReady("prop_dynamic", {
                 model = m,
                 origin = string.format("%.3f %.3f %.3f", p.x, p.y, p.z),
                 solid = "0",
-            })
-            if ok and valid(c) and tint ~= nil then
-                pcall(function()
-                    c:SetRenderColor(tonumber(string.sub(tint, 1, 2), 16), tonumber(string.sub(tint, 3, 4), 16),
-                        tonumber(string.sub(tint, 5, 6), 16))
-                end)
-            end
-            if ok and valid(c) then
+            }, function(c)
+                if not valid(c) then
+                    return
+                end
+                if not valid(e) then
+                    UTIL_Remove(c)
+                    return
+                end
+                if tint ~= nil then
+                    pcall(function()
+                        c:SetRenderColor(tonumber(string.sub(tint, 1, 2), 16), tonumber(string.sub(tint, 3, 4), 16),
+                            tonumber(string.sub(tint, 5, 6), 16))
+                    end)
+                end
                 pcall(function() c:FollowEntity(e, true) end)
-            end
+            end)
         end
     end
 
@@ -959,15 +967,17 @@ S.npcPieces = function(id, n, from)
         local turn = k * 2 * math.pi / #n.kind.pieces
         local out = Vector(math.cos(turn), math.sin(turn), 0.5)
         local p = c + out * 6
-        local okG, g = pcall(SpawnEntityFromTableSynchronous, "prop_physics", {
+        -- HM-268: a piece's model may not be loaded here (S.spawnReady).
+        S.spawnReady("prop_physics", {
             targetname = "hlamp_gib_" .. id,
             model = n.kind.pieceDir .. m .. ".vmdl",
             origin = string.format("%.3f %.3f %.3f", p.x, p.y, p.z),
             angles = string.format("%.3f %.3f %.3f", a.x, a.y + k * 45, a.z),
-        })
-        if okG and valid(g) then
-            pcall(function() g:ApplyAbsVelocityImpulse(out * 120) end)
-        end
+        }, function(g)
+            if valid(g) then
+                pcall(function() g:ApplyAbsVelocityImpulse(out * 120) end)
+            end
+        end)
     end
 end
 
@@ -3077,12 +3087,14 @@ end, "HLA-MP: print what the addon knows of an enemy", 0)
 -- hlamp_wnpcspawn <class> <x> <y> <z> <yaw> <name>: makes an enemy in this
 -- game, as the map's own makers would (checks, on the host).
 Convars:RegisterCommand("hlamp_wnpcspawn", function(_, class, x, y, z, yaw, name)
-    local ok, e = pcall(SpawnEntityFromTableSynchronous, class or "npc_zombie", {
+    -- HM-268: through S.spawnReady, answered once it is made.
+    S.spawnReady(class or "npc_zombie", {
         origin = string.format("%s %s %s", x or 0, y or 0, z or 0),
         angles = "0 " .. (yaw or 0) .. " 0",
         targetname = name or "check_enemy",
-    })
-    emit("WNPCSPAWNED", { { "ok", (ok and valid(e)) and 1 or 0 }, { "i", (ok and valid(e)) and e:GetEntityIndex() or "-" } })
+    }, function(e)
+        emit("WNPCSPAWNED", { { "ok", valid(e) and 1 or 0 }, { "i", valid(e) and e:GetEntityIndex() or "-" } })
+    end)
 end, "HLA-MP: make an enemy (checks)", 0)
 
 -- hlamp_whealth: answers WHEALTH hp=<our player's health> hurts=<n>.

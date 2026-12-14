@@ -55,14 +55,16 @@ end, "HLA-MP: say the game time (checks)", 0)
 -- Answers TESTNPC ok=<0|1>.
 Convars:RegisterCommand("hlamp_testnpc", function(_, class, x, y, z)
     local at = Vector(tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0)
-    local ok, e = pcall(SpawnEntityFromTableSynchronous, class or "npc_headcrab", {
-        origin = at,
+    -- HM-268: through S.spawnReady, answered once it is made.
+    S.spawnReady(class or "npc_headcrab", {
+        origin = string.format("%s %s %s", at.x, at.y, at.z),
         targetname = "hlamp_testnpc",
-    })
-    if ok and e ~= nil then
-        S.testNpc = e
-    end
-    emit("TESTNPC", { { "ok", (ok and e ~= nil) and 1 or 0 } })
+    }, function(e)
+        if e ~= nil then
+            S.testNpc = e
+        end
+        emit("TESTNPC", { { "ok", e ~= nil and 1 or 0 } })
+    end)
 end, "HLA-MP: make a test enemy (checks)", 0)
 
 -- hlamp_rate <n>: POSE lines a second (0 stops them). Answers RATE.

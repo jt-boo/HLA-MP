@@ -1413,7 +1413,18 @@ of the repo), the model with `tools/modelseqs.py`:
   about 3 s later, with or without any reads (s69 to s71). The closures put
   down to attachment reads in s14 and s15 were probably this. In
   `a2_train_yard` reads of its graph parameters and attachments are fine
-  (s72, s73).
+  (s72, s73). The probe's `Precache` only asks for the model: it was
+  "still pending" when s69 spawned it. HM-268 (2026-12-14): made with
+  `SpawnEntityFromTableAsynchronous`, which loads it first, the soldier
+  came 0.6 s later in `a2_pistol` with no "nonresident asset" and the game
+  stayed up (s86, and s69 again, whose `hle_spawnabs` now waits for what
+  the map hasn't loaded); so did an armored headcrab and, on a
+  `prop_dynamic` or `prop_dynamic_override`, the soldier's, the armored
+  headcrab's and the shotgun's models (s86, s87; a `prop_dynamic` of the
+  shotgun's physics model removes itself, as HM-121 found). s88 did the
+  same through the addon in `a1_intro_world`: a client's copy of a
+  soldier with its puppet, a host's zombie and a test armored headcrab
+  (`addon/README.md`, "Models load first").
 - **Model** `models/characters/combine_grunt/combine_grunt.vmdl`, graph
   `combine_soldier_new_content_procedural`; **70 health** (not
   `sk_combine_s_health`, 50). It carries a gun (`weapon_smg1`, model

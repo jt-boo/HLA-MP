@@ -1,0 +1,24 @@
+# HM-268: models a2_pistol doesn't hold, on a prop_dynamic_override and a
+# prop_dynamic (a puppet's class), spawned through
+# SpawnEntityFromTableAsynchronous one at a time: are they made, and is
+# there any "nonresident asset"? s86's prop_dynamic of the shotgun's model
+# never came back.
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd god
+cmd notarget
+cmd setpos 450 650 336
+cmd hle_spawnasync p1 prop_dynamic_override 450 700 340 0 model models/weapons/vr_shotgun/vr_flip_shotgun_body.vmdl
+wait 4
+cmd hle_spawnasync p2 prop_dynamic 734 435 340 180 model models/characters/combine_grunt/combine_grunt.vmdl
+wait 4
+cmd hle_spawnasync p3 prop_dynamic 600 435 340 180 model models/creatures/headcrab_armored/headcrab_armored.vmdl DefaultAnim headcrab_armored_hiding_idle
+wait 4
+cmd hle_info p1
+cmd hle_info p2
+cmd hle_info p3
+wait 4
+cmd hle_info p2
+expect 5 HLEINFO

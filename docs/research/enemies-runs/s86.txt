@@ -1,0 +1,25 @@
+# HM-268: s69's soldier in a2_pistol (a map with no soldiers), spawned
+# through SpawnEntityFromTableAsynchronous instead: does it log
+# "nonresident asset", and does the game stay up? Then an armored headcrab
+# and the shotgun's model on a prop_dynamic, neither of which a2_pistol
+# holds, the same way.
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd setpos 450 650 336
+cmd hle_spawnasync cs npc_combine_s 734 435 340 180
+wait 6
+cmd hle_info cs
+cmd hle_spawnasync ha npc_headcrab_armored 450 600 336 180
+cmd hle_spawnasync sg prop_dynamic 450 700 340 0 model models/weapons/vr_shotgun/vr_flip_shotgun_body.vmdl
+wait 6
+cmd hle_info ha
+cmd hle_info sg
+cmd hle_info cs
+wait 4
+cmd hle_info cs
+expect 5 HLEINFO

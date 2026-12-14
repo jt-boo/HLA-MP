@@ -171,12 +171,14 @@ Convars:RegisterCommand("hlamp_wrevive", function(_, idText, x, y, z, p, yw, r, 
         emit("WREVIVED", { { "id", id }, { "ok", 0 }, { "why", "unknown" } })
         return
     end
-    local e = spawnAs(w, id, class, model, t, name)
-    if valid(e) then
-        w.gone[id] = nil
-        w.obsSent[id] = nil
-    end
-    emit("WREVIVED", { { "id", id }, { "ok", valid(e) and 1 or 0 }, { "class", class } })
+    -- HM-268: answered once it is made (later, if its model wasn't loaded).
+    spawnAs(w, id, class, model, t, name, function(e)
+        if valid(e) then
+            w.gone[id] = nil
+            w.obsSent[id] = nil
+        end
+        emit("WREVIVED", { { "id", id }, { "ok", valid(e) and 1 or 0 }, { "class", class } })
+    end)
 end, "HLA-MP: make a shared entity this game lost again", 0)
 
 -- hlamp_wkill <index>: removes an entity this game made that the host's
@@ -201,12 +203,15 @@ Convars:RegisterCommand("hlamp_wdesync", function(_, idText, what, a, b, c, d, f
     local w = W()
     local id = tonumber(idText)
     if what == "spawn" then
-        local ok, e = pcall(SpawnEntityFromTableSynchronous, a or "prop_physics", {
+        -- HM-268: through S.spawnReady (HM-40's check makes a headcrab in
+        -- a1_intro_world, which has none), answered once it is made.
+        S.spawnReady(a or "prop_physics", {
             model = (b ~= nil and b ~= "-") and b or nil,
             origin = string.format("%s %s %s", c or 0, d or 0, f or 0),
-        })
-        emit("WDESYNC", { { "id", 0 }, { "what", "spawn" }, { "ok", (ok and valid(e)) and 1 or 0 },
-            { "i", (ok and valid(e)) and e:GetEntityIndex() or "-" } })
+        }, function(e)
+            emit("WDESYNC", { { "id", 0 }, { "what", "spawn" }, { "ok", valid(e) and 1 or 0 },
+                { "i", valid(e) and e:GetEntityIndex() or "-" } })
+        end)
         return
     end
     id = id or S.idOrName(w, idText)

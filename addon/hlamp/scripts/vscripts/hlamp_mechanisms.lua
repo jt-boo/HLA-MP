@@ -813,8 +813,12 @@ end
 -- Makes entity `id` of `class` here (the host's spawn, or HM-40's repair of
 -- one this game lost): its model and name when known, at transform t. A
 -- client's copy of an enemy sleeps, hidden, drawn by a puppet (HM-32).
--- Returns the entity, or nil.
-local function spawnAs(w, id, class, model, t, name)
+-- Returns the entity, or nil. reply(e) (if given) is called once with the
+-- entity or nil: before spawnAs returns, or, when its model wasn't loaded
+-- here yet, once it is made (HM-268).
+local SPAWN_WAIT = 5
+local finished
+local function spawnAs(w, id, class, model, t, name, reply)
     -- HM-47: a client whose own game already made it (its template ran
     -- before its list, the host's after) binds that one, which has the
     -- map's wiring (a crank wheel's Position drives its roller door), rather
@@ -827,6 +831,9 @@ local function spawnAs(w, id, class, model, t, name)
             assign(w, own, id)
             w.known[id] = { flags = 0 }
             emit("WBOUND", { { "id", id }, { "class", class }, { "name", name, 128 } })
+            if reply ~= nil then
+                reply(own)
+            end
             return own
         end
     end
@@ -858,10 +865,48 @@ local function spawnAs(w, id, class, model, t, name)
     -- choreo_bread and choreo_bottle, a template's prop_dynamic_override;
     -- HM-120's slat blinds): made as the override, which stays.
     local made = class == "prop_dynamic" and "prop_dynamic_override" or class
+    -- HM-268: one whose model this map hasn't loaded is made once it is
+    -- loaded (S.spawnReady). `reply` hears of it then (now, when it is
+    -- made now), and a second ask for the same id within SPAWN_WAIT
+    -- seconds is left unanswered.
+    w.spawning = w.spawning or {}
+    if Time() - (w.spawning[id] or -100) < SPAWN_WAIT then
+        return nil
+    end
+    w.spawning[id] = Time()
+    local function finish(e)
+        w.spawning[id] = nil
+        if valid(e) and valid(w.byId[id]) then
+            UTIL_Remove(e) -- the id got an entity while this one loaded
+            e = nil
+        end
+        e = finished(w, id, class, name, e)
+        if reply ~= nil then
+            reply(e)
+        end
+        return e
+    end
+    local waiting, now, early = true, false, nil
     w.replaying = true
-    local ok, e = pcall(SpawnEntityFromTableSynchronous, made, kv)
+    S.spawnReady(made, kv, function(late)
+        if waiting then
+            now, early = true, late
+        else
+            finish(late)
+        end
+    end)
+    waiting = false
     w.replaying = false
-    if ok and valid(e) then
+    if now then
+        return finish(early)
+    end
+    return nil
+end
+
+-- The rest of spawnAs once entity e (or nil) is made: its id, its guard,
+-- its wiring and a grenade's hold. Returns e, or nil.
+finished = function(w, id, class, name, e)
+    if valid(e) then
         if w.role == "client" and S.guarded(e) then
             S.guard(e)
         end
@@ -900,8 +945,9 @@ Convars:RegisterCommand("hlamp_wspawn", function(_, idText, class, model, x, y, 
     end
     local t = { tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0,
         tonumber(p) or 0, tonumber(yw) or 0, tonumber(r) or 0 }
-    local e = spawnAs(w, id, class, model, t, name)
-    emit("WSPAWNED", { { "id", id }, { "ok", valid(e) and 1 or 0 } })
+    spawnAs(w, id, class, model, t, name, function(e)
+        emit("WSPAWNED", { { "id", id }, { "ok", valid(e) and 1 or 0 } })
+    end)
 end, "HLA-MP: make an entity the host's game made", 0)
 
 -- hlamp_wdo <id> remove | fire <output> [slot] | damage <n> | progress

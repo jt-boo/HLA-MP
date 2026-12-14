@@ -84,7 +84,7 @@ and line), and the rest of the addon keeps running without it.
 
 | Module | What it holds |
 |---|---|
-| `hlamp_core.lua` | The helpers every file uses (`clean`, `emit` for the tagged lines, `mapName`, `wrap`, `fmt`, `valid`, `transformOf`) and the state in `HLAMP` (`S`): the avatar slots, the POSE rate and counter, the hold after the script starts (`HOLD`) and the world listing's wait. |
+| `hlamp_core.lua` | The helpers every file uses (`clean`, `emit` for the tagged lines, `mapName`, `wrap`, `fmt`, `valid`, `transformOf`, and `resident` and `spawnReady`, which load a model before it is used: see "Models load first") and the state in `HLAMP` (`S`): the avatar slots, the POSE rate and counter, the hold after the script starts (`HOLD`) and the world listing's wait. |
 | `hlamp_players.lua` | The local player's pose (`localPose`), other players' avatars in numbered slots (the models `hlamp_main.lua` precaches, adding, removing and spawning them), moving them smoothly, and the think (`S.think`: smoothing, `POSE` lines at the set rate, and the world, level and resin thinks). |
 | `hlamp_commands.lua` | The console commands for checks and players: `hlamp_ping`, `hlamp_time`, `hlamp_testnpc`, `hlamp_rate`, `hlamp_add`, `hlamp_remove`, `hlamp_pose`, `hlamp_dump`, and `hlamp_entdump` for research. |
 | `hlamp_world.lua` | The shared world (HM-29): the flag bits (`WF_*`), the classes HLA-MP shares (`SHARED`) and what a client's game must not run by itself (`CLIENT_DISABLE`, `CLIENT_REMOVE`, `RANDOM_LOGIC`), the per-map key tables (`S.MAP_KEYS`), the world state (`S.world`, `W`, `assign`), listing the shared entities (`hlamp_wlist`, `WENT`, `WLIST`), a client's guards and held constraints, and the commands that give ids and start the reports (`hlamp_wids`, `hlamp_wready`, `hlamp_wid`); at its end, the constants and helpers the later modules take from it. |
@@ -301,7 +301,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_wnpcspawn <class> <x> <y> <z> <yaw> <name>` | Makes an enemy in this game as a map's maker would (checks, on the host). |
 | `hlamp_wnpcthrow <id> [slot]` | Checks, on the host: the host's enemy `id` throws a grenade now (its graph's `b_throw_grenade`, as the addon's own throws at an avatar): at that slot's avatar, aimed once let go, or without a slot wherever its own AI throws it. Answers `WNPCTHROW`. |
 | `hlamp_wsethealth <hp>` | Checks: sets our player's health. Answers `WHEALTHSET`. |
-| `hlamp_wspawn <id> <class> <model\|-> <x y z pitch yaw roll> <name\|->` | Makes an entity the host's game made (`SpawnEntityFromTableSynchronous`) and gives it the id; an `item_item_crate` gets its contents (`MAP_KEYS.crates`, else one energy gun clip), as a crate with no `ItemClass` deletes itself, and on a client takes damage only from its own player (see "Who caused it"); on a client, an entity of its own with that class and name within 16 units and no id yet (not an enemy) is given the id instead (`WBOUND`). Once the addon is ready the entity is set up like a listed one (`WLATE`). Prints `WSPAWNED`. |
+| `hlamp_wspawn <id> <class> <model\|-> <x y z pitch yaw roll> <name\|->` | Makes an entity the host's game made and gives it the id (through `spawnReady`: one whose model this map hasn't loaded is made, and answered, once it is loaded; see "Models load first"); an `item_item_crate` gets its contents (`MAP_KEYS.crates`, else one energy gun clip), as a crate with no `ItemClass` deletes itself, and on a client takes damage only from its own player (see "Who caused it"); on a client, an entity of its own with that class and name within 16 units and no id yet (not an enemy) is given the id instead (`WBOUND`). Once the addon is ready the entity is set up like a listed one (`WLATE`). Prints `WSPAWNED`. |
 | `hlamp_wdo <id> remove\|fire <output> [slot]\|damage <n>\|shot <n> <part> <x,y,z> <dx,dy,dz>\|progress <n>\|swing <x,y,z,p,y,r>` | On the host: applies a client's request in the host's own game. `swing` sets our prop still held by its constraints where a client's player swung theirs (motion on) and makes that its rest (`WREST ... tied=1`), answered with `WSWUNG`. `shot` is a player's shot on an enemy, scaled for the part with this game's skill values (a zombie's head by `sk_zombie_dmg_head`, the body by `sk_npc_chest`, times `sk_dmg_inflict_scale<skill>`) and dealt as the game's bullet damage at the same point of our enemy, pushed the way the shot went. Not a replay, so what changes is reported and goes to everyone. A door's `OnOpen`/`OnClose` is done with `Open`/`Close`; a trigger's `OnStartTouch`/`OnEndTouch` is checked first (the avatar of `slot` inside, the trigger enabled) and answered with `WTOUCH`; a button's press waits 0.3 s and is answered with `WPRESS`; a puzzle's solve fires its output (a hacking plug's trigger is then taken away) and `progress` turns a handle to `n` thousandths; anything else fires the output. Every output fired for a client's player has that player's stand-in as its activator (an invisible `info_target`, `hlamp_standin_<slot>`, at its avatar's head), never the host's player, and a trigger a player never sets off is refused (`WTOUCH why=filter`). |
 | `hlamp_whook <id> <output>` | Reports the entity's output as `WEVENT` (`RedirectOutput`). The door, button and puzzle tickets hook what they share. |
 | `hlamp_wout <id\|name> <output>` | Routes without VR (no hands): our player sets off the entity's output (`On...`). The host fires it in its game with our player as the activator (by name also an entity that isn't shared); a client asks the host as its player's doing is asked (`WEVENT by=player`, not run in the client's own game), and the host's game runs it for that player's stand-in. Prints `WOUT`. |
@@ -337,6 +337,31 @@ precached models finish loading a moment after the script starts: a prop
 spawned with one in the first frames can print "requested is still pending
 and is not loaded", so `hlamp_add` holds avatars added in the script's first
 second.
+
+**Models load first** (HM-268). An entity made with a model this map hasn't
+loaded (a soldier in `a2_pistol`, a headcrab in `a1_intro_world`) makes the
+game log "CSkeletonInstance::SetModel to nonresident asset", write a crash
+file to Steam's `dumps` folder and sometimes close a few seconds later;
+precaching in `Precache` doesn't help, as a script started after the map
+loaded only asks for the model, which is still loading when the entity is
+made. So everything the addon makes with a model it may not have goes
+through `S.spawnReady(class, keys, done)` (`hlamp_core.lua`):
+
+- when `S.resident(class, model)` says the map holds an entity of that class
+  and one with that model, it is made at once with
+  `SpawnEntityFromTableSynchronous` and `done(e)` runs before it returns;
+- otherwise it is made with `SpawnEntityFromTableAsynchronous`, which loads
+  what the entity needs first (0.1 to 0.6 s in probes s86 to s88), and
+  `done(e)` runs then. One that comes after the map changed is removed.
+
+Its users: `hlamp_wspawn` and `hlamp_wrevive` (a client's copy of the host's
+entity, through `spawnAs`, which answers `WSPAWNED` or `WREVIVED` once it is
+made and leaves a second ask for the same id unanswered for 5 s),
+`hlamp_wnpcspawn`, `hlamp_testnpc` and `hlamp_wdesync 0 spawn` (answered once
+made), an enemy's pieces and its clothing. A puppet takes its copy's model,
+and a sleeping copy or ragdoll its enemy's, which are already loaded. The
+avatars keep `Precache` and the hold above. The probe's `hle_spawnabs` does
+the same, and `hle_spawnasync` always waits.
 
 **Running the script twice** keeps the avatars (they live in the global
 `HLAMP`) and only the newest copy's think runs, so poses aren't printed
@@ -707,9 +732,9 @@ The enemy research runs (`docs/research/enemies.md`,
 steps in `docs/research/enemies-runs/`) start it with cheats on and
 `ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}`
 from an `entdump` script. It precaches the headcrab, zombie and Combine
-soldier, prints `HLAMP 1 HLEHELLO` and registers `hle_*` commands: listing the
+soldier (asked for only: see "Models load first"), prints `HLAMP 1 HLEHELLO` and registers `hle_*` commands: listing the
 script API (`hle_api`, `hle_methods`, `hle_sig`), spawning and moving
-entities (`hle_spawn`, `hle_spawnabs`, `hle_move`, `hle_go`, `hle_fire`,
+entities (`hle_spawn`, `hle_spawnabs`, `hle_spawnasync`, `hle_move`, `hle_go`, `hle_fire`,
 `hle_throw`), reading them (`hle_info`, `hle_try`, `hle_graph`, `hle_att`,
 `hle_watch` with `hle_watchgraph`, `hle_class`, `hle_near`, `hle_floor`,
 `hle_scan`), copying one enemy onto another as a client would

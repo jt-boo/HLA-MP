@@ -1,0 +1,21 @@
+# HM-268: the addon itself (hlamp_main) in a1_intro_world, which holds no
+# soldiers, zombies or armored headcrabs, making them the ways it does in
+# play and in checks: a client's copy of the host's soldier (hlamp_wspawn,
+# with its puppet), the host's zombie (hlamp_wnpcspawn) and a test enemy
+# (hlamp_testnpc). Each should be made once its model is loaded, with no
+# "nonresident asset", and the game should stay up.
+map a1_intro_world
+cmd sv_cheats 1
+start
+cmd hlamp_wlist client
+wait 3
+cmd hlamp_wspawn 90001 npc_combine_s - -800 2300 452 0 0 0 hm268_soldier
+expect 10 WSPAWNED
+cmd hlamp_wnpcspawn npc_zombie -900 2300 452 0 hm268_zombie
+expect 10 WNPCSPAWNED
+cmd hlamp_testnpc npc_headcrab_armored -850 2250 452
+expect 10 TESTNPC
+wait 3
+cmd hlamp_wnpcinfo 90001
+wait 10
+ping
