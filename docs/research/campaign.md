@@ -2491,6 +2491,518 @@ variants, Combine soldiers, manhacks, Xen plants, the piano, electrified
 wire traps; the unnamed triggers need a stand place. (The SMG is a found weapon
 for everyone since HM-91, not yet run.)
 
+### What co-op needs here (HM-291: the lobby and the pit)
+
+The first half of chapter 5, `a3_hotel_lobby_basement` and
+`a3_hotel_underground_pit`, one-off scripted events in about the order a
+player meets them, in the same shape as chapter 4's part (*Starts*,
+*Alone*, *Need*; the Need values of
+[coop-requirements.md](coop-requirements.md), "What each Need means").
+Every one-off scripted entity that `tools/inventory.py --chapters 5`
+names for these two maps (their `SCRIPTED` lines: 42 and 114 names) is
+listed under its event, by name or by a range (`combine_grate_1` to
+`combine_grate_18`). Found with `tools/entlump.py` (the wiring, templates
+included), `tools/randomlogic.py` (what is random), `tools/storycues.py`
+and `tools/campaign.py` (starts, level changes, saves). No route runs
+these maps yet, so *Alone* rests on the wiring. Each class is covered in
+general by its entry in coop-requirements.md (chapters 1 to 3's, or
+chapters 4 to 6's kind entries, HM-286 to HM-289); the short list there
+("Chapter 5") points back here. "Nothing fires it" means no output in the
+map's wiring, templates included, names it; "not in the map" means an
+output names an entity the map doesn't have. Spawnflags are read as
+coop-requirements.md's "Map logic and scripted machinery (HM-287)" says.
+Design questions are marked **Question:**; a number is one already in
+"Design questions for chapters 1 to 3", and a new one is left for HM-294
+to number. The second half (`a3_hotel_interior_rooftop`,
+`a3_hotel_street`) is HM-292's.
+
+**The same all through both maps.** Russell's lines (`player_radio_lobby`,
+`player_radio_stairwell`, `player_radio_reviver`, `player_radio_underground`,
+`player_radio_substation`: `point_player_speak`s on looks, places, hands
+and deaths): the voice-line rules ("Sound and voice lines Alyx hears"),
+Question 43. The music and sound triggers (`snd_music_*`, the soundscapes,
+`snd_elec_closet_trigger_01`, the skylight toggles, the transition
+sounds): Each game alone. The stair and tail triggers (unnamed
+`trigger_multiple`s that set an NPC's `b_isonstairs_override`, and the
+three filtered to a live reviver, `filter_reviver_alive`, that set its
+`f_tail_compression`): Shared, host decides, as the NPC. The Xen plants'
+touch triggers and the `point_lightmodifier`s by the reviver's lights:
+their HM-287 entries. Pictures that drop off their hinge when grabbed
+(`*_picture1`, `phys_hinge_local`), breakable toilets and taps by hand
+pose: Shared, a player causes it, as chapters 1 to 3's entries say.
+
+#### `a3_hotel_lobby_basement`
+
+**How it starts.** `a3_station_street`'s window trigger keeps the player
+where they stood, relative to `landmark_hotel_street_entrance` (1323 -1423
+192), at the lobby's street window. Three `info_player_start`s: 1280 -1436
+136 (the one flagged, under `2555_player_equp`, the `info_hlvr_equip_player`
+a direct start is given), 1663 -1457 272 on the upper floor and 1729 -1947
+-96 in the basement. At load the `logic_auto`s turn the maintenance light
+off (`power_logic_disable_lights_on_spawn`), turn the basement health
+station off (`health_station_reviver_1` `DisableCharger`), light both
+power units' "no power" lamps, test the Combine locker's "start open"
+branch (`417_591_start_open_branch`, start value 0: shut) and turn its
+light off, turn `junction_5`'s light off, and stop the clown door's knob
+being pulled with the gloves (`door_handle_break_prop_1`). The way back
+(an unnamed `trigger_changelevel` to `a3_station_street` at 1176 -1416 160)
+has flag 2 (no touch) and nothing fires it. **Fail states:** a seated
+zombie, three poison headcrabs, five barnacles and the reviver
+(`npc_headcrab_runner`; four in the map, one that fights) (their entries);
+17 Xen bloaters (`xen_foliage_bloater`). **Blocks:** the elevator, which
+won't move until the wire puzzle powers it; the shaft, climbed by its
+ladder; the arena's three `arena_hcr_blocker`s until the reviver dies; and
+the exit door, locked until a battery or the reviver's heart powers its
+unit. It ends through that door.
+
+- **The window and the interior pulse.** `snd_music_pulse_interrior_trigger`
+  (at the window) turns on `74_164_snd_hotel_cable_pulse_deep_interior_timer`
+  and fires `74_164_snd_hotel_cable_deep_interior_relay` 15 s later: the
+  cables' deep pulse, its blast 11.6 s on, and the render curves.
+  *Starts:* a place, then a timer. *Alone:* yes. *Need:* Each game alone
+  (sound and render attributes).
+- **The lobby entrance.** `lobby_combat_trigger_setup` (1215 -1448 136)
+  makes `lobby_combat_template_setup_1` (the barnacle `lobby_barnacle_npc_1`,
+  a dead Combine soldier in the bar holding `lobby_bar_combine_battery_1`)
+  and `lobby_bar_hc_template_1` (a poison headcrab behind the bar, moved to
+  its mark), and saves (`save_lobby_entrance`). `listener_lobby_barnacle`
+  stops Russell mid-line when a barnacle grabs (HM-287's entry; the
+  barnacle's death removes it). *Starts:* a place. *Alone:* yes. *Need:*
+  Shared, host decides; the save as "Saves and checkpoints".
+- **The bar headcrab.** A look at the bar (`lobby_bar_hc_trigger_look_start`)
+  or, failing that, a place (`lobby_bar_hc_trigger_failsafe`, 1016 -888
+  136; each removes the other) starts `lobby_bar_hc_script_climb_over_1`:
+  the headcrab climbs over the bar with a fake push
+  (`lobby_bar_hc_phys_explode_fakery_1`) and a sound. *Starts:* a look or
+  a place. *Alone:* no: the look is one player's. *Need:* Shared, host
+  decides (`scripted_sequence`); Question 4.
+- **The bar battery.** `lobby_bar_combine_battery_trigger_enable` (848
+  -888 136) turns on the battery's motion; if it falls into
+  `lobby_bar_combine_battery_replace_trigger`, it is removed and
+  `lobby_bar_combine_battery_replace_template` makes another. *Starts:* a
+  place, a player's hands. *Need:* Shared, a player causes it
+  (`item_hlvr_prop_battery` `interactas=lobby_battery`).
+- **The lift power-down.** A look at the elevator
+  (`lift_powerdown_look_trigger`) or a place (`lift_powerdown_trigger_failsafe`,
+  1168 -1528 136; each removes the other) fires `lift_powerdown_relay_start`
+  1.5 s later: it stops `lift_powerdown_reviver_searching_timer` (on from
+  load, a searching sound every 6 to 12 s, random), makes
+  `lift_powerdown_hcr_template` (a reviver, `lift_powerdown_hcr_npc`, plays
+  `lift_powerdown_hcr_script_seq`, `rhc_ss_reviver_disable_elevator`; a
+  painting drops; a zapped body flashes for 2 s), plays Russell's
+  `hotel_see_elevator`, and removes `lift_powerdown_trigger_interrupt` (a
+  `trigger_traversal_tp_interrupt` that stops a teleport into the
+  elevator) 3 s later. When the sequence ends the reviver is removed and
+  1.5 s later `lift_powerdown_fx_relay_power_down` turns the lobby's lights
+  off (`power_logic_disable_lights`, `fromMapPlug_PowerOff`), turns the
+  lift's status light red and drops debris and three headcrab bodies
+  (`lift_powerdown_debris_hc_template_1`, removed 10 s later). *Starts:* a
+  look or a place. *Alone:* no: the start is one player's; after it, yes
+  (fixed delays). The searching sound: no (random). *Need:* the reviver,
+  lights, status light and debris Shared, host decides; the searching
+  sound Each game alone; Question 4.
+- **The seated zombie.** `lobby_combat_trigger_start` (1032 -1336 135)
+  makes `lobby_zombie_sit_template_1` (a zombie in a chair);
+  `lobby_zombie_sit_trigger_activate` (1032 -1208 135) fires
+  `lobby_zombie_sit_relay_activate`: it stands (`lobby_zombie_sit_seq_stand`)
+  and the suitcase on it falls 2 s later. The same trigger fires
+  `player_radio_lobby_look_breaker_box_hint` (`look_for_breaker_box` 120 s
+  later, cancelled by entering the breaker room). The zombie's `OnDamaged`
+  goes to `417_1595_logic_relay_spawning_zombie` (not in the map) and to
+  `worldspawn`. *Starts:* places. *Alone:* yes. *Need:* Shared, host
+  decides; the hint Per player (Question 43).
+- **The railing zombie: not reached.** `lobby_zombie_railing_script_1`
+  (a zombie tripping over the railing, a rail break and fall sounds)
+  begins only when `lobby_combat_zombie_fall_template_1` makes its zombie,
+  and nothing fires that template; `lobby_combat_zombie_fall_relay_begin`
+  has no outputs. *Starts:* nothing. *Need:* none.
+- **The piano.** `hlvr_piano`: the first play fires `piano_played_first_time`
+  (`use_piano` 1 s later, once; it turns on `piano_played_followup` 4.8 s
+  later for 20 s, so a second play then gives `use_piano_followup`).
+  *Starts:* a player's hands. *Alone:* no. *Need:* the keys Shared, a
+  player causes it (`hlvr_piano`); the lines Per player.
+- **The breaker room.** `door_maintenance`'s first opening turns on the
+  look `player_radio_lobby_breaker_trigger_enter` (`enter_breaker_room`,
+  the context `entered_breaker_room`; a failsafe place does the same) and
+  makes the room's items. Two electrical panels open by a hand pose
+  (`electrical_panel_1_door`, `_3_door`). The Combine locker
+  (`417_591_combine_locker`): its hack (`417_591_locker_hack_plug`, a
+  sphere trace) opens it, lights it and makes a grenade. *Starts:* a
+  player's hands. *Alone:* no. *Need:* Shared, a player causes it
+  (`info_hlvr_holo_hacking_plug`, Question 29); lines Per player.
+- **The breaker room's power unit.** `417_149_trigger_open_power_unit` (a
+  player near) fires `417_149_powerunit_anim_open`: the unit opens, its
+  battery slot (`417_149_powerunit_trigger_battery`, a `trigger_lerp_object`)
+  and heart trigger turn on, and `417_149_powerunit_relay_start_hologram_delay`
+  shows the battery hologram 2.5 s later; leaving closes it. A battery in
+  the slot (`417_149_powerunit_relay_battery_inserted`) or a reviver's
+  heart by it (`417_149_powerunit_relay_reviver_inserted`; out again:
+  `417_149_powerunit_relay_reviver_removed`) powers the wire puzzle's first
+  port (`power_stake_1_start` on and shown, its cable lit), sparks
+  (`417_156` to `417_158`), and turns on `lift_power_hint_timer_1` and
+  `lift_power_hint_timer_2` (sparks at the port every 2 to 7 and 2 to 9 s,
+  random). Taking the heart out doesn't turn the port off. *Starts:* a
+  place, a player's hands. *Alone:* no. *Need:* the unit and slot Shared,
+  a player causes it (`item_hlvr_prop_battery`, `prop_reviver_heart`,
+  `trigger_lerp_object`); the hint sparks Each game alone.
+- **The wire puzzle.** From `power_stake_1_start`: `toner_path_1` (lights
+  the port's far end, `start_breaker_room_toner`), `toner_path_2`
+  (`wiring_commentary`, and turns on `trigger_elevator_no_power`),
+  `path_2_panel` (a panel light), `toner_path_lights_1` (the lobby's
+  lights on or off, `power_logic_enable_lights` and `_disable_lights`),
+  `toner_path_4` (`timer_outlet`: sparks at an outlet every 3 to 7 s,
+  random, while powered), `toner_path_6` (`toner_path_6_relay_power_on`:
+  the breaker room solved: the second port `power_stake_2_start` on 1 s
+  later, `power_stake_wire_path_hint_timer` on (sparks every 2 to 6 s,
+  random), `trigger_elevator_no_power` removed, `breaker_room_solved`,
+  sparks), `toner_path_9` (a junction light) and `toner_path_11` (from
+  `power_stake_2_start`: `power_logic_enable_lift` 2.9 s later, which
+  turns the status light green and fires `elev_power_on_relay`, unlocking
+  the elevator's button; `elevator_toner_solved`). The second port is
+  behind a painting (`hidden_panel_painting_prop`: used, it falls free and
+  turns on `electrical_panel_2_handpose`; damage breaks it).
+  `test_lift_button` (a copy of path 11's outputs) and
+  `power_logic_disable_lift`: nothing fires them. *Starts:* a player's
+  multitool. *Alone:* no. *Need:* the paths Shared, a player causes it
+  (`info_hlvr_toner_*`); the lights Shared, host decides; random sparks
+  Each game alone; lines Per player.
+- **The elevator's fall.** Before path 11, a press on `elev_button_floor_1`
+  (a locked `func_physical_button`) fires `trigger_elevator_no_power`
+  (once path 2 has turned it on: `check_elevator_early`). Unlocked, its
+  press fires `elev_start_relay` (once): 5 s later the car (`elev_base_ent`,
+  a `func_tracktrain` from `elev_path_start`, z 616) falls the shaft past
+  the lobby to `elev_path_end` (z 24) with break sounds, sparks and a dead
+  passenger (`elev_passenger`, `elev_passenger_hat`); at the bottom it
+  crashes, the passenger goes, and 4 s later the lobby door opens
+  (`elev_door_floor_1`, its clip removed) and `use_ladder` is looked for
+  between 3.1 and 6.1 s. Nobody rides it (no anchor trigger). The car's
+  zombie (`elev_zombie_template`) is commented out, so `elev_zombie_npc`,
+  `elev_zombie_act_busy` and the upstairs trigger that kills it are left
+  with nothing to act on; `elev_teleport_helper` is not in the map;
+  `elev_button_floor_2` and `elev_logic_disable_on_start` have no outputs.
+  *Starts:* a player's press. *Alone:* no: the press is one player's;
+  after it, yes (fixed delays). *Need:* the car and door Shared, host
+  decides (`func_tracktrain`); the press Shared, a player causes it
+  (`func_physical_button`).
+- **The shaft ladder.** `shaft_ladder_enable_trigger` (the shaft's foot,
+  928 -1488 136) turns on nine hand holds (`shaft_ladder_handpose`), the
+  traversal modifier (`shaft_ladder_traversal_trigger`) and a teleport
+  magnet (`shaft_tp_magnet`); `shaft_ladder_disable_trigger` at the top
+  turns the holds and the modifier off again, `shaft_tp_magnet_disable`
+  the magnet. A look up the shaft (`hint_jump_shaft`) fires
+  `417_1792_hint_jump_delay` (a jump hint 4 s later, ended on leaving).
+  `417_1792_hint_mantle_delay`, `417_1792_hint_stand_delay` and
+  `417_1792_hint_crouch_delay`: nothing fires them. The top (a trigger at 1040 -1472 272) saves
+  (`save_exit_lift`), turns off two invalid-teleport volumes and makes the
+  breakroom's items. *Starts:* places, a look. *Alone:* no: one player's
+  feet turn the ladder on and off for both. *Need:* the holds and modifier
+  Shared, host decides; the hint Per player (`point_instructor_event`).
+  **Question (new):** the first player to reach the top turns the
+  ladder's holds off while the other may still be below; turn them off
+  only when both are up?
+- **Upstairs (the Xen floor).** Looks (`bloater_intro_trigger_look`,
+  `xen_pustule_intro`, removed when a bathroom bloater bursts;
+  `trigger_mattress_man` then `trigger_mattress_man_close`), hand touches
+  (`trigger_sharp`, `trigger_tentacle`, filtered to hands: `touch_xen_spike`,
+  `touch_blue_xen`), places (`xen_foliage_smell`, the elevator top's
+  `xen_foliage_elevator_top`), and the clown door's knob (a hand pose
+  frees it: a sound and `clown_door_knob`, once). Items by place
+  (`locker_room_items_template`, `upstairs_breakroom_items_template_2`).
+  *Starts:* looks, hands, places. *Need:* lines Per player; the knob
+  Shared, a player causes it (`carry_type_1h_rigid`).
+- **The ceiling headcrabs.** A trigger at 1344 -1856 408 makes
+  `apt_hall_bhc_template_1`: two poison headcrabs drop through the
+  ceiling (dust, a break sound) and walk to a mark; when both die
+  (`apt_hall_bhc_counter`, max 2) Alyx's `convo_xen_foliage_touching_cancer`
+  plays 3 s later. `door302`'s opening fires `zombie_wallhole_stop_relay`
+  (not in the map). *Starts:* a place. *Alone:* yes, once spawned. *Need:*
+  Shared, host decides; the line Per player.
+- **The drop to the basement.** A trigger at 1720 -1664 336 removes
+  `hall_tp_blocker_1`; one at 1616 -1584 260 makes the drop's items and
+  removes the fallen car's model (`elev_prop`). Below,
+  `base_dropdown_setup_trigger` (1672 -1640 64) turns on
+  `hint_reviver_1_refire_timer` (a reviver's call every 8 to 16 s, random),
+  makes two barnacles (`base_dropdown_template_1`) and items; a trigger
+  at 1672 -1663 -32 drops one barnacle's tongue and turns on
+  `listener_steal_grenade` (`snatch_grenade`, HM-287); one at 1580 -1540
+  -32 saves (`save_basement_entrance`). Two Xen grenade plants
+  (`xen_foliage_grenade_spawner`). *Starts:* places. *Alone:* yes, but the
+  call timer (random). *Need:* Shared, host decides; the call Each game
+  alone. The drop is one way: Question 12 (a way back that shuts).
+- **The reviver in the vent.** `vent_trigger_start` (1552 -2048 -96) and
+  then `vent_hall_trigger_start` (1144 -1832 -96) start `vent_fx_train`, an
+  invisible `func_tracktrain`, along the vent above the corridor: crawl
+  sounds and particles (`vent_fx_relay_start`, `vent_fx_relay_stop`),
+  screeches, dents in the vent panels in turn, two vent covers knocked
+  loose (`hcr_vent_phys_prop_1`, `_2`, their constraints broken), and
+  Russell's `first_reviver_intro` and its follow-up. On the way,
+  `hint_reviver_1_trigger_disable` stops the call timer and makes a
+  zombie's body's items (`basement_zombie_template_1`). *Starts:* places.
+  *Alone:* yes once started (a fixed path and fixed speeds). *Need:* the
+  train's start Shared, host decides; the covers Shared, host decides
+  (`prop_physics`); sounds, particles and dents Each game alone.
+- **The first reviver.** `hcr_vent_intro_setup_trigger` (1218 -1656 -32)
+  makes `hcr_intro_vent_template_setup` (the reviver `hcr_intro_vent_unit`,
+  moved to its mark). `hcr_vent_intro_trigger` (1080 -1272 -96) fires
+  `hcr_intro_vent_relay_begin`: the reviver drops from the ceiling vent
+  (`hcr_intro_vent_seq_drop`, `rhc_ss_intro_vent_drop`), a vent cover
+  falls, sparks (a template, gone after 1 s), music, `alyx_startled`, and
+  `listener_heart_pickup` turns on. At the drop's end the scripted reviver
+  is removed and `hcr_intro_combat_template_1` makes the one that fights
+  (`hcr_intro_combat_unit`), holding in
+  `hcr_intro_combat_wait_scripted_sequence` until
+  `hcr_intro_combat_enemyfinder` finds a player. `trigger_arena_save`
+  saves. Its death removes the three `arena_hcr_blocker`s, saves 2 s later,
+  stops the music and plays `first_reviver_killed`. A heart that falls out
+  of reach is replaced (`hcr_heart_invalid_pos_trigger`, the
+  `prop_reviver_heart` entry). *Starts:* places, then a player seen.
+  *Alone:* no (a fight). *Need:* Shared, host decides
+  (`npc_headcrab_runner`, `npc_enemyfinder`); Question 1; the heart
+  Shared, a player causes it.
+- **The exit door and its power unit (the end).** As the breaker room's
+  unit (`12_3451_*`): a battery (`12_3451_powerunit_relay_battery_inserted`)
+  or the heart (`12_3451_powerunit_relay_reviver_inserted`; its hologram
+  `12_3451_powerunit_relay_start_hologram_delay`) turns on the health
+  station 1 s later, lights the door's cables, fires
+  `achievement_battery_override`, removes `hcr_door_exit_clip`, and 1 s
+  later `12_1473_dlock_1_unlock` opens the door (`12_1473_dlock_1_door`,
+  its light green). Taking the heart out
+  (`12_3451_powerunit_relay_reviver_removed`) turns all of that off and
+  shuts the door (`12_1473_dlock_1_lock`). Past it, the unnamed
+  `trigger_changelevel` at 1376 -1152 -96 (on from load,
+  `landmark_hotel_lobbybasement_pit` outside it: stand in its box) goes to
+  `a3_hotel_underground_pit`; `traversal_interrupt_trigger` stops a
+  teleport there. *Starts:* a player's hands, then a place. *Alone:* no.
+  *Need:* the unit, heart and battery Shared, a player causes it; the
+  door, cables and clip Shared, host decides; the health station
+  Question 27; the achievement Per player (`logic_achievement`); the level
+  change Shared, host decides. **Question (new):** a player who takes the
+  heart back out shuts the door on the other player beyond it.
+- **Nothing fires them in play:** the relays named above as unfired, and
+  the trailer shot (`trailer_setup`, `trailer_spawn_reviver`,
+  `trailer_teleport_player_to_shot_start`, `trailer_template_setup_entities`,
+  `trailer_template_reviver_1`). The `npc_bullseye` `grenade_reward_bullseye_1`
+  makes a body and pushes it when shot (`grenade_reward_template_1`): a
+  player's shot, Shared, host decides. *Starts:* nothing, but the
+  bullseye (a shot). *Need:* none for the unfired.
+
+#### `a3_hotel_underground_pit`
+
+**How it starts.** The lobby's trigger keeps the player where they stood,
+relative to `landmark_hotel_lobbybasement_pit` (1445 -1084 -72), in the
+corridor past the exit door; `save_start` (a `trigger_autosave`) saves
+there. Two `info_player_start`s: 1444 -1160 -96 (the one flagged; an
+`info_hlvr_equip_player` stands at 1532 -1290 -12) and 1698 -1169 -80. At
+load the `logic_auto`s make the substation's five cables
+(`cable_template`: `cable_a` to `cable_e`, `npc_furniture`, with their
+sequences), block the revived zombie's way (`revived_zombie_blocker`),
+unblock the arena's (`hcr_escape_nav_blocker`), turn one arena light off,
+test the lockers' and doors' "start open" branches, and 3 s later give the
+hanging zombie its items and turn on its grenade trigger. The way back (an
+unnamed `trigger_changelevel` to the lobby at 1360 -1096 -240) starts off
+and nothing turns it on. **Fail states:** seven zombies (one the reviver
+brings back), four poison headcrabs, a barnacle and two revivers (their
+entries); the elevator's crush (`2_203_elev_trigger_hurt_crush`, a
+`trigger_hurt` on the car, on from the first call until the car reaches
+the bottom); falls into the pit. **Blocks:** the reviver's door
+(`hcr_door_rotating`, locked until the reviver runs through it), the Xen
+grenade door, the ledge's hacked door and the pit gate, the elevator
+(no power until a battery or a heart is in its unit), and, once the car
+has gone up, `pitblocker`. It ends in the hotel's upper floor.
+
+- **The basement zombies.** `basement_setup_trigger` (1663 -1240 -96) fires
+  `basement_setup_relay`: `basement_zombie_template` (`basement_zombie_1`
+  to `_3`, which search with `basement_zombie_act_busy` when they lose
+  their enemy, and the barnacle `underground_barnacle_droppy_1`),
+  `basement_zombie_template_4` (`basement_zombie_4`, lying as a ragdoll:
+  `basement_zombie_4_trigger_stand` or a player's damage fires
+  `basement_zombie_relay_4`, `StopTemporaryRagdollAndSetEnemy` `!player`),
+  and `basement_zombie_upper_template_1` (a zombie pounding a door,
+  `basement_zombie_upper_seq_door_push_1`, until
+  `basement_zombie_upper_finder_1`, turned on by a trigger at 1736 -1228
+  -16, finds a player). *Starts:* places, a player seen or a hit. *Alone:*
+  no (fights). *Need:* Shared, host decides; Question 1, Question 2 (the
+  `!player` enemy).
+- **The ledge.** `wood_beam_1_trigger` creaks a beam; the two
+  `trigger_traversal_modifier_to_line`s fire `ledgecrows_flyaway_relay` and
+  `_timer`, not in the map. *Starts:* places. *Need:* the creak Each game
+  alone; the line
+  modifiers their HM-287 entry.
+- **The hanging zombie.** `2_7999_dangly_zombie` (a `prop_ragdoll`) hangs
+  through four ceiling tiles by a `phys_ragdollconstraint`, a grenade on
+  it. Damage to a tile or to its body (`2_7999_dangly_ragdoll_jiggery_pokery`,
+  a `func_breakable`), or the grenade taken off it
+  (`2_7999_dangly_zombie_trigger_grenade_removal`), fires
+  `2_7999_dangly_zombie_relay_wake`: the constraint breaks, the tiles fall
+  (removed 20 s later), dust and a sound. The basement saves also kill
+  `dangly_zombie` (not in the map). *Starts:* a player's shot or hands.
+  *Alone:* no. *Need:* the wake Shared, a player causes it; the body's
+  fall each game's physics (docs/research/chapter.md, "Not treated").
+- **The Xen grenade door.** Two `prop_physics` by the door break (a
+  grenade, a shot) and fire `xen_grenade_puzzle_relay_explode`: the door
+  unlocks and swings open away from a chair, and
+  `xen_grenade_puzzle_trigger_crate_swap` turns on (it swaps an unbreakable
+  crate for a breakable one). A Xen grenade plant grows nearby
+  (`2_4655_xen_grenade_spawner`). *Starts:* a player's grenade or shot.
+  *Alone:* no. *Need:* Shared, a player causes it; Question 4.
+- **The lockers.** `2_4255_combine_locker` (hack: items),
+  `1962_combine_locker` (by the substation: items), `1761_combine_locker`
+  (starts hacked and open, `1761_start_open_branch` true). *Starts:* a
+  player's hack. *Need:* Shared, a player causes it (Question 29).
+- **The ledge door and the pit gate.** `2_5425_door_hack_plug` on
+  `2_5425_door_hack_prop`: the door opens, the ledge saves
+  (`save_basement_ledge`), the look `player_radio_underground_trigger_see_elevator`
+  turns on 5 s later, and 1 s later `pitgate_open_relay` fires
+  `combine_grate_relay_open`: `combine_grate_1` to `combine_grate_18` open
+  in a ripple over 1.9 s, a light shaft comes on. *Starts:* a player's
+  hack. *Alone:* no. *Need:* the hack Shared, a player causes it
+  (Question 29); the grates Shared, host decides (`prop_dynamic`).
+  `combine_grate_relay_open_instant`: nothing fires it.
+- **The reviver and the zombie in the chair.** Going down, a trigger at
+  1956 -1152 -372 stops the vault music, removes `basement_zombie_upper_1`
+  and fires `logic_relay_setup_prefab`: `template_npcs` makes
+  `npc_zombie_unit` (head off, health 9999, `filter_invuln`), the reviver
+  `npc_hcr_unit` (health 9999) and `npc_chair_unit` (a reviver strapped in
+  a chair, `npc_furniture`), sets them in `seq_attract`, and 0.1 s later
+  gives the zombie `SetReviverIntro`. On the way, `snd_hcr_idle_timer`
+  (10 to 25 s, random) and then `snd_hcr_idle_timer_nearby` (3 to 6 s)
+  play its calls. A look at it (`trigger_end_attract`) or a player's hit
+  on it fires `logic_relay_end_attract`: `seq_attract` plays, music,
+  `second_reviver_encounter`, and `trigger_begin_revival` turns on; walking
+  into it (1504 -1575 -559) fires `logic_relay_begin_revival`:
+  `seq_zombie_hcr_begin_revive` (the reviver, the zombie and the chair
+  together): the reviver revives the zombie (`ForceRevive`), a push
+  knocks things back, `second_reviver_enter_zombie`; the chair is swapped
+  for a physics one (`npc_chair_unit_physics_template`), and the zombie
+  walks off (`npc_zombie_unit_scripted`, an `aiscripted_schedule`). The
+  reviver's `OnReviverEscape` starts `seq_hcr_escape_to_arena`: pushes, and
+  on its event `hcr_door_relay_unlock` (a pipe falls free, the door
+  unlocks and is blown open); at its end the reviver is removed,
+  `vent_fx_train` carries its crawl sounds and particles along the vent,
+  the game saves, items, `hc_arena_trigger_start` turns on, the revived
+  zombie's way opens, `hc_arena_combat_setup_template` makes
+  `hcr_escape_unit` (in `seq_hcr_enter_arena`), the zombies stop searching,
+  and the hanging zombie's body goes. *Starts:* a place, a look or a
+  player's shot, a place. *Alone:* no. *Need:* Shared, host decides
+  (`scripted_sequence`, `npc_headcrab_runner`, `npc_zombie`
+  `revivable=true`); the calls Each game alone; Question 4 and 13.
+- **The arena.** `hc_arena_trigger_start` (1656 -1560 -560) fires
+  `hc_arena_combat_vent_break_relay`: the reviver bursts out of the vent
+  (`seq_hcr_enter_arena`), the vent cover flies, sparks and dust, an arena
+  light turns on, music. Two `save_basement` triggers save. When a player
+  runs out of ammo in the arena (`hcr_outofammo_trigger_1`, `_2`,
+  `trigger_player_out_of_ammo`), `hcr_outofammo_template_1` makes three
+  clips; picking one up turns the triggers back on. The reviver's death
+  saves (`save_basement_post_reviver`) and plays `second_reviver_killed`;
+  its heart is replaced if it falls out of reach.
+  `test_arena_intro`, `debug_trigger_setup_prefab` and
+  `debug_trigger_vent_fx`: nothing fires or turns them on. *Starts:* a
+  place, a player's ammo. *Alone:* no. *Need:* the fight Shared, host
+  decides; the clips Shared, host decides (Questions 26 and 51: whose
+  empty gun counts).
+- **The poison headcrab room.** A trigger at 1675 -1041 -364 makes
+  `bhc_room_template_1` (two headcrabs and one in a wall hole);
+  `bhc_room_door_1`'s first opening plays `bhc_room_seq_wall_1` 1 s later
+  (it hops out) and makes items. *Starts:* a place, a player's hand on
+  the door. *Alone:* no. *Need:* Shared, host decides.
+- **The elevator's power unit.** As the lobby's (`2_518_*`): a battery
+  (`2_518_powerunit_relay_battery_inserted`) or the heart
+  (`2_518_powerunit_relay_reviver_inserted`; hologram
+  `2_518_powerunit_relay_start_hologram_delay`) fires `2_203_elev_power_up`
+  1 s later: the call box's light goes green, the car is powered, and the
+  first time `2_203_elev_button_floor_1_open_box` opens the switch box
+  (`2_203_elevator_switch_box`) and unlocks its button 2.9 s later. Taking
+  the heart out (`2_518_powerunit_relay_reviver_removed`) fires
+  `2_203_elev_power_down`: no power, the button locked and red, and the
+  car stops where it is. *Starts:* a player's hands. *Alone:* no. *Need:*
+  Shared, a player causes it. **Question (new):** taking the heart out
+  while the other player rides the car stops it in the shaft.
+- **The elevator.** `2_203_elev_base_ent` (a `func_tracktrain`) waits at
+  `2_203_elev_path_floor_start` (z 384). The call button
+  (`2_203_elev_button_floor_1`, a `func_button` pressed by its hand pose;
+  `2_203_prop_button` shows it) starts it, if powered (`2_203_elev_start_move`):
+  sound, shake, the anchor trigger on, the crush trigger on, a spotlight 4
+  s later. At the bottom (`2_203_elev_path_floor_1`, z -512) it stops, the
+  door (`2_203_elev_anim_door`, a `prop_animinteractable`
+  `combine_elevator_car`) unlocks, and `basement_trigger_cleanup` and
+  `basement_elevator_ride_convo` turn on. Shutting the door by hand unlocks
+  the inside button (`2_203_elev_button_elevator`, by its hand pose;
+  `2_203_inside_elevator_button` shows it); pressed with the door shut and
+  power on, the car rises to `2_203_elev_path_floor_2` (z 552). While it
+  moves `2_203_elev_trigger_player_inside` anchors whoever is in it
+  (`SetAnchorParent`), and the first player in turns on the shaft's clips
+  (`2_203_elev_clip_while_moving`). On the way `basement_trigger_cleanup`
+  removes the basement's zombies and `basement_elevator_ride_convo` plays
+  `underground_dad_back` and the achievement (`achievement_escape_pit`) 2 s
+  later. At the top it stops, the door unlocks, the clips go, and it
+  never moves again. While it stands, sparks fall at random
+  (`2_203_elev_fx_timer_random` into `2_203_elev_fx_case`). *Starts:* a
+  player's presses and hands. *Alone:* no. *Need:* the car Shared, host
+  decides (`func_tracktrain`); the buttons and door Shared, a player
+  causes it (`func_button`, `prop_handpose`, `prop_animinteractable`); being
+  carried and the shake Per player; the sparks Each game alone; the
+  achievement Per player. **Question** (chapter 4's new one): leave with
+  whoever is inside, or wait for both? Here the car never comes back
+  down.
+- **The pit blocker.** `trigger_pitblocker` (in the shaft at z 350, which
+  the rising car carries a player through) turns on `pitblocker` and
+  `vis_pitblocker` and fires `combine_grate_relay_close`: the grates shut
+  and the way down is closed. *Starts:* a place. *Alone:* yes. *Need:*
+  Shared, host decides; Question 12 (the first player shuts the way for
+  the other).
+- **The substation's cables, seen from below.** `ext_vault_pulse_trigger1`
+  (the ledge) starts the vortigaunt sounds and 6 s later
+  `cables_pulse_timer` and `substation_trigger_pulse`: each pulse fires
+  `relay_cable_pulse` (the pulse effects), `@snd_start_pulse_relay`, the
+  `ss_cable_pulse_a` to `ss_cable_pulse_e` sequences of the cables still
+  joined, and 12 s later the other half of the idle loop
+  (`alternating_idle_relay`, `ss_cable_idle_a_second_half` to
+  `ss_cable_idle_e_second_half`). `substation_cable_trigger` starts
+  `substation_start_idle` (`ss_cable_idle_a` to `ss_cable_idle_e`).
+  `ext_vault_pulse_trigger` in the shaft changes the sounds. *Starts:*
+  places, then a timer. *Alone:* yes once started (a fixed timer). *Need:*
+  the cables Shared, host decides (`npc_furniture`, as chapter 4's street
+  cables); sounds and effects Each game alone.
+- **The substation (the top).** Russell's arrival lines
+  (`player_radio_substation_trigger_arrive`, the look
+  `player_radio_substation_trigger_controls`, and inside
+  `player_radio_substation_enter_trigger` with
+  `player_radio_substation_enter_delay`, 4 s), the place line
+  `underground_below_substation`, items (`combine_locker_2_template`). The
+  shields over the cables (`1646_256_200_cable_exploder_shield` to
+  `1646_256_204_cable_exploder_shield`) open only by
+  `1646_256_200_relay_open` to `1646_256_204_relay_open`, fired only by
+  `substation_casing_a_open` to `_e_open`, fired only by
+  `relay_debug_inputopenall`, which nothing fires. So cutting the cables
+  (`1646_256_200_relay_ondestroy` to `1646_256_204_relay_ondestroy`, the
+  bolts, `substation_cut_counter`, `cables_cut`, `cables_any_cut_overwatch_relay`,
+  `console_hint_controls_hint_success`, the hoses, `ss_break_cable_a` to
+  `ss_break_cable_e`, `substation_onbreak_*`) isn't reached here, nor
+  `substation_save_before_vort_trigger`. `ss_cable_static_a` to
+  `ss_cable_static_e` and `ss_cable_prepare_a` to `ss_cable_prepare_e`
+  (`substation_start_static`, `substation_hack_started` and the hack
+  counter, whose only callers are commented out) and
+  `console_hint_controls_hint_delay`: nothing fires them. *Starts:* places,
+  a look. *Need:* lines Per player; the cutting none here (HM-292 covers
+  `a3_hotel_street`'s).
+- **Back into the hotel.** A trigger at 1808 -1568 407 saves
+  (`save_transition_to_interior`, 0.2 s), plays a zombie's sound and makes
+  `hotel_reentry_npc_template_2` (a poison headcrab at its mark); one at
+  1816 -1695 408 makes `hotel_reentry_npc_template_1` (a zombie, pushed by
+  two blasts 1.5 s later) and starts `hotel_reentry_bhc_seq_intro` (the
+  headcrab jumps through a door). A look at a body
+  (`bathroom_zombie_trigger_shirtless`) plays `shirtless_zombie`; items by
+  place (`item_template_spawn`). The crafting station (`586_crafting_station`)
+  and the door hack `2041_door_hack_plug` on `2041_door_hack_prop`.
+  *Starts:* places, a look, a player's hack. *Alone:* no. *Need:* the
+  enemies Shared, host decides; the station Question 30; the hack
+  Question 29.
+- **The level change (the end).** Two unnamed `trigger_changelevel`s
+  (1588 -1768 272 and 1624 -1864 408, on from load,
+  `landmark_pit_hotel_interior` outside both: stand in a box) go to
+  `a3_hotel_interior_rooftop`. *Starts:* a place. *Need:* Shared, host
+  decides (`trigger_changelevel`).
+
 ## Chapter 6: Arms Race
 
 `a3_c17_processing_plant`. 7 starts; level change to `a3_distillery`

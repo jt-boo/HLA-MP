@@ -6092,7 +6092,133 @@ nothing turns it on).
 
 ### Chapter 5 (HM-291, HM-292)
 
-To be written.
+Each one-off scripted event in `a3_hotel_lobby_basement` and
+`a3_hotel_underground_pit` (HM-291), one line each: what starts it and
+its Need. The wiring, the entities in each event (all 42 and 114 names the
+inventory's `SCRIPTED` lines give for these maps) and the evidence for
+*Alone* are in [campaign.md](campaign.md), "Chapter 5", "What co-op needs
+here"; each class is covered by its entry above (chapters 1 to 3's, or
+this batch's). **Built** is left for HM-294. What kills the player here:
+the zombies, poison headcrabs, barnacles and revivers (their entries),
+the lobby's Xen bloaters (`xen_foliage_bloater`), the pit elevator's
+crush (`2_203_elev_trigger_hurt_crush`, a `trigger_hurt` on the car while
+it comes down) and falls into the pit. The other fail states are blocks:
+the lobby elevator until the wire puzzle powers it, the shaft's ladder,
+the basement arena's blockers until its reviver dies, the two
+power-unit doors and lifts (a battery or a reviver's heart), the pit's
+reviver door, Xen grenade door, ledge door and gate, and the pit blocker
+once the car has gone up. Neither map's way back can be used (the lobby's
+has no touch and nothing fires it; the pit's starts off and nothing turns
+it on). The second half (`a3_hotel_interior_rooftop`, `a3_hotel_street`)
+is HM-292's.
+
+**`a3_hotel_lobby_basement`**
+
+- Start: from `a3_station_street`'s window, relative to
+  `landmark_hotel_street_entrance`; the interior cable pulse 15 s after
+  the window. The level change Shared, host decides; the pulse Each game
+  alone.
+- Lobby entrance (barnacle, the dead soldier with the battery, the bar
+  headcrab, a save): a place. Shared, host decides.
+- Bar headcrab's climb: a look, or a place. Shared, host decides;
+  Question 4.
+- Bar battery and its replacement: a place, a player's hands. Shared, a
+  player causes it (`item_hlvr_prop_battery` `interactas=lobby_battery`).
+- Lift power-down (a reviver disables the elevator, lights out, debris):
+  a look, or a place. Shared, host decides; the searching sound Each game
+  alone (random); Question 4.
+- Seated zombie stands, the breaker-box nag: places, a 120 s delay.
+  Shared, host decides; the nag Per player (Question 43).
+- Railing zombie: its template is never made. None.
+- Piano and its two lines: a player's hands. Shared, a player causes it
+  (`hlvr_piano`); lines Per player.
+- Breaker room (door, panels, Combine locker): a player's hands and hack.
+  Shared, a player causes it (Question 29).
+- Breaker room's power unit (battery or heart powers the first port):
+  a player's hands. Shared, a player causes it (`trigger_lerp_object`,
+  `prop_reviver_heart`); the hint sparks Each game alone (random).
+- Wire puzzle (eight paths: lights, outlet sparks, the breaker room
+  solved, the lift powered; the painting over the second port): a
+  player's multitool. Shared, a player causes it (`info_hlvr_toner_*`);
+  the lights Shared, host decides; random sparks Each game alone.
+- Elevator's fall (empty but for a body; the door opens after): a
+  player's press. The car Shared, host decides (`func_tracktrain`); the
+  press Shared, a player causes it (`func_physical_button`).
+- Shaft ladder (hand holds and traversal on at the foot, off at the top),
+  the jump hint, the top's save: places, a look. Shared, host decides;
+  the hint Per player. **Question (new):** the first player up turns the
+  ladder off for the other.
+- Upstairs Xen floor (looks, touches, the clown door's knob): looks,
+  hands, places. Lines Per player; the knob Shared, a player causes it.
+- Ceiling headcrabs and Alyx's line when both die: a place, kills.
+  Shared, host decides; the line Per player.
+- Drop to the basement (barnacles, the grenade-snatch line, the
+  reviver's calls, a save): places. Shared, host decides; the calls Each
+  game alone (random); Question 12 (one way down).
+- Reviver in the vent (an invisible mover: dents, covers falling, crawl
+  sounds): places. The start and the covers Shared, host decides; sounds,
+  particles and dents Each game alone.
+- First reviver (drops from the vent, then fights; blockers go at its
+  death): places, a player seen. Shared, host decides
+  (`npc_headcrab_runner`, `npc_enemyfinder`); Question 1.
+- Exit door's power unit, the door and the level change (the end): a
+  battery or the heart in the unit, then the unnamed `trigger_changelevel`
+  into `a3_hotel_underground_pit` (landmark outside: stand in its box).
+  The unit Shared, a player causes it; the door Shared, host decides; the
+  health station Question 27; the achievement Per player
+  (`logic_achievement`). **Question (new):** taking the heart back out
+  shuts the door on a player beyond it.
+- The trailer shot's relays and templates: nothing fires them. None.
+
+**`a3_hotel_underground_pit`**
+
+- Start: from the lobby, relative to `landmark_hotel_lobbybasement_pit`;
+  a trigger save; the substation's cables made at load. The level change
+  Shared, host decides.
+- Basement zombies (searching, one lying until stood up, one pounding a
+  door): places, a player seen or a hit. Shared, host decides;
+  Questions 1 and 2 (`SetEnemy` `!player`).
+- Hanging zombie (tiles and a constraint; a grenade on it): a player's
+  shot or hands. The wake Shared, a player causes it; the body each
+  game's physics.
+- Xen grenade door: two props broken. Shared, a player causes it;
+  Question 4.
+- Lockers (one starts open): a player's hack. Shared, a player causes it
+  (Question 29).
+- Ledge door and the pit gate (18 grates in a ripple): a player's hack.
+  The hack Shared, a player causes it; the grates Shared, host decides.
+- Reviver and the zombie in the chair (the revive, the escape through
+  the door, the vent): a place, a look or a player's hit, a place.
+  Shared, host decides (`npc_zombie` `revivable=true`,
+  `npc_headcrab_runner`); its calls Each game alone (random); Questions 4
+  and 13.
+- Arena (the reviver out of the vent; clips when a player's ammo runs
+  out): a place, a player's ammo. Shared, host decides; Questions 26 and
+  51 (`trigger_player_out_of_ammo`).
+- Poison headcrab room: a place, a player's hand on the door. Shared,
+  host decides.
+- Elevator's power unit: a battery or the heart. Shared, a player causes
+  it. **Question (new):** the heart taken out stops the car mid-ride.
+- Elevator (call box, door by hand, inside button, anchored ride, the
+  convo and achievement): a player's presses and hands. The car Shared,
+  host decides (`func_tracktrain`); buttons and door Shared, a player
+  causes it (`prop_animinteractable` `model=combine_elevator_car`);
+  being carried Per player; the random sparks Each game alone; chapter
+  4's elevator question (it never comes back down).
+- Pit blocker (grates shut, a wall under the car): the rising car's
+  place. Shared, host decides; Question 12.
+- Substation cables seen from below (idle and pulse loops): places, then
+  a timer. The cables Shared, host decides (`npc_furniture`); sounds and
+  effects Each game alone.
+- Substation's top (Russell's arrival lines, items): places, a look.
+  Lines Per player. Its cable shields only open from a debug relay, so
+  the cutting isn't reached here; HM-292 covers `a3_hotel_street`'s.
+- Back into the hotel (a thrown zombie, a headcrab through a door, the
+  crafting station, a door hack, a save): places, a look, hacks. Shared,
+  host decides; the station Question 30; the hack Question 29.
+- Level change (the end): two unnamed `trigger_changelevel`s into
+  `a3_hotel_interior_rooftop` (landmark outside: stand in a box). Shared,
+  host decides.
 
 ### Chapter 6 (HM-293)
 
@@ -6196,6 +6322,31 @@ none of these was run):
   player hear the horn and see each part break?
 - The hotel window: can the client's player slide it open and climb
   through, and does the other player see it open?
+
+Added by HM-291 (`a3_hotel_lobby_basement`, `a3_hotel_underground_pit`;
+no route reaches these maps, so none of these was run):
+
+- The lobby elevator's fall: when the client's player presses the
+  button, does the car fall in both games, and does each player see the
+  body and the door open where it should?
+- The shaft ladder: when the host's player reaches the top first, can the
+  client's player still climb it?
+- The breaker room's power unit and the exit door's: when the client's
+  player puts the battery or the heart in, does the unit take it and the
+  port or door come on in both games? When they take the heart out, does
+  the door shut for both?
+- The reviver in the vent: does the client's player hear it crawl and see
+  the dents and the falling vent covers in the same places as the host's?
+- The reviver and the zombie in the chair: when the client's player looks
+  at it or shoots it first, does the revive and the escape through the
+  door play in both games?
+- The hanging zombie: when the client's player takes its grenade, does it
+  fall in both games?
+- The arena's spare clips: when the client's player runs out of ammo
+  there, do clips appear, and where?
+- The pit elevator with only the client's player inside: does the car
+  carry them smoothly, and what happens to the host's player left below
+  when the grates shut?
 
 ## Nothing to replicate
 
