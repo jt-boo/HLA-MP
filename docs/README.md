@@ -36,7 +36,7 @@ it is, and the paths it covers. Pages under `systems/` say how a part works now.
 
 ## Tools
 
-- [Map tools](systems/map-tools.md): Python tools that read the game's maps and models to draft routes and make the addon's per-map tables (map keys, story cues, random logic, campaign overview). covers: `tools/entlump.py`, `tools/mapkeys.py`, `tools/test_mapkeys.py`, `tools/routedraft.py`, `tools/test_routedraft.py`, `tools/storycues.py`, `tools/randomlogic.py`, `tools/campaign.py`, `tools/modelseqs.py`
+- [Map tools](systems/map-tools.md): Python tools that read the game's maps and models to draft routes and make the addon's per-map tables (map keys, story cues, random logic, campaign overview, the campaign inventory). covers: `tools/entlump.py`, `tools/mapkeys.py`, `tools/test_mapkeys.py`, `tools/routedraft.py`, `tools/test_routedraft.py`, `tools/storycues.py`, `tools/randomlogic.py`, `tools/campaign.py`, `tools/modelseqs.py`, `tools/inventory.py`, `tools/test_inventory.py`
 - [Player bundle](systems/bundle.md): builds the folder and zip players download: the release program with Steam and the addon. covers: `tools/make_bundle.py`
 
 ## Not covered

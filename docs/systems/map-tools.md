@@ -1,6 +1,6 @@
 # Map tools
 
-covers: tools/entlump.py, tools/mapkeys.py, tools/test_mapkeys.py, tools/routedraft.py, tools/test_routedraft.py, tools/storycues.py, tools/randomlogic.py, tools/campaign.py, tools/modelseqs.py
+covers: tools/entlump.py, tools/mapkeys.py, tools/test_mapkeys.py, tools/routedraft.py, tools/test_routedraft.py, tools/storycues.py, tools/randomlogic.py, tools/campaign.py, tools/modelseqs.py, tools/inventory.py, tools/test_inventory.py
 
 ## What it does
 
@@ -18,6 +18,7 @@ model names and numbers come out.
 | `randomlogic.py` | per map: random choosers, what feeds them, random timers, map scripts | `--lua`: the addon's `RANDOM_LOGIC` table in `hlamp_world.lua` |
 | `storycues.py` | per map: every output wired to a story cue (scene, sound, music, speech, fade, mover, teleport) | `--lua`: the whole of `hlamp_storycues.lua` |
 | `campaign.py` | per map: starts, level changes, saves, counts of doors, puzzles, enemies, and classes the addon doesn't share yet | the tables in [docs/research/campaign.md](../research/campaign.md) |
+| `inventory.py` | every entity class in every campaign map: its count per map, the map and chapter it first appears in, its kind; each map's one-off scripted entities; `--check` names the classes the requirements page has no entry for | "everything" being a finite list for [What co-op needs to replicate](../research/coop-requirements.md) (P-7) |
 | `routedraft.py` | a draft chapter route in the bots' route format | a starting point for a route in `crates/bot/routes/` |
 | `modelseqs.py` | one model's animgraph, attachments and sequences, or its graph's parameters | finding the sequence names an enemy puppet can play |
 
@@ -29,16 +30,19 @@ python tools/mapkeys.py "<game>/game/hlvr/maps" [map ...] [--lua | --damage]
 python tools/randomlogic.py "<game>/game/hlvr/maps" [map ...] [--lua]
 python tools/storycues.py "<game>/game/hlvr/maps" [map ...] [--lua | --counts]
 python tools/campaign.py "<game>/game/hlvr/maps" [map ...] [--chapter N | --summary]
+python tools/inventory.py "<game>/game/hlvr/maps" [--chapters 1-3] [--new] [--classes]
+python tools/inventory.py "<game>/game/hlvr/maps" --check docs/research/coop-requirements.md --chapters 1-3
 python tools/routedraft.py MAP [MAP ...] [--maps "<game>/game/hlvr/maps"] [--against ROUTE]
 python tools/modelseqs.py models/creatures/headcrab_black/headcrab_black.vmdl [--game DIR]
 python tools/modelseqs.py --graph animgraphs/headcrab_black.vanmgrph
 python tools/test_mapkeys.py
 python tools/test_routedraft.py
+python tools/test_inventory.py
 ```
 
 With no map names, the map tools read every campaign map, so their tables
-also cover maps no chapter run has visited yet. `routedraft.py` and
-`modelseqs.py` default to Steam's usual install folder.
+also cover maps no chapter run has visited yet. `routedraft.py`,
+`inventory.py` and `modelseqs.py` default to Steam's usual install folder.
 
 **Making the addon's tables again.** After a change to one of the three
 table makers, run it with `--lua` and paste or write the output where the
@@ -144,6 +148,48 @@ prefix (`UNTRIED`). `--summary` prints one row
 per map, the counts [docs/research/campaign.md](../research/campaign.md)
 quotes.
 
+### The inventory (`inventory.py`)
+
+`inventory.py` (HM-272) answers "is the research complete": it lists every
+entity class the campaign has, so the requirements page
+([What co-op needs to replicate](../research/coop-requirements.md)) can be
+checked against it.
+
+- **Reading.** It walks the maps in campaign order (`campaign.py`'s
+  `CHAPTERS`), each map's entity lumps, templates included (`read_map`). The
+  shared reader can't read a few dozen entities' key values (a field type it
+  misreads; 30 in the whole campaign); rather than drop them, `recover`
+  finds their class and name by the hashed `classname` and `targetname`
+  keys. One class is only seen that way: chapter 3's
+  `item_hlvr_prop_flashlight`.
+- **First appearance.** `inventory` keeps each class's count per map and the
+  first map it appears in, in campaign order. `--chapters A-B` limits what
+  is printed (maps after B aren't read), but first appearance always counts
+  from chapter 1; `--new` keeps only classes first seen in the range.
+- **Kinds.** `kind` sorts a class by what the research asks of it: `npc`
+  (enemies, NPCs and the AI around them), `touch` (things a player touches),
+  `logic` (map logic and scripted machinery), `effects` (sound and effects),
+  `triggers` (triggers and player checks), `player` (the player's own
+  systems), `editor` (never changes in play) and `unsorted`. Whole names
+  (`EXACT`) win over prefixes (`PREFIXES`, first match); a class no rule
+  knows is `unsorted`, never dropped.
+- **One-off scripted entities** (`scripted`): per map, the named entities
+  of the classes in `SCRIPTED` (trains, movers, rotators, scenes, scripted
+  sequences, schedules, furniture and actors, thrusters, aim targets,
+  timers), every named `logic_relay` with a delayed output, and every named
+  `prop_dynamic*` an output sends `SetAnimation` or `SetDefaultAnimation`.
+  These are the per-map research's list.
+- **The check** (`--check PAGE`, `page_entries`, `check`): a class has an
+  entry when a heading starts with it in backticks (several may share one
+  heading) or a list item does. It prints `MISSING` for each class first
+  seen in the range with none and exits 1; names on the page that are no
+  campaign class print as `UNKNOWN` and don't fail it.
+
+Output: per map, `MAP` then `CLASS <class> <count> <kind> [first]` and
+`SCRIPTED <class> <names>`; with `--classes`, one row per class (`class kind
+first-chapter first-map count maps`) and a last `#` line counting classes
+per kind.
+
 ### Drafting a route (`routedraft.py`)
 
 `routedraft.py` uses `campaign.py`'s reading of the maps and prints a DRAFT
@@ -190,7 +236,10 @@ filters (object-only triggers refused, player filters, `filter_multi`, the
 `!activator` outputs), and `mapkeys.wire_rows` on a template's wheel and
 its door (HM-116). `test_routedraft.py` checks `routedraft.py`'s point
 placing, ordering, level change and `load` lines on small made-up lumps.
-Both run with plain `python` and need no game files, and both are part of
+`test_inventory.py` checks `inventory.py`'s kinds, first appearance and
+counts, the page check (a removed entry is reported, a later chapter's
+class isn't), the one-off scripted entities and `recover` (HM-272).
+All three run with plain `python` and need no game files, and both are part of
 the project's one test command, `python tools/run_tests.py` (every
 `tools/test_*.py` after the Rust tests; see
 [Workspace and building](../../crates/README.md)), so every change and every
@@ -199,7 +248,7 @@ review runs them (HM-226).
 ## Limits
 
 - The tools read the game's files, so they need Half-Life: Alyx installed;
-  only the two test files run without it.
+  only the test files run without it.
 - Key values whose names aren't in `entlump.KEYS` (or added by a tool) are
   left out. A few entities use field types the reader skips (they print
   `class=?` with an error); none of the puzzle entities do.
@@ -209,6 +258,10 @@ review runs them (HM-226).
   volumes, and doors, puzzles and enemies are only comments.
 - `campaign.py` reads `SHARED` from `hlamp_world.lua` and `KINDS` from
   `hlamp_npcs.lua` by pattern; if either file is missing it reports every gameplay class as unshared.
+- `inventory.py`'s kinds are a first sort by class name; the research
+  tickets move a class when its entry shows it belongs elsewhere. Its check
+  sees only whether a class has an entry, not whether the entry is filled
+  in.
 - No tool has a `--help`; their options are in each file's opening comment
   and above.
 
@@ -224,6 +277,9 @@ tools/randomlogic.py      RANDOM_LOGIC; also the map list and name cleaning
                           the other table makers use
 tools/storycues.py        hlamp_storycues.lua
 tools/campaign.py         the campaign overview, map by map
+tools/inventory.py        every class per map, first appearance, kinds, one-off
+                          scripted entities, the requirements page check
+tools/test_inventory.py   unit tests for inventory.py
 tools/routedraft.py       draft chapter routes
 tools/test_routedraft.py  unit tests for routedraft.py
 tools/modelseqs.py        a model's sequences, attachments and animgraph
@@ -253,6 +309,12 @@ What the tables feed: `addon/hlamp/scripts/vscripts/hlamp_world.lua`
 - **Names, places and numbers only.** No tool prints game files or their
   contents beyond what the work needs, so the output can be quoted in docs
   and committed tables.
+- **The inventory is its own tool** (HM-272), not a `campaign.py` mode:
+  `campaign.py` answers "what does a route meet and what does the addon
+  share", `inventory.py` "what is every class and where does it first
+  appear". It reuses `campaign.py`'s chapter table and the shared reader,
+  and keeps its own entity loop only to recover the entities the reader
+  can't read.
 - **Routes are drafted, then edited.** `routedraft.py` gives a starting
   point and a way to compare (`--against`), not a route to run unread
   (HM-84).
@@ -284,3 +346,6 @@ What the tables feed: `addon/hlamp/scripts/vscripts/hlamp_world.lua`
 - HM-117 (2026-12-13): wires include the Combine console
   (`item_combine_console`): `a2_train_yard`'s and `a2_quarantine_entrance`'s
   come from templates.
+- HM-272 (2026-12-14): `inventory.py` and its tests: every class per map,
+  where it first appears, kinds, one-off scripted entities, and the check
+  for [What co-op needs to replicate](../research/coop-requirements.md).
