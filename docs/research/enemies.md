@@ -2139,3 +2139,95 @@ in single player.
 - **Not measured:** the poison bite on a stand-in (no leap landed); whether
   the deliberate miss counts down; which of two stand-ins a headcrab picks
   (HM-301).
+
+### Combine soldiers and their grenades (HM-299)
+
+Probes s120 to s123 in `docs/research/enemies-runs/`, run on 2026-12-14 in
+quiet no-VR games in `a2_train_yard`'s yard strip (s105's map: floor 0, x
+1000 to 3000, y 250 to 350), where the soldier's model is loaded, with
+HM-297's stand-in kept as m2 would keep it: a citizen
+(`npc_vr_citizen_male`), `rendermode 10`, not solid, padded to 100,000
+health, neutral to soldiers, zombies, headcrabs and the player by
+`ai_relationship`, held by `SetAbsOrigin`. Soldiers (`npc_combine_s`, the
+grunt) made with `hle_spawnasync`; every grenade watched (`hle_nades`).
+Every run finished; nothing closed the game.
+
+**Short answer.** Yes, for the soldier, with the same citizen and the same
+kind of relationship as the zombie: an `ai_relationship` with subject
+`npc_combine_s` (the class), target the stand-in's name, disposition 1,
+rank 99. Then a soldier finds it at once when facing it, aims and fires its
+own bursts at it (every bullet **7**, the player's value too), throws its
+own grenades at it (one squad member at a time), runs to cover when hurt
+and comes back out, and follows it as it walks. No stand-in command beyond
+HM-297's was needed.
+
+| | What the soldier did | Runs |
+| --- | --- | --- |
+| Without the relationship | Nothing for 15 s, in clear sight 400 units away: a soldier doesn't hate a citizen on its own. | s120 |
+| Sight | Facing it: `OnFoundEnemy` 0.7 s after the relationship, first hit 2.2 s after (s120); a squad of three all within 0.1 s (s122). Facing away 400 units off: not found in 20 s. | s120, s121, s122 |
+| Sound | The soldier facing away: a combat `ai_sound` (type 1, 2000 units) at the stand-in turned it in 0.5 s, `OnFoundEnemy` 1 s after, first hit 2.2 s after. Behind s106's see-through barrier (1500,50, no way round): the same sound turned it to face the stand-in, but it never aimed, fired or moved in 45 s (the zombie there, s109, raged and stayed). | s121 |
+| Aim and fire | `b_aim` most of the time it has it as enemy, `b_firing` in bursts, `b_reload` now and then. One soldier held: 50 hits in 30 s; three: 83 hits in 20 s; walked at 100 units a second: 111 hits in 30 s (s120), 147 in 35 s from three (s122). | s120 to s123 |
+| Bullet damage | Every bullet **7** (585 hits over four runs, `sk_npc_dmg_smg1` 7, `skill` 2), the attacker the soldier (`npc_combine_s:cs`). The player's value is the same 7 (coop-requirements.md, `npc_combine_s`). | s120 to s123 |
+| Kick | Never: walked through the soldiers (down to 8 units) no hit of 10 (`sk_combine_s_kick`) came. | s120, s122, s123 |
+| Cover | The first soldier, hurt three times by 10 with the stand-in as attacker (`hle_damage`, as a client's shot might be sent, m3), ran 900 units to the map's cover markup (`ai_markup_hlvr` at 1196,456; it stopped at 1176,476), stayed 5 s, then came back towards the stand-in (`b_crouch` often, `OnFoundEnemy` eight times as it found it again). Unhurt soldiers held their ground or stepped a little. | s122 |
+| Squad | Three in one squad (`squadname`): all took the enemy together; one at a time threw (s3 three times, then s2, s1, s3); they spread as the stand-in walked (moved 216 to 1055 units), with `b_signal` seen. | s122 |
+| Chase | While it walked they mostly fired from where they stood, setting a nav goal only now and then: one soldier moved 107 units in 30 s (s120); in the squad the unhurt two moved 216 and 314 units in 35 s (s122). | s120, s122, s123 |
+| Grenades | Thrown on their own at a held stand-in every 11 to 16 s, below. | s120 to s123 |
+
+**Grenades.** What a throw makes is as HM-113 found: a new
+`item_hlvr_grenade_frag` in the hand, let go about 1 s later, gone 8 s after
+it was made.
+
+| Grenade | Stand-in | Came to rest from the stand-in | Hit |
+| --- | --- | --- | --- |
+| s120 1189, 1201; s123 1194, 1209 | held | 15, 15, 15, 16 units | **68, 69, 68, 69** |
+| s122 1194, 1204, 1227 | held | 20, 41, 43 units | **65, 55, 54** |
+| s120 1228; s122 1244, 1289; s123 1219 | walking away at 100 | rested 231 to 253 units behind where it was at the let-go; 192 to 459 from it when it went off | none |
+| s122 1266 | walking towards the thrower | 193 to the side (thrown from cover at 1996,112) | none |
+
+So a held stand-in takes the blast as the game gives it: 75
+(`sk_npc_dmg_fraggrenade`) less by distance, about 75 times (1 - distance /
+175), within the radius of 175. A grenade thrown at a walking stand-in lands
+behind it, with no lead: 130 to 160 units behind where it was when the throw
+began, 230 to 250 behind where it was at the let-go, and in these runs it
+had always walked out of the radius before the blast: none of the five hurt
+it. The hit is read with the soldier as the attacker, not the grenade, so
+m2 tells a blast from a bullet by its amount (not 7) or by the damage type:
+the blast that killed s123's zombie was type 64 (blast) in `entity_killed`,
+with the grenade as inflictor. The requirements give a player the same 75
+from an NPC's grenade (coop-requirements.md, "A grunt's grenade").
+
+**The stand-in never acted.** In all four runs (1,134 readings) it never
+moved on its own (`drift` 0), never set a nav goal and never died; a citizen
+carries no gun, so it can't shoot back.
+
+**With zombies (s123).** One citizen stand-in, hated by soldiers and by
+zombies at once through the two class relationships, was attacked by both:
+the zombie swiped it 6 times (20 each), the soldier shot and threw at it. So
+the citizen soldiers are told to hate is the one HM-297 chose for zombies;
+nothing has to be chosen between them. The soldier kept the stand-in as its
+enemy (rank 99) rather than the zombie, but its fire still hurt the zombie
+beside the stand-in (two hits of 7), and its second grenade at the stand-in
+killed the zombie (attacker the soldier, inflictor the grenade). Shots and
+grenades at a client will hit whatever stands near that player, as they do
+near the host's player.
+
+### What broke, and what is left (soldiers)
+
+- **No crash** in four runs, with `ai_relationship`s on soldiers, zombies
+  and the citizen, three soldiers in a squad, and 13 grenades.
+- **For HM-301 and m2:** soldiers take the citizen stand-in with one class
+  `ai_relationship` (applied again for soldiers made later: the map makes
+  all 8 of its own from templates). Their aim, fire, reloads, cover, squad
+  and grenades are their own. A bullet's hit is 7 and needs no
+  conversion; a grenade's is 75 less by distance; both name the soldier as
+  attacker.
+- **Map logic (not measured, for HM-301):** `a2_train_yard` makes its
+  soldiers like `!player` while a zombie fight lasts (coop-requirements.md,
+  "How the maps script it"); a class relationship at rank 99 would still
+  make them shoot a client's stand-in then. Their `OnFoundPlayer` (music,
+  speech) isn't fired by finding a stand-in.
+- **Not measured:** sight range and field of view beyond 450 units; whether
+  a soldier investigates a sound where it has a way there (in s121 it had a
+  line of sight once turned); which of two stand-ins a squad picks
+  (HM-301); a soldier's grenade picked up and thrown back (m4).

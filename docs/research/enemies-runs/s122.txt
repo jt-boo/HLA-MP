@@ -1,0 +1,56 @@
+# HM-299 (s122): a squad of three soldiers (squadname hm299sq) against the
+# stand-in in a2_train_yard's yard strip, the stand-in kept as m2 would keep
+# it. Where the map's cover markup is (ai_markup_hlvr). 20 s held 450 in
+# front of them; then the first soldier hurt three times by the stand-in
+# (hle_damage, 10 each, bullet damage, the stand-in as attacker: a client's
+# shot as m3 might send it) and 15 s watched (cover, crouch, moving); then
+# 35 s with the stand-in walking at 100 units a second. Every grenade
+# watched: who throws, where it lands.
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd setpos 1000 -300 0
+cmd hle_class ai_markup_hlvr
+cmd hle_spawnasync cit npc_vr_citizen_male 2200 300 8 180 rendermode 10
+wait 6
+cmd hle_standin cit 100000 1
+cmd hle_sinneutral cit npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinpath cit 0 2200 300 2
+cmd hle_spawnasync s1 npc_combine_s 1750 260 8 0 squadname hm299sq
+cmd hle_spawnasync s2 npc_combine_s 1750 340 8 0 squadname hm299sq
+cmd hle_spawnasync s3 npc_combine_s 1650 300 8 0 squadname hm299sq
+wait 3
+cmd hle_outputs s1
+cmd hle_outputs s2
+cmd hle_outputs s3
+cmd hle_watchgraph b_walking b_aim b_firing b_throw_grenade b_crouch b_combat b_reload b_signal b_stagger
+cmd hle_sinwatch 4 cit s1 s2 s3
+cmd hle_nades 100
+cmd hle_sinrel npc_combine_s cit 1 99
+cmd echo HM299SQUAD
+wait 20
+cmd hle_sinsum cit
+cmd hle_damage s1 10 2 cit
+wait 1
+cmd hle_damage s1 10 2 cit
+wait 1
+cmd hle_damage s1 10 2 cit
+cmd echo HM299HURT
+wait 15
+cmd hle_sinsum cit
+cmd hle_sinpath cit 100 2200 300 2 2800 300 2 1500 300 2
+cmd echo HM299WALK
+wait 35
+cmd hle_sinsum cit
+cmd hle_info s1
+cmd hle_info s2
+cmd hle_info s3
+cmd hle_sinwatch 0
+cmd echo HM299DONE
+expect 10 HM299DONE

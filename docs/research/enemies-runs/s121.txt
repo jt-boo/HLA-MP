@@ -1,0 +1,60 @@
+# HM-299 (s121): sight and sound. a2_train_yard's yard strip as s120, the
+# stand-in kept as m2 would keep it. Part 1: a soldier 400 from the
+# stand-in facing away from it, the soldiers told to hate it by class; 20 s
+# (does it turn and find it by itself?), then a combat ai_sound (type 1,
+# 2000 units, 5 s) at the stand-in, 20 s more. Part 2: the stand-in at
+# 1500,300 and a soldier at s106's z5 place (1500,50, the see-through
+# barrier between, no way round for a zombie) facing it: 25 s, then a
+# combat sound at the stand-in, 20 s.
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd setpos 1000 -300 0
+cmd hle_spawnasync cit npc_vr_citizen_male 2200 300 8 180 rendermode 10
+wait 6
+cmd hle_standin cit 100000 1
+cmd hle_sinneutral cit npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinpath cit 0 2200 300 2
+cmd hle_spawnasync cs npc_combine_s 1800 300 8 180
+wait 3
+cmd hle_outputs cs
+cmd hle_watchgraph b_walking b_aim b_firing b_throw_grenade b_crouch b_combat b_reload b_signal
+cmd hle_sinrel npc_combine_s cit 1 99
+cmd hle_sinwatch 4 cit cs
+cmd echo HM299BEHIND
+wait 20
+cmd hle_sinsum cit
+cmd hle_spawnabs snd1 ai_sound 2200 300 30 0 soundtype 1 volume 2000 duration 5
+wait 1
+cmd hle_fire snd1 EmitAISound
+cmd echo HM299BEHINDSOUND
+wait 20
+cmd hle_sinsum cit
+cmd hle_sinwatch 0
+cmd ent_fire cs kill
+cmd hle_sinpath cit 0 1500 300 2
+wait 3
+cmd hle_spawnasync cb npc_combine_s 1500 50 8 90
+wait 3
+cmd hle_outputs cb
+cmd hle_sinrel npc_combine_s cit 1 99
+cmd hle_sinwatch 4 cit cb
+cmd echo HM299BARRIER
+wait 25
+cmd hle_sinsum cit
+cmd hle_spawnabs snd2 ai_sound 1500 300 30 0 soundtype 1 volume 2000 duration 5
+wait 1
+cmd hle_fire snd2 EmitAISound
+cmd echo HM299BARRIERSOUND
+wait 20
+cmd hle_sinsum cit
+cmd hle_info cb
+cmd hle_sinwatch 0
+cmd echo HM299DONE
+expect 10 HM299DONE

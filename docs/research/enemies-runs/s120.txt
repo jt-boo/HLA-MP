@@ -1,0 +1,46 @@
+# HM-299 (s120): one Combine soldier against HM-297's citizen stand-in in
+# a2_train_yard's yard strip (s105's map: floor 0, x 1000 to 3000, y 250 to
+# 350), where the soldier's model is loaded. The stand-in kept as m2 would
+# keep it (rendermode 10, not solid, padded, neutral to soldiers, zombies
+# and the player), held 400 in front of the soldier. 15 s with no
+# relationship (does a soldier hate a citizen on its own?), then the
+# soldiers told to hate it by class for 30 s held, then 30 s with the
+# stand-in walking at 100 units a second. Every grenade watched.
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd setpos 1000 -300 0
+cmd hle_cvar skill sk_npc_dmg_smg1 sk_npc_dmg_fraggrenade sk_plr_dmg_fraggrenade sk_fraggrenade_radius sk_combine_s_kick combine_grenade_timer combine_always_throw_grenade combine_dropgren_enemy_dist
+cmd hle_spawnasync cit npc_vr_citizen_male 2200 300 8 180 rendermode 10
+wait 6
+cmd hle_standin cit 100000 1
+cmd hle_sinneutral cit npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinpath cit 0 2200 300 2
+cmd hle_spawnasync cs npc_combine_s 1800 300 8 0
+wait 3
+cmd hle_outputs cs
+cmd hle_watchgraph b_walking b_aim b_firing b_throw_grenade b_crouch b_combat b_reload b_signal b_stagger
+cmd hle_sinwatch 4 cit cs
+cmd hle_nades 90
+cmd echo HM299NOREL
+wait 15
+cmd hle_sinsum cit
+cmd hle_sinrel npc_combine_s cit 1 99
+cmd echo HM299HELD
+wait 30
+cmd hle_sinsum cit
+cmd hle_sinpath cit 100 2200 300 2 1500 300 2 2700 300 2
+cmd echo HM299WALK
+wait 30
+cmd hle_sinsum cit
+cmd hle_info cs
+cmd hle_info cit
+cmd hle_sinwatch 0
+cmd echo HM299DONE
+expect 10 HM299DONE

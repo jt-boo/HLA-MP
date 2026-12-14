@@ -1,0 +1,44 @@
+# HM-299 (s123): one citizen stand-in hated by soldiers and zombies at
+# once (both classes told by ai_relationship, as HM-297 and s120 did each
+# alone). a2_train_yard's yard strip: a soldier 400 west of the stand-in, a
+# zombie 300 east, facing it. 30 s held, then 25 s walking at 100 units a
+# second. Who hits the stand-in, and do the soldier and the zombie still
+# fight each other as they do without it?
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd setpos 1000 -300 0
+cmd hle_spawnasync cit npc_vr_citizen_male 2200 300 8 180 rendermode 10
+wait 6
+cmd hle_standin cit 100000 1
+cmd hle_sinneutral cit npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinpath cit 0 2200 300 2
+cmd hle_spawnasync cs npc_combine_s 1800 300 8 0
+cmd hle_spawnasync z1 npc_zombie 2500 300 8 180
+wait 3
+cmd hle_outputs cs
+cmd hle_outputs z1
+cmd hle_watchgraph b_walking b_aim b_firing b_throw_grenade b_crouch b_melee b_rage
+cmd hle_sinwatch 4 cit cs z1
+cmd hle_nades 70
+cmd hle_sinrel npc_combine_s cit 1 99
+cmd hle_sinrel npc_zombie cit 1 99
+cmd echo HM299BOTH
+wait 30
+cmd hle_sinsum cit
+cmd hle_info z1
+cmd hle_sinpath cit 100 2200 300 2 2700 300 2 1500 300 2
+cmd echo HM299WALK
+wait 25
+cmd hle_sinsum cit
+cmd hle_info cs
+cmd hle_info z1
+cmd hle_sinwatch 0
+cmd echo HM299DONE
+expect 10 HM299DONE
