@@ -363,6 +363,17 @@ The chapter run (`hlamp-bot chapter`, 39 steps, four players):
 | Level changes (3) | 119 | 121 | 121 | 123 |
 | **All** | **741 (12.4 min)** | **569 (9.5 min)** | **331 (5.5 min)** | **326** |
 
+**HM-212** kept up to four `hlamp_winfo` commands out at once instead of
+one round trip per command. The chapter 2 route at `--fast 4` (43 steps,
+up to 1,172 entities a look), one run before and three after: comparing
+took 133 s before and 87, 80 and 98 s after (the last with the step-41
+wait below, which looks again twice), the whole check 392 s before and 338
+to 357 s after, 0 commands dropped in every run. The faster compare left
+less time for the vortigaunt's scene, so step 41 ("the vortigaunt's
+hideout") compared before its two actors die in the host's game and lost
+its known difference; the route now waits 5 s there, and the difference is
+back (`crates/bot/routes/chapter2.route`).
+
 `--fast 4` takes 45% of the time the run took before HM-54 (a first run at
 4, before the "not looking again" cut, took 379 s). Every run, at any speed,
 ended FAIL with differences already known: the boards and nails by the

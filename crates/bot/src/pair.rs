@@ -958,6 +958,90 @@ fn info_chunks(ids: &[u32]) -> Vec<&[u32]> {
     out
 }
 
+/// HM-212: how many `hlamp_winfo` commands (each one of [`info_chunks`])
+/// are out to a game at once. One at a time made a compare of 1,000
+/// entities about 40 round trips through the console and a game frame, one
+/// after another. Four commands of about 26 ids are about 100 console
+/// commands in one frame, a tenth of the 1,024 the game takes before
+/// "Command buffer full" (docs/research/hla-modding.md, "Console
+/// throughput").
+const WINFO_IN_FLIGHT: usize = 4;
+
+/// The commands of one ask in several games ([`Rig::winfo_in`]): which are
+/// sent, which ids each game hasn't answered yet, and since when.
+struct Asking<'a> {
+    chunks: Vec<&'a [u32]>,
+    /// The next chunk to send.
+    next: usize,
+    /// Sent chunks some game still owes an answer in, and when each went.
+    open: Vec<(usize, Instant)>,
+    /// Per game, the ids asked and not answered yet.
+    left: Vec<BTreeSet<u32>>,
+}
+
+impl<'a> Asking<'a> {
+    fn new(chunks: Vec<&'a [u32]>, games: usize) -> Self {
+        Asking {
+            chunks,
+            next: 0,
+            open: Vec::new(),
+            left: vec![BTreeSet::new(); games],
+        }
+    }
+
+    /// Drops the open chunks every game has answered.
+    fn settle(&mut self) {
+        let (chunks, left) = (&self.chunks, &self.left);
+        self.open.retain(|(c, _)| {
+            chunks[*c]
+                .iter()
+                .any(|id| left.iter().any(|l| l.contains(id)))
+        });
+    }
+
+    /// The chunks to send now, to every game: as many as keep
+    /// [`WINFO_IN_FLIGHT`] out.
+    fn send_more(&mut self, now: Instant) -> Vec<&'a [u32]> {
+        self.settle();
+        let mut out = Vec::new();
+        while self.open.len() < WINFO_IN_FLIGHT && self.next < self.chunks.len() {
+            let chunk = self.chunks[self.next];
+            for l in &mut self.left {
+                l.extend(chunk.iter().copied());
+            }
+            self.open.push((self.next, now));
+            self.next += 1;
+            out.push(chunk);
+        }
+        out
+    }
+
+    /// Game `game` answered for `id`: true when it was still owed.
+    fn answer(&mut self, game: usize, id: u32) -> bool {
+        self.left[game].remove(&id)
+    }
+
+    /// Every chunk sent and answered in every game.
+    fn done(&self) -> bool {
+        self.next >= self.chunks.len() && self.left.iter().all(|l| l.is_empty())
+    }
+
+    /// A chunk out longer than `timeout` that a game still owes ids of:
+    /// that game and the ids it owes.
+    fn overdue(&mut self, now: Instant, timeout: Duration) -> Option<(usize, BTreeSet<u32>)> {
+        self.settle();
+        let (c, _) = self
+            .open
+            .iter()
+            .find(|(_, at)| now.duration_since(*at) >= timeout)?;
+        let chunk = self.chunks[*c];
+        self.left.iter().enumerate().find_map(|(k, l)| {
+            let owed: BTreeSet<u32> = chunk.iter().copied().filter(|id| l.contains(id)).collect();
+            (!owed.is_empty()).then_some((k, owed))
+        })
+    }
+}
+
 /// HM-94: how far each of the client's samples of an enemy is from the
 /// host's path over the half second before it (the puppet plays 100 ms
 /// behind, plus the network; between the host's samples its path is a
@@ -7841,8 +7925,8 @@ impl Rig<'_> {
     /// The world step: both games list and match the shared entities; an
     /// entity removed in the host's game goes from the client's, and nothing
     /// comes back.
-    /// Sends `hlamp_winfo` for every id to game `i`, sixteen to a command
-    /// line, and returns each answer by id (HM-35).
+    /// Sends `hlamp_winfo` for every id to game `i`, as many to a command
+    /// line as fit, and returns each answer by id (HM-35).
     fn winfo_many(
         &mut self,
         i: usize,
@@ -7864,52 +7948,52 @@ impl Rig<'_> {
         timeout: Duration,
     ) -> Result<Vec<BTreeMap<u32, protocol::Tagged>>, Failure> {
         let mut out = vec![BTreeMap::new(); games.len()];
-        for chunk in info_chunks(ids) {
-            let cmd: Vec<String> = chunk
-                .iter()
-                .map(|id| hlamp_check::world::info_command(*id))
-                .collect();
-            let cmd = cmd.join(";");
-            let mut left: Vec<std::collections::BTreeSet<u32>> = Vec::new();
-            for &i in games {
-                self.players[i].inbox.clear();
-                if let Some(t) = self.players[i].app.playback_now() {
-                    for id in chunk.iter() {
-                        self.asked_at.insert((i, *id), t);
+        for &i in games {
+            self.players[i].inbox.clear();
+        }
+        // HM-212: up to WINFO_IN_FLIGHT commands out at once, not one
+        // round trip through the console and a game frame per command.
+        let mut asking = Asking::new(info_chunks(ids), games.len());
+        while !asking.done() {
+            for chunk in asking.send_more(Instant::now()) {
+                let cmd: Vec<String> = chunk
+                    .iter()
+                    .map(|id| hlamp_check::world::info_command(*id))
+                    .collect();
+                let cmd = cmd.join(";");
+                for &i in games {
+                    if let Some(t) = self.players[i].app.playback_now() {
+                        for id in chunk.iter() {
+                            self.asked_at.insert((i, *id), t);
+                        }
                     }
+                    self.players[i].app.command(&cmd);
                 }
-                self.players[i].app.command(&cmd);
-                left.push(chunk.iter().copied().collect());
             }
-            let until = Instant::now() + timeout;
-            while left.iter().any(|l| !l.is_empty()) {
-                self.once(step)?;
-                for (k, &i) in games.iter().enumerate() {
-                    for line in std::mem::take(&mut self.players[i].inbox) {
-                        let Some(t) = protocol::parse(&line) else {
-                            continue;
-                        };
-                        if !t.is("WINFO") {
-                            continue;
-                        }
-                        if let Some(id) = t.get("id").and_then(|v| v.parse::<u32>().ok()) {
-                            if left[k].remove(&id) {
-                                out[k].insert(id, t);
-                            }
+            self.once(step)?;
+            for (k, &i) in games.iter().enumerate() {
+                for line in std::mem::take(&mut self.players[i].inbox) {
+                    let Some(t) = protocol::parse(&line) else {
+                        continue;
+                    };
+                    if !t.is("WINFO") {
+                        continue;
+                    }
+                    if let Some(id) = t.get("id").and_then(|v| v.parse::<u32>().ok()) {
+                        if asking.answer(k, id) {
+                            out[k].insert(id, t);
                         }
                     }
                 }
-                if Instant::now() >= until {
-                    if let Some(k) = left.iter().position(|l| !l.is_empty()) {
-                        return Err(fail(
-                            step,
-                            format!(
-                                "no hlamp_winfo answer from the {} for {:?}",
-                                self.players[games[k]].label, left[k]
-                            ),
-                        ));
-                    }
-                }
+            }
+            if let Some((k, left)) = asking.overdue(Instant::now(), timeout) {
+                return Err(fail(
+                    step,
+                    format!(
+                        "no hlamp_winfo answer from the {} for {:?}",
+                        self.players[games[k]].label, left
+                    ),
+                ));
             }
         }
         Ok(out)
@@ -12200,6 +12284,56 @@ mod tests {
             chunks.len()
         );
         assert!(info_chunks(&[]).is_empty());
+    }
+
+    /// HM-212: several commands out at once, a new one as soon as one is
+    /// answered in every game, and a late game named with what it owes.
+    #[test]
+    fn asking_keeps_a_few_commands_out_and_names_a_late_game() {
+        let ids: Vec<u32> = (1..=1_000).collect();
+        let chunks = info_chunks(&ids);
+        assert!(
+            chunks.len() > WINFO_IN_FLIGHT + 2,
+            "{} chunks",
+            chunks.len()
+        );
+        let t0 = Instant::now();
+        let mut a = Asking::new(chunks.clone(), 2);
+        let first = a.send_more(t0);
+        assert_eq!(first.len(), WINFO_IN_FLIGHT);
+        assert!(a.send_more(t0).is_empty(), "the window is full");
+        // Only the host answers the first command: nothing new goes out.
+        for id in first[0] {
+            assert!(a.answer(0, *id));
+        }
+        assert!(a.send_more(t0).is_empty());
+        // The client answers it too: one more goes out.
+        for id in first[0] {
+            assert!(a.answer(1, *id));
+            assert!(!a.answer(1, *id), "an answer counts once");
+        }
+        let more = a.send_more(t0);
+        assert_eq!(more, vec![chunks[WINFO_IN_FLIGHT]]);
+        // Past the timeout with the client still owing the second command.
+        let late = t0 + Duration::from_secs(5);
+        for id in first[1] {
+            a.answer(0, *id);
+        }
+        let (game, owed) = a.overdue(late, Duration::from_secs(5)).unwrap();
+        assert_eq!(game, 1);
+        assert_eq!(owed, first[1].iter().copied().collect());
+        assert!(a.overdue(t0, Duration::from_secs(5)).is_none());
+        // Everyone answers everything: every chunk went out once, then done.
+        let mut sent = WINFO_IN_FLIGHT + 1;
+        while !a.done() {
+            for id in &ids {
+                a.answer(0, *id);
+                a.answer(1, *id);
+            }
+            sent += a.send_more(t0).len();
+        }
+        assert_eq!(sent, chunks.len());
+        assert!(Asking::new(info_chunks(&[]), 2).done());
     }
 
     /// HM-119: each stuck line counts once, at the first look after it.

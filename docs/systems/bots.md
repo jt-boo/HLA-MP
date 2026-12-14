@@ -532,8 +532,8 @@ a prop is knocked to a new rest (`hlamp_wpush`), a breakable is broken
 zombie is made (`hlamp_wnpcspawn`) and (HM-55) the zombie leaning on the
 pillar begins its scripted action, which loops. Then the second game starts and joins.
 Once its world is ready, every shared entity of the host's list and every
-entity the host made is asked for in both games (`hlamp_winfo`, sixteen to a
-command line) and must be the same: there or gone, a door's state and
+entity the host made is asked for in both games (`hlamp_winfo`, as many to a
+command line as fit) and must be the same: there or gone, a door's state and
 place, a button's presses, a puzzle's state and turn, a prop's place (the
 knocked one within 0.1 units of the host's rest, others within 1), and the
 flags the client has from the host; every living enemy must be drawn by a
@@ -888,7 +888,11 @@ delays) runs on wall time. `--fast N` picks another scale (1 to 16),
 game time and shortened by the scale. The desync check's last 5 s became a
 wait for the client's copy of the world to match the host's, with 5 s as
 the deadline (most waits already were waits on a condition). Both games are asked about
-entities together, as many ids a command as fit (`hlamp_winfo`), and a
+entities together, as many ids a command as fit (`hlamp_winfo`), with up
+to four commands out at once (HM-212: a new one goes as soon as both games
+have answered one, rather than a round trip per command; about 100 console
+commands a frame at most, a tenth of what the game takes before "Command
+buffer full"), and a
 chapter step whose only differences are the ones the last step ended with
 doesn't look again. Every run ends with a table of where its time went
 (phase, fixed waits, waiting on a condition, sped up). The measurements and

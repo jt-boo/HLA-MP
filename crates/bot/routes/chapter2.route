@@ -226,6 +226,11 @@ go -640 -1585 -463
 step the vortigaunt's hideout
 go -169 -1627 -440
 go -167 -1733 -435
+# HM-212: the vortigaunt's scene kills vortigaunt_sustenance and
+# headcrab_sustenance a few seconds into this step. Before the faster
+# compare that time passed while the last steps were compared; now it is
+# waited for, so the step still sees them dead in the host's game.
+wait 5
 
 step level change out of the chapter (a2_headcrabs_tunnel)
 # The trigger's middle is in the air: arriving from there dropped both
