@@ -15,6 +15,7 @@ the map is where it first appears; then the map's one-off scripted entities.
 
     python tools/inventory.py "<game>/game/hlvr/maps" [--chapters 1-3] [--new]
     python tools/inventory.py "<game>/game/hlvr/maps" --classes [--chapters 1-3] [--new]
+    python tools/inventory.py "<game>/game/hlvr/maps" --variants [--chapters 4-6] [--new]
     python tools/inventory.py "<game>/game/hlvr/maps" --check docs/research/coop-requirements.md --chapters 1-3
 
 --chapters A-B (or A) limits the maps printed to those chapters; first
@@ -29,6 +30,13 @@ classes may share one: "### `prop_physics`, `prop_physics_override`"), or a
 list item that starts with it ("- `logic_relay` (a1_intro_world): ...").
 Names on the page that are no campaign class are printed as UNKNOWN (a
 typo, or a system that isn't a class) but don't fail the check.
+
+--variants (HM-285) prints one row per variant: a value of a key in
+VARIANT_KEYS, the keys that make an old class a different thing in play
+(`npc_combine_s model=combine_captain`). With --new, only the variants first
+seen in the range of classes first seen before it. --check needs an entry
+for each of those too: the class and the variant in backticks
+("- `npc_combine_s` `model=combine_captain` ...").
 
 The kinds (KINDS) sort each class by what the research asks of it; a class
 no rule knows is `unsorted`, never dropped. Only entity names, classes and
@@ -140,6 +148,87 @@ def kind(cls):
     return 'unsorted'
 
 
+# Variants (HM-285): the keys that make an old class a different thing in
+# play, so a later batch can see "old class, new use". Picked from the map
+# data (map-tools.md, "The inventory", says why each); keys only, never a
+# key whose value is a name or a number that differs per entity.
+VARIANT_KEYS = {
+    'npc_combine_s': ('model',),            # grunt, captain, charger, suppressor
+    'npc_zombie': ('revivable', 'waitforrevival', 'armored_headcrab', 'spawnasragdoll'),
+    'npc_headcrab': ('spawnasragdoll', 'startburrowed'),
+    'npc_headcrab_armored': ('spawnasragdoll', 'startburrowed'),
+    'npc_headcrab_black': ('spawnasragdoll', 'startburrowed'),
+    'npc_headcrab_fast': ('spawnasragdoll', 'startburrowed'),
+    'npc_headcrab_runner': ('spawnasragdoll', 'startburrowed'),
+    'npc_barnacle': ('holdforever',),
+    'npc_maker': ('npctype',),
+    'info_hlvr_holo_hacking_plug': ('puzzletype',),
+    'info_hlvr_holo_hacking_spawn_target': ('model',),
+    'item_item_crate': ('itemclass',),
+    'info_hlvr_equip_player': ('energygun', 'shotgun', 'rapidfire', 'multitool', 'flashlight',
+                               'grabbitygloves', 'itemholder', 'backpack_enabled',
+                               'inventory_enabled'),
+    'prop_physics': ('interactas',),
+    'prop_physics_override': ('interactas', 'carrytype_override'),
+    'item_hlvr_prop_battery': ('interactas',),
+    'prop_animinteractable': ('model',),
+    'xen_foliage': ('model',),
+    'trigger_hurt': ('damagetype',),
+    'logic_gameevent_listener': ('gameeventitem',),
+}
+
+
+def key_value(props, key):
+    """A key's value, by its name or (a key the shared reader can't name)
+    its hash, as lower-case text (the maps spell some values both ways);
+    '' when the entity doesn't have it. A model is its file's base name
+    ("combine_captain")."""
+    v = props.get(key)
+    if v is None:
+        v = props.get('#%08x' % entlump.murmur2(key.encode()))
+    if v is None:
+        return ''
+    v = str(v).strip().lower()
+    if key == 'model' and v:
+        v = re.split(r'[\\/]', v)[-1]
+        v = re.sub(r'\.vmdl(_c)?$', '', v)
+    return v
+
+
+def variants(maps):
+    """maps: [(map, chapter, [props, ...])] in campaign order. Returns
+    {(class, key, value): {'first': (chapter, map), 'counts': {map: n}}},
+    in first-appearance order, for the classes and keys in VARIANT_KEYS."""
+    out = OrderedDict()
+    for m, ch, ents in maps:
+        seen = Counter()
+        for props in ents:
+            cls = str(props.get('classname'))
+            for key in VARIANT_KEYS.get(cls, ()):
+                v = key_value(props, key)
+                if v:
+                    seen[(cls, key, v)] += 1
+        for var in sorted(seen):
+            row = out.get(var)
+            if row is None:
+                row = out[var] = {'first': (ch, m), 'counts': OrderedDict()}
+            row['counts'][m] = seen[var]
+    return out
+
+
+def new_variants(inv, var, rng):
+    """The variants first seen in the range, of classes first seen before
+    it (a class first seen in the range has its own entry)."""
+    if rng is None:
+        return []
+    return [v for v, r in var.items()
+            if in_range(r['first'][0], rng) and inv[v[0]]['first'][0] < rng[0]]
+
+
+def vname(v):
+    return '%s=%s' % (v[1], v[2])
+
+
 _CLASS_HASH = struct.pack('<I', entlump.murmur2(b'classname'))
 _NAME_HASH = struct.pack('<I', entlump.murmur2(b'targetname'))
 
@@ -232,28 +321,47 @@ def in_range(ch, rng):
 
 
 _NAME = re.compile(r'`([a-z][a-z0-9_]*)`')
+# A class and its variants: "`npc_combine_s` `model=combine_captain`".
+_ITEM = re.compile(r'`([a-z][a-z0-9_]*)`((?:\s+`[a-z][a-z0-9_]*=[^`]+`)*)')
+_VAR = re.compile(r'`([a-z][a-z0-9_]*)=([^`]+)`')
 
 
-def page_entries(text):
-    """The class names the requirements page has an entry for: those a
-    heading starts with, and those a list item starts with."""
-    names = set()
+def _item(cls, rest, names, vars_):
+    vs = _VAR.findall(rest or '')
+    if vs:
+        for k, v in vs:
+            vars_.add((cls, k, v.strip().lower()))
+    else:
+        names.add(cls)
+
+
+def page_heads(text):
+    """(names, variants) the requirements page has an entry for. A class
+    entry is a heading that starts with the class in backticks (several may
+    share one), or a list item that starts with it. A variant entry is the
+    same with the class followed by one or more `key=value` in backticks;
+    values compare without case."""
+    names, vars_ = set(), set()
     for line in text.splitlines():
         s = line.strip()
         m = re.match(r'#+\s+(.*)', s)
         if m:
-            head = m.group(1)
-            # Every backticked name before the first word that isn't one.
-            for tok in re.split(r'\s*(?:,|\band\b)\s*', head):
-                n = _NAME.fullmatch(tok.strip())
+            # Every backticked item before the first word that isn't one.
+            for tok in re.split(r'\s*(?:,|\band\b)\s*', m.group(1)):
+                n = _ITEM.fullmatch(tok.strip())
                 if not n:
                     break
-                names.add(n.group(1))
+                _item(n.group(1), n.group(2), names, vars_)
             continue
-        m = re.match(r'[-*]\s+`([a-z][a-z0-9_]*)`', s)
+        m = re.match(r'[-*]\s+' + _ITEM.pattern, s)
         if m:
-            names.add(m.group(1))
-    return names
+            _item(m.group(1), m.group(2), names, vars_)
+    return names, vars_
+
+
+def page_entries(text):
+    """The class names the requirements page has a class entry for."""
+    return page_heads(text)[0]
 
 
 def check(inv, text, rng):
@@ -265,9 +373,18 @@ def check(inv, text, rng):
     return missing, unknown
 
 
+def check_variants(inv, var, text, rng):
+    """(missing, unknown): new variants in the range (new_variants) with no
+    entry on the page, and variant entries the campaign doesn't have."""
+    have = page_heads(text)[1]
+    missing = [v for v in new_variants(inv, var, rng) if v not in have]
+    unknown = sorted(have - set(var))
+    return missing, unknown
+
+
 def main(argv):
     args = list(argv)
-    flags = {a for a in args if a in ('--classes', '--new')}
+    flags = {a for a in args if a in ('--classes', '--new', '--variants')}
     args = [a for a in args if a not in flags]
     rng = page = None
     if '--chapters' in args:
@@ -289,21 +406,46 @@ def main(argv):
         maps.append((m, ch, [str(p.get('classname')) for p, _ in ents]))
         per_map.append((m, ch, ents))
     inv = inventory(maps)
+    var = variants([(m, ch, [p for p, _ in ents]) for m, ch, ents in per_map])
+    span = '%d-%d' % rng if rng else 'all'
 
     if page:
         text = open(page, encoding='utf-8').read()
         missing, unknown = check(inv, text, rng)
+        vmissing, vunknown = check_variants(inv, var, text, rng)
         for c in missing:
             r = inv[c]
             print('MISSING %s %s first=%s chapter %d' % (c, r['kind'], r['first'][1], r['first'][0]))
+        for v in vmissing:
+            r = var[v]
+            print('MISSING %s %s %s first=%s chapter %d' % (
+                v[0], vname(v), inv[v[0]]['kind'], r['first'][1], r['first'][0]))
         for c in unknown:
             print('UNKNOWN %s' % c)
+        for v in vunknown:
+            print('UNKNOWN %s %s' % (v[0], vname(v)))
         print('%d classes first seen in chapters %s, %d missing' % (
-            sum(1 for r in inv.values() if in_range(r['first'][0], rng)),
-            '%d-%d' % rng if rng else 'all', len(missing)))
-        return 1 if missing else 0
+            sum(1 for r in inv.values() if in_range(r['first'][0], rng)), span, len(missing)))
+        print('%d variants of older classes first seen in chapters %s, %d missing' % (
+            len(new_variants(inv, var, rng)), span, len(vmissing)))
+        return 1 if missing or vmissing else 0
 
     new = '--new' in flags
+    if '--variants' in flags:
+        keep = set(new_variants(inv, var, rng)) if new else None
+        n = 0
+        for v, r in var.items():
+            if keep is not None and v not in keep:
+                continue
+            ms = [m for m in r['counts'] if in_range(CHAPTER_OF[m][0], rng)]
+            if not ms:
+                continue
+            n += 1
+            print('%s %s %s %d %s %d %s' % (v[0], vname(v), inv[v[0]]['kind'], r['first'][0],
+                                            r['first'][1], sum(r['counts'][m] for m in ms),
+                                            ','.join(ms)))
+        print('# %d variants' % n)
+        return 0
     if '--classes' in flags:
         for c, r in inv.items():
             if new and not in_range(r['first'][0], rng):

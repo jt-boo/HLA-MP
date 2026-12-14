@@ -18,7 +18,7 @@ model names and numbers come out.
 | `randomlogic.py` | per map: random choosers, what feeds them, random timers, map scripts | `--lua`: the addon's `RANDOM_LOGIC` table in `hlamp_world.lua` |
 | `storycues.py` | per map: every output wired to a story cue (scene, sound, music, speech, fade, mover, teleport) | `--lua`: the whole of `hlamp_storycues.lua` |
 | `campaign.py` | per map: starts, level changes, saves, counts of doors, puzzles, enemies, and classes the addon doesn't share yet | the tables in [docs/research/campaign.md](../research/campaign.md) |
-| `inventory.py` | every entity class in every campaign map: its count per map, the map and chapter it first appears in, its kind; each map's one-off scripted entities; `--check` names the classes the requirements page has no entry for | "everything" being a finite list for [What co-op needs to replicate](../research/coop-requirements.md) (P-7) |
+| `inventory.py` | every entity class in every campaign map: its count per map, the map and chapter it first appears in, its kind; each map's one-off scripted entities; `--variants`: old classes' new models and kinds; `--check` names the classes and variants the requirements page has no entry for | "everything" being a finite list for [What co-op needs to replicate](../research/coop-requirements.md) (P-7) |
 | `routedraft.py` | a draft chapter route in the bots' route format | a starting point for a route in `crates/bot/routes/` |
 | `modelseqs.py` | one model's animgraph, attachments and sequences, or its graph's parameters | finding the sequence names an enemy puppet can play |
 
@@ -30,7 +30,7 @@ python tools/mapkeys.py "<game>/game/hlvr/maps" [map ...] [--lua | --damage]
 python tools/randomlogic.py "<game>/game/hlvr/maps" [map ...] [--lua]
 python tools/storycues.py "<game>/game/hlvr/maps" [map ...] [--lua | --counts]
 python tools/campaign.py "<game>/game/hlvr/maps" [map ...] [--chapter N | --summary]
-python tools/inventory.py "<game>/game/hlvr/maps" [--chapters 1-3] [--new] [--classes]
+python tools/inventory.py "<game>/game/hlvr/maps" [--chapters 1-3] [--new] [--classes | --variants]
 python tools/inventory.py "<game>/game/hlvr/maps" --check docs/research/coop-requirements.md --chapters 1-3
 python tools/routedraft.py MAP [MAP ...] [--maps "<game>/game/hlvr/maps"] [--against ROUTE]
 python tools/modelseqs.py models/creatures/headcrab_black/headcrab_black.vmdl [--game DIR]
@@ -181,16 +181,59 @@ checked against it.
   timers), every named `logic_relay` with a delayed output, and every named
   `prop_dynamic*` an output sends `SetAnimation` or `SetDefaultAnimation`.
   These are the per-map research's list.
-- **The check** (`--check PAGE`, `page_entries`, `check`): a class has an
-  entry when a heading starts with it in backticks (several may share one
-  heading) or a list item does. It prints `MISSING` for each class first
-  seen in the range with none and exits 1; names on the page that are no
-  campaign class print as `UNKNOWN` and don't fail it.
+- **Variants** (`--variants`, `VARIANT_KEYS`, `variants`, HM-285): an old
+  class used in a new way, which counting classes can't see. For the
+  classes in `VARIANT_KEYS`, each value of the listed keys is a variant
+  (`class key=value`), with the map it first appears in and its count per
+  map. `key_value` reads a key by its name or, when the shared reader
+  can't name it, by its hash (`#` and the murmur2 of the name, the names
+  found in the game's `server.dll` strings), lower-cases the value (the
+  maps spell `battery_special` two ways) and shortens a model to its
+  file's base name. With `--new`, `new_variants` keeps those first seen in
+  the range of classes first seen before it: a class new in the range is
+  its own entry. The keys, and why (each makes the entity a different
+  thing in play; names, positions and tuning numbers that differ per
+  entity are left out):
+  - `npc_combine_s` `model`: grunt, captain, charger
+    (`combine_soldier_heavy`) and suppressor are one class.
+  - `npc_zombie` `revivable`, `waitforrevival` (the reviver can take it
+    over), `armored_headcrab`, `spawnasragdoll`; the headcrab classes
+    `spawnasragdoll`, `startburrowed`; `npc_barnacle` `holdforever`;
+    `npc_maker` `npctype` (what it makes).
+  - `info_hlvr_holo_hacking_plug` `puzzletype` and
+    `info_hlvr_holo_hacking_spawn_target` `model`: the hack puzzle's kind
+    and its target's shape.
+  - `prop_physics`, `prop_physics_override`, `item_hlvr_prop_battery`
+    `interactas` (the keycard, which socket a battery fits);
+    `prop_physics_override` `carrytype_override` (held in one hand);
+    `prop_animinteractable` and `xen_foliage` `model` (each model is a
+    different handle or plant); `item_item_crate` `itemclass` (what it
+    gives).
+  - `info_hlvr_equip_player`'s weapon and gear keys (`rapidfire`, ...):
+    what a map start gives the player.
+  - `trigger_hurt` `damagetype` (256 is shock: the electrified water);
+    `logic_gameevent_listener` `gameeventitem` (which game event the map
+    waits for).
+
+  A `model` on every class was tried and left out: chapters 4 to 6 alone
+  have over a thousand new ones, nearly all brush models and props that
+  play the same.
+- **The check** (`--check PAGE`, `page_heads`, `check`, `check_variants`):
+  a class has an entry when a heading starts with it in backticks (several
+  may share one heading) or a list item does. A variant has one when the
+  class is followed by the variant as `key=value` in backticks
+  (`` `npc_combine_s` `model=combine_captain` ``; several may follow one
+  class); values compare without case, and a class line alone doesn't
+  cover its variants. It prints `MISSING` for each class first seen in the
+  range with none and each new variant (as `--variants --new`) with none,
+  and exits 1; names on the page that are no campaign class or variant
+  print as `UNKNOWN` and don't fail it.
 
 Output: per map, `MAP` then `CLASS <class> <count> <kind> [first]` and
 `SCRIPTED <class> <names>`; with `--classes`, one row per class (`class kind
 first-chapter first-map count maps`) and a last `#` line counting classes
-per kind.
+per kind; with `--variants`, one row per variant (`class key=value kind
+first-chapter first-map count maps`) and a last `#` line with how many.
 
 ### Drafting a route (`routedraft.py`)
 
@@ -240,7 +283,10 @@ its door (HM-116). `test_routedraft.py` checks `routedraft.py`'s point
 placing, ordering, level change and `load` lines on small made-up lumps.
 `test_inventory.py` checks `inventory.py`'s kinds, first appearance and
 counts, the page check (a removed entry is reported, a later chapter's
-class isn't), the one-off scripted entities and `recover` (HM-272).
+class isn't), the one-off scripted entities and `recover` (HM-272), and the
+variants: values by name and by hash, in lower case, only the listed keys,
+new ones only of older classes, and the variant check (a removed variant is
+reported, a class line doesn't cover it, several on one line) (HM-285).
 All three run with plain `python` and need no game files, and both are part of
 the project's one test command, `python tools/run_tests.py` (every
 `tools/test_*.py` after the Rust tests; see
@@ -351,3 +397,5 @@ What the tables feed: `addon/hlamp/scripts/vscripts/hlamp_world.lua`
 - HM-272 (2026-12-14): `inventory.py` and its tests: every class per map,
   where it first appears, kinds, one-off scripted entities, and the check
   for [What co-op needs to replicate](../research/coop-requirements.md).
+- HM-285 (2026-12-14): `inventory.py --variants` (old classes' new models
+  and kinds) and the variant check, for chapters 4 to 6; tests for both.

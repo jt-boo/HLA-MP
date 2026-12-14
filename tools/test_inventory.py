@@ -116,6 +116,119 @@ class Check(unittest.TestCase):
         self.assertEqual(inventory.check(inv, page, (1, 3))[0], [])
 
 
+def soldier(model, **kw):
+    return dict(classname='npc_combine_s', model='models/characters/%s/%s.vmdl' % (model, model), **kw)
+
+
+# HM-285: maps with whole entities, for the variants.
+VMAPS = [
+    ('a', 1, [soldier('combine_grunt'), soldier('combine_grunt'),
+              dict(classname='npc_zombie', revivable=False), dict(classname='prop_physics')]),
+    ('b', 4, [soldier('combine_grunt'), soldier('combine_captain'),
+              # A key the shared reader can't name comes as its hash.
+              {'classname': 'npc_zombie',
+               '#%08x' % entlump.murmur2(b'revivable'): True},
+              dict(classname='npc_strider', model='models/strider.vmdl'),
+              dict(classname='item_hlvr_prop_battery', interactas='Battery_Special')]),
+    ('c', 5, [soldier('combine_captain'), soldier('combine_suppressor'),
+              dict(classname='npc_strider', model='models/strider_b.vmdl'),
+              dict(classname='item_hlvr_prop_battery', interactas='battery_special')]),
+]
+
+
+def vinv():
+    inv = inventory.inventory([(m, ch, [str(p['classname']) for p in ents])
+                               for m, ch, ents in VMAPS])
+    return inv, inventory.variants(VMAPS)
+
+
+class Variants(unittest.TestCase):
+    def test_values_first_seen_and_counts(self):
+        _, var = vinv()
+        cap = ('npc_combine_s', 'model', 'combine_captain')
+        self.assertEqual(var[cap]['first'], (4, 'b'))
+        self.assertEqual(dict(var[cap]['counts']), {'b': 1, 'c': 1})
+        self.assertEqual(dict(var[('npc_combine_s', 'model', 'combine_grunt')]['counts']),
+                         {'a': 2, 'b': 1})
+        # By its hash, and in lower case.
+        self.assertEqual(var[('npc_zombie', 'revivable', 'true')]['first'], (4, 'b'))
+        self.assertIn(('npc_zombie', 'revivable', 'false'), var)
+        # Spelt two ways in the maps: one variant.
+        self.assertEqual(dict(var[('item_hlvr_prop_battery', 'interactas', 'battery_special')]
+                              ['counts']), {'b': 1, 'c': 1})
+
+    def test_only_listed_classes_and_keys(self):
+        _, var = vinv()
+        self.assertFalse([v for v in var if v[0] in ('npc_strider', 'prop_physics')])
+
+    def test_new_variants_are_of_older_classes(self):
+        inv, var = vinv()
+        new = inventory.new_variants(inv, var, (4, 6))
+        # npc_strider is new in 4: its models are its own entry's business.
+        # The battery class is new in 4 too.
+        self.assertEqual(new, [('npc_combine_s', 'model', 'combine_captain'),
+                               ('npc_zombie', 'revivable', 'true'),
+                               ('npc_combine_s', 'model', 'combine_suppressor')])
+        self.assertEqual(inventory.new_variants(inv, var, (5, 5)),
+                         [('npc_combine_s', 'model', 'combine_suppressor')])
+        self.assertEqual(inventory.new_variants(inv, var, (1, 3)), [])
+
+
+VPAGE = """# Requirements
+
+## Chapters 4 to 6
+
+#### `npc_combine_s` `model=combine_captain`, `npc_combine_s` `model=combine_suppressor`
+
+- `npc_zombie` `revivable=True` (b): the reviver's zombie.
+- `npc_combine_s` `model=no_such_model`: a typo.
+- `npc_strider` (b)
+- see `npc_zombie` `revivable=true` later: not an entry
+"""
+
+
+class CheckVariants(unittest.TestCase):
+    def test_heads(self):
+        names, vs = inventory.page_heads(VPAGE)
+        # A variant entry isn't a class entry.
+        self.assertEqual(names, {'npc_strider'})
+        self.assertEqual(vs, {('npc_combine_s', 'model', 'combine_captain'),
+                              ('npc_combine_s', 'model', 'combine_suppressor'),
+                              ('npc_zombie', 'revivable', 'true'),
+                              ('npc_combine_s', 'model', 'no_such_model')})
+
+    def test_complete_page(self):
+        inv, var = vinv()
+        missing, unknown = inventory.check_variants(inv, var, VPAGE, (4, 6))
+        self.assertEqual(missing, [])
+        self.assertEqual(unknown, [('npc_combine_s', 'model', 'no_such_model')])
+
+    def test_removing_a_variant_is_reported(self):
+        inv, var = vinv()
+        page = VPAGE.replace('- `npc_zombie` `revivable=True` (b): the reviver\'s zombie.\n', '')
+        missing, _ = inventory.check_variants(inv, var, page, (4, 6))
+        self.assertEqual(missing, [('npc_zombie', 'revivable', 'true')])
+
+    def test_class_line_does_not_cover_a_variant(self):
+        inv, var = vinv()
+        page = '- `npc_combine_s` (a)\n- `npc_zombie` (a)\n'
+        missing, _ = inventory.check_variants(inv, var, page, (4, 6))
+        self.assertEqual(len(missing), 3)
+
+    def test_several_variants_on_one_line(self):
+        names, vs = inventory.page_heads(
+            '- `npc_zombie` `revivable=true` `waitforrevival=true`: the reviver.\n')
+        self.assertEqual(names, set())
+        self.assertEqual(vs, {('npc_zombie', 'revivable', 'true'),
+                              ('npc_zombie', 'waitforrevival', 'true')})
+
+    def test_class_check_unchanged(self):
+        # The page's class entries still count as before.
+        self.assertEqual(inventory.page_entries(PAGE),
+                         {'prop_physics', 'prop_physics_override', 'logic_relay',
+                          'trigger_once', 'info_notepad', 'no_such_class'})
+
+
 def conn(target, inp, delay=0.0):
     return dict(m_outputName='OnTrigger', m_targetName=target, m_inputName=inp, m_flDelay=delay)
 

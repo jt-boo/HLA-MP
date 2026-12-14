@@ -46,6 +46,31 @@ moved to the "Nothing to replicate" list counts too. The check passes once
 every class in the batch has one, and every ticket that edits this page
 keeps it passing.
 
+**Old classes used in a new way (variants, HM-285).** From chapter 4 on,
+much of what is new is an old class with a new model or kind: the Combine
+captain is `npc_combine_s` with the captain's model. The inventory lists,
+for a few classes, the keys that make one a different thing in play (the
+list and why each key is on it are in [Map tools](../systems/map-tools.md),
+"The inventory"), and `--variants` prints each value with where it first
+appears:
+
+```
+python tools/inventory.py "<game>/game/hlvr/maps" --variants --chapters 4-6 --new
+```
+
+With `--new` it keeps the variants first seen in the range of classes
+first seen before it (a class new in the range has its own entry). The
+check needs an entry for each of those too: a heading or list item that
+starts with the class and the variant, each in backticks, the variant as
+`key=value` (the model as its file's base name, every value in lower case,
+as `--variants` prints it), for example
+`` #### `npc_combine_s` `model=combine_captain` `` or
+`` - `npc_zombie` `revivable=true` `waitforrevival=true`: ... `` (one line
+may name several). A line for the class alone doesn't cover its variants.
+A variant that is the same thing in play as the class's earlier entry gets
+a list item in "Nothing to replicate" saying why. The check prints
+`MISSING <class> <key>=<value> ...` for each one with none.
+
 ## The entry shape
 
 One entry per class or system, grouped by kind, each with the same labelled
@@ -91,9 +116,9 @@ gathered at the end of each batch's section, with the checks only a person
 
 Chapters 1 (Entanglement), 2 (The Quarantine Zone) and 3 (Is or Will Be):
 `a1_intro_world` to `a2_train_yard`, eight maps. The inventory finds 201
-classes first seen here. Each kind below lists its classes as placeholders
-(the class and the map it first appears in); the ticket named in the heading
-turns them into entries.
+classes first seen here. Each kind below has a full entry for each of its
+classes (classes that behave alike share one), written by the ticket named
+in the kind's heading.
 
 **In short (HM-282).** 120 entries (classes that behave alike share one,
 and the player's own systems have one each), 8 notes on characters and
@@ -4188,6 +4213,148 @@ speeds; a manhack's flying speed; a soldier's gun range.
 `manhack_flight_*`, `vr_manhack_deploy_velocity_threshold` and
 `combine_eyepos_*` printed nothing in s91 (not readable as cvars).
 
+## Chapters 4 to 6
+
+Chapters 4 (Superweapon), 5 (The Northern Star) and 6 (Arms Race):
+`a3_station_street` to `a3_c17_processing_plant`, six maps
+(`a3_station_street`; `a3_hotel_lobby_basement`,
+`a3_hotel_underground_pit`, `a3_hotel_interior_rooftop`,
+`a3_hotel_street`; `a3_c17_processing_plant`). The inventory finds 26
+classes first seen here, and 23 variants: old classes with a model or kind
+first seen here (`--variants --chapters 4-6 --new`, see "How to check it is
+complete"). Everything else in these maps already has its entry under
+chapters 1 to 3.
+
+This section adds to chapters 1 to 3's entries and never rewrites them: a
+class used here the way its entry already says needs nothing new; one used
+in a new way gets a variant entry here, or a line under its old entry
+saying what is new, marked with the ticket. Each kind below lists its new
+classes and variants as placeholders (the class or variant and the map it
+first appears in); the ticket named with each turns it into an entry.
+
+### Enemies and NPCs (HM-288, HM-289)
+
+HM-288 covers the Combine captain, charger and suppressor in depth
+(`npc_combine_s` with their own models); HM-289 the reviver, runner
+headcrabs, makers, crows and the zombie noise. Both research the same parts
+as chapters 1 to 3's enemies.
+
+- `npc_combine_s` `model=combine_captain` (a3_station_street): the captain.
+  Placeholder; HM-288.
+- `npc_combine_s` `model=combine_soldier_heavy` (a3_station_street): the
+  charger. Placeholder; HM-288.
+- `npc_combine_s` `model=combine_suppressor` (a3_c17_processing_plant): the
+  suppressor. Placeholder; HM-288.
+- `npc_zombie` `revivable=true` `waitforrevival=true`
+  (a3_hotel_underground_pit): zombies the reviver can take over.
+  Placeholder; HM-289.
+- `npc_headcrab_runner` (a3_hotel_lobby_basement): placeholder; HM-289.
+- `npc_crow` (a3_station_street): placeholder; HM-289.
+- `npc_maker` (a3_hotel_interior_rooftop): placeholder; HM-289.
+- `point_zombie_noise_generator` (a3_c17_processing_plant): placeholder;
+  HM-289.
+
+### Things a player touches (HM-286)
+
+- `item_hlvr_weapon_rapidfire` (a3_hotel_interior_rooftop): placeholder;
+  HM-286.
+- `item_hlvr_clip_rapidfire` (a3_hotel_interior_rooftop): placeholder;
+  HM-286.
+- `item_hlvr_clip_energygun_multiple` (a3_hotel_lobby_basement):
+  placeholder; HM-286.
+- `item_hlvr_weapon_tripmine` (a3_hotel_street): placeholder; HM-286.
+- `hlvr_piano` (a3_hotel_lobby_basement): placeholder; HM-286.
+- `func_button` (a3_hotel_underground_pit): placeholder; HM-286.
+- `prop_animating_breakable` (a3_station_street): placeholder; HM-286.
+- `xen_foliage_bloater` (a3_hotel_lobby_basement): placeholder; HM-286.
+- `xen_foliage_grenade_spawner` (a3_hotel_lobby_basement): placeholder;
+  HM-286.
+- `prop_reviver_heart` (a3_hotel_lobby_basement): the reviver's heart.
+  Placeholder; HM-286, with HM-289 for the reviver itself.
+- `info_hlvr_holo_hacking_spawn_target` `model=holo_hacking_sphere_prop_editor`
+  (a3_station_street): a hack puzzle's target of a new shape.
+  Placeholder; HM-286.
+- `prop_physics` `interactas=keycard_special` (a3_station_street): the
+  keycard. Placeholder; HM-286.
+- `item_hlvr_prop_battery` `interactas=lobby_battery`
+  (a3_hotel_lobby_basement): placeholder; HM-286.
+- `prop_physics_override` `carrytype_override=carry_type_1h_rigid`
+  (a3_hotel_lobby_basement): placeholder; HM-286.
+- `prop_physics_override` `carrytype_override=carry_type_1h_constrained`
+  (a3_hotel_underground_pit): placeholder; HM-286.
+- `prop_animinteractable` `model=combine_elevator_car`
+  (a3_hotel_underground_pit): placeholder; HM-286.
+- `prop_animinteractable` `model=frankenswitch` (a3_hotel_interior_rooftop):
+  placeholder; HM-286.
+- `prop_animinteractable` `model=combine_switch_pulltwist_alt`
+  (a3_hotel_street): placeholder; HM-286.
+- `prop_animinteractable` `model=combine_vort_pod` (a3_hotel_street):
+  placeholder; HM-286.
+- `prop_animinteractable` `model=lever_main_slide` (a3_hotel_street):
+  placeholder; HM-286.
+- `prop_animinteractable` `model=desk_lever02` (a3_c17_processing_plant):
+  placeholder; HM-286.
+- `item_item_crate` `itemclass=item_hlvr_clip_rapidfire`
+  (a3_c17_processing_plant): placeholder; HM-286.
+- `item_item_crate` `itemclass=item_hlvr_grenade_frag`
+  (a3_c17_processing_plant): placeholder; HM-286.
+- `xen_foliage` `model=xen_v2_clam` (a3_c17_processing_plant): placeholder;
+  HM-286.
+
+### Map logic and scripted machinery (HM-287)
+
+- `env_entity_maker` (a3_station_street): placeholder; HM-287.
+- `ghost_actor` (a3_hotel_street): placeholder; HM-287.
+- `logic_gameevent_listener` `gameeventitem=player_grabbed_by_barnacle`
+  (a3_hotel_lobby_basement): placeholder; HM-287.
+- `logic_gameevent_listener` `gameeventitem=prop_reviver_heart`
+  (a3_hotel_lobby_basement): placeholder; HM-287.
+
+### Sound and effects (HM-287)
+
+- `env_explosion` (a3_station_street): placeholder; HM-287.
+- `point_lightmodifier` (a3_hotel_lobby_basement): placeholder; HM-287.
+- `env_gunfire` (a3_c17_processing_plant): placeholder; HM-287.
+
+### Triggers and player checks (HM-287)
+
+- `filter_vr_grenade` (a3_station_street): placeholder; HM-287.
+- `trigger_physics` (a3_station_street): placeholder; HM-287.
+- `trigger_xen_foliage_interaction` (a3_hotel_lobby_basement): placeholder;
+  HM-287.
+- `trigger_traversal_modifier_to_line` (a3_hotel_underground_pit):
+  placeholder; HM-287.
+- `trigger_detect_explosion` (a3_hotel_interior_rooftop): placeholder;
+  HM-287.
+- `func_electrified_volume` (a3_hotel_street): placeholder; HM-287.
+- `trigger_hurt` `damagetype=256` (a3_hotel_street): a hurt volume of a new
+  damage kind (with the electrified water). Placeholder; HM-287.
+
+### The player's own systems (HM-286)
+
+- `info_hlvr_equip_player` `rapidfire=true` (a3_hotel_street): a map
+  start that gives the player the SMG. Placeholder; HM-286.
+
+### Chapter 4 (HM-290)
+
+To be written.
+
+### Chapter 5 (HM-291, HM-292)
+
+To be written.
+
+### Chapter 6 (HM-293)
+
+To be written.
+
+### Design questions for chapters 4 to 6
+
+To be gathered (HM-294).
+
+### Checks only a person can make (chapters 4 to 6)
+
+To be gathered (HM-294).
+
 ## Nothing to replicate
 
 Classes that never change in play and that no player can see change: the
@@ -4204,3 +4371,6 @@ its own copy from the same map.
   `van_anchor`), with no wiring and only a name; nothing in play sends
   them an input or reads them in the map's logic, so nothing about them
   changes.
+- `light_importance_volume`: first in chapter 6
+  (`a3_c17_processing_plant`); baked lighting data, read only when the
+  map's lighting is compiled.
