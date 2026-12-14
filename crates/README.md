@@ -1,6 +1,6 @@
 # crates: the HLA-MP desktop app (Rust)
 
-covers: Cargo.toml, Cargo.lock, crates/README.md, tools/cargo_test_parallel.py, tools/test_cargo_test_parallel.py
+covers: Cargo.toml, Cargo.lock, crates/README.md, tools/cargo_test_parallel.py, tools/test_cargo_test_parallel.py, tools/run_tests.py, tools/test_run_tests.py
 
 The desktop half of HLA-MP is a cargo workspace. `Cargo.toml` at the top of
 the repo lists the crates (each is a folder here) and the settings they
@@ -168,9 +168,29 @@ code is 0 only when everything passed, so it stands in for
 `cargo test --workspace --no-fail-fast` in the worker's and the reviewer's
 checks. Cargo arguments pass through (`-p hlamp-bot` runs one crate), and
 `--jobs N` caps how many binaries run at once (default: the number of CPUs).
+
 To run a few named tests, or see one binary's output as it comes, use
 `cargo test` itself. `python tools/test_cargo_test_parallel.py` tests how it
 reads cargo's output and the result lines.
+
+### The one test command
+
+```
+python tools/run_tests.py
+```
+
+is the project's test command: the board's `testCommand`, the run every
+worker and reviewer does before a hand-back, and what runs before a push. It
+runs `tools/cargo_test_parallel.py` (the whole workspace, the format check
+included), then every Python suite in `tools/` whose name starts with
+`test_` (the map tools' `test_mapkeys.py` and `test_routedraft.py`,
+`test_cargo_test_parallel.py`, `test_run_tests.py`), so a new suite there is
+picked up without being listed. Every step runs even after one fails; it
+ends with one line per step (`ok`/`FAIL` and seconds) and exits 0 only when
+all passed. The whole run prints about 65 lines (one per test binary and
+suite, plus the output of anything that failed) and takes about 15 s on a
+warm build. `--jobs N` passes on to `cargo_test_parallel.py`.
+`python tools/test_run_tests.py` tests it with a fake runner.
 
 ### Formatting and lints
 
@@ -306,6 +326,10 @@ from a route file. See [Bots and chapter runs](../docs/systems/bots.md).
   binaries one after another, most of the time spent waiting on timers;
   `tools/cargo_test_parallel.py` runs them all at once, about 13 s instead
   of 55 s.
+- HM-226 (audit P-6, finding F-18): there was no one test command, so each
+  worker and reviewer picked their own `cargo test` run (often one crate),
+  and the map tools' Python tests ran only when someone remembered them.
+  `tools/run_tests.py` runs the lot and is the board's `testCommand`.
 - HM-141 moved each crate's long "how to run it" section from this page to
   its part's page (the Steam probe to [Steam](steam/README.md)), leaving a
   short pointer here under the same heading.

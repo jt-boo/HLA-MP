@@ -190,7 +190,11 @@ filters (object-only triggers refused, player filters, `filter_multi`, the
 `!activator` outputs), and `mapkeys.wire_rows` on a template's wheel and
 its door (HM-116). `test_routedraft.py` checks `routedraft.py`'s point
 placing, ordering, level change and `load` lines on small made-up lumps.
-Both run with plain `python` and need no game files.
+Both run with plain `python` and need no game files, and both are part of
+the project's one test command, `python tools/run_tests.py` (every
+`tools/test_*.py` after the Rust tests; see
+[Workspace and building](../../crates/README.md)), so every change and every
+review runs them (HM-226).
 
 ## Limits
 

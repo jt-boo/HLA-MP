@@ -51,6 +51,14 @@ instead of about 55 s on a warm build; needs Python 3):
 python tools/cargo_test_parallel.py
 ```
 
+The project's one test command runs those Rust tests and then every Python
+suite in `tools/` (`tools/test_*.py`), and is what every change is checked
+with:
+
+```
+python tools/run_tests.py
+```
+
 No game, headset or network is needed. Building the app, the player bundle
 and the checks that run the real game are described in
 [crates/README.md](crates/README.md).
