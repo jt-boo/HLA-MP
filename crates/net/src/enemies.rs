@@ -30,7 +30,8 @@
 /// What an enemy is doing, as sent in [`crate::world::Moving::anim`]. The
 /// addon picks one from the host enemy's animgraph parameters and speed,
 /// and a client's addon plays the puppet's matching animation (a table per
-/// kind; `ANIMS` in `hlamp_main.lua`; a test keeps the numbers equal).
+/// kind; the `A_*` codes in `hlamp_npcs.lua`; `flag_numbers_match_lua` in
+/// hlamp-check keeps the numbers equal).
 pub mod anim {
     /// Standing.
     pub const IDLE: u16 = 0;

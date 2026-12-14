@@ -243,7 +243,7 @@ puppet kind (`npc_zombie`, `npc_headcrab`), the puzzle kinds of chapter 2
 and handles, the winch buttons), resin, checkpoints and level changes.
 Barnacles keep their own AI in each game. Any other `npc_` class is listed
 and compared, but a client's own copy keeps thinking (only puppet kinds
-are made still, `hlamp_main.lua`'s `spawnAs`), so each game fights its
+are made still, `hlamp_mechanisms.lua`'s `spawnAs`), so each game fights its
 own.
 
 A route's `solve` does hacks (`OnHackSuccess`), the console

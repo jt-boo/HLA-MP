@@ -281,6 +281,18 @@ list under "Files" in [The addon](../../addon/README.md) (its lines that
 start `addon/hlamp/scripts/vscripts/`) leaves out an addon Lua file, or
 names one that isn't there. A new module needs both (P-5, HM-182).
 
+**No line pointers into the entry script.** `nothing_points_at_a_line_of_hlamp_main`
+reads every tracked text file (`git ls-files`) and fails, naming the file
+and the words around it, when one points at a line of `hlamp_main.lua`: the
+file name followed by `:` and a number, `#L` and a number or `line` and a
+number, or `line` and a number followed by `of` or `in` and the file name
+(`hlamp_main_line_pointers`, whitespace read as one space so a pointer
+split across lines counts). P-5 split that file into modules, so such a
+pointer goes stale: name the module and the function instead. Dated
+history is left out (`LINE_POINTER_HISTORY`): projects' docs under
+docs/projects/ and the research run logs in docs/research/*-runs/. Outside
+a git checkout the test says so and checks nothing (HM-186).
+
 ## Limits
 
 - It needs the real game, Steam running and signed in, and the PC it runs on;
@@ -390,3 +402,5 @@ Workshop Tools, running quietly), and the plan in [P-1](../projects/P-1.md).
   `hlamp_commands.lua`.
 - HM-182 (2026-12-13): tests that every module has a header saying what it
   holds and that addon/README.md's file list names every addon Lua file.
+- HM-186 (2026-12-14): a test that no tracked text file outside dated
+  history points at a line of `hlamp_main.lua`.

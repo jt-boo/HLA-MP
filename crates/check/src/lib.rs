@@ -469,6 +469,149 @@ local\tk = { a = 1 }
         );
     }
 
+    /// Places in `text` that point at a line of the entry script, written
+    /// here as `MAIN` (`MAIN:123`, `MAIN line 123`, `MAIN#L123`,
+    /// `line ~123 of MAIN`), each with a little text around it. The
+    /// examples say `MAIN` so this file doesn't trip its own check.
+    /// Whitespace is read as one space, so a pointer split across lines is
+    /// still found.
+    fn hlamp_main_line_pointers(text: &str) -> Vec<String> {
+        const NAME: &str = "hlamp_main.lua";
+        let t = text
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_ascii_lowercase();
+        let starts_digit = |s: &str| s.starts_with(|c: char| c.is_ascii_digit());
+        let strip_line = |s: &str| -> Option<String> {
+            let s = s.strip_prefix("lines").or_else(|| s.strip_prefix("line"))?;
+            Some(s.trim_start_matches([' ', '~']).to_string())
+        };
+        let mut found = Vec::new();
+        for (i, _) in t.match_indices(NAME) {
+            let after = t[i + NAME.len()..].trim_start_matches('`');
+            let mut hit = after
+                .strip_prefix(':')
+                .or_else(|| after.strip_prefix("#l"))
+                .is_some_and(starts_digit);
+            let a = after.trim_start_matches([' ', '(', ',']);
+            hit |= strip_line(a).is_some_and(|r| starts_digit(&r));
+            let before = t[..i].trim_end_matches('`').trim_end();
+            if let Some(b) = before
+                .strip_suffix(" of")
+                .or_else(|| before.strip_suffix(" in"))
+            {
+                let b = b.trim_end();
+                let n = b.trim_end_matches(|c: char| c.is_ascii_digit() || c == '-');
+                if n.len() < b.len() && n.chars().last().is_some_and(|c| c != '-') {
+                    let n = format!(" {}", n.trim_end_matches('~').trim_end());
+                    hit |= n.ends_with(" line") || n.ends_with(" lines");
+                }
+            }
+            if hit {
+                let mut start = i.saturating_sub(40);
+                while !t.is_char_boundary(start) {
+                    start -= 1;
+                }
+                let mut end = (i + NAME.len() + 20).min(t.len());
+                while !t.is_char_boundary(end) {
+                    end += 1;
+                }
+                found.push(t[start..end].to_string());
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn hlamp_main_line_pointers_are_found() {
+        for bad in [
+            "see `MAIN:123`",
+            "in MAIN line 123",
+            "MAIN (lines 40-60)",
+            "MAIN, line ~5",
+            "line ~123 of MAIN",
+            "lines 1-699 in\n`MAIN`",
+            "https://example.org/MAIN#L12",
+        ] {
+            let bad = bad.replace("MAIN", "hlamp_main.lua");
+            assert_eq!(hlamp_main_line_pointers(&bad).len(), 1, "{bad}");
+        }
+        for good in [
+            "ent_create logic_script {targetname hlamp_main vscripts hlamp_main}",
+            "a module of MAIN (P-5).",
+            "`MAIN` loads it. Line 3 of the table",
+            "HM-115 (2026-12-01): one more local in MAIN",
+            "the online help of MAIN",
+        ] {
+            let good = good.replace("MAIN", "hlamp_main.lua");
+            assert!(hlamp_main_line_pointers(&good).is_empty(), "{good}");
+        }
+    }
+
+    /// Tracked text files outside the places that keep dated history.
+    /// Projects' own docs (their plans and the section tables they split
+    /// by) and the research run logs record what was true then.
+    const LINE_POINTER_HISTORY: &[&str] = &["docs/projects/", "docs/research/*-runs/"];
+
+    /// No tracked text file outside dated history points at a line of
+    /// `hlamp_main.lua`: P-5 split it into modules, so a line number in it
+    /// goes stale (HM-186). Name the module and the function instead.
+    #[test]
+    fn nothing_points_at_a_line_of_hlamp_main() {
+        let root = repo_root();
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(["ls-files", "-z"])
+            .output();
+        let Ok(out) = out.map_err(|e| e.to_string()).and_then(|o| {
+            if o.status.success() {
+                Ok(o)
+            } else {
+                Err(String::from_utf8_lossy(&o.stderr).into_owned())
+            }
+        }) else {
+            eprintln!("not a git checkout: line pointers not checked");
+            return;
+        };
+        let history = |path: &str| {
+            LINE_POINTER_HISTORY
+                .iter()
+                .any(|h| match h.split_once('*') {
+                    Some((pre, post)) => path
+                        .strip_prefix(pre)
+                        .and_then(|rest| rest.split_once('/'))
+                        .is_some_and(|(dir, _)| format!("{dir}/").ends_with(post)),
+                    None => path.starts_with(h),
+                })
+        };
+        let mut bad = Vec::new();
+        let mut read = 0;
+        for path in String::from_utf8_lossy(&out.stdout).split('\0') {
+            if path.is_empty() || history(path) {
+                continue;
+            }
+            // Binary files aren't text and are skipped.
+            let Ok(text) = std::fs::read_to_string(root.join(path)) else {
+                continue;
+            };
+            read += 1;
+            for hit in hlamp_main_line_pointers(&text) {
+                bad.push(format!("{path}: ...{hit}..."));
+            }
+        }
+        assert!(read > 50, "only {read} tracked text files read");
+        assert!(history("docs/research/puzzles-runs/p13.txt"));
+        assert!(!history("docs/research/campaign.md"));
+        assert!(
+            bad.is_empty(),
+            "these point at a line of hlamp_main.lua, which P-5 split into modules; \
+             name the module and the function instead:\n{}",
+            bad.join("\n")
+        );
+    }
+
     /// The version the addon prints is the one in its addoninfo.txt.
     #[test]
     fn addon_version_matches_addoninfo() {
