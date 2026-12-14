@@ -1,0 +1,27 @@
+# HM-260 (v3): a2_hideout's cardboard view puzzle in both games of a pair
+# run (the tester's third example: the hall's pieces, which the coup gate's
+# relay welds together), plus whole-world dumps for the noise count:
+#   HLAMP_PAIR_CONSOLE=<folder> hlamp-bot chapter --route docs/research/seen-runs/seen-cardboard.route --quiet
+map a2_hideout
+speed real
+
+step the way in
+cmd host ent_create logic_script {targetname hlamp_seen vscripts hlamp_seen}
+cmd client ent_create logic_script {targetname hlamp_seen vscripts hlamp_seen}
+go 1152 1744 56
+go 1108 577 -64
+go 1064 594 -66
+wait 2
+cmd host hlv_dump h1
+cmd client hlv_dump h1
+wait 2
+
+step the coup gate
+cmd host hlv_track sp_vort_eye_hall* 25 2
+cmd client hlv_track sp_vort_eye_hall* 25 2
+fire host coup_gate Open
+go 303 1060 -130
+wait 20
+cmd host hlv_dump h2
+cmd client hlv_dump h2
+wait 5

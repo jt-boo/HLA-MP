@@ -1,0 +1,33 @@
+# HM-260 (v4): chapter 1's opening flybys in both games of a pair run (the
+# tester's first example: the helicopter buzz, the skybox helicopters and
+# dropships, the striders), plus whole-world dumps for the noise count:
+#   HLAMP_PAIR_CONSOLE=<folder> hlamp-bot chapter --route docs/research/seen-runs/seen-intro.route --quiet
+map a1_intro_world
+speed real
+
+step the opening
+cmd host ent_create logic_script {targetname hlamp_seen vscripts hlamp_seen}
+cmd client ent_create logic_script {targetname hlamp_seen vscripts hlamp_seen}
+wait 2
+cmd host hlv_dump i1
+cmd client hlv_dump i1
+cmd host hlv_track 205_6575_heli 70 4
+cmd client hlv_track 205_6575_heli 70 4
+cmd host hlv_track heli_0* 70 2
+cmd client hlv_track heli_0* 70 2
+cmd host hlv_track dropship_0* 70 2
+cmd client hlv_track dropship_0* 70 2
+wait 50
+
+step the refuge and the striders
+go -240 1984 150
+go -516 1804 122
+wait 3
+cmd host hlv_track 205_6573_* 30 2
+cmd client hlv_track 205_6573_* 30 2
+cmd host hlv_track strider 30 2
+cmd client hlv_track strider 30 2
+wait 25
+cmd host hlv_dump i2
+cmd client hlv_dump i2
+wait 5

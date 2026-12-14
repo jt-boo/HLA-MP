@@ -1,0 +1,28 @@
+# HM-260 (v2): the whole world in both games of a pair run, during and after
+# a2_quarantine_entrance's opening train ride (the tester's second example),
+# for the noise count and the train's tracks. Not one of the chapter routes:
+#   HLAMP_PAIR_CONSOLE=<folder> hlamp-bot chapter --route docs/research/seen-runs/seen-train.route --quiet
+map a2_quarantine_entrance
+speed real
+
+step the ride starts
+cmd host ent_create logic_script {targetname hlamp_seen vscripts hlamp_seen}
+cmd client ent_create logic_script {targetname hlamp_seen vscripts hlamp_seen}
+wait 2
+cmd host hlv_track @traincar_movelinear 40 2
+cmd client hlv_track @traincar_movelinear 40 2
+cmd host hlv_track 19632_mover* 40 2
+cmd client hlv_track 19632_mover* 40 2
+cmd host hlv_track player 40 2
+cmd client hlv_track player 40 2
+cmd host hlv_dump t1
+cmd client hlv_dump t1
+wait 10
+cmd host hlv_dump t2
+cmd client hlv_dump t2
+wait 30
+
+step after the ride
+cmd host hlv_dump t3
+cmd client hlv_dump t3
+wait 5

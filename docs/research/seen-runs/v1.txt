@@ -1,0 +1,143 @@
+# HM-260 (v1): what VScript reads of the moving and animated things in the
+# tester's three examples, and what a pass over every entity costs, in one
+# quiet game with no VR (entdump). Per map: the probes, what a few entities
+# can be asked (hle_methods), a whole-world dump in the sample format
+# (hlv_dump), timed passes (hlv_cost), then the example set off by console
+# and followed (hlv_track).
+map a1_intro_world
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd ent_create logic_script {targetname hlamp_seen vscripts hlamp_seen}
+expect 10 HLVHELLO
+cmd god
+cmd notarget
+cmd hle_methods 205_6575_heli
+cmd hle_methods heli_01
+cmd hle_methods strider
+wait 2
+cmd hlv_dump a1-load
+expect 30 HLVDUMPDONE
+cmd hlv_cost 50 walk
+expect 60 HLVCOSTDONE
+cmd hlv_cost 20 read
+expect 60 HLVCOSTDONE
+cmd hlv_read npc_furniture
+cmd hlv_read generic_actor
+cmd hlv_read prop_dynamic
+cmd hlv_read prop_dynamic_override
+cmd hlv_read func_tracktrain
+cmd hlv_read func_movelinear
+cmd hlv_read info_particle_system
+expect 20 HLVREADDONE
+# The opening's own relay (39 s in) sets off the helicopter buzz (+4 s),
+# the skybox dropships (+15 s, +26 s) and the intro train (+15 s).
+cmd hlv_track 205_6575_heli 70 4
+cmd hlv_track heli_0* 70 2
+cmd hlv_track dropship_0* 70 2
+cmd hlv_track movelinear_intro_train 70 2
+cmd hlv_track strider 70 1
+wait 40
+cmd hlv_read 205_6575_heli
+cmd hlv_read heli_0*
+wait 20
+cmd hlv_read 205_6575_heli
+cmd hlv_read dropship_0*
+# The striders: what the player's walk into the refuge sets off.
+cmd ent_fire foreground_strider_relay Trigger
+cmd ent_fire midground_strider_relay Trigger
+cmd ent_fire background_strider_relay Trigger
+wait 3
+cmd hlv_track 205_6573_* 40 2
+wait 41
+cmd hlv_read 205_6573_*
+cmd hlv_read npc_furniture
+cmd hlv_dump a1-later
+expect 30 HLVDUMPDONE
+
+map a1_intro_world_2
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd ent_create logic_script {targetname hlamp_seen vscripts hlamp_seen}
+expect 10 HLVHELLO
+cmd god
+cmd notarget
+cmd hle_methods 3969_heli_flyby
+cmd hle_methods van_rear_tracktrain
+wait 2
+cmd hlv_dump a1b-load
+expect 30 HLVDUMPDONE
+cmd hlv_cost 50 walk
+expect 60 HLVCOSTDONE
+cmd hlv_cost 20 read
+expect 60 HLVCOSTDONE
+cmd hlv_read prop_dynamic_override
+cmd hlv_read func_tracktrain
+# The skybox flybys a trigger_once sets off (trigger_heli_flyby1).
+cmd hlv_track 39* 45 4
+cmd ent_fire @relay_skybox_heli_flyby_start Trigger
+wait 10
+cmd hlv_read 39*
+wait 30
+cmd hlv_read 39*
+
+map a2_quarantine_entrance
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd ent_create logic_script {targetname hlamp_seen vscripts hlamp_seen}
+expect 10 HLVHELLO
+cmd god
+cmd notarget
+cmd hlv_track @traincar_movelinear 40 2
+cmd hlv_track @skybox_reference 40 2
+cmd hlv_track 19632_mover* 40 2
+cmd hlv_track player 40 2
+cmd hlv_track train_arrival_props 40 0.5
+cmd hle_methods @traincar_movelinear
+cmd hlv_dump a2q-load
+expect 30 HLVDUMPDONE
+cmd hlv_cost 50 walk
+expect 60 HLVCOSTDONE
+cmd hlv_cost 20 read
+expect 60 HLVCOSTDONE
+cmd hlv_read func_movelinear
+cmd hlv_read prop_dynamic
+wait 40
+cmd hlv_read func_movelinear
+cmd hlv_read player
+
+map a2_hideout
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd ent_create logic_script {targetname hlamp_seen vscripts hlamp_seen}
+expect 10 HLVHELLO
+cmd god
+cmd notarget
+cmd hle_methods sp_vort_eye_hall
+cmd hle_methods rotator_door
+cmd hlv_dump a2h-load
+expect 30 HLVDUMPDONE
+cmd hlv_cost 50 walk
+expect 60 HLVCOSTDONE
+cmd hlv_cost 20 read
+expect 60 HLVCOSTDONE
+cmd hlv_read prop_welded_physics_to_target
+cmd hlv_read xen_flora_animatedmover
+cmd hlv_read func_door_rotating
+# The cardboard view puzzles: the barge's (its trigger_look's output) and
+# the hall's (the coup gate's relay).
+cmd hlv_track sp_vort_eye_barge* 20 2
+cmd ent_fire sp_vort_eye_barge* turnOnWeld
+wait 20
+cmd hlv_read sp_vort_eye_barge*
+cmd hlv_track sp_vort_eye_hall* 20 2
+cmd ent_fire relay_release_cardboard Trigger
+wait 20
+cmd hlv_read sp_vort_eye_hall*
+cmd hlv_track floater_* 10 2
+wait 11
+cmd hlv_dump a2h-later
+expect 30 HLVDUMPDONE

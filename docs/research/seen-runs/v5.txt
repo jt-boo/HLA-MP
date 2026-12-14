@@ -1,0 +1,52 @@
+# HM-260 (v5): what sampling every entity costs, in one quiet game with no
+# VR (entdump). Per map: timed passes over every entity (hlv_cost, long
+# enough to time from the console log), then frames a second with nothing,
+# with every entity sampled at 5 and 10 a second without printing (silent),
+# and printed (every line over the console).
+map a1_intro_world
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_seen vscripts hlamp_seen}
+expect 10 HLVHELLO
+cmd god
+cmd notarget
+wait 45
+cmd hlv_cost 500 walk
+expect 120 HLVCOSTDONE
+cmd hlv_cost 200 read
+expect 120 HLVCOSTDONE
+cmd hlv_track nothing 10 5 silent
+wait 11
+cmd hlv_track * 10 5 silent
+wait 11
+cmd hlv_track * 10 10 silent
+wait 11
+cmd hlv_track * 5 5
+wait 12
+cmd hlv_track * 5 10
+wait 15
+cmd hlv_track nothing 10 5 silent
+wait 11
+
+map a2_quarantine_entrance
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_seen vscripts hlamp_seen}
+expect 10 HLVHELLO
+cmd god
+cmd notarget
+wait 45
+cmd hlv_cost 500 walk
+expect 120 HLVCOSTDONE
+cmd hlv_cost 200 read
+expect 120 HLVCOSTDONE
+cmd hlv_track nothing 10 5 silent
+wait 11
+cmd hlv_track * 10 5 silent
+wait 11
+cmd hlv_track * 10 10 silent
+wait 11
+cmd hlv_track * 5 5
+wait 12
+cmd hlv_track * 5 10
+wait 15
+cmd hlv_track nothing 10 5 silent
+wait 11

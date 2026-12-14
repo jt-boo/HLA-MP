@@ -20,7 +20,7 @@ Rust) talks to it over the game's developer console
   tells the player's own doings from the rest, and moves, freezes and
   breaks props, doors, puzzles, fences and enemies as the host's game has
   them;
-- carries a measuring script and three **research probes**, used only for
+- carries a measuring script and four **research probes**, used only for
   measuring and research runs, never in play.
 
 How the app uses it is on the [App core](../docs/systems/app-core.md),
@@ -53,6 +53,7 @@ addon/hlamp/scripts/vscripts/hlamp_bench.lua      a measuring script, only for h
 addon/hlamp/scripts/vscripts/hlamp_enemies.lua    an enemy research probe, only for research runs
 addon/hlamp/scripts/vscripts/hlamp_puzzles.lua    a puzzle and physics research probe, only for research runs
 addon/hlamp/scripts/vscripts/hlamp_cues.lua       a story cue research probe, only for research runs
+addon/hlamp/scripts/vscripts/hlamp_seen.lua       a whole-world research probe (HM-260), only for research runs
 ```
 
 `hlamp_world.lua` holds the per-map tables the map tools make
@@ -762,6 +763,20 @@ class (`hlc_list`), where an entity is and its class (`hlc_at`), which sound
 and scene functions exist (`hlc_fns`), loading the story cue table
 (`hlc_req`), renaming entities (`hlc_rename`) and firing an input by handle
 after a delay (`hlc_fireh`). Its lines are tagged `HLAMP 1 HLC<kind>`.
+
+### The whole-world research probe (`hlamp_seen.lua`)
+
+P-7's research runs (`docs/projects/P-7.md`, "What the compare reads";
+scripts and routes in `docs/research/seen-runs/`) start it with
+`ent_create logic_script {targetname hlamp_seen vscripts hlamp_seen}`, in
+one game or in both games of a chapter run (a route's `cmd host` and
+`cmd client`). It prints `HLAMP 1 HLVHELLO` and registers `hlv_*`
+commands: what can be read of matching entities (`hlv_read`), sampling
+them over time (`hlv_track`, `silent` to build the lines without printing
+them), every entity in one sample format (`hlv_dump`), timed passes over
+every entity (`hlv_cost`) and the frame count (`hlv_frames`). Its lines
+are tagged `HLAMP 1 HLV<kind>`. It only reads; it changes nothing in the
+game.
 
 ## Checking it
 

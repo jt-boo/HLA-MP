@@ -1,0 +1,19 @@
+# HM-260 (v6): the campaign's only func_door (a4_c17_zoo's vertical door)
+# and a particle system, read while the door opens, in one quiet game.
+map a4_c17_zoo
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd ent_create logic_script {targetname hlamp_seen vscripts hlamp_seen}
+expect 10 HLVHELLO
+cmd god
+cmd notarget
+cmd hle_methods 589_vertical_door
+cmd hlv_read func_door
+cmd hlv_read info_particle_system
+cmd hlv_track 589_vertical_door 20 2
+cmd ent_fire 589_vertical_door Open
+wait 21
+cmd hlv_read func_door
+cmd hlv_dump zoo-load
+expect 30 HLVDUMPDONE
