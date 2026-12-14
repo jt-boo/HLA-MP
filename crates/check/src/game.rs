@@ -1044,22 +1044,33 @@ mod tests {
         assert!(err.to_string().contains("hlvr.exe"));
     }
 
-    /// Starting a real process on the hidden desktop, and ending it.
+    /// A hidden desktop of this test's own (HM-247). The tests used the
+    /// checks' `hlamp_check` desktop, which other tests and a real quiet run
+    /// open and close at the same time: a process started while another one
+    /// let go of the desktop failed with "Access is denied", and a window
+    /// started then never showed up.
+    #[cfg(windows)]
+    fn own_desktop(test: &str) -> String {
+        format!("hlamp_test_{}_{test}", std::process::id())
+    }
+
+    /// Starting a real process on a hidden desktop, and ending it.
     #[cfg(windows)]
     #[test]
     fn starts_and_ends_a_process_on_the_hidden_desktop() {
+        let desktop = own_desktop("start");
         let exe = PathBuf::from(std::env::var("SystemRoot").unwrap_or(r"C:\Windows".into()))
             .join("System32")
             .join("ping.exe");
         let cmd = command_line(&exe, &["-n".into(), "30".into(), "127.0.0.1".into()]);
         let p =
-            win::Process::start(&exe, &cmd, exe.parent().unwrap(), Some(DESKTOP), None).unwrap();
+            win::Process::start(&exe, &cmd, exe.parent().unwrap(), Some(&desktop), None).unwrap();
         assert!(p.id > 0);
         assert!(p.running());
         p.kill_and_close();
     }
 
-    /// Placing a real window, on the hidden desktop so nobody sees it.
+    /// Placing a real window, on a hidden desktop so nobody sees it.
     #[cfg(windows)]
     #[test]
     fn places_a_window_where_the_layout_says() {
@@ -1069,10 +1080,11 @@ mod tests {
         if !exe.is_file() {
             return;
         }
+        let desktop = own_desktop("place");
         std::thread::spawn(move || {
-            win::use_desktop(DESKTOP).unwrap();
+            win::use_desktop(&desktop).unwrap();
             let cmd = command_line(&exe, &[]);
-            let p = win::Process::start(&exe, &cmd, exe.parent().unwrap(), Some(DESKTOP), None)
+            let p = win::Process::start(&exe, &cmd, exe.parent().unwrap(), Some(&desktop), None)
                 .unwrap();
             let want = Rect {
                 x: 123,

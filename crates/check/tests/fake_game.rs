@@ -333,11 +333,13 @@ fn fails_when_pong_names_another_map() {
 
 #[test]
 fn fails_fast_when_the_game_is_gone() {
-    // Nothing listens on this port, and the "game" has exited.
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
+    // Nothing listens on this port, and the "game" has exited. The port is
+    // the local end of a live connection, so no other test running at the
+    // same time can be given it and answer (HM-247).
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let held = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let _other_end = listener.accept().unwrap();
+    let port = held.local_addr().unwrap();
     let client = Client::connect(Options {
         retry_delay: Duration::from_millis(50),
         ..Options::new(port)

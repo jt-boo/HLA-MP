@@ -1,6 +1,6 @@
 //! The vconsole client against the fake console, over real TCP sockets.
 
-use std::net::TcpListener;
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::time::Duration;
 
 use fake_console::FakeConsole;
@@ -212,13 +212,23 @@ fn reconnects_after_bad_data() {
     assert!(fake.wait_for_connections(2, T));
 }
 
+/// A loopback address nothing listens on, held for as long as the returned
+/// sockets live (HM-247). Binding port 0 and dropping the listener freed the
+/// port, and another test (in this binary or another one run at the same
+/// time) could be handed it and accept the connect. Here the port is the
+/// local end of a live connection: no listener has it, and nothing else can
+/// be given it while the connection stays open.
+fn closed_port() -> (SocketAddr, (TcpStream, TcpStream, TcpListener)) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let held = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (other_end, _) = listener.accept().unwrap();
+    (held.local_addr().unwrap(), (held, other_end, listener))
+}
+
 #[test]
 fn waits_for_the_game_to_start() {
-    // Find a free port, then start nothing on it yet.
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
+    // A port nothing listens on: the game hasn't started yet.
+    let (port, _held) = closed_port();
     let client = Client::connect(Options {
         reconnect: false,
         ..quick(port)

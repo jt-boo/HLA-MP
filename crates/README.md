@@ -173,6 +173,25 @@ To run a few named tests, or see one binary's output as it comes, use
 `cargo test` itself. `python tools/test_cargo_test_parallel.py` tests how it
 reads cargo's output and the result lines.
 
+**Tests run side by side with every other binary's.** A test can't count on
+having the machine to itself, so (HM-247, after the parallel runner made three
+tests fail about one run in four):
+
+- **A port that nothing listens on** is not "bind port 0, then drop the
+  listener": the freed port can be handed straight to another test's server,
+  which then answers. Hold it instead: keep a live loopback connection open and
+  use its local port (`closed_port()` in `fake-console/tests/client.rs`).
+- **Order over a network:** the host gives slots in the order the hellos
+  arrive, and on a shaped network the second client's can arrive first. Read
+  the slot a client got (`client.slot()`) instead of assuming it.
+- **Shared Windows objects:** a test that starts a real process on a hidden
+  desktop uses a desktop of its own (`own_desktop()` in `check/src/game.rs`),
+  never the checks' `hlamp_check` one, which other tests and real quiet runs
+  open and close at the same time.
+
+No binary needs to run on its own: the fixes are in the tests, not in
+retries or a separate pass in the runner.
+
 ### The one test command
 
 ```

@@ -104,7 +104,10 @@ let line = client.wait_for_line(Duration::from_secs(5), |l| l == "hello");
 ### The fake console
 
 `fake_console::FakeConsole::start()` (or `FakeConsole::builder()...start()`)
-listens on 127.0.0.1 on a free port (`addr()`), serves one client at a time
+listens on 127.0.0.1 on a free port (`addr()`). Tests that need a port nothing
+listens on hold one with `closed_port()` (a live connection's local end), not
+a dropped listener's port, which another test's fake could be given (HM-247).
+The fake serves one client at a time
 like the game, and records every packet and command. The builder sets what it
 does:
 

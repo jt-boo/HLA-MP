@@ -261,8 +261,13 @@ fn a_request_comes_back_as_the_host_s_result() {
     sim.join();
     sim.join();
     sim.until("listed", |s| {
-        s.clients.iter().all(|c| c.world().is_listed())
+        s.clients
+            .iter()
+            .all(|c| c.slot().is_some() && c.world().is_listed())
     });
+    // The host hands out slots in the order the hellos arrive, and on the bad
+    // network the second client's can arrive first (HM-247).
+    let asker = sim.clients[0].slot().unwrap();
     sim.clients[0].request(4, Action::Remove);
     sim.until("the request", |s| {
         s.host_events
@@ -278,7 +283,7 @@ fn a_request_comes_back_as_the_host_s_result() {
     assert_eq!(
         reqs,
         vec![HostEvent::Request {
-            slot: 1,
+            slot: asker,
             id: 4,
             ver: 0,
             action: Action::Remove

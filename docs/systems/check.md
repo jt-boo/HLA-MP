@@ -318,7 +318,10 @@ test leaves out (HM-228: P-1.md had grown to 112 KB of decisions).
   nothing in it runs in CI.
 - It starts the game only on Windows (elsewhere starting it fails with "the
   game only runs on Windows"); the hidden desktop, window placement and focus
-  handling are Windows code too.
+  handling are Windows code too. The tests that start a real process on a
+  hidden desktop each use a desktop of their own (`hlamp_test_<pid>_<test>`),
+  not `hlamp_check`, so they don't race a real quiet run or each other
+  (HM-247).
 - Watch mode doesn't block a gamepad (its bindings stay), and probably not
   Escape or the console key, which the engine handles itself.
 - If two copies of a multi-copy test close at the same moment, the addon may
