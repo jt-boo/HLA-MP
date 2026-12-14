@@ -1962,7 +1962,9 @@ impl Rig<'_> {
                     break; // already dead in the host's game
                 }
                 let c = self.npc_info(1, *id, step, opts)?;
-                let ok = h.look != "-" && c.look == h.look && core(&c.copylook) == core(&h.look);
+                let ok = h.look != "-"
+                    && same_look(&c.look, &h.look)
+                    && core(&c.copylook) == core(&h.look);
                 if ok {
                     same += 1;
                     if h.look.split(',').count() > 6 {
@@ -2695,7 +2697,7 @@ impl Rig<'_> {
         let full = z_full.unwrap_or(0);
         let head = self.kill_by_shots(z, "head", 1, head_amount, step, opts)?;
         let c = self.npc_info(1, z, step, opts)?;
-        if c.raglook != host_look {
+        if !same_look(&c.raglook, &host_look) {
             return Err(fail(
                 step,
                 format!(
@@ -5531,7 +5533,7 @@ impl Rig<'_> {
                 ));
             }
             let c = self.npc_info(1, id, step, opts)?;
-            if c.raglook != host_look {
+            if !same_look(&c.raglook, &host_look) {
                 return Err(fail(
                     step,
                     format!(
@@ -12549,9 +12551,66 @@ fn steps<'a>(
     })
 }
 
+/// HM-296: whether two looks' text forms (`hlamp_net::enemies::Look`:
+/// six leading fields, then the clothing models) are the same look. The
+/// six leading fields must match in order; the clothing must be the same
+/// pieces as a multiset, in any order, because a puppet's clothes are made
+/// once their model has loaded (HM-268) and can come in another order than
+/// the host's. A missing, extra or different piece still differs.
+fn same_look(a: &str, b: &str) -> bool {
+    fn split(l: &str) -> (Vec<&str>, Vec<&str>) {
+        let parts: Vec<&str> = l.split(',').collect();
+        let n = parts.len().min(6);
+        let mut kids = parts[n..].to_vec();
+        kids.sort_unstable();
+        (parts[..n].to_vec(), kids)
+    }
+    split(a) == split(b)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn looks_match_whatever_order_the_clothes_come_in() {
+        // HM-296: the same pieces in another order are the same look.
+        let host = "123,7,100,255,255,255,jacket,pants.112233,hat";
+        assert!(same_look(host, host));
+        assert!(same_look(
+            host,
+            "123,7,100,255,255,255,hat,jacket,pants.112233"
+        ));
+        assert!(same_look("123,7,100,255,255,255", "123,7,100,255,255,255"));
+        // A missing, extra or different piece still differs.
+        assert!(!same_look(host, "123,7,100,255,255,255,jacket,hat"));
+        assert!(!same_look(
+            host,
+            "123,7,100,255,255,255,hat,jacket,pants.112233,hat"
+        ));
+        assert!(!same_look(
+            host,
+            "123,7,100,255,255,255,hat,jacket,pants.445566"
+        ));
+        assert!(!same_look(
+            "123,7,100,255,255,255,hat,hat,jacket",
+            "123,7,100,255,255,255,hat,jacket,jacket"
+        ));
+        // The leading fields still count, in order.
+        assert!(!same_look(
+            host,
+            "124,7,100,255,255,255,jacket,pants.112233,hat"
+        ));
+        assert!(!same_look(
+            host,
+            "123,7,100,255,255,0,jacket,pants.112233,hat"
+        ));
+        assert!(!same_look(
+            host,
+            "7,123,100,255,255,255,jacket,pants.112233,hat"
+        ));
+        assert!(!same_look(host, "-"));
+    }
 
     #[test]
     fn the_chapter_fail_line_gives_counts_not_the_differences() {

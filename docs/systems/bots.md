@@ -260,7 +260,13 @@ it has (`hlamp_wnpcinfo`, `hlamp_whealth`):
    HM-52: and each puppet must look exactly like the host's enemy: the look
    read back from both games (`hlamp_wnpcinfo`'s `look`: material group,
    mesh group mask, scale, colour, clothing models) must be equal, and the
-   hidden copy's mask and material group too.
+   hidden copy's mask and material group too. HM-296: the clothing models
+   are compared regardless of order (as a multiset: a missing, extra or
+   different piece still differs), since a puppet's clothes are made once
+   their model has loaded (HM-268) and can come in another order than the
+   host's; the leading fields are compared in order. The ragdoll checks
+   (`--enemies` step 4, `--crabs`) and the chapter runs' settled
+   compare use the same rule.
    HM-55: every enemy the map holds in a scripted pose (a `scripted_sequence`'s
    idle) must be played by its puppet with the same named animation (the
    puppet's own sequence read back), facing within 10 degrees, its eye point
