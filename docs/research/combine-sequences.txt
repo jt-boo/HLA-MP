@@ -1,0 +1,452 @@
+# Combine captain, charger and suppressor: sequence names (HM-288)
+#
+# Read on 2026-12-14 from the game's pak01 with tools/modelseqs.py, e.g.
+#   python tools/modelseqs.py models/characters/combine_soldier_heavy/combine_soldier_heavy.vmdl
+# and compared with the grunt's (models/characters/combine_grunt/combine_grunt.vmdl).
+# A puppet (prop_dynamic with the model) can play only names its model has.
+# 'loop' marks a looping sequence. See docs/research/coop-requirements.md,
+# chapters 4 to 6, for what each kind does with them.
+#
+# combine_grunt: animgraphs/combine_soldier_new_content_procedural.vanmgrph, 875 sequences, 875 shared with the grunt
+# combine_captain: animgraphs/combine_soldier_new_content_procedural.vanmgrph, 875 sequences, 875 shared with the grunt
+# combine_soldier_heavy: animgraphs/combine_soldier_heavy_bexperiment.vanmgrph, 695 sequences, 339 shared with the grunt
+# combine_suppressor: animgraphs/combine_suppressor.vanmgrph, 777 sequences, 718 shared with the grunt
+#
+# combine_captain (models/characters/combine_soldier_captain/combine_captain.vmdl):
+# the same 875 names as the grunt, none of its own; nothing listed below.
+
+## charger (models/characters/combine_soldier_heavy/combine_soldier_heavy.vmdl)
+# the grunt puppet's six names (enemies.md, HM-96):
+#   idle_rifle_lowered: missing
+#   combatidle: missing
+#   sprint_alt_tight_n: missing
+#   motion_match_walk_01: has it
+#   stumble_n: has it
+#   com_grunt_grenade_throw_all: missing
+# its own names (not in the grunt's model):
+aaaaa_test
+aim_crouch
+aim_crouch_nohands_half
+aim_crouch_nohands_quarter
+boom_left
+carpark_heavy
+carpark_heavy_exit
+carpark_heavy_pre_idle
+com_heav_stand_idle_aiming_01
+com_heav_stand_idle_aiming_01_finished loop
+com_heav_stand_idle_aiming_02
+com_heav_stand_idle_aiming_03
+com_heav_stand_idle_aiming_04
+com_heav_stand_idle_aiming_05
+com_hev_aim_sg_baton_finished
+com_hev_aim_sg_shield_deploy_01_from
+com_hev_aim_sg_shield_deploy_01_idle
+com_hev_aim_sg_shield_deploy_01_to
+com_hev_aim_sg_shield_walk_loop_e
+com_hev_aim_sg_shield_walk_loop_n
+com_hev_aim_sg_shield_walk_loop_ne
+com_hev_aim_sg_shield_walk_loop_nw
+com_hev_aim_sg_shield_walk_loop_s
+com_hev_aim_sg_shield_walk_loop_se
+com_hev_aim_sg_shield_walk_loop_sw
+com_hev_aim_sg_shield_walk_loop_w
+com_hev_aim_sg_shield_walk_start_e
+com_hev_aim_sg_shield_walk_start_n
+com_hev_aim_sg_shield_walk_start_ne
+com_hev_aim_sg_shield_walk_start_nw
+com_hev_aim_sg_shield_walk_start_s
+com_hev_aim_sg_shield_walk_start_se
+com_hev_aim_sg_shield_walk_start_sw
+com_hev_aim_sg_shield_walk_start_w
+com_hev_aim_sg_shield_walk_stop_e
+com_hev_aim_sg_shield_walk_stop_n
+com_hev_aim_sg_shield_walk_stop_ne
+com_hev_aim_sg_shield_walk_stop_nw
+com_hev_aim_sg_shield_walk_stop_s
+com_hev_aim_sg_shield_walk_stop_se
+com_hev_aim_sg_shield_walk_stop_sw
+com_hev_aim_sg_shield_walk_stop_w
+com_hev_back_max_add loop
+com_hev_baton_sg_shield_run_cycle loop
+com_hev_baton_sg_shield_runattack_fake_far_01 loop
+com_hev_baton_sg_shield_runattack_fake_med_01 loop
+com_hev_baton_sg_shield_runattack_fake_short_01 loop
+com_hev_baton_sg_shield_runattack_fake_stand_01 loop
+com_hev_baton_sg_shield_runattack_far_01 loop
+com_hev_baton_sg_shield_runattack_med_01 loop
+com_hev_baton_sg_shield_runattack_short_01 loop
+com_hev_baton_sg_shield_runattack_stand_01 loop
+com_hev_baton_sg_shield_stand_idle_01 loop
+com_hev_baton_sg_shield_stand_idle_02 loop
+com_hev_baton_sg_shield_stand_idle_03 loop
+com_hev_forward_max_add loop
+com_hev_idle_transition_baton_to_sg loop
+com_hev_idle_transition_baton_to_shield loop
+com_hev_idle_transition_sg_to_baton loop
+com_hev_idle_transition_shield_to_baton loop
+com_hev_sg_hop_far_e
+com_hev_sg_hop_far_n
+com_hev_sg_hop_far_ne
+com_hev_sg_hop_far_nw
+com_hev_sg_hop_far_s
+com_hev_sg_hop_far_se
+com_hev_sg_hop_far_sw
+com_hev_sg_hop_far_w
+com_hev_sg_hop_med_e
+com_hev_sg_hop_med_n
+com_hev_sg_hop_med_ne
+com_hev_sg_hop_med_nw
+com_hev_sg_hop_med_s
+com_hev_sg_hop_med_se
+com_hev_sg_hop_med_sw
+com_hev_sg_hop_med_w
+com_hev_sg_hop_short_e
+com_hev_sg_hop_short_n
+com_hev_sg_hop_short_ne
+com_hev_sg_hop_short_nw
+com_hev_sg_hop_short_s
+com_hev_sg_hop_short_se
+com_hev_sg_hop_short_sw
+com_hev_sg_hop_short_w
+com_hev_turn_add_zero loop
+com_hev_turn_add_zero_base loop
+com_hev_turn_left_add loop
+com_hev_turn_left_max_add loop
+com_hev_turn_right_add loop
+com_hev_turn_right_max_add loop
+com_sol_hev_run_sg_combat_cycle_01_e loop
+com_sol_hev_run_sg_combat_cycle_01_n loop
+com_sol_hev_run_sg_combat_cycle_01_ne loop
+com_sol_hev_run_sg_combat_cycle_01_nw loop
+com_sol_hev_run_sg_combat_cycle_01_s loop
+com_sol_hev_run_sg_combat_cycle_01_se loop
+com_sol_hev_run_sg_combat_cycle_01_sw loop
+com_sol_hev_run_sg_combat_cycle_01_w loop
+com_sol_hev_sg_reload_01
+com_sol_hev_sg_reload_02
+com_sol_hev_sg_reload_03
+com_sol_hev_sg_walk_loop_e loop
+com_sol_hev_sg_walk_loop_n loop
+com_sol_hev_sg_walk_loop_ne loop
+com_sol_hev_sg_walk_loop_nw loop
+com_sol_hev_sg_walk_loop_s loop
+com_sol_hev_sg_walk_loop_se loop
+com_sol_hev_sg_walk_loop_sw loop
+com_sol_hev_sg_walk_loop_w loop
+com_sol_hev_sg_walk_start_e
+com_sol_hev_sg_walk_start_n
+com_sol_hev_sg_walk_start_ne
+com_sol_hev_sg_walk_start_nw
+com_sol_hev_sg_walk_start_s
+com_sol_hev_sg_walk_start_se
+com_sol_hev_sg_walk_start_sw
+com_sol_hev_sg_walk_start_w
+com_sol_hev_sg_walk_stop_e
+com_sol_hev_sg_walk_stop_n
+com_sol_hev_sg_walk_stop_ne
+com_sol_hev_sg_walk_stop_nw
+com_sol_hev_sg_walk_stop_s
+com_sol_hev_sg_walk_stop_se
+com_sol_hev_sg_walk_stop_sw
+com_sol_hev_sg_walk_stop_w
+com_sol_hev_walk_combat_loop_01_e loop
+com_sol_hev_walk_combat_loop_01_n loop
+com_sol_hev_walk_combat_loop_01_ne loop
+com_sol_hev_walk_combat_loop_01_nw loop
+com_sol_hev_walk_combat_loop_01_s loop
+com_sol_hev_walk_combat_loop_01_se loop
+com_sol_hev_walk_combat_loop_01_sw loop
+com_sol_hev_walk_combat_loop_01_w loop
+combat_walk_to_stand_a_e
+combat_walk_to_stand_a_n
+combat_walk_to_stand_a_ne
+combat_walk_to_stand_a_nw
+combat_walk_to_stand_a_s
+combat_walk_to_stand_a_se
+combat_walk_to_stand_a_sw
+combat_walk_to_stand_a_w
+combat_walk_to_stand_b_n
+combat_walk_to_stand_b_s
+combat_walk_to_stand_b_se
+combat_walk_to_stand_b_sw
+crouch_accel_poseparam
+duck_sg_all
+duck_sg_all_fast
+explosion_death_absolute_e
+explosion_death_absolute_n
+explosion_death_absolute_s
+explosion_death_absolute_w
+explosion_death_e
+explosion_death_s
+explosion_death_w
+firing_walk_c_s
+firing_walk_motion_match_01
+firing_walk_motion_match_02
+firing_walk_motion_match_03
+firing_walk_motion_match_04
+firing_walk_motion_match_05
+firing_walk_motion_match_06
+firing_walk_motion_match_07
+firing_walk_motion_match_08
+firing_walk_motion_match_09
+firing_walk_motion_match_10
+firing_walk_motion_match_11
+firing_walk_motion_match_12
+firing_walk_motion_match_13
+firing_walk_motion_match_14
+firing_walk_motion_match_15
+firing_walk_motion_match_16
+firing_walk_motion_match_17
+firing_walk_motion_match_18
+firing_walk_motion_match_19
+firing_walk_motion_match_20
+first_heavy_encounter
+first_heavy_encounter_pre_idle
+flinch_gesture_zero
+heavy_idle_experiments_2 loop
+heavy_idle_experiments_2_fullskel loop
+hev_patrol_foot_repos
+hev_patrol_idle loop
+hev_sg_turn_left_180
+hev_sg_turn_left_90
+hev_sg_turn_right_180
+hev_sg_turn_right_90
+hev_shield_turn_left_180
+hev_shield_turn_left_90
+hev_shield_turn_right_180
+hev_shield_turn_right_90
+idle_mask_pose_run_still loop
+idle_sg_up loop
+kick_item_all
+lean_poseparam
+moving_turn_zero
+new_cower_01
+new_cower_02
+new_cower_03
+new_cower_04
+new_cower_05
+new_cower_06
+new_cower_07
+new_cower_08
+new_cower_09
+new_cower_10
+new_cower_11
+new_short_hop_1a_e
+new_short_hop_1a_n
+new_short_hop_1a_ne
+new_short_hop_1a_nw
+new_short_hop_1a_s
+new_short_hop_1a_se
+new_short_hop_1a_sw
+new_short_hop_1a_w
+new_short_hop_3_e
+new_short_hop_3_n
+new_short_hop_3_ne
+new_short_hop_3_nw
+new_short_hop_3_s
+new_short_hop_3_se
+new_short_hop_3_sw
+new_short_hop_3_w
+new_short_hop_5_e
+new_short_hop_5_n
+new_short_hop_5_ne
+new_short_hop_5_nw
+new_short_hop_5_s
+new_short_hop_5_se
+new_short_hop_5_sw
+new_short_hop_5_w
+new_short_hop_6_e
+new_short_hop_6_n
+new_short_hop_6_ne
+new_short_hop_6_nw
+new_short_hop_6_s
+new_short_hop_6_se
+new_short_hop_6_sw
+new_short_hop_6_w
+new_short_hop_7_e
+new_short_hop_7_n
+new_short_hop_7_ne
+new_short_hop_7_nw
+new_short_hop_7_s
+new_short_hop_7_se
+new_short_hop_7_sw
+new_short_hop_7_w
+parabola_1
+parabola_2
+parabola_3
+parabola_4
+post_hotel_courtyard_heavy_shield_out
+post_hotel_courtyard_heavy_shield_out_pre_idle
+raise_gun_on_turns
+raise_gun_on_turns_static
+raise_gun_on_turns_static_half
+raise_gun_on_turns_static_zeroer
+retract_sg_all
+retract_sg_shielddeployed
+run_armed_noncombat_newstartf_e
+run_armed_noncombat_newstartf_n
+run_armed_noncombat_newstartf_ne
+run_armed_noncombat_newstartf_nw
+run_armed_noncombat_newstartf_s
+run_armed_noncombat_newstartf_se
+run_armed_noncombat_newstartf_sw
+run_armed_noncombat_newstartf_w
+shoot_SG_gest
+sprint_alt_heavy_e loop
+sprint_alt_heavy_n loop
+sprint_alt_heavy_ne loop
+sprint_alt_heavy_nw loop
+sprint_alt_heavy_s loop
+sprint_alt_heavy_se loop
+sprint_alt_heavy_sw loop
+sprint_alt_heavy_w loop
+stand_to_walk_combat_a_e
+stand_to_walk_combat_a_n
+stand_to_walk_combat_a_ne
+stand_to_walk_combat_a_nw
+stand_to_walk_combat_a_s
+stand_to_walk_combat_a_se
+stand_to_walk_combat_a_sw
+stand_to_walk_combat_a_w
+stand_to_walk_combat_b_e
+stand_to_walk_combat_b_n
+stand_to_walk_combat_b_ne
+stand_to_walk_combat_b_nw
+stand_to_walk_combat_b_s
+stand_to_walk_combat_b_se
+stand_to_walk_combat_b_sw
+stand_to_walk_combat_b_w
+stand_to_walk_combat_c_e
+stand_to_walk_combat_c_n
+stand_to_walk_combat_c_se
+stand_to_walk_combat_c_w
+stand_to_walk_combat_d_w
+stand_walk_stand_combat_c_e
+stand_walk_stand_combat_c_n
+stand_walk_stand_combat_c_ne
+stand_walk_stand_combat_c_nw
+stand_walk_stand_combat_c_s
+stand_walk_stand_combat_c_se
+stand_walk_stand_combat_c_sw
+stand_walk_stand_combat_c_w
+storming_forward_heavy
+storming_forward_heavy_hitreact
+storming_forward_heavy_pre_idle loop
+top_of_underground_stairs_heavy
+top_of_underground_stairs_heavy_pre_idle
+turn_180_shield_left_nohead
+turn_180_shield_right_nohead
+turn_90_shield_left_nohead
+turn_90_shield_right_nohead
+turn_heavy_left_180_additive
+turn_heavy_left_180_combat_additive
+turn_heavy_left_22_additive
+turn_heavy_left_22_combat_additive
+turn_heavy_left_22_shield_additive
+turn_heavy_left_90_additive
+turn_heavy_left_90_combat_additive
+turn_heavy_left_90_shield_additive
+turn_heavy_right_180_additive
+turn_heavy_right_180_combat_additive
+turn_heavy_right_22_additive
+turn_heavy_right_22_combat_additive
+turn_heavy_right_22_shield_additive
+turn_heavy_right_90_additive
+turn_heavy_right_90_combat_additive
+turn_heavy_right_90_shield_additive
+turn_heavy_zero
+turn_heavy_zero_combat
+turn_left_135_additive_gest
+turn_left_180_additive_gest
+turn_left_22_additive_gest
+turn_left_45_additive_gest
+turn_left_90_additive_gest
+turn_right_135_additive_gest
+turn_right_180_additive_gest
+turn_right_22_additive_gest
+turn_right_45_additive_gest
+turn_right_90_additive_gest
+turn_zero_gest1
+vault_ending_heavy_08
+vault_ending_heavy_08_pre_idle
+walking_firing_e loop
+walking_firing_n loop
+walking_firing_ne loop
+walking_firing_nw loop
+walking_firing_s loop
+walking_firing_se loop
+walking_firing_sw loop
+walking_firing_w
+wall_scene_heavy
+wall_scene_heavy_pre_idle
+zero_gest
+
+## suppressor (models/characters/combine_suppressor/combine_suppressor.vmdl)
+# the grunt puppet's six names (enemies.md, HM-96):
+#   idle_rifle_lowered: has it
+#   combatidle: missing
+#   sprint_alt_tight_n: missing
+#   motion_match_walk_01: has it
+#   stumble_n: has it
+#   com_grunt_grenade_throw_all: has it
+# its own names (not in the grunt's model):
+com_hev_back_max_add loop
+com_hev_forward_max_add loop
+com_hev_turn_add_zero loop
+com_hev_turn_add_zero_base loop
+com_hev_turn_left_add loop
+com_hev_turn_left_max_add loop
+com_hev_turn_right_add loop
+com_hev_turn_right_max_add loop
+com_sol_hev_sg_reload_01
+com_sol_hev_sg_reload_02
+com_sol_hev_sg_reload_03
+combatidle_to_firing1 loop
+duck_sg_all
+duck_sg_all_fast
+entering_firing1
+firing_to_combatidle1 loop
+firing_to_combatidlea loop
+lean_enemy_close_e1
+lean_enemy_close_n1
+lean_enemy_close_ne1
+lean_enemy_close_nw1
+lean_enemy_close_s1
+lean_enemy_close_se1
+lean_enemy_close_sw1
+lean_enemy_close_w1
+lean_enemy_close_zero1
+lean_slope_poseparam_new
+limp_ne1
+limp_nw1
+limp_s1
+limp_se1
+limp_sw1
+raise_gun_on_turns
+raise_gun_on_turns_static
+raise_gun_on_turns_static_half
+raise_gun_on_turns_static_zeroer
+reposition_rifle_zero
+shoot_posechange1
+sprint_alt_suppressor_e loop
+sprint_alt_suppressor_n loop
+sprint_alt_suppressor_ne loop
+sprint_alt_suppressor_nw loop
+sprint_alt_suppressor_s loop
+sprint_alt_suppressor_se loop
+sprint_alt_suppressor_sw loop
+sprint_alt_suppressor_w loop
+super_tight1
+suppressor_fireready
+suppressor_relaod_new
+suppressor_winddown
+suppressor_windup
+suppressor_windup_zeroer
+turn_left_00_additive
+turn_right_00_additive
+turn_zero_gest1
+vault_ending_suppressor_09
+vault_ending_suppressor_09_pre_idle
+vault_ending_suppressor_12
+vault_ending_suppressor_12_pre_idle
+

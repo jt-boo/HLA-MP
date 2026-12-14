@@ -1528,7 +1528,11 @@ unnamed `prop_dynamic` gone in the client's game on arrival (HM-114).
   too, so they are shared as this kind, but their models lack most of the
   grunt's animation names (the charger's has 2 of the 6, the suppressor's 4;
   the captain's model wasn't found under `models/characters/combine_captain/`):
-  each needs its own names before its chapter's runs.
+  each needs its own names before its chapter's runs. HM-288 read them:
+  the captain's model is under `combine_soldier_captain/` and has every
+  grunt name; the charger's and suppressor's own names are in
+  [combine-sequences.txt](combine-sequences.txt), and what each kind does
+  is in [coop-requirements.md](coop-requirements.md), chapters 4 to 6.
 - Grunts the map makes in a chapter run with players fighting them: the
   chapter 3 route (HM-88).
 

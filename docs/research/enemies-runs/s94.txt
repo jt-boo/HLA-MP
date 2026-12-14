@@ -1,0 +1,26 @@
+# HM-288 (s94): s93's comparison: a grunt spawned the same way (does it
+# carry a grenade with no map item manager?), and a charger told to raise
+# its shield (SetForceShield 1): what the shield adds to it.
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd setpos 450 650 336
+cmd hle_spawnasync gru npc_combine_s 734 435 340 180 model models/characters/combine_grunt/combine_grunt.vmdl additionalequipment default
+wait 8
+cmd hle_info gru
+cmd hle_parentof gru
+cmd hle_spawnasync chg npc_combine_s 450 600 340 180 model models/characters/combine_soldier_heavy/combine_soldier_heavy.vmdl additionalequipment default
+wait 8
+cmd ent_fire chg SetForceShield 1
+wait 3
+cmd hle_info chg
+cmd hle_parentof chg
+cmd ent_fire chg SetForceShield 0
+wait 3
+cmd hle_parentof chg
+cmd echo HM288DONE
+expect 10 HM288DONE

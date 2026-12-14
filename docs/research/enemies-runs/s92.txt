@@ -1,0 +1,52 @@
+# HM-288 (s92): the captain's, charger's and suppressor's cvars no skill file sets, one by one.
+map a2_pistol
+cmd sv_cheats 1
+wait 2
+cmd skill
+cmd sk_combine_officer_health
+cmd sk_combine_charger_health
+cmd sk_combine_suppressor_health
+cmd sk_npc_dmg_ar2
+cmd sk_npc_dmg_buckshot
+cmd sk_npc_dmg_heavymg
+cmd sk_npc_dmg_charger_melee
+cmd sk_npc_dmg_stunstick
+cmd sk_combine_rapidfire_damage_multiplier
+cmd sk_combine_stagger_time
+cmd sk_combine_spot_fire_dist_close
+cmd sk_combine_spot_fire_time
+cmd sk_combine_spot_fire_time_close
+cmd combine_class
+cmd combine_force_spawn_class
+cmd combine_charger_autofire_time
+cmd combine_charger_melee_range
+cmd combine_chargershield_advance_distance
+cmd combine_chargershield_extra_time
+cmd combine_chargershield_flash_chance
+cmd combine_chargershield_min_time
+cmd combine_chargershield_reuse_time
+cmd combine_suppressor_winduptime
+cmd combine_disable_overwatchsuppression
+cmd combine_shotgun_maxammo
+cmd combine_infinite_equipment
+cmd combine_attached_armor_prop
+cmd combine_always_throw_manhack
+cmd combine_manhack_throw_zforce
+cmd combine_smokegrenade_between_multiplier
+cmd combine_eyepos_standing_default
+cmd combine_eyepos_standing_officer
+cmd combine_eyepos_standing_charger
+cmd combine_eyepos_standing_suppressor
+cmd combine_eyepos_crouching_officer
+cmd combine_gunpos_standing_default
+cmd combine_gunpos_standing_officer
+cmd combine_gunpos_standing_charger
+cmd combine_gunpos_standing_suppressor
+cmd combine_explosive_death_base_force
+cmd combine_explosive_death_min_force
+cmd combine_explosive_death_max_force
+cmd combine_firing_supprofmult
+cmd combine_limp_health
+cmd sk_combine_dmg_head
+cmd echo HM288DONE
+expect 10 HM288DONE

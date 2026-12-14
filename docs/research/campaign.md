@@ -258,10 +258,10 @@ gravity-glove training, putting on a headset, hands up): HM-93.
 | Armored, poison and fast headcrabs | `npc_headcrab_armored`, `npc_headcrab_black`, `npc_headcrab_fast` | 3 (`a2_headcrabs_tunnel`) | yes, each its own kind (HM-94; the armored one's shell isn't modelled) |
 | Manhack | `npc_manhack` | 3 (`a2_drainage`, 7) | yes, flying, broken into each game's own pieces (HM-95) |
 | Combine soldier (grunt) | `npc_combine_s` (`combine_grunt`) | 3 (`a2_train_yard`, 8) | yes: firing seen and heard, shots at other players (HM-96); its grenades too (HM-113) |
-| Combine captain, Combine charger | `npc_combine_s` (`combine_captain`, `combine_soldier_heavy`) | 4 | shared as the grunt's kind (HM-96), but their models lack most of the grunt's animation names (the charger has 2 of 6, the captain's model was not read): their own names still to do |
+| Combine captain, Combine charger | `npc_combine_s` (`combine_captain`, `combine_soldier_heavy`) | 4 | shared as the grunt's kind (HM-96). HM-288 read both models: the captain's (under `combine_soldier_captain/`) has every grunt name; the charger has 2 of the grunt puppet's 6 and its own (shield, baton, shotgun), listed in [combine-sequences.txt](combine-sequences.txt); in depth in [coop-requirements.md](coop-requirements.md), chapters 4 to 6 |
 | Runner headcrab | `npc_headcrab_runner` | 5 | puppet by prefix only |
 | Reviver | `prop_reviver_heart` (the heart it carries) | 5 | no |
-| Combine suppressor | `npc_combine_s` (`combine_suppressor`) | 6 | shared as the grunt's kind (HM-96); its model has 4 of the grunt's 6 animation names: its own still to do |
+| Combine suppressor | `npc_combine_s` (`combine_suppressor`) | 6 | shared as the grunt's kind (HM-96); its model has 4 of the grunt puppet's 6 animation names; its own (windup, sweep fire, run) are in [combine-sequences.txt](combine-sequences.txt) (HM-288), in depth in [coop-requirements.md](coop-requirements.md), chapters 4 to 6 |
 | Jeff | `npc_zombie_blind` | 7 | puppet by prefix only (a zombie's animations; it isn't one) |
 | Antlion (and antlion spawners) | `npc_antlion`, many template makers | 8 | no |
 | Combine turret | `npc_turret_floor` | 8 | no |

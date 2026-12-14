@@ -4239,12 +4239,6 @@ HM-288 covers the Combine captain, charger and suppressor in depth
 headcrabs, makers, crows and the zombie noise. Both research the same parts
 as chapters 1 to 3's enemies.
 
-- `npc_combine_s` `model=combine_captain` (a3_station_street): the captain.
-  Placeholder; HM-288.
-- `npc_combine_s` `model=combine_soldier_heavy` (a3_station_street): the
-  charger. Placeholder; HM-288.
-- `npc_combine_s` `model=combine_suppressor` (a3_c17_processing_plant): the
-  suppressor. Placeholder; HM-288.
 - `npc_zombie` `revivable=true` `waitforrevival=true`
   (a3_hotel_underground_pit): zombies the reviver can take over.
   Placeholder; HM-289.
@@ -4253,6 +4247,421 @@ as chapters 1 to 3's enemies.
 - `npc_maker` (a3_hotel_interior_rooftop): placeholder; HM-289.
 - `point_zombie_noise_generator` (a3_c17_processing_plant): placeholder;
   HM-289.
+
+#### The captain, charger and suppressor: what they share (HM-288)
+
+All three are `npc_combine_s`, the grunt's class with another model
+(chapters 1 to 3's `npc_combine_s` entry, "the grunt" below). Everything
+that entry says holds for them unless an entry here says otherwise. Each
+entry below gives only what differs, and says "as the grunt" for the rest.
+
+**Sources.** "skill_hlvr.cfg" with the difficulty files beside it (Story,
+Easy, Hard), as in "Where the game keeps enemy numbers". "cvar, s92": the
+values no file sets, read one by one in a quiet no-VR game at difficulty 2
+(`docs/research/enemies-runs/s92.txt`). "s93", "s94": one of each spawned
+alone in `a2_pistol` (as s86 did for a grunt), with health and the
+entities it carries read back. "Map data": the six maps' lumps, templates
+included, read on 2026-12-14 (25 of the three: 10 captains, 10 chargers, 5
+suppressors). "Model": each model's key values, hitboxes and sequences
+(`tools/modelseqs.py` and its reader); the sequence names are in
+[combine-sequences.txt](combine-sequences.txt). "Talker": the game's
+`scripts/talker/npc_combine_*.txt`; "weapon scripts":
+`scripts/weapon_*.txt`; "surface properties":
+`scripts/surfaceproperties_game.txt` (all in `pak01`). "server.dll": names
+only, as before.
+
+- **One class, four kinds.** The game tells them apart by a speech
+  context, `combine_class`: `default` (the grunt), `officer` (the captain),
+  `charger`, `suppressor` (talker, `npc_combine_criterion.txt`;
+  `COMBINE_CLASS_*` in server.dll). `combine_force_spawn_class` is -1 (cvar,
+  s92): by its name, the class comes from the model unless forced.
+- **What none of the three has:** the grunt's gas tank. The grunt's model
+  has two `npc_combine_grunt_gastank` hitboxes (group 11) and a
+  `gastank_markup`; the captain's, charger's and suppressor's have neither
+  (model). Spawned alone, none of the three carries a frag grenade; a
+  grunt spawned the same way does (`item_hlvr_grenade_frag` with its
+  handle, s94; s93).
+- **Keys the maps set on them:** `additionalequipment` `default`,
+  `tacticalvariant` 0, `usemarch` 0, `grenade_proclivity` 1 and spawn flags
+  516 (4 and 512, fade corpse) on all 25, except the bridge captain
+  (below). `manhack_proclivity` 0.5 to 1 (lower only on captains),
+  `initial_manhack_delay` 10 or 20, `nummanhacks` 1 on four (three
+  captains and the station's first charger), `min_advance_range_override`
+  96 to 500 on eight, and `sentry_position_name` on eight (map data). No
+  health, damage or sense key, as for the grunt.
+- **Mixed squads** (map data, talker): a squad shares one enemy, as the
+  grunt's does. The captain gives orders aloud: its lines are "order
+  calls" (`IsOrderCall`) that name the kind answering
+  (`ResponderIsCharger`, `ResponderIsSuppressor`, `ResponderIsOfficer`), on
+  21 of its concepts (advance, attack the cover, flank by grenade,
+  overwatch, suppress, retreat to reload, ...). Grunts and suppressors have
+  an `OrderResponse` concept (so does the captain's); the charger has
+  none. What an order changes in the squad's AI, beyond speech, isn't in
+  the data. The 25 are in 13 squads (`squadname`, map data): a captain
+  with a grunt (`squad_interior_1`, `bridge_squad_1`), joined later by a
+  charger (`patrol_squad_1`); a captain and a charger, with a grunt and
+  two manhacks as reinforcements (`station_exit_squad_1`); a captain, a
+  charger and grunts (`street_squad_1`, `resupply_reinforce_squad`); a
+  captain, a suppressor and a grunt (`resupply_squad`); a captain, a
+  charger and two manhacks (`resupply_return_squad`); a charger and a grunt
+  (`station_squad_1`); a charger and a suppressor
+  (`courtyard_exit_squad_1`); and three suppressors' own squads, each with
+  an enemy finder (`supp_battle_combine_squad_1`, `supp_intro_retreat`,
+  `sweep_squad_1`). Five have none (the monitor's captain and charger,
+  the charger's first entrance, the toner trap's charger, the officer's
+  search).
+- **Alone (all three):** no, as the grunt: one AI and squad, run in the
+  host's game, and only the host's game makes the templates and runs the
+  scripts.
+- **Built (all three):** left for HM-294.
+
+#### `npc_combine_s` `model=combine_captain`
+
+- **First in:** `a3_station_street` (2), then `a3_hotel_street` (4) and
+  `a3_c17_processing_plant` (4); all from templates (map data). The maps
+  call it "officer"; so does the game (`sk_combine_officer_health`,
+  `combine_class` `officer`).
+- **State:** as the grunt, plus: its manhack (carried, thrown), and on one
+  captain a flashlight (below).
+- **Changed by:** as the grunt, plus `SetAllowedToDeployManhacks`,
+  `SetTacticalVariant`, `LookOn` and `SetPatrolBlind` from the maps (map
+  data).
+- **Model and animation:** `models/characters/combine_soldier_captain/combine_captain.vmdl`,
+  graph `combine_soldier_new_content_procedural` (the grunt's). Its 875
+  sequence names are exactly the grunt's, so all six of the grunt puppet's
+  names play on it (model; [combine-sequences.txt](combine-sequences.txt)).
+  This answers campaign.md's "the captain's model was never read": it is
+  under `combine_soldier_captain/`, not `combine_captain/`.
+- **Senses:** as the grunt. By server.dll's names it has its own eye and
+  gun heights (`combine_eyepos_standing_officer`,
+  `combine_eyepos_crouching_officer`, `combine_gunpos_standing_officer`),
+  but these are no console variables (`cmd` printed nothing for them, s92)
+  and the model's key values give no eye position, so the values aren't
+  readable. The bridge captain starts with its looking off (spawn flag
+  65536, Half-Life 2's "start LookOff"; the map's relay sends `LookOn`),
+  and gagged (flag 2). The squads' enemy finders see all round, 512 to
+  1600 units (map data, below).
+- **Targets and squads:** as the grunt, and it gives the squad's orders
+  aloud (above). Map relationships: one ignores barnacles
+  (`officer_relation_ignore_barnacle`); the monitor scene and the bridge
+  apply a relationship to `!player`.
+- **Movement and behaviour:** as the grunt; it runs slower (run speed 140,
+  the grunt's 165; walk 61, injured 70, model's `MovementSettings`). It
+  throws a manhack (`SCHED_COMBINE_THROW_MANHACK`, `manhack_deploy_all`,
+  server.dll, model): spawned alone it carries an `npc_manhack_attached`
+  (s93), `combine_always_throw_manhack` 0, `combine_manhack_throw_zforce`
+  200 (cvar, s92), and the maps lower its `manhack_proclivity` (0.5 to 0.8
+  on seven). The bridge's script forbids it after the fight
+  (`SetAllowedToDeployManhacks` 0).
+- **Attacks:**
+  - **Its gun** (`weapon_ar2`, s93): 12 a hit (`sk_npc_dmg_ar2`,
+    skill_hlvr.cfg; Story 3, Easy 9, Hard 18), clip 30, sound
+    `CombineAR.Fire` (weapon scripts). Range isn't in the data. Rate of
+    fire and aim as the grunt (the same `combine_firing_*` and
+    `combine_aimrefine_*` cvars).
+  - **Kick:** 10 (`sk_combine_s_kick`), as the grunt.
+  - **Its manhack:** a `npc_manhack` once thrown (chapters 1 to 3's entry).
+  - **Grenades:** none carried of its own (s93); one captain gets a frag
+    grenade from its item manager (the station exit's, below). Its talker
+    has a grenade order (`AnnounceAttack_Grenade`).
+- **Health and damage taken:** 80 (`sk_combine_officer_health`,
+  skill_hlvr.cfg; Story 28, Easy 56, Hard 90; s93 read 80/80). Its hitboxes
+  are the grunt's without the gas tank: head 1.5 times
+  (`sk_combine_dmg_head`), the rest 1 (model, skill_hlvr.cfg). It staggers
+  as the grunt (`sk_combine_stagger_time` 4.5, cvar, s92, by its name).
+- **How the maps script it** (map data):
+  - **The monitor** (`a3_station_street`, `monitor_template_1`): a captain,
+    a charger and a grunt seen through a screen (`func_monitor`); they walk
+    out with forced aim, the captain signals (`call_for_backup`,
+    `signal_forward_all`), a relationship to `!player` is applied, and all
+    three are removed after 30 s (`monitor_npc_*` `Kill`). Their deaths
+    count to 3 (`monitor_counter`).
+  - **The station exit** (`station_exit_squad_1`): a captain and a charger
+    run a path in combat state (`aiscripted_schedule`, run a path,
+    combat); the squad's enemy finder (1024 units, all round) is turned
+    off 2 s after they are made and on again by a trigger. A timer
+    decides reinforcements: if both die before it ends, a grunt comes
+    (`station_exit_soldier_timer_ended_1` `OnFalse`). Triggers switch the
+    captain's tactical variant to 3 and back to 0 (a value Half-Life 2
+    didn't have; its meaning isn't in the data).
+  - **Hotel street, `street_squad_1`:** a charger, the captain and a grunt
+    enter by scripted sequences 0, 1.75 and 4 s apart
+    (`post_hotel_courtyard_cap` for the captain); script events set its
+    graph's `b_ss_aim_on` and `b_firing`, so it fires during the entry.
+    Three deaths bring `street_squad_2` 2 s later; the second squad's
+    templates turn the squad's finder (1024) on for 5 s; five deaths stop
+    the music. `OnFoundEnemy` starts the music.
+  - **Hotel street, `patrol_squad_1`:** a captain runs to a spot in
+    combat state; when it and its grunt are dead (`OnKilled`, counter 2) a
+    charger arrives 1.75 s later through a door (below).
+  - **Hotel street, `squad_interior_1`:** a captain and a grunt; the
+    captain's entry is `tenements_apartment_cap`; a 600-unit finder is on
+    for 3 s, and four headcrab deaths in the next room make a new one.
+  - **The bridge** (`bridge_squad_1`): made when a trip mine explodes (an
+    `item_hlvr_weapon_tripmine`'s `OnExplode`). The captain and a grunt
+    start blind and gagged and shoot at five `npc_bullseye`s (35 health)
+    on an apartment; 25 s later the finder (512) turns on. When the player
+    reaches the trigger, they `LookOn` and a relationship to `!player`
+    applies. At the exit trigger they patrol blind, take tactical variant
+    3, may no longer throw manhacks, the relationships revert and the
+    nav blocker opens; they retreat to their sentry spots and a trigger
+    removes them there (`Kill`, counter 2 kills the finder).
+  - **The processing plant's resupply squad** (`resupply_squad`): a grunt
+    checks a battery in a scripted sequence; if it notices anything
+    (`OnPatrolBlindBroken`, `OnFoundPlayer`, `OnHearCombat`, `OnHearWorld`,
+    `OnDamaged`) or the player passes a trigger, the captain and a
+    suppressor are made and run in (alert, interruptible only by death).
+    The finder (1600) is on from the start and is removed when the
+    suppressor dies. Three deaths save the game (`SaveDangerous` 5) and
+    Alyx speaks 8 s later.
+  - **Reinforcements** (`resupply_reinforce_spawn`): 1 s after a battery
+    or a reviver heart goes into the power unit, a charger, a grunt (1 s)
+    and a captain (4 s) run in; an upper-left cover node is off until a
+    trigger. Three deaths save.
+  - **The return squad** (`resupply_return_squad`): when the scanner
+    scene ends (`scanner_return_end`, or an earlier trigger), a captain, a
+    charger and two manhacks; the captain speaks
+    `COMBINESOLDIER_CHOREO_C17PP_BATTERYARENAOFFICER`; its finder (1024)
+    goes 3 s after the player first hurts the captain
+    (`OnDamagedByPlayer`); a trigger at the sentry spot sets tactical
+    variant 3 on entering, 0 on leaving. Four deaths save.
+  - **The officer's search** (`officer_intro_npc`, no squad): a captain
+    with a flashlight (a `prop_dynamic_override` and a `light_spot`
+    parented to it, switched on and off at set times by a relay) searches
+    on a scissor lift (`soldier_patrol_scissor_lift_tk06`), blind to
+    patrols, ignoring barnacles, speaking `C17PP_SEARCHING` three times. A
+    look trigger (or its failsafe) starts it; when its patrol blindness
+    breaks or a cancel trigger fires, it retreats running; the sequence's
+    end or a trigger removes it with its children (`KillHierarchy`).
+  - **Speech:** `SpeakResponseConcept` `COMBINESOLDIER_CHOREO_*` lines from
+    templates and relays, `CancelSpeech` on triggers.
+- **How it dies:** a ragdoll, as the grunt; its helmet breaks into pieces
+  (18 in the model's `break_list`, the grunt's too, faded after 20 s).
+  What the maps hang on captains (`ai_attached_item_manager`, `item_1`,
+  `item_2`): a manhack on seven, a frag grenade on one, an energy gun clip
+  on two, an SMG clip on one, a health vial on one (map data). Spawned alone
+  it carries two energy gun clips and a manhack (s93); whether a manager's
+  items replace or add to those wasn't measured. What its carried manhack
+  does at its death wasn't measured. `OnDeath` to counters, saves and
+  finders.
+- **Need:** as the grunt (Shared, host decides; a client's shot is a
+  request; a hit on a player is Per player, decided by the host); its
+  manhack is Shared, host decides from the throw on; its flashlight is
+  Shared, host decides (map logic).
+- **Question:** a captain's orders name what it sees ("calloutentity"):
+  with two players, which one do its lines and the squad's orders follow
+  (m2's question 1)? Its manhack throw: at which player? The bridge's
+  relationship to `!player` and its trigger: cover every player (m2's
+  question 2)? A squad that only reinforces if both die before a timer:
+  does a second player's help count for the host's timer (it does, the
+  deaths are the host's)?
+
+#### `npc_combine_s` `model=combine_soldier_heavy`
+
+- **First in:** `a3_station_street` (5), then `a3_hotel_street` (2) and
+  `a3_c17_processing_plant` (3); all from templates (map data). The game
+  calls it the charger (`sk_combine_charger_health`, `combine_class`
+  `charger`, `npc_combine_charger` in server.dll); the maps call it
+  "charger" and "heavy".
+- **State:** as the grunt, plus its shield (up or down) and its baton (in
+  hand or not), its melee charge.
+- **Changed by:** as the grunt, plus `SetForceShield` from the maps (map
+  data).
+- **Model and animation:** `models/characters/combine_soldier_heavy/combine_soldier_heavy.vmdl`,
+  its own graph `combine_soldier_heavy_bexperiment`, with three parameters
+  the grunt's lacks (`b_melee_charge`, `b_melee_mode`,
+  `f_injured_turn_speed`) and without `b_suppressor_windingup` and
+  `f_crouch` (model). 695 sequences, 339 the grunt's: of the grunt
+  puppet's six names it has `motion_match_walk_01` and `stumble_n` only.
+  Its own looping ones a puppet could use: `idle_sg_up` and
+  `hev_patrol_idle` (idle), `com_heav_stand_idle_aiming_01_finished`
+  (aiming), `com_sol_hev_run_sg_combat_cycle_01_n` and `sprint_alt_heavy_n`
+  (run), `com_hev_baton_sg_shield_stand_idle_01` and
+  `com_hev_baton_sg_shield_run_cycle` (shield and baton), and
+  `com_hev_baton_sg_shield_runattack_med_01` (the charge); others:
+  `com_hev_aim_sg_shield_deploy_01_to`/`_idle`/`_from` (the shield),
+  `shoot_SG_gest`, `com_sol_hev_sg_reload_01`, `explosion_death_n`. It has
+  no grenade throw. The full list:
+  [combine-sequences.txt](combine-sequences.txt).
+- **Senses:** as the grunt; its own eye and gun heights by server.dll's
+  names (`combine_eyepos_standing_charger`, `combine_gunpos_*_charger`),
+  not readable (s92).
+- **Targets and squads:** as the grunt. Of the ten, five are in a squad
+  with a captain and one more walks beside one (the monitor), two are
+  alone (its first entrance, the toner trap), one is with a grunt and one
+  with a suppressor (map data).
+- **Movement and behaviour:** slower than the grunt: run 100, walk 54,
+  crouch 67, injured 70 (model). Its own schedules: advance behind its
+  shield (`SCHED_COMBINE_CHARGER_SHIELD_ADVANCE`) and hold behind it
+  (`_SHIELD_STANDOFF`) (server.dll). By the cvar names (s92): it advances
+  with the shield within 250 units (`combine_chargershield_advance_distance`),
+  keeps it up at least 3 s plus up to 3 more (`_min_time`, `_extra_time`)
+  and waits 3 s to raise it again (`_reuse_time`). The shield is a
+  `combine_attached_armor_prop` made on it when raised and removed when
+  lowered (s94, `SetForceShield` 1 then 0). Its charge: a run with shield
+  and baton that ends in a blow or a feint (`..._runattack_far`/`_med`/
+  `_short`/`_stand` and `_fake_` versions, model;
+  `AE_CHARGER_POUND_IMPACT`, server.dll). It says it is about to charge or
+  raise the shield (`PrepareCharge`, `PrepareShield`, talker).
+- **Attacks:**
+  - **Its gun** (`weapon_shotgun`, s93): 8 pellets of 8 each
+    (`sk_npc_dmg_buckshot` and its comment, skill_hlvr.cfg; Story 2, Easy
+    5, Hard 10), clip 6 (weapon scripts; `combine_shotgun_maxammo` 6,
+    cvar, s92), sound `CombineShotgun.Fire`. `combine_charger_autofire_time`
+    1.5 (cvar, s92; by its name, how long it fires on its own). Range
+    isn't in the data.
+  - **The baton blow:** 100 (`sk_npc_dmg_charger_melee`, cvar, s92),
+    within 60 units (`combine_charger_melee_range`); a
+    `weapon_charger_melee` with the stun stick's sounds (weapon scripts).
+    What it does to a VR player is a person-only check.
+  - **The shield's flash:** a raised shield can flash (by the names:
+    chance 0.5, `combine_chargershield_flash_chance`, cvar, s92;
+    `ChargerShieldFlashBurn`, `Combine.Flashbang*` sounds, server.dll;
+    retina-burn particles `npc_combine_charger_shield_retina_burn*`; it
+    says whether the flash worked, `FlashSuccess`/`FlashFailed`, talker).
+    By those names it blinds the player it flashes for a moment. Not
+    measured: a player without VR is ignored (enemies.md, s6).
+  - **Kick:** 10 (`sk_combine_s_kick`), as the grunt.
+  - **Grenades:** none of its own (s93), no throw animation; the toner
+    trap's charger has a grenade from its item manager (map data).
+- **Health, armour and damage taken:** 100 (`sk_combine_charger_health`,
+  skill_hlvr.cfg; Story 35, Easy 70, Hard 110; s93 read 100/100). Its
+  hitboxes add armour: both shoulder pads, the left forearm (the shield
+  arm) and the gun hand are `npc_combine_soldier_armor`, hit group 10
+  (Half-Life 2's "gear"), and its spine has a second, `kevlar` set (hit
+  group 3) (model). The armour surface lets a bullet through with 5% of
+  its damage (`bulletPenetrationDamageModifier` 0.05, distance 0.25,
+  surface properties); the kevlar surface has no damage setting. The head
+  is the grunt's (1.5 times). What a shot on the shield itself does, and
+  what group 10 takes, weren't measured: shoot a charger's shoulder pad
+  and its chest in a quiet run and read its health (`hle_hp`). Killing it
+  with its shield up is an achievement
+  (`SKILL_KILL_CHARGER_WHILE_SHIELD_UP`, server.dll).
+- **How the maps script it** (map data):
+  - **Its first entrance** (`a3_station_street`, `charger_intro_npc`, no
+    squad): a trigger makes it; a scripted sequence
+    (`first_heavy_encounter`) looks at `!player`, breaks a window and kicks
+    a door open (script events 05, 06), sets its graph's `b_ss_aim_on` and
+    `b_firing` by script events; when it ends, its shield is forced up for
+    6 s (`SetForceShield` 1, then 0).
+  - **The toner trap's alarm:** powering the alarm's toner path
+    (`OnPowerOn`) makes a charger 2.2 s later that walks to investigate
+    (`aiscripted_schedule`, walk, interruptible by damage) speaking
+    `CHARGERINVESTIGATES`; its death enables the trap's exit save.
+  - **The monitor** and **the station exit** (with the captain, above);
+    `patrol_combat_reinforce_template_1` makes another charger with a
+    grunt only if the station's patrol dies before a timer.
+  - **Hotel street:** first of `street_squad_1` to enter
+    (`post_hotel_courtyard_heavy_shield_out`, shield up from 4.55 s to
+    6 s); and the `patrol_squad_1` reinforcement, whose script event 03
+    unlocks a door and pushes it open with an `env_physexplosion`.
+  - **The processing plant:** first of the reinforcements after the power
+    unit (above), in the return squad, and the courtyard exit: with a
+    suppressor it runs in with forced aim; `OnFoundPlayer` stops its
+    schedule, frees its aim and starts the music; its death makes the
+    squad's finder.
+- **How it dies:** a ragdoll; it has its own explosion deaths
+  (`explosion_death_n`, `_e`, `_s`, `_w` and `_absolute_` versions, model;
+  `combine_explosive_death_*` forces 10000 to 30000, cvar, s92). Helmet
+  pieces as the captain's. Item managers hang a health vial on four (one
+  of them a frag grenade too) (map data). Spawned alone it carries
+  only its shotgun (s93).
+- **Need:** as the grunt; its shield (up, down, the prop) and baton are
+  Shared, host decides; the shield's flash on a player is Per player,
+  decided by the host; the baton's hit on a player is Per player, decided
+  by the host.
+- **Question:** the charge and the flash aim at one player: which (m2's
+  question 1)? Should the flash blind only the player it is aimed at, or
+  everyone who looks at the shield? A client's shot on the shield: does
+  the host's shield stop it the way it stops the host's player's shots?
+
+#### `npc_combine_s` `model=combine_suppressor`
+
+- **First in:** `a3_c17_processing_plant` (5, all from templates; map
+  data). The game calls it the suppressor (`sk_combine_suppressor_health`,
+  `combine_class` `suppressor`).
+- **State:** as the grunt, plus its gun winding up, firing and winding
+  down, and its sentry spot.
+- **Changed by:** as the grunt, plus `SetSentryPositionName` and
+  `OverrideHealth` from the maps, and `OnHalfHealth` (map data).
+- **Model and animation:** `models/characters/combine_suppressor/combine_suppressor.vmdl`,
+  graph `combine_suppressor` (no parameter the grunt's graph lacks,
+  model). 777
+  sequences, 718 the grunt's: of the grunt puppet's six it lacks
+  `combatidle` and `sprint_alt_tight_n`. Its own: `suppressor_windup`,
+  `suppressor_fireready`, `suppressor_winddown`, `combatidle_to_firing1`
+  (looping), `sprint_alt_suppressor_n` (looping run),
+  `suppressor_relaod_new` (its reload, spelled so) (model;
+  [combine-sequences.txt](combine-sequences.txt)).
+- **Senses:** as the grunt; its own eye and gun heights by server.dll's
+  names (`combine_eyepos_standing_suppressor`), not readable (s92).
+- **Targets and squads:** as the grunt; it can switch targets in the
+  middle of a burst (server.dll's debug line "Suppressor switching to new
+  enemy midburst"). At its sentry spot it keeps overwatch
+  (`SCHED_COMBINE_OVERWATCH_AT_SENTRY_POSITION`, server.dll).
+- **Movement and behaviour:** run 140, walk 61 (model). Its stand: it goes
+  to a sentry spot the map names (`sentry_position_name` on all five;
+  `SCHED_COMBINE_SUPPRESSOR_MOVE_TO_SENTRY`) and sweeps fire across where
+  it last saw its enemy (`SCHED_COMBINE_SUPPRESSOR_SPREAD_FIRE_AT_LSP`)
+  (server.dll, map data). Its gun winds up for 1 s before firing
+  (`combine_suppressor_winduptime`, cvar, s92; `CombineMG.Windup`). Fire
+  rate while suppressing is the grunt's 1.4 times
+  (`combine_firing_supprofmult`, cvar, s92); the sweep's width and length
+  aren't in the data.
+- **Attacks:**
+  - **Its gun** (`weapon_heavymg`, model `suppressor_weapon`, s93): 15 a
+    hit (`sk_npc_dmg_heavymg`, skill_hlvr.cfg; Story 4, Easy 12, Hard 20),
+    clip 120, sound `CombineMG.Fire`; the soldier plays the gun's sounds
+    itself "due to the windup/down" (the weapon script's comment). Range
+    isn't in the data.
+  - **Kick:** 10, as the grunt.
+  - **Grenades:** none of its own (s93), though its model has the grunt's
+    throw (`com_grunt_grenade_throw_all`) and manhack throw.
+- **Health and damage taken:** 150 (`sk_combine_suppressor_health`,
+  skill_hlvr.cfg; Story 60, Easy 120, Hard 180; s93 read 150/150). Its
+  hitboxes are the grunt's without the gas tank (model): head 1.5 times,
+  the rest 1. No helmet `break_list` in its model (the game has a separate
+  `combine_suppressor_helmet` model).
+- **How the maps script it** (map data, `a3_c17_processing_plant`):
+  - **Its introduction** (`1517_197_supp_intro`, squad
+    `supp_intro_retreat` with a 500-unit finder it kills on retreating): it
+    is made
+    with 10000 health (`OverrideHealth`) and backs down a hall
+    (`combine_hall_zomb_walk_below_backup_*`) fighting three zombies that a
+    timer keeps at 10000 health; the zombies are scripted to take it as
+    their enemy (`aiscripted_schedule` schedule 3), and relationships to
+    it and to `!player` are applied to them. When its sequence ends the zombies drop to 50.
+    It retreats, gagged, when the player looks at a spot, passes a
+    failsafe, or has hurt it (`OnDamagedByPlayer` sets a branch), and is
+    removed on arrival or by a trigger. It can't be killed there by
+    design.
+  - **The ambush** (`supp_battle`, its own squad with the finder): a
+    trigger makes it; on the next
+    trigger its scripted sequence surprises the player; two barnacles drop
+    their tongues and a relationship toward barnacles is applied to it;
+    its finder sees 1000 units.
+    Its death frees a barrel's motion, removes the finder and has Alyx say
+    `suppressor_finished` 1.25 s later.
+  - **The resupply squad** (with the captain, above): sentry
+    `ai_overwatch_pos_1`.
+  - **The sweep** (`sweep_npc_3`): 1.5 s after the first of two searching
+    grunts dies, it is made and speaks `SUPPRESSORENTERARENA`. At half
+    health (`OnHalfHealth`) or a trigger it retreats: a jump-down
+    sequence, run, its sentry moved to the alley
+    (`SetSentryPositionName`), and a fourth grunt is made.
+  - **The courtyard exit:** with a charger (above), sentry
+    `courtyard_exit_supp_sentry`.
+- **How it dies:** a ragdoll, as the grunt. Item managers hang an SMG clip
+  on two and a health vial on one (map data). Spawned alone it carries two
+  SMG clips (`item_hlvr_clip_rapidfire` with their capsules, s93).
+- **Need:** as the grunt; its windup and sweep are part of its shared AI
+  (host decides); a client must see and hear the windup and the sweep.
+- **Question:** the sweep fires at the last place it saw its enemy: with
+  two players, does it sweep at one only (m2's question 1)? The
+  introduction's zombies get a relationship to `!player` (m2's question
+  2). The
+  ambush and the sweep's look and retreat triggers fire for "the player":
+  any player?
 
 ### Things a player touches (HM-286)
 
@@ -5230,6 +5639,22 @@ Added by HM-287:
 - The zombies at the door (`a3_hotel_interior_rooftop`): does a blast in
   the room kill them in both games, and does a grenade the client's player
   throws count?
+
+Added by HM-288 (no player without VR is attacked, so none of these could
+be measured):
+
+- A charger's baton blow (100, `sk_npc_dmg_charger_melee`): what does it
+  do to a VR player, and does the hit player see and feel it?
+- A charger's shield flash: does it blind the player it flashes, and only
+  that player? Does the other player see the shield go up and flash?
+- A charger's shield against a client's shots: do they stop on the shield
+  as the host's player's do?
+- A suppressor's windup and sweep: does the client's player hear the
+  windup in time, and see the sweep come across where they were?
+- A captain throwing its manhack at the client's player: does the
+  manhack come for that player?
+- The shotgun (8 pellets of 8), the pulse rifle (12) and the suppressor's
+  gun (15) on a VR player: what does each player take, at what range?
 
 ## Nothing to replicate
 

@@ -1,0 +1,30 @@
+# HM-288 (s93): what a captain, a charger and a suppressor carry with
+# additionalequipment "default" (the maps' value on all 25), and their
+# health, each spawned through SpawnEntityFromTableAsynchronous in a2_pistol
+# (as s86 did for a grunt), at difficulty 2 (Normal).
+map a2_pistol
+cmd sv_cheats 1
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd setpos 450 650 336
+cmd hle_spawnasync cap npc_combine_s 734 435 340 180 model models/characters/combine_soldier_captain/combine_captain.vmdl additionalequipment default
+wait 8
+cmd hle_info cap
+cmd hle_parentof cap
+cmd hle_spawnasync chg npc_combine_s 450 600 340 180 model models/characters/combine_soldier_heavy/combine_soldier_heavy.vmdl additionalequipment default
+wait 8
+cmd hle_info chg
+cmd hle_parentof chg
+cmd hle_spawnasync sup npc_combine_s 450 750 340 180 model models/characters/combine_suppressor/combine_suppressor.vmdl additionalequipment default
+wait 8
+cmd hle_info sup
+cmd hle_parentof sup
+wait 2
+cmd hle_info cap
+cmd hle_info chg
+cmd hle_info sup
+cmd echo HM288DONE
+expect 10 HM288DONE
