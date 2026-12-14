@@ -103,4 +103,7 @@ S.include("hlamp_levels")
 -- Resin and weapons found in the world (HM-43, HM-91).
 S.include("hlamp_items")
 
+-- The whole-world track recorder for checks, off until asked (P-7, HM-261).
+S.include("hlamp_wtrack")
+
 S.emit("HELLO", { { "version", HLAMP_VERSION }, { "map", S.mapName() } })

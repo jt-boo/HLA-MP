@@ -203,7 +203,9 @@ worker and reviewer does before a hand-back, and what runs before a push. It
 runs `tools/cargo_test_parallel.py` (the whole workspace, the format check
 included), then every Python suite in `tools/` whose name starts with
 `test_` (the map tools' `test_mapkeys.py` and `test_routedraft.py`,
-`test_cargo_test_parallel.py`, `test_run_tests.py`), so a new suite there is
+`test_cargo_test_parallel.py`, `test_run_tests.py`, and `test_wtrack.py`,
+which runs the addon's track recorder in Lua through `lupa` and is skipped
+without it), so a new suite there is
 picked up without being listed. Every step runs even after one fails; it
 ends with one line per step (`ok`/`FAIL` and seconds) and exits 0 only when
 all passed. The whole run prints about 65 lines (one per test binary and
