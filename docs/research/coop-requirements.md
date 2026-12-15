@@ -9541,7 +9541,104 @@ names, and both code entities' names from `server.dll`).
 
 ### Chapter 7 (HM-310)
 
-To be written.
+Each one-off scripted event in `a3_distillery`, one line each: what starts
+it and its Need. The wiring, the entities in each event (all 284 the
+inventory's `SCRIPTED` lines name for this map) and the evidence for
+*Alone* are in [campaign.md](campaign.md), "Chapter 7", "What co-op needs
+here"; each class is covered by its entry above (chapters 1 to 3's, 4 to
+6's or this batch's; Jeff is `npc_zombie_blind`'s). **Built** is left for
+HM-316. A question number is chapters 1 to 3's unless it says otherwise.
+What kills the player here: Jeff (his reach, or a cough close to him), 5
+headcrabs, 5 barnacles, 2 Xen bloaters (their entries); four door-smash
+`trigger_hurt`s (on 0.25 s when Jeff tears a door off); the compactor's
+crush (`trigger_compactor_hurt`); a fall in the tank room
+(`trigger_hurt_tanker_room_catwalk_fall`); two unnamed `trigger_hurt`s at
+-180 -880 112. The other fail states are blocks: the locked transition
+door and the way back (its `trigger_changelevel` starts off and nothing
+turns it on), Larry's ladder top, the roll-up door, the vertical door, the
+elevator (power, then Jeff at the back of the car), the padlocked cellar
+door, the crank gate, the Combine fences, the console (three batteries)
+and the plug.
+
+**`a3_distillery`**
+
+- Start: from `a3_c17_processing_plant`, relative to
+  `@landmark_processing_to_distillery`; one `info_player_start`; Jeff made
+  deaf, held and gagged at 1 s. The level change Shared, host decides;
+  Jeff Shared, host decides.
+- Through the map: Russell's and Alyx's lines Per player (Question 43);
+  hints Per player (Question 44); the Combine fences' sound sets Each game
+  alone; the door smashes (Jeff or a blast tears a door off) Shared, host
+  decides; the spores' cough timer Per player (Question 2); the batteries'
+  respawn volumes as `interactas=cellar_battery`; out-of-ammo clips as
+  `trigger_player_out_of_ammo` (a random pick); test relays: nothing fires
+  them.
+- The vista line: a look. Per player.
+- Larry and the barnacle: a place or a look starts his talk; the
+  player's weapon out (`@player_proxy`) picks his next line; a shot kills
+  the barnacle and he drops and kicks his ladder down. Shared, host
+  decides; Questions 3, 4. **Question (new):** whose weapon counts for
+  Larry's check?
+- Larry's ladder and the catwalk: a player pulls the ladder; a place (a
+  player on the catwalk) starts the bottle scene; a gunshot switches it;
+  Jeff wakes (`relay_bz_showtime`). Shared, host decides; the ladder
+  Shared, a player causes it (Question 22); Question 7.
+- Larry's cough talk, Alyx's replies, the hat lines and the cough nags: a
+  place, a look or a cut-short teleport; the player's covered mouth, hat
+  (random line within a kind) and cough pick the lines. Shared, host
+  decides; the cough Per player. **Question (new):** whose mouth, hat and
+  cough count?
+- The ledge bottle: a door closing or a place. Shared, host decides.
+- The roll-up door and Jeff's headcrab (`ss_breadbowl`): two hands lift
+  it. The door Shared, a player causes it (Question 22); the scene
+  Shared, host decides; Question 4.
+- The drop to the basement: a place; Jeff remade below if still above; a
+  clip shuts the way back. Shared, host decides; Questions 7, 12.
+- The freezer and the vertical door: the wheel's turns (each a noise),
+  the freezer door and hook shut with Jeff inside lock him in, opening
+  either lets him break out. The wheel and door Shared, a player causes
+  it (Questions 21, 22); the breakout Shared, host decides; HM-305's
+  freezer question.
+- The elevator's arrival, the power cut and the wire puzzle: a button
+  press calls the car, which jams; the power goes; wires in the paths open
+  the doors and send Jeff into the car. The car and doors Shared, host
+  decides (`func_tracktrain`); the press and wires Shared, a player causes
+  it; the flashlight Per player.
+- The ride with Jeff: the inside button, taken once Jeff is at the back;
+  flickers, fades, blasts and timers (random); at 13.3 s a
+  `trigger_teleport` moves whoever is in the lower car to the upper one
+  and Jeff is remade there; he kills a headcrab and the doors open. The
+  teleport Shared, host decides (Questions 9, 10; chapters 4 to 6's
+  Question 5); the fades Per player (Question 11); the rest Shared, host
+  decides.
+- The falling planks: a place; Jeff breaks the door after. Shared, host
+  decides.
+- The cheeky headcrab: a look or a place; crate blasts, bottles, the
+  escapee with a bottle on its head (a second look); Jeff runs to the
+  cellar. Shared, host decides; Question 4.
+- The cellar door and the crank: a shot at the padlock; the crank fitted
+  and turned raises the gate. Shared, a player causes it (Question 22);
+  the gate Shared, host decides.
+- The power units: a battery or a reviver's heart in a unit; three
+  batteries unlock the console. Shared, a player causes it; chapters 4 to
+  6's Question 8.
+- The compactor: its lever shuts Jeff in; its button squashes him (or runs
+  empty); a look at his body makes the player cough. Shared, a player
+  causes it; his death Shared, host decides; the crush Per player,
+  decided by the host. **Question (new):** should the compactor wait
+  until no player is inside?
+- Larry's goodbye: a place, once Jeff is shut in or squashed. Shared,
+  host decides; Question 13.
+- Jeff's breakout into the control room: the console's lever, 5 s later.
+  Shared, host decides.
+- The plug console: the lever starts a 26 s countdown whose beeps Jeff and
+  the flowers hear; two pull-twist handles and an arc lever open the plug,
+  or the console resets. The handles Shared, a player causes it (chapters
+  4 to 6's Question 9, Question 22); the countdown and the plug Shared,
+  host decides. **Question (new):** keep 26 s with two players?
+- End: a trigger under the plug closes it behind 9 s later; the level
+  change to `a4_c17_zoo` (`landmark_tunnel`) is on from load and reached
+  only through the plug. Shared, host decides; Question 12.
 
 ### Chapter 8 (HM-311)
 

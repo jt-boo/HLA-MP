@@ -4010,6 +4010,556 @@ prefix only; it hunts by sound, through 43 wander and 26 sound areas,
 `trigger_blind_zombie_*`), 5
 headcrabs, 5 barnacles, 2 Xen bloaters. 53 scenes.
 
+### What co-op needs here (HM-310)
+
+`a3_distillery`'s one-off scripted events, in about the order a player
+meets them (the start in the trench, Larry, the roll-up door, the freezer,
+the elevator, the headcrab hallway, the cellar, the tank room and its
+power units, the compactor, the plug console, the plug and the cave), in
+the same shape as chapters 4 to 6's parts (*Starts*, *Alone*, *Need*; the
+Need values of [coop-requirements.md](coop-requirements.md), "What each
+Need means"). Every one-off scripted entity that `tools/inventory.py
+--chapters 7` names for this map (its `SCRIPTED` lines, 284 names) is
+listed under its event, by name or by a pattern (`11479_relay_hc_bash_*`).
+Found with `tools/entlump.py` (the wiring, templates included),
+`tools/randomlogic.py` (what is random), `tools/storycues.py` (the
+elevator's fades, the movers, the music and the scenes) and
+`tools/campaign.py` (starts, level changes, saves). No route runs this map
+yet, so *Alone* rests on the wiring. Each class is covered in general by
+its entry in coop-requirements.md (chapters 1 to 3's, 4 to 6's or 7 to
+11's kind entries; Jeff is `npc_zombie_blind`'s, HM-307); the short list
+there ("Chapter 7") points back here. "Nothing fires it" means no output
+in the map's wiring, templates included, names it; "commented out" means
+the map's makers wrote `\\` before an output, so it never fires. Design
+questions are marked **Question:**; a number is one in "Design questions
+for chapters 1 to 3" unless it says chapters 4 to 6's, and a new one is
+left for HM-316 to number. *Built* is left for HM-316.
+
+Much of the map is built twice or three times from one prefab, and only
+one copy is wired into play: the elevator (`11479_*` is the lower car,
+whose call, power and ride logic runs; `11950_*` is the upper car, whose
+headcrab scene and doors run after the ride and whose call and ride logic
+nothing reaches), and the freezer door (`barricade_*` at the freezer,
+`5628_2901_*` by the start, `11578_2547_*` at the control room).
+
+**The same all through the map.** Russell's and Alyx's lines
+(`@player_speak_radio` `SpeakConcept` from scenes, relays and looks; Larry's
+scenes silence the radio while they play): the voice-line rules ("Sound
+and voice lines Alyx hears"), Question 43. Among them the vista
+(`11632_relay_radio_distillery_vista`, a look at the start), Russell
+seeing Jeff (`relay_russell_sees_jeff` and
+`relay_russell_sees_jeff_whispered`, each killing the other: four looks,
+`trigger_russell_sees_jeff_01` turned on 6.5 s after Jeff breaks into the
+control room and `trigger_russell_sees_jeff_02` while he is headed to the
+console), and the distant Overwatch call (`relay_distant_overwatch`, two
+triggers, a sound 1.75 s later): Per player, Question 43. The music
+(`snd_music_*` on triggers, sound volumes and relays; the storycues list):
+Each game alone. The hints: `13405_hint_mantle_delay`,
+`13405_hint_jump_delay`, `13405_hint_stand_delay`,
+`13405_hint_crouch_delay`, started by `hint_mantle_trigger`,
+`hint_crouch_trigger` and `11632_hint_crouch_trigger`,
+`hint_jump_larry_catwalk_trigger` (on after Larry's catwalk scene),
+`hint_stand_larry_ladder_trigger` (on once his ladder is down) and
+`hint_stand_combine_console_trigger` (on once the three batteries are in):
+Per player, Question 44. The five Combine fence prefabs (`11478_6596_*`,
+`11553_2513_*`, `12416_964_*`, `5628_5816_*`, `11632_308_157_*`): each
+`*_fencefield_enable_if_hacked_branch` is tested at load (nothing tests
+`11632_308_157`'s) and plays the Combine or the citizen sound set,
+`11478_6596_snd_set_to_combine_relay`, `11478_6596_snd_set_to_human_relay`,
+`11553_2513_snd_set_to_combine_relay`, `11553_2513_snd_set_to_human_relay`,
+`12416_964_snd_set_to_combine_relay`, `12416_964_snd_set_to_human_relay`,
+`5628_5816_snd_set_to_combine_relay`, `5628_5816_snd_set_to_human_relay`,
+`11632_308_157_snd_set_to_combine_relay`,
+`11632_308_157_snd_set_to_human_relay`: the sounds Each game alone, the
+fence as `func_combine_barrier`'s entry (Question 29 for the hack). Four
+doors Jeff (or a blast) can tear off their hinges, `post_elevator_door`,
+`bottle_door`, `headcrab_hallway_door` and `hall_door`: `OnHingeBreak`
+fires `11553_4419_relay_door_smash`, `11553_4423_relay_door_smash`,
+`11553_4424_relay_door_smash` and `11554_345_43_relay_door_smash`, each a
+`trigger_hurt` (`*_door_damage`) on for 0.25 s and a physics blast 0.1 s
+in: *Starts:* a hinge breaking. *Alone:* no (Jeff's AI, physics).
+*Need:* Shared, host decides (`prop_door_rotating_physics`'s entry; the
+hurt Per player, decided by the host). The spores' cough: `@timer_cough`
+sends `!player.cough()` while a player is in one of seven
+`*_cough_volume`s (they turn it on and off): Per player (the fungus entry, HM-305),
+Question 2. `@timer_ears_hear_noise`, on while Jeff walks to the elevator
+doors, makes every hearing flower group react each tick: as
+`xen_hearing_flower`'s entry. The three cellar batteries
+(`@barnacle_battery`, `@crank_battery`, `@clam_battery`) are made at load
+and made again 0.1 to 3.1 s after one falls into a respawn volume
+(`@trigger_barnacle_battery_respawn`, `@trigger_crank_battery_respawn`,
+`@trigger_clam_battery_respawn`, 18 volumes): as `item_hlvr_prop_battery`
+`interactas=cellar_battery`'s entry. Running out of ammo by Larry's
+barnacle or the cellar's padlock makes a clip there
+(`out_of_ammo_trigger_larry_barnacle`;
+`out_of_ammo_trigger_cellar_padlock_door` with `out_of_ammo_case_cellar_padlock`,
+a shuffled pick of two clips): as `trigger_player_out_of_ammo`'s entry;
+*Alone:* no (whose ammo, a random pick). Test relays: nothing fires
+`relay_debug_intro`, `relay_debug_larry_intro`, `relay_debug_intro_trench`,
+`relay_debug_skip_larry`, `relay_debug_roller_door_open`,
+`relay_debug_barricade_puzzle`, `relay_debug_barricade_puzzle_solved`,
+`relay_debug_freezer_start`, `relay_debug_freezer_breakout`,
+`relay_debug_toner_start`, `relay_debug_toner_pt2`, `relay_debug_elevator`,
+`relay_debug_elevator_bash`, `debug_relay_elevator_ride`,
+`debug_relay_elevator_lever`, `relay_debug_cheekyhc`,
+`relay_debug_cellar_start`, `relay_debug_cellar_crank_puzzle`,
+`relay_debug_cellar_crank_puzzle_preinstalled`, `relay_debug_storage`,
+`relay_debug_unlock_door`, `relay_debug_outro_plug_puzzle_start`,
+`relay_debug_outro_plug_puzzle_end`, `@relay_debug_outro_radio`,
+`relay_debug_larry_outro_bz_dead`, `relay_debug_larry_outro_bz_alive` (or
+the debug relays that fire one another, or the debug `point_teleport`s
+they aim at `!player`): nothing to replicate.
+
+**How it starts.** `a3_c17_processing_plant`'s level change keeps the
+player where they stood, relative to `@landmark_processing_to_distillery`
+(1228 -520 384). One
+`info_player_start` (listed twice at the same spot, 1126 -543 352, both
+flagged) with an `info_hlvr_equip_player` above it. At load the
+`logic_auto`s close the transition door and lock it 2 s later
+(`@distillery_transition_door`), make Jeff (`@point_template_blind_zombie`
+at 1 s, deaf, held and gagged until his first scene), make the start's
+hearing flowers (`@point_template_hearing_flowers_start`), make the three
+cellar batteries, test the Combine fences, close and lock the freezer
+door by the start (`5628_2901_barricade_doors_close_relay`), set up the
+control room's breakout door (`11578_2547_relay_koolaid_setup`), open the
+compactor (`relay_open_compactor_doors`, once) and light its button
+(`relay_compactor_button_on`), and set the elevators' buttons and lamps off.
+The way back (the `trigger_changelevel` at 1296 -256 352) starts off and
+nothing turns it on. **Fail states:** Jeff's kill (any player he reaches,
+or a cough close to him; `npc_zombie_blind`'s entry); 5 headcrabs, 5
+barnacles (Larry's among them), 2 Xen bloaters (their entries); the four
+door-smash `trigger_hurt`s; the compactor's crush
+(`trigger_compactor_hurt`, on from 1.5 to 5 s after its button is
+pressed); a fall in the tank room (`trigger_hurt_tanker_room_catwalk_fall`,
+on from load, toggled by a trigger); and two unnamed `trigger_hurt`s at
+-180 -880 112, on from load. **Blocks:** the locked transition door;
+the top of Larry's ladder until it is pulled down
+(`funcbrush_larry_ladder_top_blocker`); the roll-up door until two hands
+lift it; the vertical door until its wheel is turned; the elevator until
+the power is back and Jeff is at the back of the car; the cellar door
+until its padlock is shot; the crank gate until the crank is fitted and
+turned; the Combine fences until hacked; the control room's console until
+three batteries are in; and the plug until the console opens it. It ends
+at the `trigger_changelevel` to `a4_c17_zoo` (-530 1705 -154, landmark
+`landmark_tunnel`, on from load), reached only through the opened plug.
+
+- **The vista.** A look across the distillery at the start fires
+  `11632_relay_radio_distillery_vista` (Russell's line 1.5 s later).
+  *Starts:* a look. *Alone:* yes (a line). *Need:* Per player;
+  Question 43.
+- **Larry and the barnacle.** `trigger_pre_barnacles` (20 -565 325) makes
+  Larry hanging from a barnacle (`spawner_larry`: `larry`, `barnacle_larry`
+  slurping, `vcd_larry_hanging_idle_talk`). Walking under him
+  (`trigger_larry_talks`) or a look (`trigger_look_larry_talks`) fires
+  `relay_larry_talks`: `vcd_larry_talk_01`, then a weapon check: the
+  player proxy's `TestWeaponActive` (`timer_gun_equipped_b`, then
+  `timer_gun_equipped`) and `@logic_player_holding_weapon_pre_larry` pick
+  `relay_larry_sees_weapon` (`vcd_larry_talk_03`, then
+  `vcd_larry_hanging_idle_talk_02`) or the idle talk again. Any damage
+  kills the barnacle (`OnDamaged` sets its health to 0); its death cancels
+  every hanging scene and plays `vcd_larry_drop_01` 1.5 s later: Larry
+  drops, Jeff's scream (`bz_scream_soundevent`) and Larry kicks his ladder
+  partway down. `shoot_please` (a nag timer) is enabled only by itself,
+  `relay_start_larry` and `vcd_larry_saved`: nothing fires them. *Starts:*
+  a place, a look, the player's weapon out, a shot. *Alone:* no (one
+  scene line, timed on the host's player's weapon). *Need:* Shared, host
+  decides (`generic_actor`, `logic_choreographed_scene`, `npc_barnacle`
+  entries); Questions 3 and 4. **Question:** Larry's weapon check reads
+  one player through `@player_proxy` (`OnWeaponActive`); whose weapon
+  counts, the host's player's, either player's, or the nearest?
+- **Larry's ladder and the catwalk.** A player pulling `larry_ladder`
+  down (`prop_animinteractable` `model=ladder_larry`'s entry) fires
+  `relay_larry_catwalk_prep` 2.25 s after it passes A: `larry` is removed
+  and `larry_catwalk` made on the catwalk (`spawner_larry_catwalk`), with
+  the ladder's hand poses (`larry_ladder_hand_poses`).
+  `trigger_larry_catwalk_b` (41 -92 610) starts him walking; 5 s later,
+  with a player standing in `trigger_larry_catwalk_a`
+  (`logic_larry_in_catwalk_position` and
+  `logic_player_in_catwalk_position`, `larry_choreo_catwalk_listener`),
+  `relay_larry_catwalk_choreo` plays `vcd_larry_catwalk_01`, gives him a
+  bottle (`point_template_larry_bottle`; `larry_bottle` breaks 3.55 s after
+  it is made, its own noise outputs commented out) and fires
+  `relay_bz_showtime`: Jeff wakes, hears, moves and goes to
+  `noise_gen_bz_showtime`. A gunshot (`larry_gunshot_listen`, a game event
+  listener, on 1.85 s in) switches to `vcd_larry_catwalk_02` and breaks the
+  bottle. Either scene's end removes Larry, opens the trench's wander areas
+  and turns the jump hint on. *Starts:* a player's hands, places, a shot.
+  *Alone:* no (Jeff; the shot). *Need:* Shared, host decides; the ladder
+  Shared, a player causes it (Question 22); Question 7 (the place test
+  follows whoever last walked in or out of `trigger_larry_catwalk_a`).
+- **Larry coughing, Alyx's mouth and Larry's hat lines.**
+  `coughtalk_prestart_tigger` (419 31 595) makes `larry_cough`
+  (`spawner_larry_cougher`). `coughtalk_trigger` (555 31 609), either
+  `trigger_look_larry_cough`, or a teleport cut short in front of him
+  (`teleport_intrrupt_larry_cough_choreo`, a
+  `trigger_traversal_tp_interrupt`) fires `relay_larry_cough_talk`: the
+  catwalk scenes and Larry are removed, `vcd_larry_coughtalk_01` plays and
+  `relay_bz_showtime` fires (if it hasn't). The scene tests twice whether
+  the player's mouth is covered (`@logic_player_mouth_covered_01` and
+  `_02`, set by the proxy's `OnPlayerCoverMouth`/`OnPlayerUncoverMouth`)
+  and plays Alyx's muffled or plain reply
+  (`vcd_larry_coughtalk_alyx_response_01_muffled`,
+  `vcd_larry_coughtalk_alyx_response_01_not_muffled`,
+  `vcd_larry_coughtalk_alyx_response_02_muffled`,
+  `vcd_larry_coughtalk_alyx_response_02_not_muffled`). 2 s after it ends,
+  `relay_check_hat_for_larry` makes `larry_hats_sound_target`
+  (`spawner_larry_hat_sound_target`), whose spawn asks the proxy
+  `CheckWearingHat`; by what the player wears, `@lc_hatresponse_pick_response_01`
+  and `_02` play a line, picked at random within its kind
+  (`@lc_larry_hatresponse_hat`, `@lc_hatresponse_helmet`,
+  `@lc_hatresponse_mask`): `vcd_larry_hatresponse_hat_01`,
+  `vcd_larry_hatresponse_hat_02`, `vcd_larry_hatresponse_helmet_01`,
+  `vcd_larry_hatresponse_helmet_02`, `@vcd_larry_hatresponse_helmet_03`,
+  `vcd_larry_hatresponse_mask_01`, `vcd_larry_hatresponse_mask_02`,
+  `@vcd_larry_hatresponse_gasmask_01`. A clip and a traversal-invalid spot
+  (`larry_cough_teleport_clip`, `@larry_cough_choreo_player_clip`) keep
+  players off his spot until the scene ends, and
+  `trigger_kill_larry_cougher` removes him. **The cough nags:** walking
+  past `trigger_enable_cougher_nags` turns on `trigger_cougher_nags_on`
+  (`trigger_disable_cougher_nags` turns it off again); while a player is in
+  it, the player's cough (`OnPlayerCoughed`, `@branch_cougher_nags_on`)
+  plays the next nag 2.5 s later, in turn `relay_larry_cough_nag_a`,
+  `relay_larry_cough_nag_b`, `relay_larry_cough_nag_c`
+  (`@vcd_larry_coughnag_01`, `@vcd_larry_coughnag_02`,
+  `@vcd_larry_coughnag_03`; each re-arms the next after 12 s, the first
+  again after 45 s). `larry_coughnag_target`, a hat-shaped actor by the
+  nags: no output names it. *Starts:* places, looks, a teleport, a
+  player's mouth, hat and cough. *Alone:* no (random hat lines; the reads
+  are of one player). *Need:* Shared, host decides (the scenes); the
+  cough Per player (Jeff's and the fungus entries' questions).
+  **Question:** the same one-player reads as the weapon check: whose
+  covered mouth picks Alyx's reply, whose hat picks Larry's line, and
+  whose cough sets off the nags?
+- **The ledge bottle and the trench.** A door closing (two
+  `OnFullyClosed`) or a trigger fires `relay_ledge_bottle`, once: a bottle
+  rolls off a ledge (`rolling_bottle_template`, `bottle_push`) and 30 s
+  later the trench's wander areas open. *Starts:* a door, a place.
+  *Alone:* no (physics; Jeff hears it). *Need:* Shared, host decides
+  (the bottle as a prop).
+- **The roll-up door and Jeff's headcrab.** `intro_rollup_door`
+  (`prop_animinteractable` `model=twohandlift_no_move_singlehand`'s entry):
+  touching it clears Jeff's sounds and breaks its Xen crust; at C and D
+  `relay_door_xen_crust_c` and `relay_door_xen_crust_d` break the rest and
+  set its resistance; at A it stays up, Jeff is let move, the alcove's
+  wander areas and save trigger open, `@timer_bz_hc_prefight_sounds` (a
+  random 9 to 15 s timer of sounds behind the door, turned on by a
+  trigger) stops, and `ss_relay` makes a headcrab
+  (`point_template_bz_intro_hc`) for `ss_breadbowl` (Jeff catches and eats
+  it, two sequences); its end turns on `intro_bz_cheat_trigger` and saves
+  (`@autosave_bz`). *Starts:* a player's two hands. *Alone:* no (Jeff, a
+  random timer). *Need:* the door Shared, a player causes it (Question
+  22); the scene Shared, host decides; Question 4.
+- **The drop to the basement.** Either of two triggers (284 183 274, 284
+  231 274) fires `basement_drop_relay`: the window's traversal modifier is
+  turned off, the trench's wander areas closed and the freezer room's
+  opened, `@xen_hearing_flower_trench_bottom` removed, a clip shuts the
+  way back up (`funcbrush_trench_backtrack_teleport_clip`) and Jeff goes to
+  the freezer's entrance noise; `@intro_bz_cheat_relay` remakes Jeff at
+  the basement (`@blind_zombie_spawn_basement`) only while he is still in
+  `intro_bz_cheat_trigger` (it enables and disables the relay). Turning
+  the vertical door's wheel to C fires it too. *Starts:* a place.
+  *Alone:* no. *Need:* Shared, host decides; Questions 7 and 12.
+- **The freezer and the vertical door.** `verticaldoor_wheel` (a hand
+  crank wheel) drives `@verticaldoor` through `verticaldoor_wheel_remap`;
+  every turn makes a noise (`noisegen_crank_door`, 4). It turns farther per
+  stop while Jeff is shut in the freezer (`verticaldoor_wheel_fast_relay`)
+  than while he is out (`verticaldoor_wheel_slow_relay`). At A,
+  `relay_verticaldoor_opened` locks the wheel open, saves and arms the
+  freezer's breakout (`barricade_break_relay`,
+  `barricade_begin_exit_relay`). The freezer door
+  (`prop_animinteractable` `model=industrial_freezer_door` and
+  `model=industrial_freezer_door_hook`'s entries): both shut with Jeff
+  inside (`barricade_door_listener`, `bz_barricaded_listener`,
+  `barricade_bz_inside_trigger`) lock him in (`SetInLockIn` with
+  `barricade_exit_ss`, Alyx's relieved line); either opened again
+  (`OnMixed`) fires `barricade_begin_exit_relay`: `b_control_room_breakout`
+  is false here, so `barricade_exit_ss` (he breaks out, with
+  `snd_music_freezer_escape`) fires `barricade_exit_relay` →
+  `barricade_break_relay`: the door is swapped for `barricade_door_broken`
+  (animated) and `phys_hook_spawn_relay` throws the hook
+  (`point_template_phys_hook`). Jeff flinging the door from inside
+  (`OnFling`) fires `barricade_fling` (the door slams back partway). The
+  same prefab by the start (`5628_2901_*`) is a shut, locked door that
+  unlocks when its hook is pulled (`5628_2901_barricade_doors_unlock_relay`);
+  its `5628_2901_barricade_break_relay`, `5628_2901_phys_hook_spawn_relay`,
+  `5628_2901_barricade_exit_ss`, `5628_2901_barricade_control_room_breakout_ss`
+  and `5628_2901_barricade_door_broken` run only if Jeff is shut in it,
+  and nothing fires `5628_2901_barricade_fling` (Jeff's `OnFling` names
+  only `barricade_fling`). *Starts:* a player's hands, Jeff. *Alone:* no.
+  *Need:* the wheel and the door Shared, a player causes it (Question 22,
+  Question 21); the breakout Shared, host decides; HM-305's freezer
+  question (a player shut in with him).
+- **The elevator's arrival, the power cut and the wire puzzle.** The call
+  button (`11479_2385_button_center_pusher`, `func_physical_button`) fires
+  `11479_elevator_initial_call_relay` once: a save, debris, a noise and
+  `@elevator_imposter_train` (the car seen coming down) starts; at its
+  last path track `11479_imposter_elevator_arrives_relay` jams the lower
+  door (`11479_elevator_busted_doors_relay`,
+  `11479_elevator_lower_door_train`) and fires
+  `@freezer_toner_activate_relay`: the power goes off (`@b_power_off`),
+  the wire puzzle's first port opens 5 s later, the flashlight is allowed
+  6.5 s later (`SetFlashlightEnable`) and the "lights out" music plays.
+  The wire puzzle (`info_hlvr_toner_*` entries): two of its paths test
+  whether Jeff is shut in the freezer (to save safely or not); the alarm
+  path (`freezer_toner_alarm_2`) fires `relay_toner_alarm` (a speaker
+  noise three times, then the speaker sparks each time the path is powered again, `relay_toner_alarm_after_sparks`);
+  `freezer_toner_path_6` fires `freezer_toner_power_1_relay` (a save, the
+  second port, the lower door opens: `11479_elevator_lower_door_open_relay`,
+  Jeff hangs about the elevator); `freezer_toner_path_7` fires
+  `11479_elevator_starts_sparking` (Jeff is sent to the elevator door,
+  `11479_elevator_door_bz_ss`, and his ears are timed by
+  `@timer_ears_hear_noise`); `freezer_toner_path_8` fires
+  `freezer_toner_power_2_relay`, which waits for Jeff at the doors
+  (`11479_timer_wait_for_bz_to_reach_elevator_doors`) and then fires
+  `11479_relay_bz_enters_elevator`: both doors open
+  (`11479_elevator_upper_door_train`) and `@relay_bz_enters_elevator_pt2`
+  sends him into the car (`elevator_bz_ss_1`); the inside button lights 15 s
+  later (`11479_elevator_activate_button`). *Starts:* a player's press, a
+  player's hands on the wires, Jeff's arrival. *Alone:* no (Jeff).
+  *Need:* the car and doors Shared, host decides (`func_tracktrain`'s
+  entry); the press and the wires Shared, a player causes it; the
+  flashlight Per player (`logic_playerproxy`).
+- **The ride with Jeff.** A player pressing the inside button
+  (`11479_2386_button_center_pusher`) is taken only once Jeff has reached
+  the back of the car (his `OnElevatorBeat`;
+  `11479_timer_wait_for_bz_to_reach_back_of_elevator` tests again until
+  he has); until then `11479_elevator_player_lockdown_b` jostles the props
+  (`11479_relay_elevator_phys_props_jostle`,
+  `11479_timer_elevator_phys_props_bounce`, random 0.75 to 1.5 s) and his
+  bashing flickers the lights at random (`logic_case_elevator_pre_ride_bashing`:
+  `@relay_elevator_pre_ride_bash_flicker_instant`,
+  `@relay_elevator_pre_ride_bash_flicker_short`,
+  `@relay_elevator_pre_ride_bash_flicker_medium`,
+  `@relay_elevator_pre_ride_bash_flicker_long`,
+  `@relay_elevator_pre_ride_bash_end`). Then
+  `11479_elevator_player_lockdown` (music, `11479_elevator_sparks_timer`,
+  random 0.35 to 1.5 s) and 3.5 s later `11479_elevator_ride_pt1_relay`:
+  lights (`@relay_elevator_main_lights_steady`,
+  `@relay_elevator_main_lights_off`,
+  `@relay_elevator_malfunction_lights_flicker`,
+  `@relay_elevator_malfunction_lights_off`,
+  `@timer_elevator_malfunction_light_spark`, random 0.2 to 2.5 s; nothing
+  fires `@relay_elevator_malfunction_lights_steady`), physics blasts
+  (`@timer_elevator_phys_props_physexplosions`, random), the headcrab
+  rummaging above (`11479_relay_elevator_hc_rummage`, 9 s) and flickers
+  that fade the view (`@elevator_light_flicker_fast`,
+  `@elevator_light_flicker_medium`, `@elevator_light_flicker_ultra_fast`;
+  `env_fade`s `elevator_fade_*`). At 13.1 s `@elevator_light_flicker_hide`
+  fades out and in, at 13.2 s Jeff is removed and at 13.3 s made again in
+  the upper car (`@blind_zombie_spawn_elevator`), the plug console's lever
+  is locked, and `@relay_elevator_ride_ends` turns on
+  `@teleport_elevator_trigger`: a `trigger_teleport` that moves the player
+  and the loose props in the lower car to the upper car (relative to
+  `teleport_elevator_landmark`). The car never moves. In the upper car
+  `11950_point_template_bz_elevator_hc` makes a headcrab for
+  `11950_elevator_headcrab_tussle` (Jeff kills it) whose start fires
+  `11950_elevator_ride_pt2_relay` (a short save, blasts, the bash effects
+  `11950_relay_hc_bash_effects`, `11950_relay_hc_bash_light_blink`,
+  `11950_relay_hc_bash_light_flicker_start`,
+  `11950_relay_hc_bash_light_flicker_end`, `@flicker_timer_a` with
+  `logic_case_flicker`, random; at 12 s the doors open,
+  `11950_elevator_lower_door_train`, `11950_elevator_upper_door_train`,
+  and the corpse blast) and whose end fires `11950_relay_bz_exited_elevator`
+  (Jeff walks out and hears again). The lower car's copies of these,
+  `11479_elevator_headcrab_tussle`, `11479_elevator_ride_pt2_relay`,
+  `11479_relay_bz_exited_elevator`, `11479_relay_hc_bash_effects`,
+  `11479_relay_hc_bash_light_blink`, `11479_relay_hc_bash_light_flicker_start`,
+  `11479_relay_hc_bash_light_flicker_end`, wait on
+  `11479_point_template_bz_elevator_hc`, which nothing fires; and the upper
+  car's own call and ride logic (`11950_elevator_initial_call_relay`,
+  disabled by the ride, `11950_imposter_elevator_arrives_relay`,
+  `11950_elevator_busted_doors_relay`, `11950_elevator_lower_door_open_relay`,
+  `11950_elevator_starts_sparking`, `11950_elevator_door_bz_ss`,
+  `11950_relay_bz_enters_elevator`,
+  `11950_timer_wait_for_bz_to_reach_elevator_doors`,
+  `11950_elevator_activate_button`, `11950_elevator_player_lockdown`,
+  `11950_elevator_player_lockdown_b`, `11950_elevator_ride_pt1_relay`,
+  `11950_elevator_sparks_timer`, `11950_relay_elevator_hc_rummage`,
+  `11950_relay_elevator_phys_props_jostle`,
+  `11950_timer_elevator_phys_props_bounce`,
+  `11950_timer_wait_for_bz_to_reach_back_of_elevator`) is never reached:
+  the ride disables its call relay, and its inside button tests a branch
+  nothing sets. *Starts:* a player's press,
+  Jeff reaching the back. *Alone:* no (Jeff; random flickers, blasts and
+  timers). *Need:* the cars' doors Shared, host decides; the press Shared,
+  a player causes it; the teleport Shared, host decides (Questions 9 and
+  10: a player not in the lower car stays below; chapters 4 to 6's
+  Question 5, leaving on one press); the fades Per player (Question 11);
+  the blasts Shared, host decides (the props they push).
+- **The falling planks.** A trigger after the ride fires
+  `relay_falling_planks` 0.25 s later: a plank breaks and falls
+  (`falling_plank_template`, debris woken), `post_elevator_door` is
+  unlocked and Jeff is sent to `post_elevator_bz_hitmark_ss` (its start
+  makes the noise he breaks the door for; its own cancel is commented
+  out). *Starts:* a place. *Alone:* no (physics, Jeff). *Need:* Shared,
+  host decides.
+- **The cheeky headcrab.** A look at the bench (`look_trigger_headcrab_run`)
+  or a trigger fires `relay_headcrab_bench_run`: a headcrab
+  (`template_tenement_b_headcrab_d`: `cheeky_headcrab`, its run
+  `cheeky_schedule_1`, stopped by a trigger, and `ss_cheeky_headcrab`)
+  and a run of physics blasts that jostle crates (`relay_crate_jostle`,
+  also killing the vent rattle `vent_fx_train`, a `func_tracktrain`
+  started by `relay_vent_crawling` from two triggers and the hallway door
+  opening); Jeff is made deaf 1 s later. `ss_cheeky_headcrab`'s start
+  fires `relay_cheeky_explosions`: bottles pushed off shelves, more blasts
+  (`relay_cheeky_explosions_e` at 2.4 s, `relay_cheeky_explosions_d` at
+  2.6 s) and `relay_cheeky_bz_run_to_cellar`. A trigger fires
+  `relay_cheeky_explosions_b`; nothing fires `relay_cheeky_explosions_b_alt`.
+  Hurting the headcrab lets Jeff hear; its death cancels the blasts,
+  counts for the achievement and sends Jeff on. The escapee: a trigger
+  fires `relay_cheeky_hc_escape_go` → `ss_cheeky_headcrab_escapee` (a
+  headcrab with a bottle on its head, `cheeky_headcrab_escapee_bottle`, an
+  `npc_furniture`); at its end a look (`look_trigger_cheeky_headcrab_escapee_b`)
+  plays `ss_cheeky_headcrab_escapee_b`, after which both are removed.
+  Jeff's run: `relay_cheeky_bz_run_to_cellar` hit-marks
+  `hc_hallway_bz_hitmark_ss`, whose start fires `relay_bz_teleport_to_cellar`
+  (he is held for the cellar); `trigger_move_bz_to_cellar_backup` does the
+  same if he didn't make it. `relay_trailer_hc_hallway` and
+  `relay_trailer_bottle_door` (test starts that teleport the player):
+  nothing fires them. *Starts:* a look, places, a shot. *Alone:* no
+  (headcrab AI, physics). *Need:* Shared, host decides (`npc_headcrab`,
+  `aiscripted_schedule`, `npc_furniture` entries); Question 4 (whose
+  look).
+- **The cellar door and the crank.** Shooting the padlock
+  (`11478_6250_padlocked_door_padlock`) fires
+  `11478_6250_locked_door_relay_break_lock` (the hasp falls, the door
+  unlocks and is pushed open) and `relay_cellar_padlock_door_opens`: Jeff
+  is released and hit-marked to `cellar_entrace_bz_hitmark_ss` (a mark
+  with no sequence), the out-of-ammo trigger is turned off, and the crank
+  and its socket are made (`@point_template_crank`). The crank
+  (`prop_physics` `interactas=cellar_crank`'s entry) set on its shaft
+  fills `11478_6233_math_count_wheel_installment`, which fires
+  `@relay_installCrank` (a save; `11478_6233_template_tutorial_wheel`
+  makes the wheel `11478_6233_tutorial_wheel`); turning it raises the gate
+  `11478_6233_verticaldoor_wheel_tutorial` (a `func_movelinear`, set by the
+  wheel's position; the remap `11478_6233_crankgate_wheel_remap` is fed
+  only by a commented-out output), makes a noise when it slips back
+  (`11478_6233_b_crank_pegged`) and speeds a push (`11478_6233_vending_push`).
+  Opening a cabinet (`cabinet_door_a`) fires `relay_rollerdoor_cabinet_bottle`
+  (a bottle rolls out). *Starts:* a shot, a player's hands. *Alone:* no
+  (physics). *Need:* Shared, a player causes it (Question 22); the gate
+  Shared, host decides.
+- **The power units and Russell.** Three power units (`11578_2131_*`,
+  `11578_2132_*`, `11578_2133_*`, chapter 6's kind): a battery lerped in
+  (`*_powerunit_trigger_battery`) fires `11578_2131_powerunit_relay_battery_inserted`,
+  `11578_2132_powerunit_relay_battery_inserted`,
+  `11578_2133_powerunit_relay_battery_inserted` (the battery is removed,
+  a save, `exit_counter` and `latch_counter` +1, the cable lights:
+  `battery_1_spark_relay`, `battery_2_spark_relay`, `battery_3_spark_relay`),
+  with Russell's lines `relay_russell_responds_to_batter_insert_01`,
+  `relay_russell_responds_to_batter_insert_02` (at `latch_counter`'s max)
+  and `relay_russell_responds_to_batter_insert_03` (at `exit_counter`'s
+  max). A
+  reviver's heart in a unit fires `11578_2131_powerunit_relay_reviver_inserted`,
+  `11578_2132_powerunit_relay_reviver_inserted`,
+  `11578_2133_powerunit_relay_reviver_inserted` and their `_removed`
+  pairs (`11578_2131_powerunit_relay_reviver_removed`,
+  `11578_2132_powerunit_relay_reviver_removed`,
+  `11578_2133_powerunit_relay_reviver_removed`), each with a hologram
+  delay (`11578_2131_powerunit_relay_start_hologram_delay`,
+  `11578_2132_powerunit_relay_start_hologram_delay`,
+  `11578_2133_powerunit_relay_start_hologram_delay`). The console's four
+  lamps blink by timers (`11578_2420_243_timer_blink`,
+  `11578_2420_243_timer_blink_red`, `11578_2420_244_timer_blink`,
+  `11578_2420_244_timer_blink_red`, `11578_2420_247_timer_blink`,
+  `11578_2420_247_timer_blink_red`, `11578_2420_248_timer_blink`,
+  `11578_2420_248_timer_blink_red`). Three batteries in unlock the
+  console's lever and open the tank room to Jeff. *Starts:* a player's
+  hands. *Alone:* no (lerps of a carried battery). *Need:* Shared, a
+  player causes it (`trigger_lerp_object`); the units' state Shared, host
+  decides; chapters 4 to 6's Question 8 (the heart).
+- **The compactor.** Its lever (`tc_door_control`, a frankenswitch)
+  closes and opens its doors (`relay_close_compactor_doors`,
+  `relay_open_compactor_doors`: `compactor_doors`, a `prop_dynamic`; while
+  they open, `timer_trash_compactor_opening` makes a noise). With Jeff
+  inside and the doors shut, `bz_compactor_lockin_listener` locks him in
+  (`SetInLockIn` with `trash_compactor_exit`, a sequence nothing
+  begins), arms
+  `relay_bz_gets_squished` and turns on `@trigger_larry_jeff_alive`;
+  opening the doors again frees him (`relay_bz_freed`). Its button
+  (`11578_2635_380_button_center_pusher`) fires
+  `11578_2635_380_relay_elevator_button_down`: with Jeff locked in,
+  `relay_bz_gets_squished` (he is removed and made again as he dies, his
+  squashed body 18 s later, Larry's "Jeff died" goodbye is chosen, the
+  achievement 23 s later, `trigger_gross_cough` armed: a look at the body
+  makes the player cough twice, `relay_alyx_laughs_at_corpse` on a look or
+  when near); without him, `relay_dry_run` (an empty crush; its noise
+  timer `timer_trash_compactor_crushing`). Both fire `relay_squish_trash`
+  (once), turn the button off and on 18 s later
+  (`relay_compactor_button_off`, `relay_compactor_button_on`) and open the
+  doors 18 s later. The crush hurts from 1.5 to 5 s after the press
+  (`trigger_compactor_hurt`); a traversal-invalid spot keeps teleports
+  out. Its lamp blinks (`11578_2635_454_timer_blink`). *Starts:* a
+  player's hands, Jeff's place. *Alone:* no (Jeff). *Need:* the lever and
+  the button Shared, a player causes it; Jeff's death Shared, host
+  decides; the crush Per player, decided by the host. **Question:** a
+  player inside the compactor when the other shuts it and presses the
+  button: the crush hurts whoever is inside (the invalid spot stops only a
+  teleport in). Should the doors wait until no player is inside?
+- **Larry's goodbye.** At 671 1222 585, `@trigger_larry_jeff_alive` (on
+  when Jeff is locked in the compactor) or `@trigger_larry_jeff_died` (on
+  when he is squashed) fires `relay_larry_choreo_jeff_lived` or
+  `relay_larry_choreo_jeff_died`: `@ss_larry_goodbye_jeff_alive` or
+  `ss_larry_goodbye_jeff_dead`, with `larry_goodbye` (made by
+  `@point_template_larry_goodbye_jeff_alive` or `_dead`) and the scenes
+  `larry_goodbye_vcd_jeff_alive` or `larry_goodbye_vcd_jeff_dead`; after
+  it, Russell's "open the plug" line and reminders a minute later
+  (`trigger_russell_find_console_reminders`). If Jeff is freed again
+  (`@branch_is_bz_dead_larry_spawn_check` false), the "alive" trigger and
+  Larry are removed: no goodbye. *Starts:* a place, after Jeff's fate.
+  *Alone:* no (it hangs on Jeff). *Need:* Shared, host decides; Question
+  13 (a scene the first player to arrive starts).
+- **Jeff's breakout into the control room.** The plug console's lever
+  (`plug_console_starter_lever`, unlocked by the three batteries) fires
+  `relay_plug_console_timer_starts`; if Jeff isn't already out
+  (`@branch_koolaid_door_broken` false) he breaks in 5 s later through
+  the prefab door set up at load: `11578_2547_barricade_control_room_breakout_ss`
+  (`11578_2547_barricade_break_relay`, `11578_2547_barricade_door_broken`,
+  `11578_2547_phys_hook_spawn_relay`; a skewered corpse falls,
+  `11578_5046_relay_skewered_corpse_drop`), the tank room opens to him,
+  the compactor's doors are armed and Russell's "sees Jeff" looks turn on.
+  `11578_2547_barricade_exit_ss` is removed at load; nothing fires
+  `11578_2547_barricade_fling`. *Starts:* a player's hands. *Alone:* no
+  (Jeff). *Need:* Shared, host decides.
+- **The plug console.** `relay_plug_console_timer_starts` begins a 26 s
+  countdown: `timer_console_plug_timer` beeps every 2 s, then 1.3, 1, 0.7
+  and 0.2 s, and each beep makes every hearing flower group react; while
+  it beeps and Jeff is free, `@timer_bz_freed_from_compactor_noise_gen`
+  makes a noise he hears (`@branch_console_is_beeping`). The plug
+  (`antlion_plug`, a `prop_dynamic`) plays a stage per handle: two
+  pull-twist handles (`11578_2420_181_antlion_plug_crank_a`,
+  `11578_2420_183_antlion_plug_crank_a`; unlocked 4.2 s in and after the
+  first, by `11578_2420_181_relay_unlock_controls` and
+  `11578_2420_183_relay_unlock_controls`, puffing steam at B,
+  `11578_2420_181_relay_steam_puff`, `11578_2420_183_relay_steam_puff`)
+  fire `relay_pulltwist_a_complete` and `relay_pulltwist_b_complete`
+  (`relay_anim_3`), and the arc lever (`antlion_plug_crank_c`) fires
+  `relay_open_the_plug`: the plug opens, a save, Russell's antlion line,
+  the cave effects, and the teleport blockers over it go. If the 26 s run
+  out first, `relay_plug_console_timer_ends` and `relay_plug_console_reset`
+  set every handle back over 5 s (`11578_2420_181_relay_control_reset`,
+  `11578_2420_183_relay_control_reset`; the plug's stages back with
+  `relay_plug_reset_anim_1`, `relay_plug_reset_anim_2`,
+  `relay_plug_reset_anim_3`; `relay_plug_cable_sparks`), and Jeff's bash
+  at the console (`combine_console_bz_bash_ss`, the console hit mark) is
+  removed. *Starts:* a player's hands. *Alone:* no (fixed delays once
+  started, but Jeff and the handles). *Need:* the handles Shared, a player
+  causes it (`model=combine_switch_slide`, `combine_switch_pulltwist`,
+  `combine_switch_arclever` entries; chapters 4 to 6's Question 9 and
+  Question 22); the countdown and the plug Shared, host decides.
+  **Question:** the 26 s are set for one player working four handles; with
+  two, should it stay 26 s?
+- **The plug, the cave and the end.** A trigger below the plug (267 1296
+  338) fires `@relay_plug_reset_anim_4` 9 s later: the plug closes behind
+  and a shim blocks it (`antlion_plug_shim`); the Xen cave's music
+  triggers and its two bloaters follow. The `trigger_changelevel` to
+  `a4_c17_zoo` (-530 1705 -154, `landmark_tunnel` and its
+  `trigger_transition`) is on from load; nothing else must be true.
+  `relay_debug_level_end`: nothing fires it. *Starts:* places. *Alone:*
+  yes (fixed). *Need:* the plug Shared, host decides; the level change
+  Shared, host decides; Question 12 (the plug shuts behind the first
+  player through).
+
 ## Chapter 8: Captivity
 
 `a4_c17_zoo`. Level change to `a4_c17_tanker_yard` (unnamed, landmark
