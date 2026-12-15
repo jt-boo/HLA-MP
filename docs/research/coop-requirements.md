@@ -7920,24 +7920,323 @@ the group (map data: filters and relays pick them by name, not by
 
 ### Map logic and scripted machinery (HM-306)
 
-- `math_remap` (a3_distillery): placeholder; HM-306.
+The one logic class new in chapters 7 to 11. Chapters 1 to 3's and 4 to
+6's entries for this kind still hold, rule 4 included: a client's game
+doesn't run the story.
+
+**Evidence used** for this kind, the two below and the triggers: the
+seven maps' entity lumps, templates included (`tools/inventory.py`'s
+reader, run on 2026-12-14), with the keys the reader can't name matched by
+their hashes (`distancetoplayer`, `damagetype`, ...): "map data" below.
+Where a map leaves a class's behaviour to the game's code, the names in
+the game's `server.dll` (its inputs, outputs, fields and sound names) say
+what it does; nothing beyond those names is read from it. A connection
+whose output is written `//OnTimer` or `\\Position` is one the map's
+makers switched off: it is kept in the map but never fires. No pair run
+was needed: every *Alone* line below is decided by map data. *Built* is
+marked by HM-316.
+
+#### `math_remap`
+
+- **First in:** `a3_distillery` (chapter 7), twice, both on hand-crank
+  wheels (`prop_animinteractable`, the `hand_crank_wheel` model):
+  `verticaldoor_wheel_remap` between `verticaldoor_wheel` and the
+  warehouse door `@verticaldoor` (a `func_movelinear`), and
+  `11478_6233_crankgate_wheel_remap` by the cellar's tutorial wheel and
+  its shutter gate. Each maps 0 to 1 onto 0 to 1 (`in1`, `in2`, `out1`,
+  `out2`), clamped (spawnflags 3): it passes the wheel's position on
+  unchanged.
+- **State:** none of its own: each `InValue` it gets goes straight out as
+  `OutValue`.
+- **Changed by:** the warehouse wheel's `Position` (`InValue`), each
+  turn of it sending `SetPosition` to the door. The tutorial one is never
+  fed: its wheel's `Position` output is switched off (`\\Position`), and
+  the wheel moves its gate directly (`PositionInitialLimitsRemap` to
+  `SetPosition`). So only one of the two does anything (map data).
+- **Alone:** no: what feeds it is the wheel a player turns, and the door
+  it moves is a mover (map data: the wheel's `Position` is its only
+  input). In the turning player's game the wheel's outputs
+  fire; in the other game the wheel is a copy (`prop_animinteractable`'s
+  entry), so whether its `Position` fires there too, and moves that game's
+  door a second time, decides whether the two doors agree.
+- **Need:** Shared, a player causes it (the wheel's turn). The remap
+  itself needs nothing sent: the door's place is what must be the same in
+  every game, as `func_movelinear`'s entry says (Shared, host decides,
+  from the wheel). Two players on the wheel: Question 22.
 
 ### Sound and effects (HM-306)
 
-- `hl_vr_environmental_interaction_volume` (a4_c17_zoo): placeholder;
-  HM-306.
-- `env_tonemap_controller` (a5_vault): placeholder; HM-306.
-- `game_text` (a5_vault): placeholder; HM-306.
-- `point_vort_energy` (a5_vault): placeholder; HM-306.
+The effect classes new in chapters 7 to 11. Evidence as for map logic
+above. `point_vort_energy` is listed here because the inventory sorts it
+with the effects, but it is a thing a player takes from: its entry treats
+it that way.
+
+#### `hl_vr_environmental_interaction_volume`
+
+- **First in:** `a4_c17_zoo` (chapter 8), once, unnamed, in the zoo's
+  greenhouse exhibit (by `autosave_exhibit_c` and the 43
+  `trigger_foliage_interaction`s below). Players only (spawnflags 4,097,
+  the clients flag); on from the start; no inputs or outputs (map data).
+  A code entity: its fields in `server.dll` are a test type, whether it
+  is interacting, how many players touch it, the entities interacting with
+  it, and a rate (`vr_environment_interaction_rate`), next to the
+  physics layer `EnvironmentalInteractionLayer`. So it is the game's
+  "a player is pushing through the plants" volume: what it changes is not
+  in the map data, and is a look (plants bending round a body and hands)
+  as far as the names show.
+- **State:** the players touching it; the plants' response.
+- **Changed by:** a player walking or reaching into it.
+- **Alone:** no: each game's volume counts its own game's player only
+  (map data: the clients flag), so the plants answer the player near them
+  in that player's game and not in the other's. Nothing in it changes play
+  (no outputs).
+  - **Today:** each game for its own player. **Should be:** each game for
+    every player near it, the other player's avatar included.
+- **Need:** Each game alone, with the other player's avatar counted as a
+  body in every game. Nothing needs sending: it holds no state another
+  game uses. Chapters 4 to 6's Question 14 (Xen plants reacting to a
+  player) covers whether one player's effect on plants must show in the
+  other's game.
+- Whether plants bend round the other player's body in each game is a
+  person-only check.
+
+#### `env_tonemap_controller`
+
+- **First in:** `a5_vault` (chapter 10), twice: `tonemap_controller` and
+  an unnamed one nothing sends an input to. Both start at exposure 0.25 to
+  2.
+- **State:** the view's exposure: how bright the scene is to the player
+  looking at it.
+- **Changed by:** map logic, three flashes of white, each setting the
+  exposure to a high value and back to 0.25 to 2: `firstcorridor_flash_relay`
+  (16 for 0.3 s, with two lights on for 0.15 s), fired by the first
+  corridor's `trigger_look` (`firstcorridor_looktrigger`) through
+  `firstcorridor_looktrigger_relay`; the peeled corridor's door
+  (`peeled_corridor_door`, `OnOpen`, once: 8, until a `trigger_once`
+  behind it sets it back 1.5 s after a player walks in); and a
+  `trigger_once` further on (8 for 1.1 s). All three are players-only
+  volumes (spawnflags 4,097) (map data).
+- **Alone:** no: every change comes from host-only logic (a look
+  trigger, a `trigger_once`, a door's output in the host's game), so a
+  client's view never flashes (map data; rule 4 disables a client's
+  `trigger_once` and `trigger_look`).
+- **Need:** Per player (the exposure is in the player's own headset), as
+  `env_fade`: every player's view flashes when the host's logic fires it.
+- **Question:** the first corridor's flash comes from a look: whose look
+  starts it? Chapters 1 to 3's Question 4 (whose action moves a scene on)
+  covers it, and Question 11 (a fade only for the players it concerns) the
+  rest: should a flash reach a player who is elsewhere in the vault?
+- How the flash looks to each player is a person-only check.
+
+#### `game_text`
+
+- **First in:** `a5_vault` (chapter 10), once: `snd_explo_txt`, the text
+  "d2 explo" on screen channel 1, centred, held 1.2 s. A sound
+  designer's marker: its only callers are three timers
+  (`@snd_d20_explosion_timer`, `_02`, `_03`) whose outputs to it are
+  switched off (`//OnTimer`), so it is never shown (map data).
+- **State:** none in play.
+- **Changed by:** nothing (map data).
+- **Alone:** yes: nothing ever fires it, in any game (map data).
+- **Need:** Each game alone (nothing to send). If a later map used it for
+  real, it would be Per player (text on one player's screen).
+
+#### `point_vort_energy`
+
+- **First in:** `a5_vault` (chapter 10), 57, each a glowing node
+  (`vort_energy_node_tip`) the gloves pull vortigaunt energy from, once
+  the gloves carry it ("The gravity gloves in the vault and the ending:
+  vortigaunt energy" above). Each node has its own light and two relays,
+  `*_enable` and `*_disable`; `*_disable` turns the light off and the
+  node off.
+- **State:** on (glowing, can be pulled) or off; for the two banks by
+  the locks, how many nodes are left.
+- **Changed by:**
+  - a player's gloves pulling from it: `OnEnergyPulled` fires its own
+    `*_disable`, so a node gives once;
+  - two banks of 12 nodes by the two locks also count down
+    (`lock1_energysource_counter` from 12, `lock2_energysource_counter`
+    from 9); when a bank's count reaches 0, three (lock 1) or two (lock 2)
+    of its nodes come back 3 to 6 s later at random (`logic_case`
+    `PickRandomShuffle`, counter `Add`), so the supply there never runs
+    out until the lock is broken and the bank's counter and case are
+    killed (lock 1: `lock1a_lock1b_counter` full or
+    `longcorridor_doors_1_relay`; lock 2: `5_3178_mug` breaking);
+  - the long corridor: 21 nodes are turned on three at a time as the
+    surprise attack's particle wave passes each `path_track`
+    (`longcorridor_energysource_01` to `_07_activate_relay`);
+  - a `trigger_once` by lock 1 turns that bank's 12 off 1 s after a player
+    walks in (map data).
+- **Alone:** no: a pull happens in the game of the player whose gloves
+  pull it, and `OnEnergyPulled` fires there only; the corridor's wave,
+  the banks' random refill and the trigger are host-only logic (a
+  `path_track` on the host's train, a `logic_case`, rule 4's
+  `trigger_once`). Map data shows no other link: the host's node knows
+  nothing of a client's pull, and a client's node is never turned back on
+  by the host's refill.
+- **Need:** the node's on or off: Shared, a player causes it (the pull,
+  checked by the host as any take); the refill and the corridor's
+  switching on: Shared, host decides; the energy itself goes to the
+  puller's gloves: Per player ("The gravity gloves in the vault ...").
+- **Question:** one node, two players: should a node one player drains
+  be gone for both (first come, as a clip in chapters 1 to 3's Question
+  26), or should every player get energy from it? If gone for both, the
+  banks' refill (two or three nodes back) is shared between two players
+  instead of one.
+- How a pull looks to the other player (the beam to the node, the node
+  going dark) is a person-only check.
 
 ### Triggers and player checks (HM-306)
 
-- `logic_distance_autosave` (a3_distillery): placeholder; HM-306.
-- `trigger_foliage_interaction` (a4_c17_zoo): placeholder; HM-306.
-- `trigger_hurt` `damagetype=64` (a4_c17_tanker_yard): a hurt volume of a
-  new damage kind. Placeholder; HM-306.
-- `trigger_hurt` `damagetype=1024` (a4_c17_parking_garage): a hurt volume
-  of a new damage kind. Placeholder; HM-306.
+The trigger classes new in chapters 7 to 11, and the two new hurt kinds.
+Evidence as for map logic above, with chapters 1 to 3's "What 'the
+player' means in the host's game": a volume with the "clients" flag
+(spawnflags 1) and a check of "the player" see only their own game's
+player. For each one: who sets it off today, and who should. Rule 4
+disables only `trigger_once`, `trigger_multiple`, `trigger_look`,
+`trigger_autosave` and `trigger_changelevel` in a client's game, and
+removes `logic_autosave` (hlamp_world.lua's `CLIENT_DISABLE` and
+`CLIENT_REMOVE`); every class below runs in every game.
+
+#### `logic_distance_autosave`
+
+- **First in:** `a3_distillery` (chapter 7), 3, all for Jeff:
+  `@autosave_bz`, `@autosave_bz_short` and `@autosave_bz_far`. Each names
+  Jeff (`targetentityname` `@blind_zombie`) and a distance
+  (`distancetoplayer`: 128, 96 and 270 units), and has `checkcough` and
+  `newlevelunit` set (map data). Its fields in `server.dll` (the distance
+  to the player, the target, `CheckCough`, `DangerousTime`, a save think)
+  say what it does: a save waits until Jeff is at least that far from the
+  player, and not while the player is coughing in the spores (the
+  player's cough suppression); `SaveDangerous(5)` keeps the save only if
+  the player is still all right 5 s later, as `logic_autosave`'s does.
+- **State:** a save waiting for Jeff to be far enough; it holds nothing a
+  player sees.
+- **Changed by:** `Save` (1) and `SaveDangerous` (18, mostly 5 s, one 8 s)
+  from triggers (4 `trigger_once`, 2 `trigger_multiple` to the far one),
+  relays (the freezer's power, the crank, the elevators, the plug and its
+  console), the bread-bowl scene's end (`ss_breadbowl`), a
+  `logic_branch` (`@b_bz_locked_in_freezer`), and the three batteries'
+  `OnPlayerUse` (`@crank_battery`, `@clam_battery`, `@barnacle_battery`)
+  (map data). The distance check reads Jeff's place and "the player",
+  which is that game's own player.
+- **Alone:** no. In the host's game it measures Jeff against the host's
+  player only: a save can be taken while the client's player stands next
+  to Jeff, or coughs. A client's copy isn't removed (rule 4 removes
+  `logic_autosave` only), and most of its callers are host-only (rule 4's
+  triggers, the story's relays), but the batteries' `OnPlayerUse` fires in
+  the game of the player who takes one, so a client's game may try a save
+  of its own there (map data and hlamp_world.lua).
+- **Need:** Shared, host decides: the host's save is the checkpoint, as
+  `logic_autosave`'s entry says. **Which player:** the save should wait
+  until Jeff is far from every player, and no player is coughing; today
+  it waits for the host's player only.
+- **Question (new):** the distillery's saves wait until Jeff is far from
+  "the player". With two players, should a save wait until Jeff is far
+  from both (it may then not happen for a long time while one player is
+  near him), or is the host's player enough (a load may then put the
+  other player next to Jeff)? Chapters 1 to 3's Question 47 (what a
+  checkpoint means for a player far away or mid-fight) is the general
+  form; this is its sharpest case, and Jeff himself is HM-307's.
+
+#### `trigger_foliage_interaction`
+
+- **First in:** `a4_c17_zoo` (chapter 8), 43, all unnamed, in the
+  greenhouse exhibit (with the interaction volume above). Players only
+  (spawnflags 4,097); on from the start; no inputs or outputs (map data).
+  A code entity: its names in `server.dll` are a touching think, a count
+  of what touches it, a speed threshold and two delays
+  (`foliage_interaction_sound_*`), and the sounds `Foliage.Interact` and
+  `Foliage.Explosion`. So it plays rustling when something moves through
+  the plants fast enough, and a burst of it on a blast: a sound, nothing
+  else.
+- **State:** who is inside and how fast they move; the rustle playing.
+- **Changed by:** a player moving through it; an explosion in it.
+- **Alone:** no: each game's trigger hears its own game's player only
+  (map data: the clients flag), so a player's rustle plays in their own
+  game, and the other player hears nothing when they push through the
+  plants. Nothing in it changes play (no outputs).
+  - **Today:** each game for its own player. **Should be:** each game for
+    every player, the other's avatar included, so each hears the other
+    in the plants.
+- **Need:** Each game alone, with the other player's avatar counted in
+  every game; nothing needs sending.
+- Whether a player hears the other push through the greenhouse plants is
+  a person-only check.
+
+#### `trigger_hurt` `damagetype=64`
+
+- **First in:** `a4_c17_tanker_yard` (chapter 9), once:
+  `tripwire_room_hurt`, the trip-mine room's blast. Damage type 64 is
+  blast in Source's damage bits. 500 damage (a kill), players only
+  (spawnflags 4,097, no filter), off at start (map data).
+- **State:** on or off.
+- **Changed by:** `tripwire_room_relay`, fired when the room's oil drums
+  or gas can break (`tripwire_room_oildrums`, `tripwire_room_gascan`,
+  `OnBreak`): it turns the hurt on for 0.5 s, spawns the stairs
+  (`stairs_template`), saves 2.5 s later and lets the barnacle hall's boxes
+  move. Before that, breaking the hatch (`hatch_breakable`) turns on
+  `trigger_filter_blast_damage`, a players-only `trigger_multiple` that
+  gives `!activator` the damage filter `damage_filter_tripmine_room` (a
+  `filter_damage_type` of type 64, with a second key set) while they stand
+  in it and takes it off when they leave; the relay turns that trigger off
+  1 s after the blast. Its output to clear `!player`'s filter is switched
+  off (`\\OnTrigger`). So the blast is the room's trap, and the place
+  under the hatch is the safe spot from it (map data).
+- **Alone:** no, as `trigger_hurt`'s entry: each game hurts its own
+  player, but what turns it on is the host's drums breaking and the
+  host's relay (map data), so in a client's game it never turns on and a
+  client's player in the room is never hurt by the blast. The safe spot is
+  worse: in the host's game the filter goes to `!activator`, which for a
+  client's player is its stand-in (HM-110), not the client's player in its
+  own game.
+  - **Who:** today the host's player only, with the host's player alone
+    protected under the hatch. **Should be:** every player in the room is
+    hurt by the blast in their own game, and every player in the safe spot
+    is protected.
+- **Need:** Per player (each game hurts its own player; each player's own
+  damage filter); on or off: Shared, host decides (the blast follows the
+  host's drums). The filter's on or off is per player, set by where each
+  player stands: map logic that follows a player through a trigger is
+  chapters 4 to 6's Question 7, and a blast by the other player Question
+  13.
+- What a client's player feels of the room's blast (the explosion, the
+  shake, whether they are hurt in or out of the safe spot) is a
+  person-only check.
+
+#### `trigger_hurt` `damagetype=1024`
+
+- **First in:** `a4_c17_parking_garage` (chapter 10), once:
+  `trigger_player_killed_by_strider`. Damage type 1024 is the energy beam
+  in Source's damage bits: the strider's cannon. 200 damage, players only
+  (spawnflags 4,097), off at start (map data).
+- **State:** on or off (never turned off once on).
+- **Changed by:** the strider's scripted shot at the "heli" spot, the
+  place the volume covers: walking in (`trigger_player_entered_heli_activate_strider`,
+  a `trigger_once`) starts the strider's scene there
+  (`ss_strider_arena_heli_entered`); when the strider is down to a
+  quarter of its health (`OnQuarterHealth`, once),
+  `logic_relay_strider_heli_kill_player` plays its kill scene
+  (`ss_strider_arena_heli_kill_player`), whose eighth script event fires
+  `logic_relay_strider_heli_kill_player_shoot`: the hurt turns on and the
+  cannon's blast effect spawns (`trigger_vfx_warp_cannon_blast`), once
+  (map data).
+- **Alone:** no, as `trigger_hurt`'s entry: each game hurts its own
+  player, but the strider, its scene and the relay are the host's (map
+  data), so in a client's game the hurt never turns on: a client's player
+  in the spot is never hurt by the cannon. The scene's aim is "the player"
+  of the host's game.
+  - **Who:** today the host's player only. **Should be:** a player in the
+    spot when the cannon fires, in their own game.
+- **Need:** Per player (each game hurts its own player); on or off:
+  Shared, host decides (from the strider's health, the host's).
+- **Question:** the strider aims its kill shot at the player in the spot;
+  with two players, at which one, and is a player outside it spared?
+  Chapters 1 to 3's Question 1 (which player an enemy goes for) covers
+  whom it aims at, and Question 46 (a death the map scripts) what follows;
+  the strider is HM-309's.
+- Whether the cannon's blast effect shows in a client's game is a
+  person-only check.
 
 ### The player's own systems (HM-305)
 
