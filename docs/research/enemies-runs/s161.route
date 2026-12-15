@@ -1,0 +1,66 @@
+# HM-321 (s161): as s160, one headcrab of each kind at a time where s157's
+# classic headcrab leapt onto the stand-in (2120,280, 80 units off), the
+# scripted chase and the deliberate miss off.
+map a2_train_yard
+
+step setup
+host 1000 -300 0
+client 2200 260 0
+cmd host sv_cheats 1
+cmd host notarget
+cmd host god
+cmd host hlamp_sinchase 0
+cmd host hl_headcrab_deliberate_miss_chance 0
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host hle_events
+cmd client hlamp_wsethealth 1000
+cmd host echo HM321SETUP
+
+step npc_headcrab near the client, try 1
+cmd host hle_spawnasync c1 npc_headcrab 2120 280 8 0
+wait 20
+cmd host ent_fire c1 kill
+cmd host hlamp_sininfo
+cmd client hlamp_whealth
+cmd host echo HM321CLASSIC1
+
+step npc_headcrab_fast near the client, try 1
+cmd host hle_spawnasync c2 npc_headcrab_fast 2120 280 8 0
+wait 20
+cmd host ent_fire c2 kill
+cmd host hlamp_sininfo
+cmd client hlamp_whealth
+cmd host echo HM321FAST1
+
+step npc_headcrab_armored near the client, try 1
+cmd host hle_spawnasync c3 npc_headcrab_armored 2120 280 8 0
+wait 20
+cmd host ent_fire c3 kill
+cmd host hlamp_sininfo
+cmd client hlamp_whealth
+cmd host echo HM321ARMORED1
+
+step npc_headcrab near the client, try 2
+cmd host hle_spawnasync c4 npc_headcrab 2120 280 8 0
+wait 20
+cmd host ent_fire c4 kill
+cmd host hlamp_sininfo
+cmd client hlamp_whealth
+cmd host echo HM321CLASSIC2
+
+step npc_headcrab_fast near the client, try 2
+cmd host hle_spawnasync c5 npc_headcrab_fast 2120 280 8 0
+wait 20
+cmd host ent_fire c5 kill
+cmd host hlamp_sininfo
+cmd client hlamp_whealth
+cmd host echo HM321FAST2
+
+step npc_headcrab_armored near the client, try 2
+cmd host hle_spawnasync c6 npc_headcrab_armored 2120 280 8 0
+wait 20
+cmd host ent_fire c6 kill
+cmd host hlamp_sininfo
+cmd client hlamp_whealth
+cmd host echo HM321ARMORED2

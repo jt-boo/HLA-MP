@@ -2504,3 +2504,46 @@ enemy in a fixed order where both apply by themselves (a relationship that
 starts active with no input to apply it: `relationship_bridge_lower_left_zombie_like_player`);
 manhacks and the other headcrabs with the built code (m1 measured them with
 the same relationship by hand).
+
+### The stand-in's hits as the client's damage (HM-321, P-8 m2)
+
+HM-321 built the "Its hits" line of the recipe in `hlamp_standins.lua`
+(`docs/projects/P-8.md`): each tick the host puts back what the stand-in
+lost and pairs it with the attackers its `OnDamaged` output named; each hit
+by an enemy that counts goes to that player's game as `WNPCHIT` at the
+player's value, and the host prints `STANDHIT` (what was read, what was
+sent). Three quiet pair runs on 2026-12-14 in `a2_train_yard`'s yard strip
+(`hlamp-bot chapter --route docs/research/enemies-runs/s159.route` and
+`s160`, `s161`, `--bots 0 --quiet`): the host's player 1,200 units away with
+`notarget`, the client's player at 2200,260 with its health set to 1000 so
+no step killed it, enemies made by the research probe (`hle_spawnasync`).
+The scripted chase was off (`hlamp_sinchase 0`) except for s159's
+headcrabs and manhack; s160 and s161 set `hl_headcrab_deliberate_miss_chance
+0`.
+
+| Attack | The stand-in read | The client's player took (`WHURT`) | Run |
+| --- | --- | --- | --- |
+| Zombie's swipe | 20, attacker `npc_zombie` | 20 each, 4 and 5 swipes in 15 s | s159 (twice) |
+| Soldier's bullet | 7, attacker `npc_combine_s` | 7 each: 48 and 50 in 35 s | s159 (twice) |
+| Soldier's grenade | 65 and 66 (two throws), attacker the soldier | 65 and 66, sent with the grenade's id and taken as blasts (the client's blast count rose by them) | s159 |
+| Classic, fast, armored headcrab's leap | 10, attacker the headcrab | 10 each: classic 1 and 2, fast 1 and 1, armored 3 and 3 in 20 s | s161 (each twice) |
+| Poison headcrab's bite | 5, attacker `npc_headcrab_black` | 25 each, 8 bites from two of three | s160 |
+| Manhack's cut | 1 | 15 each, 5 cuts in 20 s (its scripted flight on) | s159 (twice) |
+| The host's shot (`hle_damage`, attacker the player) | 10 | nothing | s159 |
+| A `trigger_hurt`'s hit (`hle_damage`, attacker a `trigger_hurt`) | 30 | nothing | s159 |
+
+- **Headcrabs leap rarely.** Three of each kind made 120 to 150 units
+  from the stand-in at once (s160) landed nothing in 20 to 25 s but the
+  poison ones' bites; one at a time 80 units off (s161, where s157's leapt)
+  every one landed 1 to 3. With the scripted chase on (s159), no headcrab's
+  own leap landed in 25 s; only the scripted hits came (5 and 25).
+- **The poison doesn't come back.** After 8 bites the client's player stood
+  at 800 and was still 800 20 s later; single player brings it back slowly.
+  The client's `hlamp_whurt` applies a hit as a slash or a blast, never as
+  poison. Found work: HM-326.
+- **Hits twice for now.** The scripted hits still came alongside: a
+  headcrab's 5, a poison headcrab's 25, a manhack's 3, and the addon's own
+  blast for a grenade near an avatar (30 and 31 after the stand-in's 65 and
+  66). HM-322 and HM-323 remove them kind by kind.
+- **The stand-in** kept 100,000 health after every tick it was hit and was
+  made once in each run; nothing crashed; the compare named no `hlamp_sin_*`.

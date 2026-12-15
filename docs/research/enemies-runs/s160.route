@@ -1,0 +1,73 @@
+# HM-321 (s160): the headcrabs' hits on the stand-in become the client's damage,
+# in a quiet pair run. As s159, with the scripted chase off
+# (hlamp_sinchase 0) and the deliberate miss off
+# (hl_headcrab_deliberate_miss_chance 0), three of each kind at once, so
+# their own leaps land (m1: most leaps miss, s111 to s119).
+map a2_train_yard
+
+step setup
+host 1000 -300 0
+client 2200 260 0
+cmd host sv_cheats 1
+cmd host notarget
+cmd host god
+cmd host hlamp_sinchase 0
+cmd host hl_headcrab_deliberate_miss_chance 0
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host hle_events
+cmd client hlamp_wsethealth 1000
+cmd host echo HM321SETUP
+
+step three classic headcrabs
+cmd host hle_spawnasync h1 npc_headcrab 2080 260 8 0
+cmd host hle_spawnasync h2 npc_headcrab 2200 140 8 90
+cmd host hle_spawnasync h3 npc_headcrab 2320 260 8 180
+wait 25
+cmd host ent_fire h1 kill
+cmd host ent_fire h2 kill
+cmd host ent_fire h3 kill
+cmd host hlamp_sininfo
+cmd client hlamp_whealth
+cmd client hlamp_wsethealth 1000
+cmd host echo HM321CLASSIC
+
+step three fast headcrabs
+cmd host hle_spawnasync f1 npc_headcrab_fast 2050 260 8 0
+cmd host hle_spawnasync f2 npc_headcrab_fast 2200 110 8 90
+cmd host hle_spawnasync f3 npc_headcrab_fast 2350 260 8 180
+wait 20
+cmd host ent_fire f1 kill
+cmd host ent_fire f2 kill
+cmd host ent_fire f3 kill
+cmd host hlamp_sininfo
+cmd client hlamp_whealth
+cmd client hlamp_wsethealth 1000
+cmd host echo HM321FAST
+
+step three armored headcrabs
+cmd host hle_spawnasync a1 npc_headcrab_armored 2080 260 8 0
+cmd host hle_spawnasync a2 npc_headcrab_armored 2200 140 8 90
+cmd host hle_spawnasync a3 npc_headcrab_armored 2320 260 8 180
+wait 25
+cmd host ent_fire a1 kill
+cmd host ent_fire a2 kill
+cmd host ent_fire a3 kill
+cmd host hlamp_sininfo
+cmd client hlamp_whealth
+cmd client hlamp_wsethealth 1000
+cmd host echo HM321ARMORED
+
+step three poison headcrabs
+cmd host hle_spawnasync p1 npc_headcrab_black 2080 260 8 0
+cmd host hle_spawnasync p2 npc_headcrab_black 2200 140 8 90
+cmd host hle_spawnasync p3 npc_headcrab_black 2320 260 8 180
+wait 30
+cmd host ent_fire p1 kill
+cmd host ent_fire p2 kill
+cmd host ent_fire p3 kill
+cmd host hlamp_sininfo
+cmd client hlamp_whealth
+wait 20
+cmd client hlamp_whealth
+cmd host echo HM321POISON

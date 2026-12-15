@@ -204,6 +204,15 @@ it writes every state the host has into its game (`hlamp_wset`,
   removes it and removed when the player leaves. It lives in the host's
   game only: nothing named `hlamp*` is shared, the enemy sharing skips it,
   and the whole-world recorder leaves it and its children out.
+  Its hits are that player's damage (HM-321): each tick the host reads
+  what the stand-in lost and who its `OnDamaged` output named, puts its
+  health back, and sends each hit by a zombie, headcrab, soldier (bullet or
+  grenade) or manhack to that player's game as the player's value for that
+  attack (a zombie's swipe 20, a headcrab's leap 10, a poison headcrab's
+  bite 25, a bullet 7, a grenade's blast as read, a manhack's cut 15),
+  through the same path as the scripted hits (`WNPCHIT`, then that game's
+  `hlamp_whurt`, a blast for a grenade). Hits by the host's player, the
+  world, triggers or other NPCs are dropped.
 
 ### Story cues
 

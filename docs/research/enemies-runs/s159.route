@@ -1,0 +1,82 @@
+# HM-321 (s159): the stand-in's hits become the client's damage, in a quiet pair
+# run. The host's player far away with notarget; the scripted chase off
+# (hlamp_sinchase 0) for the zombie and the soldier; on for the headcrabs and
+# the manhack, which keep their scripted approach (P-8.md): its own hits
+# (WNPCHIT with no STANDHIT) still reach the client this round. The host's STANDHIT lines say what each hit read
+# and what was sent; the client's WHURT lines what its player took.
+map a2_train_yard
+
+step setup
+host 1000 -300 0
+client 2200 260 0
+cmd host sv_cheats 1
+cmd host notarget
+cmd host god
+cmd host hlamp_sinchase 0
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host hle_events
+cmd host hlamp_sininfo
+cmd client hlamp_wsethealth 1000
+cmd host echo HM321SETUP
+
+step a zombie made near the client
+cmd host hle_spawnasync z1 npc_zombie 2000 300 8 0
+wait 15
+cmd host ent_fire z1 kill
+cmd host hlamp_sininfo
+cmd client hlamp_whealth
+cmd client hlamp_wsethealth 1000
+cmd host echo HM321ZOMBIE
+
+step a soldier made near the client
+cmd host hle_spawnasync s1 npc_combine_s 1700 300 8 0
+wait 35
+cmd host ent_fire s1 kill
+cmd host hlamp_sininfo
+cmd client hlamp_whealth
+cmd client hlamp_wnpcinfo 0
+cmd client hlamp_wsethealth 1000
+cmd host echo HM321SOLDIER
+
+step a headcrab made near the client
+cmd host hlamp_sinchase 1
+cmd host hle_spawnasync h1 npc_headcrab 2120 280 8 0
+wait 25
+cmd host ent_fire h1 kill
+cmd host hlamp_sininfo
+cmd client hlamp_whealth
+cmd client hlamp_wsethealth 1000
+cmd host echo HM321CRAB
+
+step a poison headcrab made near the client
+cmd host hle_spawnasync p1 npc_headcrab_black 2120 280 8 0
+wait 25
+cmd host ent_fire p1 kill
+cmd host hlamp_sininfo
+cmd client hlamp_whealth
+wait 15
+cmd client hlamp_whealth
+cmd client hlamp_wsethealth 1000
+cmd host echo HM321POISON
+
+step a manhack, its scripted flight on
+cmd host hle_spawnasync m1 npc_manhack 1900 300 60 0
+wait 20
+cmd host ent_fire m1 kill
+cmd host hlamp_sinchase 0
+cmd host hlamp_sininfo
+cmd client hlamp_whealth
+cmd client hlamp_wsethealth 1000
+cmd host echo HM321MANHACK
+
+step the host's shot and a trigger hit the stand-in
+cmd host hle_damage hlamp_sin_1 10 2
+wait 1
+cmd host hle_spawnasync t1 trigger_hurt 2200 260 8 0
+wait 2
+cmd host hle_damage hlamp_sin_1 30 1 t1
+wait 1
+cmd host hlamp_sininfo
+cmd client hlamp_whealth
+cmd host echo HM321NOTCOUNTED

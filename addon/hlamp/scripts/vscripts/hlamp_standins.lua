@@ -24,6 +24,13 @@
 -- (SIN.RANK), and a copy aimed at the stand-ins of each of the map's
 -- relationships at !player (SIN.MIRROR), under the map's name so the map's
 -- own inputs apply and revert it. STANDREL lines say what was made.
+-- Its hits (HM-321): each tick the health it lost is put back and paired
+-- with the attackers its OnDamaged named; a hit by an enemy that counts
+-- (S.sinHitValue: zombies, headcrabs, soldiers and their grenades,
+-- manhacks) goes to that player's game as WNPCHIT at the player's value
+-- for that attack. The world, triggers, players and other NPCs give
+-- nothing. STANDHIT slot=N by=<class> name id read=<lost> what sent=<dmg>
+-- to=<id sent> per hit (sent=0: not counted).
 --
 -- STANDIN lines: what=made|kept|gone|remade|removed slot=N, with where it
 -- stands and how far it is from the player's feet. `kept` every KEPT_EVERY
@@ -171,6 +178,55 @@ S.isSin = function(e)
         cur = par
     end
     return false
+end
+
+-- Its hits (HM-321, docs/projects/P-8.md "Its hits"): what the client's
+-- player takes for a hit an enemy of class `class` landed on its stand-in,
+-- which read `amount` there. The player's value, not the NPC's: the game
+-- hurts the citizen with NPC values. cv(name, default) reads a skill cvar.
+-- Returns the amount, what it was, and whether it is a blast; nil when
+-- the attacker isn't an enemy whose hits count (the world, a trigger, a
+-- player, an NPC of another kind).
+SIN.HIT = {
+    npc_zombie = { "sk_zombie_dmg_one_slash", 20, "swipe" },
+    npc_headcrab = { "sk_headcrab_melee_dmg", 10, "leap" },
+    npc_headcrab_fast = { "sk_headcrab_melee_dmg", 10, "leap" },
+    npc_headcrab_armored = { "sk_headcrab_melee_dmg", 10, "leap" },
+    npc_headcrab_black = { "sk_headcrab_poison_accumulate_dmg_amt", 25, "bite" },
+    npc_manhack = { "sk_manhack_melee_dmg", 15, "cut" },
+}
+-- A soldier's bullet reads its gun's damage, the same for the player
+-- (coop-requirements.md, npc_combine_s); any other amount is its grenade's
+-- blast (the stand-in reads the soldier as attacker, not the grenade).
+SIN.GUNS = { { "sk_npc_dmg_smg1", 7 }, { "sk_npc_dmg_ar2", 12 } }
+SIN.HIT_WAIT = 0.25 -- seconds a drop and its attacker wait for each other
+
+S.sinHitValue = function(class, amount, cv)
+    local h = SIN.HIT[class]
+    if h ~= nil then
+        return cv(h[1], h[2]), h[3], false
+    end
+    if class == "npc_combine_s" then
+        for _, g in ipairs(SIN.GUNS) do
+            if amount == cv(g[1], g[2]) then
+                return amount, "bullet", false
+            end
+        end
+        return amount, "grenade", true
+    end
+    if type(class) == "string" and string.sub(class, 1, 17) == "item_hlvr_grenade" then
+        return amount, "grenade", true -- its thrower gone before the blast
+    end
+    return nil
+end
+
+local function skill(name, default)
+    local ok, v = pcall(function() return Convars:GetFloat(name) end)
+    v = ok and tonumber(v) or nil
+    if v == nil or v <= 0 then
+        return default
+    end
+    return math.floor(v + 0.5)
 end
 
 local function v3(p)
@@ -374,6 +430,83 @@ local function unhated()
     emit("STANDREL", { { "what", "removed" }, { "map", h.map } })
 end
 
+-- The stand-in's OnDamaged names each hit's attacker (the activator, the
+-- same tick as the drop in health, s103); kept until the think pairs it
+-- with the drop it read.
+local function hookHits(s, e)
+    s.hitsBy = {}
+    local fname = "HLAMP_SINHURT"
+    e:GetOrCreatePrivateScriptScope()[fname] = function(args)
+        local a = args and args.activator
+        if #s.hitsBy < 16 then
+            table.insert(s.hitsBy, { e = a, t = Time() })
+        end
+    end
+    pcall(function() e:RedirectOutput("OnDamaged", fname, e) end)
+end
+
+-- One counted hit: sent to that player's game as its own damage
+-- (WNPCHIT: the app sends it to that game only, whose hlamp_whurt applies
+-- it, blast for a grenade's id).
+local function sendHit(slot, s, a, amount)
+    local okC, class = pcall(function() return a:GetClassname() end)
+    class = okC and class or "-"
+    local dmg, what, blast = S.sinHitValue(class, amount, skill)
+    local w = S.world
+    local id = (w ~= nil and w.idOf ~= nil and w.idOf[a]) or 0
+    local okN, name = pcall(function() return a:GetName() end)
+    local line = { { "slot", slot }, { "by", class }, { "name", (okN and name ~= "" and name) or "-", 64 },
+        { "id", id }, { "read", amount } }
+    if dmg == nil then
+        table.insert(line, { "sent", 0 })
+        emit("STANDHIT", line)
+        return
+    end
+    if blast and class == "npc_combine_s" and w ~= nil and w.nadeStats ~= nil and w.nadeStats[id] ~= nil
+        and w.nadeStats[id].last ~= nil then
+        id = w.nadeStats[id].last -- its grenade's id: the client's game takes it as a blast
+    end
+    s.hits = (s.hits or 0) + 1
+    s.sent = (s.sent or 0) + dmg
+    table.insert(line, { "what", what })
+    table.insert(line, { "sent", dmg })
+    table.insert(line, { "to", id })
+    emit("STANDHIT", line)
+    emit("WNPCHIT", { { "slot", slot }, { "id", id }, { "dmg", dmg } })
+end
+
+-- Every tick: the health the stand-in lost since the last tick, put back,
+-- paired with the attackers OnDamaged named. Each named attacker is one
+-- hit; when several came in one tick they share the drop evenly. A drop
+-- nothing named, or a name with no drop, waits up to SIN.HIT_WAIT for
+-- its other half (an output may come a tick late), then is dropped.
+local function readHits(slot, s, now)
+    local hp = S.health ~= nil and S.health(s.e) or nil
+    if hp ~= nil and hp < SIN.PAD then
+        s.owed = (s.owed or 0) + (SIN.PAD - hp)
+        s.owedAt = s.owedAt or now
+        pcall(function() s.e:SetHealth(SIN.PAD) end)
+    end
+    local by = s.hitsBy or {}
+    if (s.owed or 0) > 0 and #by > 0 then
+        local share = s.owed / #by
+        s.owed, s.owedAt, s.hitsBy = 0, nil, {}
+        for _, h in ipairs(by) do
+            if valid(h.e) then
+                sendHit(slot, s, h.e, math.floor(share + 0.5))
+            else
+                emit("STANDHIT", { { "slot", slot }, { "by", "-" }, { "read", math.floor(share + 0.5) },
+                    { "sent", 0 } })
+            end
+        end
+    elseif (s.owed or 0) > 0 and now - s.owedAt > SIN.HIT_WAIT then
+        emit("STANDHIT", { { "slot", slot }, { "by", "-" }, { "read", s.owed }, { "sent", 0 } })
+        s.owed, s.owedAt = 0, nil
+    elseif #by > 0 and now - by[1].t > SIN.HIT_WAIT then
+        s.hitsBy = {}
+    end
+end
+
 local function made(slot, s, e, why)
     s.pending = false
     if not valid(e) then
@@ -386,6 +519,8 @@ local function made(slot, s, e, why)
     pcall(function() e:SetMaxHealth(SIN.PAD) end)
     pcall(function() e:SetHealth(SIN.PAD) end)
     pcall(DoEntFireByInstanceHandle, e, "DisableCollision", "", 0, nil, nil)
+    s.owed, s.owedAt = 0, nil
+    pcall(hookHits, s, e)
     local painted = paint(e, 0)
     neutral(slot, s)
     s.made = (s.made or 0) + 1
@@ -519,8 +654,9 @@ S.sinThink = function(now)
                 pcall(function() s.e:SetAbsOrigin(f) end)
                 s.lastSet = f
             end
-            if (S.health ~= nil and (S.health(s.e) or SIN.PAD) or SIN.PAD) < SIN.PAD / 2 then
-                pcall(function() s.e:SetHealth(SIN.PAD) end)
+            local okH, errH = pcall(readHits, slot, s, now)
+            if not okH then
+                emit("ERROR", { { "where", "standin hits" }, { "what", errH } })
             end
             if now >= (s.nextPaint or 0) then
                 s.nextPaint = now + SIN.PAINT_EVERY
@@ -581,7 +717,7 @@ Convars:RegisterCommand("hlamp_sininfo", function()
                 { "hp", S.health ~= nil and S.health(e) or "-" },
                 { "drift", string.format("%.1f", s.drift or 0) },
                 { "kids", #modes }, { "classes", #modes > 0 and table.concat(modes, ",") or "-" },
-                { "made", s.made or 0 } })
+                { "made", s.made or 0 }, { "hits", s.hits or 0 }, { "sent", s.sent or 0 } })
         else
             emit("STANDINFO", { { "slot", slot }, { "name", s.name }, { "pending", s.pending and 1 or 0 } })
         end
