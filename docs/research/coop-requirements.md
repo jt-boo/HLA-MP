@@ -7331,95 +7331,592 @@ enemies.
 
 ### Things a player touches (HM-305)
 
-- `func_door` (a4_c17_zoo): placeholder; HM-305.
-- `hlvr_vault_tractor_beam_console` (a4_c17_water_tower): placeholder;
-  HM-305.
-- `item_hlvr_grenade_bomb` (a4_c17_parking_garage): placeholder; HM-305.
-- `phys_keepupright` (a4_c17_parking_garage): placeholder; HM-305.
-- `prop_welded_physics` (a5_vault): placeholder; HM-305.
-- `item_hlvr_prop_battery` `interactas=cellar_battery` (a3_distillery):
-  placeholder; HM-305.
-- `item_hlvr_prop_battery` `interactas=introbattery` (a4_c17_zoo):
-  placeholder; HM-305.
-- `prop_animinteractable` `model=combine_switch_arclever` (a3_distillery):
-  placeholder; HM-305.
-- `prop_animinteractable` `model=combine_switch_pulltwist` (a3_distillery):
-  placeholder; HM-305.
-- `prop_animinteractable` `model=combine_switch_slide` (a3_distillery):
-  placeholder; HM-305.
-- `prop_animinteractable` `model=industrial_freezer_door` (a3_distillery):
-  placeholder; HM-305.
-- `prop_animinteractable` `model=industrial_freezer_door_hook`
-  (a3_distillery): placeholder; HM-305.
-- `prop_animinteractable` `model=ladder_larry` (a3_distillery):
-  placeholder; HM-305.
-- `prop_animinteractable` `model=ladder_sliding` (a3_distillery):
-  placeholder; HM-305.
-- `prop_animinteractable` `model=twohandlift_no_move_singlehand`
-  (a3_distillery): placeholder; HM-305.
-- `prop_animinteractable` `model=citizen_switch_slide` (a4_c17_tanker_yard):
-  placeholder; HM-305.
-- `prop_animinteractable` `model=combine_barrel_arm_winch`
-  (a4_c17_tanker_yard): placeholder; HM-305.
-- `prop_animinteractable` `model=desk_lever` (a4_c17_water_tower):
-  placeholder; HM-305.
-- `prop_animinteractable` `model=combine_truck_gun01_interactable`
-  (a4_c17_parking_garage): placeholder; HM-305.
-- `prop_physics` `interactas=cellar_crank` (a3_distillery): placeholder;
-  HM-305.
-- `prop_physics` `interactas=larry_ladder_crate` (a3_distillery):
-  placeholder; HM-305.
-- `prop_physics` `interactas=crane_control` (a4_c17_water_tower):
-  placeholder; HM-305.
-- `prop_physics` `interactas=hanging_pipe` (a4_c17_water_tower):
-  placeholder; HM-305.
-- `prop_physics` `interactas=falling_door` (a4_c17_parking_garage):
-  placeholder; HM-305.
-- `prop_physics_override` `interactas=cabinet_door` (a4_c17_parking_garage):
-  placeholder; HM-305.
-- `xen_foliage` `model=xen_v2_fungus` (a3_distillery): placeholder; HM-305.
-- `item_item_crate` `itemclass=item_hlvr_clip_shotgun_multiple`
-  (a4_c17_water_tower): placeholder; HM-305.
+What is new to touch in chapters 7 to 11: five new classes and the new
+kinds of old ones. Each adds to the earlier batches' entries, which still
+hold. Evidence is the map data, read with `tools/entlump.py` (outputs) and
+the inventory's `key_value` (hashed keys, such as a strip's delays);
+`hlvr_vault_tractor_beam_console` and `point_hlvr_strip_player` are code
+entities, so what they do is read from the names in the game's
+`server.dll` as well. *Built* is marked by HM-316.
+
+#### `func_door`
+
+- **First in:** `a4_c17_zoo`, once: `589_vertical_door`, a vertical shutter
+  (speed 30) at the end of a wire puzzle. The batch's only one.
+- **State:** shut, opening, open, closing.
+- **Changed by:** map logic only: `589_path_unlock_door` (an
+  `info_hlvr_toner_path`) `OnPowerOn` fires `589_vertical_door_relay_open`
+  (`Open`, the headcrabs behind it from `589_vertical_door_hc_template_1`,
+  lights, an autosave) and `OnPowerOff` the close relay (speed 60). Fully
+  shut and fully open block and unblock its `func_nav_blocker`; `OnOpen`
+  saves once.
+- **Alone:** no: nothing a player does reaches it directly, and the power
+  path, relays and template that move it are host-only logic (map data).
+- **Need:** Shared, host decides (from the wire puzzle's power, which a
+  player causes).
+
+#### `hlvr_vault_tractor_beam_console`
+
+- **First in:** `a4_c17_water_tower`, once: `tractor_beam_console`, the
+  console that pulls the vault in. A code entity: it makes its own levers
+  (`hlvr_vault_tractor_beam_console_lever` in `server.dll`), so they have
+  no place in the map data.
+- **State:** started or not; which levers are deployed, locked or clamped;
+  the step it is on (first to fourth lever); whether the next step is
+  allowed (`AllowNextSequence`).
+- **Changed by:** a player's hands on its levers: `OnConsoleStarted` runs
+  `relay_engage_docking_mode` (the vault's mover animation, the gangway,
+  the platform door shutting, `ClampUnlockedLevers`); the gangway's
+  `OnAnimationDone` runs `relay_deploy_switch_array` (`DeployAllLevers`
+  after 9.5 s, the next step allowed after 17 s). The first three levers
+  are wrong ones (Russell and Alyx lines, music), each allowing the next
+  step 2.5 to 5.5 s later; `OnFourthLeverActivated` runs
+  `relay_engage_overdrive_mode`, which starts `relay_vault_crash` (the
+  vault's crash, HM-313).
+- **Alone:** no: the levers are pulled by one player, and every output is
+  host-only logic (map data).
+- **Need:** Shared, a player causes it (each lever); what it starts,
+  Shared, host decides. The levers are made by the console's code in each
+  game, not by the map, so they need the console's own state sent, not a
+  map entity's.
+- **Question:** the platform door shuts behind whoever started the
+  console: if one player starts it while the other is outside, are they
+  left out? Chapters 4 to 6's Question 5 (leave with whoever is inside)
+  covers it. Two players at its levers: Question 22.
+- What a client's player sees of the levers deploying is a person-only
+  check.
+
+#### `item_hlvr_grenade_bomb`
+
+- **First in:** `a4_c17_parking_garage`, once: `prop_bomb`, in
+  `template_gun`, which `maker_bomb` (an `env_entity_maker` on the truck
+  gun) makes each time the gun fires, thrown at speed 1200 from the
+  muzzle. It is what the player shoots at the strider (HM-309).
+- **State:** flying, exploded.
+- **Changed by:** the truck gun's firing (`relay_shoot_gun`, below);
+  physics; its blast.
+- **Alone:** no: the gun is fired by one player, and the maker is map
+  logic (map data: `relay_shoot_gun` fires `maker_bomb`); a client's game makes its own bomb only if the fire reaches it.
+- **Need:** Shared, a player causes it (the shot); its flight and blast
+  Shared, host decides (what it hits, as a grenade's blast). Chapters 4 to
+  6's Question 13 covers a blast by the other player.
+
+#### `phys_keepupright`
+
+- **First in:** `a4_c17_parking_garage` (2), the truck gun's mount: one on
+  `gun_arm` and one on `gun_base` (`attach1`, angular limit 0), both
+  `prop_dynamic_override` parented to `aim_gun_yaw`.
+- **State:** none of its own: it holds its prop level.
+- **Changed by:** nothing: no input or output (map data).
+- **Alone:** yes (map data: no input or output): each game's copy holds
+  its own part of the gun level;
+  where the gun points is the gun's (`point_aimat`, below).
+- **Need:** Each game alone.
+
+#### `prop_welded_physics`
+
+- **First in:** `a5_vault` (82): `firstcorridor_boards` (32 boards, bricks
+  and pipes, `interactas=firstcorridor_boards_layer`) and
+  `upsidedownapt_cutlery` (50, the upside-down kitchen's cutlery, motion
+  off). Each is a set of props welded into one body until the map turns
+  the weld off.
+- **State:** welded or not; each piece's place.
+- **Changed by:** map logic: `firstcorridor_looktrigger_relay` (a
+  `trigger_look`, the player looking down the corridor) fires
+  `firstcorridor_boards_relay`, which explodes the boards apart, pushes
+  them (`firstcorridor_physics`, a `trigger_physics`) and turns the weld
+  off and on four times over 15 s; `kitchen_cutlery_trigger` enables the
+  cutlery's motion and its relays float it (`upsidedownapt_cutlery_phystrigger`)
+  and weld and unweld it on timers, again 17 s later;
+  `kitchen_cleanup_relay` removes it. A player's hands once free.
+- **Alone:** no: the welds are turned by host-only relays on timers, and
+  explosions and pushes make each game's pieces land differently (map
+  data: the relays and their delays above).
+- **Need:** Shared, host decides (the weld and the pushes); each piece as
+  a prop once loose, Shared, a player causes it when held. See "Debris
+  groups" below for who runs many at once.
+
+#### `item_hlvr_prop_battery` `interactas=cellar_battery`
+
+- **First in:** `a3_distillery` (3): `@barnacle_battery` (held by a
+  barnacle), `@crank_battery` and `@clam_battery`, the cellar's batteries.
+  `@crank_battery`'s pickup turns on `cellar_crank_battery_push` (a
+  `trigger_push`) for 4 s; each `OnPlayerUse` saves once
+  (`@autosave_bz.SaveDangerous`); each has a respawn trigger that kills it
+  and makes it again when it falls out of reach.
+- **State, Changed by:** as `item_hlvr_prop_battery`'s entry: where it is,
+  held, in a power unit. The three power units each add one to
+  `exit_counter` (battery or reviver heart); at 3 it unlocks the plug
+  console's slide lever (below) and moves Jeff's wander areas.
+- **Alone:** no: carried by one player; the push, saves, respawns and
+  counter are host-only logic (map data).
+- **Need:** Shared, a player causes it. The save is the host's (Question
+  47).
+
+#### `item_hlvr_prop_battery` `interactas=introbattery`
+
+- **First in:** `a4_c17_zoo`, once: `vet_battery`, in
+  `template_vet_battery`, made when the player first walks into the vet
+  building (a `trigger_once`) and made again by six fall triggers when it
+  drops out of reach. It goes in power unit `295_469`.
+- **State, Changed by, Alone, Need:** as `item_hlvr_prop_battery`'s entry.
+  Alone: no, carried by one player, and its template and fall triggers
+  are host-only logic (map data). Shared, a player causes it.
+
+#### `prop_animinteractable` `model=combine_switch_slide`
+
+- **First in:** `a3_distillery`, once: `plug_console_starter_lever`, the
+  slide that starts the antlion plug console, locked until the three
+  power units are filled (`exit_counter`).
+- **State:** how far pulled; locked.
+- **Changed by:** a player's hand. `OnCompletionB_Forward` fires
+  `relay_plug_console_timer_starts`: a 26 s countdown with beeps that get
+  faster; the plug's first stage; the first pull-twist handle unlocks
+  4.2 s later. When the time runs out, `relay_plug_console_timer_ends`
+  tears the arc lever out of the player's hand (`ForcePlayerRelease`) and
+  `relay_plug_console_reset` puts every handle back.
+- **Alone:** no: worked by one player's hand (map data: its outputs; as
+  `prop_animinteractable`'s entry; the countdown and
+  resets are host-only logic).
+- **Need:** Shared, a player causes it; the countdown Shared, host decides.
+- **Question:** the console has four handles and a countdown, and two
+  players can work them together, one pulling while the other twists.
+  Chapters 4 to 6's Question 9 (two handles of one console) and Question
+  22 cover it; nothing new to ask.
+
+#### `prop_animinteractable` `model=combine_switch_pulltwist`
+
+- **First in:** `a3_distillery` (2): `11578_2420_181_antlion_plug_crank_a`
+  and `11578_2420_183_antlion_plug_crank_a`, the plug console's two
+  pull-and-twist handles, locked until their turn in the countdown.
+- **State:** how far pulled and twisted (five stops, A to E), locked.
+- **Changed by:** a player's hand; the countdown's unlock relays. Each
+  changes its own resistance as it goes, and at C locks itself, tears
+  itself out of the hand (`ForcePlayerRelease`), moves the plug to its
+  next stage and lights its console light. The first's C unlocks the
+  second 4.2 s later; the second's C tests whether Jeff is locked in the
+  freezer (`@branch_bz_locked_up`), which unlocks the arc lever.
+- **Alone:** no: worked by one player's hand (map data: its outputs; as
+  `prop_animinteractable`'s entry; the unlocks and
+  stages are host-only logic).
+- **Need:** Shared, a player causes it. As the slide above.
+
+#### `prop_animinteractable` `model=combine_switch_arclever`
+
+- **First in:** `a3_distillery`, once: `antlion_plug_crank_c`, the plug
+  console's last handle, locked until both twists are done and Jeff is
+  shut in the freezer (or dead: `@branch_is_bz_dead_console_lock_check`).
+- **State:** how far pulled (five stops), locked.
+- **Changed by:** a player's hand. `OnCompletionC_Forward` fires
+  `relay_open_the_plug`: the plug opens (the way into the antlion tunnels),
+  the console locks, a dangerous autosave, Russell's line, the cave
+  effects. The countdown running out releases and resets it.
+- **Alone:** no: worked by one player's hand (map data: its outputs; as
+  `prop_animinteractable`'s entry; all its outputs are
+  host-only logic).
+- **Need:** Shared, a player causes it; the save the host's (Question 47).
+
+#### `prop_animinteractable` `model=industrial_freezer_door`
+
+- **First in:** `a3_distillery` (3): `barricade_door` (the freezer where
+  Jeff is trapped for the plug puzzle) and two more
+  (`11578_2547_barricade_door`, `5628_2901_barricade_door`) wired the same
+  way. Each has a `prop_dynamic` stand-in (`_broken`) for Jeff breaking
+  out.
+- **State:** how far shut; held by its hook; broken.
+- **Changed by:** a player's hands; its hook (next); Jeff. Shut (A) arms
+  the lock relay; past C it enables `trigger_bz_door_fling` (Jeff flings
+  it open) and tests whether Jeff is inside. `bz_barricaded_listener`
+  (door and hook shut with Jeff inside) locks Jeff in
+  (`SetInLockIn`), blocks the nav and plays Alyx's relieved line;
+  `barricade_break_relay` (Jeff breaking out) tears both handles from the
+  hands, kills the door and plays the broken door's animation.
+- **Alone:** no: worked by one player's hand (map data: its outputs; as
+  `prop_animinteractable`'s entry; the listener, the
+  fling trigger and the break are host-only logic).
+- **Need:** Shared, a player causes it; whether Jeff is shut in Shared,
+  host decides.
+- **Question (new):** a player shut in the freezer with Jeff: the door
+  and its hook can be shut by one player while the other is still inside.
+  Should the door wait until no player is inside, or is that the
+  players' own lookout?
+
+#### `prop_animinteractable` `model=industrial_freezer_door_hook`
+
+- **First in:** `a3_distillery` (3): each freezer door's hook
+  (`barricade_door_hook` and the two others).
+- **State:** up or down; locked.
+- **Changed by:** a player's hand. Down (A) fires the lock relay (the
+  door held shut at its limit, the hook locked); up again unlocks the
+  door. Taking hold unlocks it (`OnInteractStart`).
+- **Alone:** no: worked by one player's hand (map data: its outputs; as
+  `prop_animinteractable`'s entry).
+- **Need:** Shared, a player causes it. As the door above; Question 22
+  for one player on the door and the other on the hook.
+
+#### `prop_animinteractable` `model=ladder_larry`
+
+- **First in:** `a3_distillery`, once: `larry_ladder`, the ladder Larry
+  kicks down from the catwalk. Locked until his scene
+  (`vcd_larry_drop_01`) kicks it (`larry_kick`) and sets it partway.
+- **State:** how far lowered; locked; done.
+- **Changed by:** Larry's scene; then a player's hand. Pulled to C it is
+  down: it tears itself from the hand, plays its sound, makes a noise
+  Jeff hears (`noise_gen_larry_ladder`), drops the blocker at its top and
+  turns its interaction off for good; past A, 2.25 s later, Larry is moved
+  to the catwalk (`relay_larry_catwalk_prep`).
+- **Alone:** no: worked by one player's hand (map data: its outputs; as
+  `prop_animinteractable`'s entry; the scene and relays
+  are host-only logic).
+- **Need:** Shared, a player causes it. Once down, both players climb it
+  (`pull_larry_ladder_volume`); nothing turns the climbing off again, so
+  chapters 4 to 6's Question 6 (the shaft ladder) doesn't come up.
+
+#### `prop_animinteractable` `model=ladder_sliding`
+
+- **First in:** `a3_distillery`, once: `cellar_ladder`, a sliding ladder
+  pulled down into the cellar.
+- **State:** up or down; done.
+- **Changed by:** a player's hand. Down (A) enables `pull_ladder_volume`
+  (a `trigger_traversal_modifier`: the climb), makes a noise Jeff hears
+  (`noise_gen_drop_ladder`, 4), turns on its hand poses and turns its own
+  interaction off.
+- **Alone:** no: worked by one player's hand (map data: its outputs; as
+  `prop_animinteractable`'s entry).
+- **Need:** Shared, a player causes it; the noise as Jeff's hearing
+  (HM-307).
+- Whether a client's player can climb the ladder once the host's game
+  pulled it down is a person-only check.
+
+#### `prop_animinteractable` `model=twohandlift_no_move_singlehand`
+
+- **First in:** `a3_distillery`, once: `intro_rollup_door`, the
+  Xen-crusted roll-up door at the chapter's start, lifted with one hand.
+- **State:** how far up (stops A to F), the crust broken in stages.
+- **Changed by:** a player's hand. Taking hold breaks the crust and
+  clears Jeff's sounds; C to E break more crust and change its
+  resistance; fully up (A) tears it from the hand, explodes the Xen growth
+  (`template_door_xen_explode`), frees Jeff to move
+  (`SetSuppressMovement 0`), starts his scene (`ss_relay`) and music, and
+  opens his wander areas.
+- **Alone:** no: worked by one player's hand (map data: its outputs; as
+  `prop_animinteractable`'s entry; all its outputs are
+  host-only logic).
+- **Need:** Shared, a player causes it.
+- **Question:** one player's lift starts Jeff's first scene; Question 4
+  (whose action moves a scene on) covers it.
+
+#### `prop_animinteractable` `model=citizen_switch_slide`
+
+- **First in:** `a4_c17_tanker_yard`, once: `plug_console_starter_lever`,
+  the slide that runs the portable-toilet elevator (`@elevator_train`, a
+  `func_tracktrain`).
+- **State:** where pushed (B up, C down).
+- **Changed by:** a player's hand. B sends the elevator up
+  (`StartForward`, a dangerous save once); C sends it down and turns on
+  `elev_trigger_player_inside`, whose touch parents the activator to the
+  car (`!activator.SetAnchorParent`), starts it and turns teleport off for
+  `!player`.
+- **Alone:** no: worked by one player's hand (map data: its outputs; as
+  `prop_animinteractable`'s entry; the car and its
+  triggers are host-only logic).
+- **Need:** Shared, a player causes it; the car Shared, host decides.
+- **Question:** the car leaves when one player steps in; chapters 4 to 6's
+  Question 5 (elevators that leave on one press) covers it, and Question 9
+  the teleport turned off for "the player" only.
+
+#### `prop_animinteractable` `model=combine_barrel_arm_winch`
+
+- **First in:** `a4_c17_tanker_yard`, once: `bridge_crank`, the winch that
+  swings the barrel arm over the waste pit as a bridge.
+- **State:** how far wound; locked once done.
+- **Changed by:** a player's hand. While held it drives
+  `driven_bridge`'s animation and the machine's sounds; A makes the bridge
+  solid (`drawbridge_brush`); B locks it and starts Alyx's concern timer.
+- **Alone:** no: worked by one player's hand (map data: its outputs; as
+  `prop_animinteractable`'s entry; the bridge follows
+  the host's winch).
+- **Need:** Shared, a player causes it; the bridge's swing Shared, host
+  decides.
+- Whether the bridge's swing follows a client's winding smoothly in the
+  client's game is a person-only check.
+
+#### `prop_animinteractable` `model=desk_lever`
+
+- **First in:** `a4_c17_water_tower` (2), both unnamed and springing back:
+  one runs the chasm crane (`relay_chasm_crane_up`, `_down`, `_stop`, which
+  move `mover_crane_2`; a second copy of each relay, enabled later, also
+  breaks the walkway's crust), the other `mover_crane_1` (forward, back,
+  stop).
+- **State:** which way it is pushed (A, B or C).
+- **Changed by:** a player's hand.
+- **Alone:** no: worked by one player's hand (map data: its outputs; as
+  `prop_animinteractable`'s entry; the relays and movers
+  are host-only logic).
+- **Need:** Shared, a player causes it; the cranes Shared, host decides.
+  Question 22.
+
+#### `prop_animinteractable` `model=combine_truck_gun01_interactable`
+
+- **First in:** `a4_c17_parking_garage`, once: `combine_gun_interact`, the
+  pump of the Combine truck gun used against the strider. The gun is aimed
+  by a `point_grabbable` (`grab_gun`): two `point_aimat`s
+  (`aim_gun`, `aim_gun_yaw`) turn it toward the hand holding it.
+- **State:** how far pumped (A fires, B loads, C to E the load sounds);
+  where the gun points; held or not.
+- **Changed by:** a player's hands. Pumped to B loads it; back to A fires
+  `relay_shoot_gun` (the bomb from `maker_bomb`, the flash, a shake and a
+  haptic pulse on `!player`). Grabbing `grab_gun` the first time spawns the
+  pit's manhacks 5 s later. In single-controller mode
+  (`relay_single_controller_gun`, from the `accessibility` query) the pump
+  is removed and a timer fires while the gun is held.
+- **Alone:** no: aimed and fired by one player; every output is host-only
+  logic (map data).
+- **Need:** Shared, a player causes it (the aim and the shot); others see
+  where it points.
+- **Question (new):** the gun turns toward `grab_gun`, which only a hand in
+  that game can hold, so in the host's game it follows only the host's
+  hand: a client's aim needs a new kind of request (a hand that steers a
+  map entity). Question 22 covers two hands
+  on it; Question 48 the single-controller mode chosen by one player.
+- Whether a client can aim and fire it is a person-only check.
+
+#### `prop_physics` `interactas=cellar_crank`
+
+- **First in:** `a3_distillery`, once: `@tutorial_wheel_physics`, a loose
+  crank wheel. Put on its shaft (`math_count_wheel_installment` hits 2),
+  `@relay_installCrank` kills it and makes the working wheel from a
+  template, with a save and Russell's line. `@trigger_crank_respawn` and
+  eight more triggers kill it when it falls out of reach (it is made
+  again).
+- **State, Changed by:** as `prop_physics`'s entry: where it is, held,
+  installed.
+- **Alone:** no: carried by one player, and the install and respawns are
+  host-only logic (map data).
+- **Need:** Shared, a player causes it; the installed wheel as
+  `prop_animinteractable`'s entry.
+
+#### `prop_physics` `interactas=larry_ladder_crate`
+
+- **First in:** `a3_distillery`, once: an unnamed plastic crate by Larry's
+  ladder, asleep at start. No wiring (map data).
+- **State, Changed by, Alone, Need:** as `prop_physics`'s entry. Alone:
+  no, moved by one player's hands (map data: no wiring, so physics alone
+  moves it). Shared, a player causes it.
+
+#### `prop_physics` `interactas=crane_control`
+
+- **First in:** `a4_c17_water_tower`, once: `lift_button_box`, a hanging
+  hoist control with two buttons (`lift_button_up`, `_down`,
+  `func_physical_button`), motion off until a `trigger_once` frees it.
+- **State:** held or not; where it is; each button in or out.
+- **Changed by:** a player's hand. Picked up (`OnPhysGunPickup`), both
+  buttons unlock and their hand poses turn on; dropped, they lock again.
+  A button pushed in runs `mover_crane_3` up or down; let out, it stops.
+  The first pickup also frees `hidden_board`. In single-controller mode
+  (`accessibility`) its motion is turned off and the buttons stay
+  unlocked.
+- **Alone:** no: held by one player, and the locks and the crane are
+  host-only logic (map data).
+- **Need:** Shared, a player causes it (the hold and the presses); the
+  crane Shared, host decides.
+- **Question:** the buttons work only while the box is held: may the
+  other player press them while the first holds it? Question 22 (two
+  hands on one control) and Question 48 (single-controller mode) cover
+  it.
+- Whether a client's finger can press a button the host's game unlocked
+  is a person-only check.
+
+#### `prop_physics` `interactas=hanging_pipe`
+
+- **First in:** `a4_c17_water_tower`, once: `hanging_pipe`, a pipe hanging
+  from the chasm crane on a `phys_ballsocket`, with chains parented to it.
+  While it is inside its trigger the crane is stuck
+  (`relay_chasm_crane_stuck`); moved out, it is free
+  (`relay_chasm_crane_free`). Relays from two `trigger_once`s turn its
+  motion on and off (with two hanging boards).
+- **State:** where it hangs and swings; motion on or off.
+- **Changed by:** a player's hands; the crane; the relays.
+- **Alone:** no: pulled by one player, and it swings on a constraint
+  (map data).
+- **Need:** Shared, a player causes it (a tied prop, [Shared
+  world](../systems/shared-world.md), "Physics props"); the stuck crane
+  Shared, host decides.
+
+#### `prop_physics` `interactas=falling_door`
+
+- **First in:** `a4_c17_parking_garage`, once: `falling_cabinet_door`, a
+  big cabinet door on a hinge, held up by two ropes. Its hand poses
+  `Use` it. Calling the elevator (`relay_call_elevator`) fires
+  `relay_close_falling_cabinet_door`: the ropes and blockers go, the door
+  is killed and a fallen one made from a template, with player blockers,
+  a shake and dust: the way back is shut.
+- **State:** hanging, swung, fallen.
+- **Changed by:** a player's hands (a swing on its hinge); the elevator
+  call.
+- **Alone:** no: swung by one player's hand, and the fall is host-only
+  logic (map data).
+- **Need:** Shared, a player causes it (a tied prop); the fall Shared,
+  host decides.
+- **Question:** the fallen door shuts the way back when one player calls
+  the elevator; Question 12 (a trigger that shuts the way back) covers it.
+
+#### `prop_physics_override` `interactas=cabinet_door`
+
+- **First in:** `a4_c17_parking_garage` (2): `electrical_cabinet_door_04`
+  and `_07`, electrical cabinet doors on `phys_hinge_local` hinges, with
+  hand poses and handles. Unbreakable (health 0), no wiring (map data).
+- **State, Changed by, Alone, Need:** as
+  `prop_physics_override` `carrytype_override=carry_type_1h_constrained`
+  (chapters 4 to 6). Alone: no, a tied prop pulled by one player's hand
+  (map data: its hinge, no wiring). Shared, a player causes it.
+
+#### `xen_foliage` `model=xen_v2_fungus`
+
+- **First in:** `a3_distillery` (87), in nine patches; also `a4_c17_zoo`
+  (7) and `a4_c17_water_tower` (5). Spore fungus: each patch has a
+  `trigger_multiple` cough volume where `OnStartTouch` makes `!player`
+  cough and starts `@timer_cough` (more coughs while inside). Coughing
+  makes noise Jeff hears. Each fungus's `OnKilled` adds one to its patch's
+  `_death_count`; when the whole patch is dead the cough volume is turned
+  off.
+- **State:** alive or killed; its patch's cough volume on or off.
+- **Changed by:** a player killing it (`OnKilled`; the map doesn't say
+  how, and what kills one is a person-only check); a player walking into
+  its patch (the cough).
+- **Alone:** no: killed by one player's shot, and the counter and the
+  cough volume are host-only logic (map data).
+- **Need:** the fungus Shared, a player causes it (the kill); the cough
+  Per player (each player who walks in coughs, and Jeff hears them).
+- **Question:** the cough is aimed at `!player`, the host's player only:
+  Question 2 covers it (should a client's player cough in the spores, and
+  Jeff hear it? HM-307).
+- How a cough sounds and feels to the player is a person-only check.
+
+#### `item_item_crate` `itemclass=item_hlvr_clip_shotgun_multiple`
+
+- **First in:** `a4_c17_water_tower`, once: a crate with a pack of
+  shotgun shells (the map's other two crates hold SMG clips).
+- **State, Changed by, Alone, Need:** as `item_item_crate`'s entry; only
+  what drops is new. Alone: no, a hit or knock breaks it in one game
+  ([chapter.md](chapter.md), "Looks, crates and the cardboard cage
+  (HM-48)"). Shared, a player causes it (the break); what drops is the
+  host's.
 
 #### Debris groups (`a4_c17_parking_garage`, `a5_vault`, `a5_ending`)
 
-One entry for all of them (see "The vault's debris layers" above).
-Placeholder; HM-305.
+Physics props the map moves many at a time: floating up the garage's
+beam, blown down the vault's corridors, levitated in the upside-down
+apartment. Each group is props named alike, with an `interactas` naming
+the group (map data: filters and relays pick them by name, not by
+`interactas`).
+
+- **State:** each prop's place and motion; spawned or not (most come from
+  templates); asleep, motion off, woken.
+- **Changed by:** map logic, many at once: templates spawning them,
+  `Wake`, `EnableMotion`, `env_physexplosion`s and `trigger_physics`
+  volumes pushing or floating them (`SetLinearForce`), welds; then a
+  player's hands and shots on any one of them.
+- **Alone:** no: they are spawned and pushed by host-only logic, several
+  on timers and random picks (the garage's and the stairwell's are a
+  `logic_case` `PickRandomShuffle`: host-only since HM-63, chapter.md
+  "Random map logic (HM-63)"), and physics makes each game's land
+  differently.
+- **Need:** Shared, host decides (where they are), the host's game
+  running them all; one a player holds, Shared, a player causes it (a
+  prop claim). Who should run them: the host, since its relays push them
+  and a prop belongs to the host until a player takes it ([Shared
+  world](../systems/shared-world.md), "Physics props"). The vault's
+  largest group is 168 props made at once, more than the 30-a-second
+  budget can keep exact while they all move.
+- **Question (new):** many props at once: send every prop of a group the
+  host pushes, send only those near a player (the rest each game's own
+  and allowed to differ), or send only where they come to rest? The
+  garage's beam debris dies when touched, so it could be each game's own;
+  the vault's are thrown at enemies, so they matter.
 
 - `prop_physics_override` `interactas=ufo_beam_debris`
-  (a4_c17_parking_garage): placeholder; HM-305.
-- `prop_physics` `interactas=corridor2_objects` (a5_vault): placeholder;
-  HM-305.
+  (a4_c17_parking_garage): 14 concrete and junk props
+  (`debris_ufo_beam_prop_01` to `_14`), one per template, spawned at random
+  (`debris_ufo_beam_case`, from `debris_ufo_beam_timer`, while the counter
+  is under 110) to float up the vault's beam with the player
+  (`relay_enter_ufo_beam`). Each kills itself when woken (`OnAwakened`
+  `!self.Kill`); kill triggers count them down. Need: Each game alone is
+  enough (scenery that can't be kept), or Shared, host decides: the
+  question above.
+- `prop_physics` `interactas=corridor2_objects` (a5_vault): 40 of the 45
+  boards of the second corridor (`corridor2_boards1`, 27, and
+  `corridor2_boards2`, 18), motion off and asleep at start.
+  `corridor2_start_relay` (a `trigger_look` or a `trigger_once`) fires
+  `corridor2_boards1_relay`: motion on, three rounds of explosions over
+  15 s and two point `trigger_physics` pulling them; a pinned zombie
+  is let go at 15 s. Need: Shared, host decides.
 - `prop_physics` `interactas=corridorfight_firstarea_objects_layer`
-  (a5_vault): placeholder; HM-305.
-- `prop_physics` `interactas=debris1a` (a5_vault): placeholder; HM-305.
-- `prop_physics` `interactas=debris1b` (a5_vault): placeholder; HM-305.
-- `prop_physics` `interactas=debris2a` (a5_vault): placeholder; HM-305.
-- `prop_physics` `interactas=debris2b` (a5_vault): placeholder; HM-305.
-- `prop_physics` `interactas=firstvista_debris` (a5_vault): placeholder;
-  HM-305.
-- `prop_physics` `interactas=stairwell_objects` (a5_vault): placeholder;
-  HM-305.
-- `prop_physics` `interactas=updownapt_evac_objects` (a5_vault):
-  placeholder; HM-305.
-- `prop_physics` `interactas=upsidedownapt_evac_objects` (a5_vault):
-  placeholder; HM-305.
-- `prop_physics_override` `interactas=corridor2_objects` (a5_vault):
-  placeholder; HM-305.
+  (a5_vault): 142 of the 168 props in
+  `corridorfight_firstarea_objects_template`, spawned when a player walks
+  onto the Combine catwalk (`combine_catwalk`, a `trigger_once`); once
+  spawned, `corridorfight_firstarea_disturb_objects_relay` turns their
+  motion on in a zero-g `trigger_physics` (force -15, then 0). The
+  props of the corridor fight. Need: Shared, host decides; a held one
+  Shared, a player causes it.
+- `prop_physics` `interactas=debris1a` (a5_vault): 17 of the 18 props of
+  one kind in `debris1_models_template`, made by `debris_shoot_in_relay`
+  (the long corridor's start) 0.9 s after the second set, woken and shot
+  in by `debris1_pushout_trigger`; `longcorridor_energyevent_relay`
+  wakes them again and levitates them. Need: Shared, host decides.
+- `prop_physics` `interactas=debris1b` (a5_vault): 16 of the 19 props of
+  the second kind in the same template; as `debris1a`.
+- `prop_physics` `interactas=debris2a` (a5_vault): 17 of the 18 props of
+  one kind in `debris2_models_template`, made first by
+  `debris_shoot_in_relay` and pushed in by `debris2_pushout_trigger`; as
+  `debris1a`.
+- `prop_physics` `interactas=debris2b` (a5_vault): 17 of the 20 props of
+  the second kind in the same template; as `debris2a`.
+- `prop_physics` `interactas=firstvista_debris` (a5_vault): 37 of the 70
+  props of the first room's view (`firstroom_vista_debris_01` to `_03`,
+  three templates), made 6 s after the map loads and again whenever their
+  volume empties or 15 s later, floating in `trigger_physics` volumes;
+  `firstroom_killvista_relay` (5 s after a `trigger_once`) kills them.
+  Need: Each game alone is enough if no player can reach them, else
+  Shared, host decides: whether a player can reach them is a person-only
+  check.
+- `prop_physics` `interactas=stairwell_objects` (a5_vault): 12 of 13
+  props, one per template (`stairwell_object_1_template` to `_13`), picked
+  at random (`stairwell_object_case` `PickRandomShuffle`, from
+  `stairwell_object_timer`, on from the map's load) while fewer than 110
+  are out, falling down the stairwell; kill triggers count them down.
+  Need: as `ufo_beam_debris`.
+- `prop_physics` `interactas=updownapt_evac_objects` (a5_vault): 112
+  props of the upside-down apartment (`updownapt_objects_kitchen_top`,
+  `_bot`, living room, bedroom, `updownapt_ashtrays` and their breakable
+  sets), asleep or motion off. `updownapt_evac_timer` explodes them loose
+  and `updownapt_evac_wakeall_relay` wakes them all as gravity turns over
+  (the `updownapt_evac_trigger*` `trigger_physics` volumes); the exit door
+  opens 12.5 s later. Need: Shared, host decides; the room's event is
+  HM-314's.
+- `prop_physics` `interactas=upsidedownapt_evac_objects` (a5_vault): 2
+  unnamed props, asleep, no wiring (map data). Need: as `prop_physics`
+  (Shared, a player causes it).
+- `prop_physics_override` `interactas=corridor2_objects` (a5_vault): the
+  other 5 of the second corridor's boards; as the `prop_physics` ones.
 - `prop_physics_override` `interactas=corridorfight_firstarea_objects_layer`
-  (a5_vault): placeholder; HM-305.
-- `prop_physics_override` `interactas=debris1a` (a5_vault): placeholder;
-  HM-305.
-- `prop_physics_override` `interactas=debris1b` (a5_vault): placeholder;
-  HM-305.
-- `prop_physics_override` `interactas=debris2a` (a5_vault): placeholder;
-  HM-305.
-- `prop_physics_override` `interactas=debris2b` (a5_vault): placeholder;
-  HM-305.
-- `prop_physics_override` `interactas=firstvista_debris` (a5_vault):
-  placeholder; HM-305.
+  (a5_vault): the other 26 of the corridor fight's props, 3 of them the
+  large ones (`corridorfight_firstarea_objects_large`, woken, not
+  motion-enabled); as the `prop_physics` ones.
+- `prop_physics_override` `interactas=debris1a` (a5_vault): the 18th
+  prop of `debris1a`; as the `prop_physics` ones.
+- `prop_physics_override` `interactas=debris1b` (a5_vault): the other 3
+  of `debris1b`; as the `prop_physics` ones.
+- `prop_physics_override` `interactas=debris2a` (a5_vault): the 18th
+  prop of `debris2a`; as the `prop_physics` ones.
+- `prop_physics_override` `interactas=debris2b` (a5_vault): the other 3
+  of `debris2b`; as the `prop_physics` ones.
+- `prop_physics_override` `interactas=firstvista_debris` (a5_vault): the
+  other 33 of the first room's view; as the `prop_physics` ones.
 - `prop_physics_override` `interactas=innervault_ashtray` (a5_ending):
-  placeholder; HM-305.
+  one ashtray among the 25 props of `gmanvault_physobjects`, the objects
+  of the G-Man's inner vault, with no input or output (map data). Need:
+  as `prop_physics` (Shared, a player causes it); the room is HM-315's.
 
 ### Map logic and scripted machinery (HM-306)
 
@@ -7444,8 +7941,114 @@ Placeholder; HM-305.
 
 ### The player's own systems (HM-305)
 
-- `point_hlvr_strip_player` (a4_c17_parking_garage): takes the player's
-  weapons or gear. Placeholder; HM-305.
+What is new about the player's own state in chapters 7 to 11: weapons
+taken away, the gloves' vortigaunt energy in the vault and the ending, and
+new ways health is set. Each adds to the earlier batches' entries under
+"The player's own systems", which still hold. Evidence as for "Things a
+player touches" above (map data; the strip's keys read by their hashed
+names, and both code entities' names from `server.dll`).
+
+#### `point_hlvr_strip_player`
+
+- **First in:** `a4_c17_parking_garage`, once: `playerstrip`; then
+  `a5_vault` (`strip_player`) and `a5_ending` (two `strip_player`). A code
+  entity with inputs `StripPlayer` and `StripPlayerQuiet` (no sound,
+  `Inventory.StripWeapons` otherwise): the player's weapons leave the
+  hands and holsters as physics items, flung at `ItemVelocity`, given
+  physics after `EnablePhysicsDelay` and dissolved after
+  `DissolveItemsDelay` (the garage's 40, 1 and 5 s; the vault's and the
+  ending's 20, 1 and 3 s).
+- **Fired by:** the garage: `relay_enter_ufo_beam` (a `trigger_once` as a
+  player steps into the vault's beam), quiet, 5 s in, after health is set
+  to 100. The vault: the airlock's light strips fully open
+  (`airlock_lightstrips` `OnFullyOpen`), with sound, 2 s later, as health
+  refills over 4 s. The ending: `innervault_unenergize_relay`,
+  `energy_overload_relay` and `relay_advisor_dead`, quiet. The player has no
+  weapons left by then, so what these take (anything in the hands) is a
+  person-only check.
+- **What it takes:** every weapon the player carries: pistol, shotgun and
+  SMG, with their upgrades. The vault's kit (`equip_player`, fired at
+  every load) has no weapons either: the gloves, wrist pockets and
+  backpack, with the inventory off.
+- **From whom:** "the player": it has no target key (map data), so it
+  acts on its own game's player, and only the host's game runs the relay
+  or door that fires it.
+- **State:** the weapons a player has; the stripped items in flight
+  before they dissolve.
+- **Alone:** no: fired by host-only logic (a trigger, a door's output and
+  relays, map data), so a client's player keeps their weapons.
+- **Need:** Per player: every player loses their weapons at the same
+  moment, each in their own game; the flung items are each game's own
+  looks (they dissolve in 3 to 5 s).
+- **Question (new):** whose weapons go: every player's when the host's
+  logic fires (wherever they stand), or only a player inside the beam or
+  airlock? Linked to Question 33 (equipping), the other way round.
+- How the strip looks and sounds to a VR player, and what the other
+  player sees of it, is a person-only check.
+
+#### The gravity gloves in the vault and the ending: vortigaunt energy
+
+- **First in:** `a5_vault`: `surpriseattack_particlewave_train_energytrigger`
+  (a `trigger_multiple`) gives `!player` `GiveVortEnergy`: the gloves
+  carry the vortigaunts' energy, which locks onto and pulls, knocks and
+  sets fire to enemies (`vr_vort_energy_pull`, `_lock_beam`,
+  `_knock_speed`, `_ignition_chance` in `server.dll`), from either hand.
+  `point_vort_energy` (HM-306's entry) is where it comes from. In
+  `a5_ending`: `GiveVortEnergyHint`, `GiveVortEnergyResidual` and
+  `GiveVortEnergyOverload` from the scenes and relays of the G-Man's vault
+  and the Advisor (each hand's overload stopped when that hand is posed:
+  `left_hand_posed_and_energized_relay`, `right_..._relay`), stopped by
+  `relay_gman_space`. The ending's last scene (`vcd_ending_eli`) sets
+  Gordon's gloves (`SetGlovesGordon`) and fires `equip_ending` (no gloves,
+  no weapons).
+- **State:** each hand's energy: none, hint, residual, full, overload;
+  its target.
+- **Changed by:** the map (the inputs above, aimed at `!player`); the
+  player's hands (aiming, pulling, firing it at a target).
+- **Alone:** no: every input is aimed at `!player` from host-only triggers
+  and scenes (map data), so a client's player gets none; and what it hits
+  (an enemy pulled or set alight) is in one game only.
+- **Need:** the energy Per player (every player's gloves); what it does
+  to an enemy Shared, a player causes it (as a shot); others must see the
+  energy on a player's hands and its beam.
+- **Question:** does every player get the energy when the host's player
+  walks into the trigger? Question 2 (outputs aimed at `!player`) and
+  Question 33 (equipping) cover it.
+- How the energy's pull and beam feel, and whether the other player sees
+  them, is a person-only check.
+
+#### Health, ammo, resin and upgrades
+
+- **Health:** new ways the map sets it, all aimed at the player proxy
+  (the host's player): `a4_c17_parking_garage` sets 20 at load (after the
+  crash, `player_proxy_intro.SetPlayerHealth`) and 100 in the beam;
+  `a5_vault` scales damage taken to 0.75 (`SetReceivedDamageScale`, a
+  `trigger_once`) and refills health over 4 s at the airlock
+  (`SetFullPlayerHealthOverTime`); `a5_ending` turns the HUD off.
+  Alone: no: the beam's, the damage scale's and the airlock's come from a
+  relay, a `trigger_once` and a door's output, host-only logic (map data),
+  so only the host's player is set; the garage's 20 at load is a
+  `logic_auto`'s, which each game runs at its own load. Need: Per player, every player. Question 45 (seeing each
+  other's health) and Question 50 (difficulty) cover the rest.
+- **Ammo:** nothing new: the three kinds as before, from crates (one with
+  a shotgun pack, above), stations and pickups; seven
+  `trigger_player_out_of_ammo`s in `a3_distillery`, `a4_c17_tanker_yard`
+  and `a4_c17_water_tower` as before (random logic, chapter.md).
+  Stripped weapons take their ammo with them.
+- **Resin:** nothing new: found in the chapter 7 to 9 maps (35, 35, 21
+  and 13 pickups), none from `a4_c17_parking_garage` on. Direct-start
+  kits give 100, 115, 130 and 140 resin from `a3_distillery` to
+  `a4_c17_water_tower`; the garage's keeps the count (-1).
+- **Upgrades:** nothing new: the last three crafting stations, one each
+  in `a4_c17_zoo`, `a4_c17_tanker_yard` and `a4_c17_water_tower`, as
+  "Weapon upgrades first offered here" (chapters 4 to 6). None after
+  them: the weapons are taken in chapter 10.
+- **Direct starts:** `a3_distillery` to `a4_c17_parking_garage` give the
+  full kit as chapters 4 to 6's `info_hlvr_equip_player`
+  `rapidfire=true`; `a5_vault`'s `equip_player` fires at map spawn
+  (`EquipNow`, on every arrival) with the gloves and no weapons;
+  `a5_ending`'s `equip_ending` is fired by the last scene. Per player, as
+  `info_hlvr_equip_player`'s entry.
 
 ### Chapter 7 (HM-310)
 
