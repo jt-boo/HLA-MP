@@ -807,7 +807,14 @@ entity (a barnacle's `OnGrab`, `OnRelease`) as `HLEOUT`, and `hle_listen
 and line of sight to each of several stand-ins and the one its nav goal is
 on (`HLESINPICK`), and the host's player's place (`HLESINPL`); `hle_sintrace
 <x y z> <x y z>` prints what a trace between two points hits with the shot,
-sight and player-solid masks (`HLESINTRACE`). Its lines are tagged `HLAMP 1 HLE<kind>`.
+sight and player-solid masks (`HLESINTRACE`). HM-335 (P-8 m3): `hle_globals
+[filter]` lists the global script functions (`HLEGLOBALS`), `hle_dimethods`
+a damage info's functions (`HLEDIMETHODS`), and `hle_hit <ent> <what> <dz>
+<amount> <type> <attacker> <side> <push> [Method value ...]` deals damage at
+a point on an entity from one side (front, back, left, right, top), from
+`player`, `world`, `self`, `none` or a name, calling each method on the
+damage info first, and prints the health before and after (`HLEHIT`, and
+`HLEHITLATER` a tick later). Its lines are tagged `HLAMP 1 HLE<kind>`.
 
 ### The puzzle and physics research probe (`hlamp_puzzles.lua`)
 
