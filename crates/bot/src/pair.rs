@@ -654,6 +654,8 @@ struct NadeRun {
     /// `nades` before and after (host's for the grunt, client's).
     host: (String, String),
     client: (String, String),
+    /// HM-322: made to throw (`hlamp_wnpcthrow`), not thrown by its own AI.
+    forced: bool,
 }
 
 /// HM-94: where the crabs step puts things in `a2_headcrabs_tunnel` (the
@@ -770,6 +772,17 @@ const NADE_BOOM: f32 = 4.0;
 /// HM-113: how far from the client's avatar's feet a grenade the host's
 /// grunt threw at it may come to rest (its blast reaches 175).
 const NADE_NEAR: f32 = 120.0;
+/// HM-322: what a client's player takes from an enemy's own attack on its
+/// stand-in, the single-player values at the default skill
+/// (`sk_zombie_dmg_one_slash`, the grunt's `sk_npc_dmg_smg1`;
+/// docs/projects/P-8.md, "Its hits").
+const ZOMBIE_SWIPE: i32 = 20;
+const GRUNT_BULLETS: [i32; 2] = [7, 12];
+/// HM-322: seconds step 3b of `--grunts` waits for the grunt to throw a
+/// grenade of its own before making it throw one (`hlamp_wnpcthrow`).
+const NADE_OWN_WAIT: u64 = 25;
+/// HM-322: grenades step 3b may take for one whose blast reaches the client.
+const NADE_TRIES: usize = 3;
 /// Where the enemy step puts things in `a2_pistol` (open floor near the
 /// player's start, measured in HM-27's and HM-32's runs): the zombie the
 /// host's game makes, and where the client's player waits for it.
@@ -2081,6 +2094,29 @@ impl Rig<'_> {
         ))
     }
 
+    /// HM-322: what each hit on player `i`'s game took since its hurt count
+    /// was `since` (the game keeps the last 16): the count now and the
+    /// amounts, oldest first, a blast's as `b<amount>`.
+    fn hurt_dmgs(
+        &mut self,
+        i: usize,
+        since: u32,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<(u32, Vec<String>), Failure> {
+        let t = self.ask(i, "hlamp_whealth", "WHEALTH", None, step, opts.reply)?;
+        let hurts: u32 = t.get("hurts").and_then(|h| h.parse().ok()).unwrap_or(0);
+        let all: Vec<String> = t
+            .get("dmgs")
+            .unwrap_or("-")
+            .split(',')
+            .filter(|x| !x.is_empty() && *x != "-")
+            .map(|x| x.to_string())
+            .collect();
+        let n = (hurts.saturating_sub(since) as usize).min(all.len());
+        Ok((hurts, all[all.len() - n..].to_vec()))
+    }
+
     /// Puts the client's player at `at` (its feet) and waits until its eyes
     /// are near there and the host has heard the new place.
     fn put_client(
@@ -2453,7 +2489,11 @@ impl Rig<'_> {
         ));
 
         // 3. The client's player is the nearest player: the host's zombie
-        // goes after its avatar, and the client's puppet follows.
+        // goes after it (HM-322: walked near by the addon, as a zombie in
+        // a dark map never notices a silent stand-in farther off; every
+        // swipe its own AI's on the client's stand-in, never a scripted
+        // attack), the client's puppet follows, and each swipe takes the
+        // player's value.
         let start = self.players[1]
             .pose
             .ok_or_else(|| fail(step, "no pose from the client game"))?
@@ -2476,6 +2516,14 @@ impl Rig<'_> {
                 ),
             ));
         }
+        // HM-322: every zombie of a2_pistol hates the boards' bullseye at
+        // rank 4 (`relationship_zombies_hate_boards`), above any player's
+        // rank, and stands facing it while the boards hold. The map removes
+        // it once the boards break or a player crosses them; the host does
+        // that here so its zombie's own AI looks for players.
+        if opts.map == "a2_pistol" {
+            self.players[0].app.command("ent_fire bullseye_boards Kill");
+        }
         let (hp0, hurts0) = self.player_health(1, step, opts)?;
         self.put_client(
             step,
@@ -2495,6 +2543,7 @@ impl Rig<'_> {
         let mut walk_tries = 0;
         let mut walk_from: Option<[f32; 3]> = None;
         let mut z_full: Option<i32> = None;
+        let mut scripted = 0;
         while t0.elapsed() < Duration::from_secs(40) {
             let h = self.npc_info(0, z, step, opts)?;
             let c = self.npc_info(1, z, step, opts)?;
@@ -2549,6 +2598,15 @@ impl Rig<'_> {
             }
             if let (Some(a), Some(code)) = (c.pupat, c.anim) {
                 client_samples.push((now, a.pos, code, c.seq.clone()));
+            }
+            // "<slot> goal <x,y,z> named <0|1> dist <d> attacks <n>"
+            if let Some(a) = h
+                .sends
+                .rsplit(' ')
+                .next()
+                .and_then(|x| x.parse::<u32>().ok())
+            {
+                scripted = scripted.max(a);
             }
             hits = h.hits;
             last_host = Some(h);
@@ -2657,8 +2715,25 @@ impl Rig<'_> {
                 ),
             ));
         }
+        if scripted > 0 {
+            return Err(fail(
+                step,
+                format!(
+                    "the host's addon played {scripted} scripted attack(s) of its zombie on the client's avatar: a zombie's hits on a client are its own AI's (HM-322)"
+                ),
+            ));
+        }
+        let (_, dmgs) = self.hurt_dmgs(1, hurts0, step, opts)?;
+        if dmgs.is_empty() || dmgs.iter().any(|d| *d != ZOMBIE_SWIPE.to_string()) {
+            return Err(fail(
+                step,
+                format!(
+                    "the zombie's hits took {dmgs:?} from the client's player, not {ZOMBIE_SWIPE} a swipe (sk_zombie_dmg_one_slash)"
+                ),
+            ));
+        }
         said.push(format!(
-            "it hit the client's avatar ({hits} hit(s) in the host's game) and the client's player lost health ({} -> {})",
+            "its own AI swiped the client's stand-in ({hits} hit(s) in the host's game, no scripted attack) and the client's player lost {dmgs:?} ({} -> {})",
             hp0.unwrap_or(0),
             hp1.unwrap_or(0)
         ));
@@ -6076,6 +6151,17 @@ impl Rig<'_> {
             [GRUNT_CLIENT[0], GRUNT_CLIENT[1], GRUNT_CLIENT[2] + LIFT],
             opts,
         )?;
+        // HM-322: the grunt is told where the client's stand-in is
+        // (`UpdateEnemyMemory`, as the maps' enemy finders tell soldiers
+        // where the player is): facing away after its fight it may never
+        // see the silent stand-in (once not in 40 s). The rest is its own AI.
+        let slot = self.players[1]
+            .app
+            .slot()
+            .ok_or_else(|| fail(step, "the client has no slot"))?;
+        self.players[0].app.command(&format!(
+            "ent_fire check_grunt UpdateEnemyMemory hlamp_sin_{slot}"
+        ));
         let (hp0, hurts0) = self.player_health(1, step, opts)?;
         let fired0 = self.npc_info(1, id, step, opts)?.fired;
         let start = self
@@ -6093,6 +6179,7 @@ impl Rig<'_> {
         let mut fired = 0;
         let mut last_host = None;
         let mut next_health = Instant::now();
+        let mut scripted = 0;
         while t0.elapsed() < Duration::from_secs(40) {
             let h = self.npc_info(0, id, step, opts)?;
             let c = self.npc_info(1, id, step, opts)?;
@@ -6107,6 +6194,9 @@ impl Rig<'_> {
                 seqs.insert(c.seq.clone());
             }
             codes.extend(c.anim);
+            if h.chase != "-" {
+                scripted += 1;
+            }
             hits = h.hits;
             fired = h.fired;
             last_host = Some(h);
@@ -6192,16 +6282,44 @@ impl Rig<'_> {
                 ),
             ));
         }
+        // HM-322: its own AI alone, each bullet at the player's value (a
+        // grenade it threw by itself meanwhile counts as a blast).
+        if scripted > 0 {
+            return Err(fail(
+                step,
+                format!(
+                    "the host's addon sent its grunt after the client's avatar with the scripted chase in {scripted} looks: a soldier fights a client with its own AI (HM-322)"
+                ),
+            ));
+        }
+        let (_, dmgs) = self.hurt_dmgs(1, hurts0, step, opts)?;
+        let bullets: Vec<&String> = dmgs.iter().filter(|d| !d.starts_with('b')).collect();
+        if bullets.is_empty()
+            || bullets
+                .iter()
+                .any(|d| !GRUNT_BULLETS.iter().any(|b| **d == b.to_string()))
+        {
+            return Err(fail(
+                step,
+                format!(
+                    "the grunt's hits took {dmgs:?} from the client's player: its bullets should take {GRUNT_BULLETS:?} each (sk_npc_dmg_smg1, _ar2; b = a blast)"
+                ),
+            ));
+        }
         said.push(format!(
-            "it went {went:.0} units after the client's avatar and shot it ({fired} shots, {hits} hits; the client's player {} -> {}), the puppet within {mean:.1} units of its path on average ({worst:.1} at worst, {} samples), playing {seqs:?} (codes {codes:?}), its gun heard {heard} times",
+            "with its own AI (never sent by the scripted chase) it went {went:.0} units and shot the client's stand-in ({hits} hits; the client's player took {dmgs:?}, {} -> {}), the puppet within {mean:.1} units of its path on average ({worst:.1} at worst, {} samples), playing {seqs:?} (codes {codes:?}), its gun heard {heard} times",
             hp0.unwrap_or(0),
             hp1.unwrap_or(0),
             errs.len()
         ));
         self.say(&format!("grunts: {}", said[1]));
-        // 3b. HM-113: a grenade at the client's avatar: it lands by the
+        // 3b. HM-113: a grenade at the client's player: it lands by the
         // avatar, explodes in both games, and its blast hurts the client's
         // player once. First no grenade of its own still in the air.
+        // HM-322: one its own AI throws at the client's stand-in, its blast
+        // caught by the stand-in; only if none comes in NADE_OWN_WAIT s is
+        // it made to throw (`hlamp_wnpcthrow` with no slot: aimed by its own
+        // AI, at its enemy).
         let num = |s: &str, i: usize| -> u32 {
             s.split(',')
                 .nth(i)
@@ -6216,55 +6334,93 @@ impl Rig<'_> {
             }
             self.run(step, Duration::from_millis(200))?;
         }
-        let slot = self.players[1]
-            .app
-            .slot()
-            .ok_or_else(|| fail(step, "the client has no slot"))?;
+        // (`god` toggles: off here, so the blast can hurt. HM-322: 1000
+        // health, as the grunt's own bullets keep coming while it waits for
+        // its own grenade, at 7 each.) HM-322: the game's own blast, caught
+        // by the stand-in, doesn't reach it from the rail's gutter (a
+        // grenade rolled there twice, 90 units off, and hurt nobody), so up
+        // to NADE_TRIES grenades; the first whose blast hurts the client's
+        // player once passes, and the ones before are reported.
         self.players[1]
             .app
-            .command("sv_cheats 1;god;hlamp_wsethealth 100");
+            .command("sv_cheats 1;god;hlamp_wsethealth 1000");
         self.run(step, Duration::from_millis(300))?;
-        let g2 = self.grunt_nade(id, Some(slot), None, step, opts)?;
+        let mut missed: Vec<String> = Vec::new();
+        let (g2, near, bdmg, before, after) = loop {
+            // Made to throw only when none of its own comes: then at the
+            // client's avatar (a throw with no target drops at its feet).
+            let wait = if missed.is_empty() { NADE_OWN_WAIT } else { 10 };
+            let g2 = self.grunt_nade(
+                id,
+                Some(slot),
+                None,
+                Some(Duration::from_secs(wait)),
+                step,
+                opts,
+            )?;
+            let near = dist(&g2.rest_at, &GRUNT_CLIENT);
+            let blasts = num(&g2.client.1, 1).saturating_sub(num(&g2.client.0, 1));
+            let last = g2.client.1.split(',').nth(2).unwrap_or("-").to_string();
+            // id:dmg:before>after
+            let mut parts = last.split(':');
+            let bid = parts.next().and_then(|x| x.parse::<u32>().ok());
+            let bdmg = parts
+                .next()
+                .and_then(|x| x.parse::<i32>().ok())
+                .unwrap_or(0);
+            let (before, after) = parts
+                .next()
+                .and_then(|x| x.split_once('>'))
+                .map(|(a, b)| (a.parse::<i32>().ok(), b.parse::<i32>().ok()))
+                .unwrap_or((None, None));
+            let hurt_once = blasts == 1
+                && bid == Some(g2.id)
+                && bdmg > 0
+                && matches!((before, after), (Some(a), Some(b)) if b < a);
+            if near <= NADE_NEAR && hurt_once {
+                break (g2, near, bdmg, before, after);
+            }
+            if blasts > 1 {
+                return Err(fail(
+                    step,
+                    format!(
+                        "grenade {} exploded {near:.0} units from the client's avatar; its blast hurt the client's player {blasts} times (last: {last}; grenades: the grunt's {} -> {})",
+                        g2.id, g2.host.0, g2.host.1
+                    ),
+                ));
+            }
+            missed.push(format!(
+                "grenade {} ({}) rested {near:.0} units from the avatar's feet at {:.0},{:.0},{:.0} and its blast hurt the client's player {blasts} time(s)",
+                g2.id,
+                if g2.forced { "made to throw" } else { "its own" },
+                g2.rest_at[0],
+                g2.rest_at[1],
+                g2.rest_at[2]
+            ));
+            if missed.len() >= NADE_TRIES {
+                self.players[1].app.command("sv_cheats 1;god");
+                return Err(fail(
+                    step,
+                    format!(
+                        "no grenade of the host's grunt hurt the client's player in {NADE_TRIES} tries: {}",
+                        missed.join("; ")
+                    ),
+                ));
+            }
+            self.players[1].app.command("hlamp_wsethealth 1000");
+        };
         self.players[1].app.command("sv_cheats 1;god");
-        let near = dist(&g2.rest_at, &GRUNT_CLIENT);
-        let blasts = num(&g2.client.1, 1).saturating_sub(num(&g2.client.0, 1));
-        let last = g2.client.1.split(',').nth(2).unwrap_or("-").to_string();
-        // id:dmg:before>after
-        let mut parts = last.split(':');
-        let bid = parts.next().and_then(|x| x.parse::<u32>().ok());
-        let bdmg = parts
-            .next()
-            .and_then(|x| x.parse::<i32>().ok())
-            .unwrap_or(0);
-        let (before, after) = parts
-            .next()
-            .and_then(|x| x.split_once('>'))
-            .map(|(a, b)| (a.parse::<i32>().ok(), b.parse::<i32>().ok()))
-            .unwrap_or((None, None));
-        if near > NADE_NEAR {
-            return Err(fail(
-                step,
-                format!(
-                    "the grenade the host's grunt threw at the client's avatar rested {near:.0} units from it, at {:?}",
-                    g2.rest_at
-                ),
-            ));
-        }
-        if blasts != 1
-            || bid != Some(g2.id)
-            || bdmg <= 0
-            || !matches!((before, after), (Some(a), Some(b)) if b < a)
-        {
-            return Err(fail(
-                step,
-                format!(
-                    "grenade {} exploded {near:.0} units from the client's avatar; its blast hurt the client's player {blasts} time(s) (last: {last}; grenades: the grunt's {} -> {})",
-                    g2.id, g2.host.0, g2.host.1
-                ),
-            ));
-        }
         said.push(format!(
-            "made to throw one at the client's avatar, grenade {} flew {:.0} units and rested {near:.0} from the avatar's feet, the client's copy within {:.1} units of the host's path on average ({:.1} at worst, {} samples, up to {} ms behind) and last seen {:.1} from it; it exploded {:.1} s after the throw began, shown in the client's game {:.1} units from where the host's did, and its blast hurt the client's player once: {bdmg} ({} -> {})",
+            "{}, grenade {} flew {:.0} units and rested {near:.0} from the avatar's feet, the client's copy within {:.1} units of the host's path on average ({:.1} at worst, {} samples, up to {} ms behind) and last seen {:.1} from it; it exploded {:.1} s after the throw began, shown in the client's game {:.1} units from where the host's did, and its blast hurt the client's player once: {bdmg} ({} -> {})",
+            if g2.forced {
+                format!("no grenade of its own in {NADE_OWN_WAIT} s, so made to throw one at the client's avatar (`hlamp_wnpcthrow {id} {slot}`; its blast still the game's, on the stand-in)")
+            } else {
+                "it threw one at the client's stand-in by itself (its own AI)".to_string()
+            } + &if missed.is_empty() {
+                String::new()
+            } else {
+                format!(" (after {} that didn't reach it: {})", missed.len(), missed.join("; "))
+            },
             g2.id,
             g2.flew,
             g2.mean,
@@ -6282,13 +6438,20 @@ impl Rig<'_> {
         // avatar's: thrown first, it moved the grunt from where step 3
         // needs it): shared once let go, on the same path in both games,
         // exploding in both.
-        let _z2 = self.spawn_enemy_at(
-            "npc_zombie",
-            "check_grunt_zombie2",
-            GRUNT_ZOMBIE,
-            step,
-            opts,
-        )?;
+        // HM-322: the grunt goes where its own AI takes it (once onto
+        // GRUNT_ZOMBIE itself, where a zombie made there killed it): the
+        // zombie goes to whichever of the two open spots is farther from it.
+        let gat = self
+            .npc_info(0, id, step, opts)?
+            .at
+            .map(|a| a.pos)
+            .unwrap_or(GRUNT_AT);
+        let z2_at = if dist(&gat, &GRUNT_ZOMBIE) >= dist(&gat, &GRUNT_AT) {
+            GRUNT_ZOMBIE
+        } else {
+            GRUNT_AT
+        };
+        let _z2 = self.spawn_enemy_at("npc_zombie", "check_grunt_zombie2", z2_at, step, opts)?;
         self.run(step, Duration::from_millis(1500))?;
         // The zombie goes once the grenade is in the air (it could kill
         // the grunt before the rest of the check).
@@ -6296,6 +6459,7 @@ impl Rig<'_> {
             id,
             None,
             Some("ent_fire check_grunt_zombie2 Kill"),
+            None,
             step,
             opts,
         )?;
@@ -6328,6 +6492,22 @@ impl Rig<'_> {
                             self.last_miss
                         ),
                     ));
+                }
+                // HM-322: on its own AI the grunt takes cover where the
+                // world stands between it and the client's spot; the
+                // client's player steps out to 120 units from it, on the
+                // side of its spot, as a player would.
+                if misses % 6 == 3 {
+                    if let Some(g) = self.npc_info(0, id, step, opts)?.at.map(|a| a.pos) {
+                        let (dx, dy) = (GRUNT_CLIENT[0] - g[0], GRUNT_CLIENT[1] - g[1]);
+                        let len = (dx * dx + dy * dy).sqrt().max(1.0);
+                        let to = [
+                            g[0] + dx / len * 120.0,
+                            g[1] + dy / len * 120.0,
+                            g[2] + LIFT,
+                        ];
+                        self.put_client(step, to, opts)?;
+                    }
                 }
                 self.run(step, Duration::from_millis(300))?;
                 continue;
@@ -6450,12 +6630,15 @@ impl Rig<'_> {
     /// client's copy must follow the host's
     /// path and rest where the host's did, and when the host's explodes the
     /// client's game must show it (its copy gone, an explosion shown).
+    /// HM-322: with `own`, first waits that long for one the grunt's own AI
+    /// throws, and only then makes it throw (`forced` in the result).
     /// Returns what was measured.
     fn grunt_nade(
         &mut self,
         id: u32,
         slot: Option<u8>,
         then: Option<&str>,
+        own: Option<Duration>,
         step: &'static str,
         opts: &Options,
     ) -> Result<NadeRun, Failure> {
@@ -6468,12 +6651,27 @@ impl Rig<'_> {
             Some(s) => format!("hlamp_wnpcthrow {id} {s}"),
             None => format!("hlamp_wnpcthrow {id}"),
         };
-        let t = self.ask(0, &cmd, "WNPCTHROW", None, step, opts.reply)?;
-        if t.get("ok") != Some("1") {
-            return Err(fail(step, format!("the host's game refused `{cmd}`")));
+        let mut forced = true;
+        let mut t0 = Instant::now();
+        if let Some(wait) = own {
+            while t0.elapsed() < wait {
+                let h = self.npc_info(0, id, step, opts)?.nades;
+                if num(&h, 0) > num(&h0, 0) {
+                    forced = false;
+                    t0 = Instant::now();
+                    break;
+                }
+                self.run(step, Duration::from_millis(100))?;
+            }
+        }
+        if forced {
+            let t = self.ask(0, &cmd, "WNPCTHROW", None, step, opts.reply)?;
+            if t.get("ok") != Some("1") {
+                return Err(fail(step, format!("the host's game refused `{cmd}`")));
+            }
+            t0 = Instant::now();
         }
         // Let go and shared: the host's count goes up and its id comes.
-        let t0 = Instant::now();
         let nid = loop {
             let h = self.npc_info(0, id, step, opts)?.nades;
             if num(&h, 0) > num(&h0, 0) {
@@ -6688,6 +6886,7 @@ impl Rig<'_> {
             lost_ms: lost,
             host: (h0, h1),
             client: (c0, c1),
+            forced,
         })
     }
 

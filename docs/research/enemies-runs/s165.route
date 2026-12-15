@@ -1,0 +1,20 @@
+# HM-322 (s165): can a zombie made at pair --enemies' spot in a2_pistol walk at all?
+map a2_pistol
+
+step setup
+host 934 435 384
+client 934 300 384
+cmd host sv_cheats 1
+cmd host god
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host ent_fire bullseye_boards Kill
+cmd host echo HM322SETUP
+
+step told to walk 150 units east
+cmd host hle_spawnasync z1 npc_zombie 450 650 336 0
+wait 3
+cmd host hle_go z1 600 650 336 walk
+wait 10
+cmd host hle_info z1
+cmd host echo HM322GO

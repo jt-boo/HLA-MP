@@ -81,8 +81,9 @@ problem. Both games are closed and the addon taken out afterwards.
                    the same rest in both games
   --enemies        also check enemies (HM-32; use --map a2_pistol): every
                    enemy drawn by a puppet in the client's game, a zombie
-                   going after the client's avatar and followed there with
-                   its animation, its hit reaching the client's player, and
+                   going after the client's player (walked near it, then
+                   its own AI swiping the stand-in; HM-322) and followed
+                   there with its animation, 20 a swipe to the client, and
                    five quick hits by the client's player killing it once;
                    HM-52: each puppet, copy and ragdoll looking like the
                    host's enemy (body parts, material group, clothing)
@@ -103,9 +104,10 @@ problem. Both games are closed and the addon taken out afterwards.
   --grunts         Combine grunts (HM-96; with --world, on a2_train_yard):
                    one made by the host's game is drawn in the client's and
                    fights a zombie there (its firing played and heard in the
-                   client's game, the zombie dead in both), then goes after
-                   the client's avatar and shoots it (its puppet following
-                   its path, the shots hurting the client's player), and the
+                   client's game, the zombie dead in both), then fights the
+                   client's player with its own AI (HM-322: its stand-in;
+                   its puppet following its path, 7 a bullet, a grenade of
+                   its own whose blast hurts the client's player), and the
                    client's shots kill it in as many as one game's values
                    give; what it drops is in both games
   --thrown        thrown objects on enemies (HM-56; with --world, on

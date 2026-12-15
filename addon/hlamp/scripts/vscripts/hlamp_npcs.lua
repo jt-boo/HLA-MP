@@ -40,12 +40,14 @@ local setAt = S.setAt
 -- Host: every NPC_POLL seconds each enemy's place and what it is doing (an
 -- animation code, A_* below, from its animgraph parameters and its speed)
 -- go out as WNPC lines, while it moves or changes and at least every
--- NPC_KEEP seconds. Its health and death go as state (WHP, WGONE). When the
--- nearest player to an enemy is another player's avatar, the host's addon
--- sends the enemy after it (an aiscripted_schedule to a target kept at the
--- avatar's feet: the host's AI knows only its own player) and, within
--- reach, plays its attack and reports the hit (WNPCHIT): that player's game
--- owns its health.
+-- NPC_KEEP seconds. Its health and death go as state (WHP, WGONE). Soldiers
+-- fight another player through its stand-in with their own AI; zombies are
+-- only walked near it (P-8, HM-322: S.OWN_AI; hlamp_standins.lua sends
+-- their hits). For the other kinds, when the nearest player to an enemy is another player's
+-- avatar, the host's addon sends the enemy after it (an aiscripted_schedule
+-- to a target kept at the avatar's feet: the host's AI knows only its own
+-- player) and, within reach, plays its attack and reports the hit
+-- (WNPCHIT): that player's game owns its health.
 --
 -- Client: each enemy's own copy is asleep and hidden (map-placed ones are
 -- replaced at load by a sleeping copy at the same place, with the same
@@ -141,6 +143,8 @@ local KINDS = {
         -- HM-113: it throws a grenade at an avatar it is after, its first
         -- `first` s into the chase and then every `every` s, from `from`
         -- units or more; b_throw_grenade is held `hold` s (s79, s80).
+        -- HM-322: no longer chased (S.OWN_AI), so only hlamp_wnpcthrow uses
+        -- `hold` and `every`; its own AI throws the rest.
         grenade = { first = 4, every = 12, from = 120, hold = 1.5 },
         head = "eyes", body = "chest",
         loops = { [A_ATTACK] = true },
@@ -195,6 +199,9 @@ local KINDS = {
     },
     {
         prefix = "npc_zombie", reach = 72, dmg = 10, attack = "b_melee",
+        -- HM-322: npc_zombie's scripted walk stops this near the avatar (its
+        -- own AI swiped a stand-in 48 units off, s163); Jeff keeps `reach`.
+        near = 40,
         -- HM-53: the attachments that mark its head and body, and the skill
         -- value the game scales a head shot by.
         head = "eyes", body = "chest", headScale = "sk_zombie_dmg_head",
@@ -1440,7 +1447,10 @@ S.nadeGone = function(w, id, e)
     -- or eyes: blocked only when the world is in the way of all three.
     local at = nd.pos + Vector(0, 0, 16)
     for slot, _ in pairs(S.slots) do
-        local f = avatarFeet(slot)
+        -- HM-322: a player with a stand-in takes the blast through it (the
+        -- game's own damage on the stand-in, hlamp_standins.lua), not here.
+        local sin = S.sin and S.sin[slot]
+        local f = not (sin ~= nil and valid(sin.e)) and avatarFeet(slot) or nil
         if f ~= nil then
             local chest = f + Vector(0, 0, EYE * 0.75)
             local d = (chest - at):Length()
@@ -1506,6 +1516,20 @@ Convars:RegisterCommand("hlamp_wnpcthrow", function(_, idText, slotText)
     emit("WNPCTHROW", { { "id", idText }, { "ok", 1 } })
 end, "HLA-MP: the host's enemy throws a grenade (checks)", 0)
 
+-- HM-322 (P-8 m2): the classes that fight another player through its
+-- stand-in (hlamp_standins.lua), never with a scripted attack, hit or
+-- grenade: every hit is their own AI's, sent by the stand-in.
+-- "all": no scripted chase at all (a soldier notices, chases, shoots and
+-- throws by itself). "near": the scripted walk only, stopped `near` units
+-- from the avatar (the kind's own), where its AI takes the stand-in: a
+-- zombie in a dark map (a2_pistol) never noticed a silent stand-in 90 units
+-- off or more, but swiped it at 48 (probes s162 to s167,
+-- docs/research/enemies.md). Exact classes, not prefixes: Jeff
+-- (npc_zombie_blind) takes no stand-in and keeps the whole chase.
+-- Headcrabs and manhacks keep it too (docs/projects/P-8.md, "Which kinds
+-- keep the scripted chase").
+S.OWN_AI = { npc_zombie = "near", npc_combine_s = "all" }
+
 -- Host, every CHASE_LOOK: which enemies go after another player.
 local function chaseLook(w, now)
     local me = localPlayer()
@@ -1533,8 +1557,12 @@ local function chaseLook(w, now)
             if best ~= nil and mine ~= nil and (mine - at):Length() <= bestD then
                 best = nil -- our own player is nearer: the game's own AI decides
             end
-            if S.sinNoChase then
-                best = nil -- HM-320 checks: hlamp_sinchase 0, the AI alone
+            local own = S.OWN_AI[w.classOf[id] or ""]
+            if S.sinNoChase or own == "all" then
+                -- HM-320 checks: hlamp_sinchase 0, the AI alone. HM-322:
+                -- soldiers fight another player's stand-in with their own
+                -- AI, never sent after its avatar.
+                best = nil
             end
             if best == nil then
                 stopChase(n)
@@ -1556,17 +1584,26 @@ local function chaseLook(w, now)
                     -- HM-96: a ranged kind shoots only with nothing in the
                     -- world between it and the avatar; until then it goes
                     -- after it.
-                    local inReach = c.dist <= n.kind.reach
+                    -- HM-322: a "near" kind is in reach within `near`, and
+                    -- stays so until beyond `reach` (its own swipes come
+                    -- from up to about that far; a new walk would cut them).
+                    local inReach = c.dist <= ((own and not c.close) and n.kind.near or n.kind.reach)
+                    c.close = own and inReach
                     if inReach and n.kind.ranged then
                         inReach = S.clearShot(e, feet[best])
                     end
-                    if inReach and n.kind.ranged and valid(c.sched) then
-                        -- In reach: it stops where it is to shoot.
+                    if inReach and (n.kind.ranged or own) and valid(c.sched) then
+                        -- In reach: it stops where it is to shoot. HM-322:
+                        -- or, near, its own AI takes the stand-in.
                         UTIL_Remove(c.sched)
                         c.sched = nil
                         c.sentAt = nil
                     end
-                    if not inReach then
+                    if own and inReach then
+                        -- HM-322: no scripted attack; the stand-in sends its
+                        -- own AI's hits (hlamp_standins.lua).
+                        c.attacking = false
+                    elseif not inReach then
                         local stuck = now >= c.next and (n.speed or 0) < NPC_WALK
                         if c.sentAt == nil or stuck
                             or (goal - c.sentAt):Length() > CHASE_AGAIN then
@@ -2907,6 +2944,13 @@ Convars:RegisterCommand("hlamp_whurt", function(_, amountText, idText)
     local ok, err = pcall(function() player:TakeDamage(info) end)
     DestroyDamageInfo(info)
     w.hurts = w.hurts + 1
+    -- HM-322: what each of the last 16 hits took (WHEALTH dmgs=, checks;
+    -- a blast's marked b).
+    w.hurtDmgs = w.hurtDmgs or {}
+    table.insert(w.hurtDmgs, string.format("%s%d", nade and "b" or "", math.floor(amount + 0.5)))
+    if #w.hurtDmgs > 16 then
+        table.remove(w.hurtDmgs, 1)
+    end
     if nade then
         w.blastHurts = (w.blastHurts or 0) + 1
         w.lastBlast = string.format("%s:%d:%s>%s", idText, amount, tostring(before or "-"),
@@ -3106,5 +3150,7 @@ end, "HLA-MP: make an enemy (checks)", 0)
 -- hlamp_whealth: answers WHEALTH hp=<our player's health> hurts=<n>.
 Convars:RegisterCommand("hlamp_whealth", function()
     local p = localPlayer()
-    emit("WHEALTH", { { "hp", p and (health(p) or "-") or "-" }, { "hurts", W().hurts } })
+    local d = W().hurtDmgs
+    emit("WHEALTH", { { "hp", p and (health(p) or "-") or "-" }, { "hurts", W().hurts },
+        { "dmgs", (d ~= nil and #d > 0) and table.concat(d, ",") or "-", 96 } })
 end, "HLA-MP: print our player's health (checks)", 0)

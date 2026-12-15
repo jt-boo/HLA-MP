@@ -2547,3 +2547,82 @@ headcrabs and manhack; s160 and s161 set `hl_headcrab_deliberate_miss_chance
   66). HM-322 and HM-323 remove them kind by kind.
 - **The stand-in** kept 100,000 health after every tick it was hit and was
   made once in each run; nothing crashed; the compare named no `hlamp_sin_*`.
+
+### Zombies and soldiers on their own AI (HM-322, P-8 m2)
+
+HM-322 took the scripted chase off zombies and soldiers (`S.OWN_AI` in
+`hlamp_npcs.lua`), so a client's player is fought through its stand-in.
+Checked in quiet pair runs on 2026-12-14 and 15: `hlamp-bot pair --world
+--enemies --map a2_pistol` and `--grunts --map a2_train_yard`, and probe
+routes s162 to s167 in `a2_pistol` (`hlamp-bot chapter --route ... --bots 0
+--quiet`, the consoles kept outside the repo with `HLAMP_PAIR_CONSOLE`).
+The routes are in `enemies-runs/` (s162 to s167).
+
+**Zombies in `a2_pistol` don't find a silent stand-in.** Every zombie there
+hates `bullseye_boards` at rank 4 (`relationship_zombies_hate_boards`, until
+the boards break), above the stand-in's rank 0, so `--enemies` step 3's
+zombie stood facing the boards. With the bullseye removed it still stood:
+
+| Where the client's player stood (zombie at 450,650,336) | What the zombie did in 15 to 20 s | Run |
+| --- | --- | --- |
+| 150 units east, the host's player 530 off (and 100 off, `notarget`) | nothing | s162 |
+| 48 units east | swiped the stand-in 10 times, 20 each; the client's player took 20 each | s163 |
+| a real `npc_vr_citizen_male` (8 health) 150 units east | nothing: the citizen lived | s163 |
+| 150 units south; and at the map's own zombie spot (747,719) with the client 150 off | nothing | s164 |
+| told to walk there (`NpcForceGoPosition`) | walked 160 units: its path is fine | s165 |
+| 90, 120, 200, 300 units east | nothing | s166 |
+| an `ai_sound` (player, radius 600) at the stand-in, 200 off | nothing (whether the sound was made wasn't confirmed) | s167 |
+
+Within touch range a zombie's own AI takes the stand-in and swipes at 20;
+farther off, in this dark map, it notices neither a stand-in nor a citizen.
+`a2_train_yard`'s zombies (an open yard) went for a stand-in 200 units off by
+themselves (s157). So a zombie keeps the scripted walk, stopped 40 units
+from the avatar (`near`; it counts as close until beyond its reach of 72,
+so a new walk doesn't cut its swipes), and loses the scripted attack and
+hit. `--enemies` step 3 (pair run, after the bullseye's removal): the zombie
+went 129 units after the client's avatar, the client's puppet within 0.1
+units of its path on average, and its own AI swiped the stand-in, 20 a
+swipe (9 `STANDHIT`s of 20, no scripted attack).
+
+**Soldiers.** No scripted chase at all. In `--grunts` step 3 a soldier
+facing away after its fight once didn't see the stand-in in 40 s. Told
+where it is (`UpdateEnemyMemory hlamp_sin_<slot>`, the input the maps'
+enemy finders send for the player), it fired from where it stood: 23 hits,
+7 each. Other runs: 389 and 358 units on foot first, 7 a bullet. Its own
+grenades:
+
+- One rested 75 units from the avatar's feet and its blast, caught by the
+  stand-in, took 44 from the client's player.
+- Two rolled into the rail's gutter 90 units off and hurt nobody (the
+  addon's old blast reached over the gutter's lip; the game's doesn't
+  reach the stand-in there).
+- Once none came in 25 s and one made to (`hlamp_wnpcthrow` with no slot)
+  landed 293 units off. Its next own grenade landed 52 off and hurt the
+  client 52.
+- In another run it threw none of its own in three waits of 25 s, and
+  each one made to with no target dropped at its own feet, 488 units off.
+
+So `hlamp_wnpcthrow` is still needed in the check when a soldier throws
+nothing in 25 s. A soldier throws when its AI chooses, often not within
+the check's time. The fallback throws at the client's avatar
+(`hlamp_wnpcthrow <id> <slot>`, HM-113's aim), and its blast is still the
+game's, caught by the stand-in. Step 3b takes up to three grenades.
+- **Cover.** On its own AI a soldier once stood behind cover from the
+  client's spot (1998,-35,-16), and step 4's shots met the world 30 times.
+  The client's player now steps out to 120 units from it when shots keep
+  missing.
+
+- **A grenade bouncing off the stand-in** read 1 twice in 0.1 s, with the
+  soldier as attacker, seconds before the blast. Sent as blasts, the client
+  counted three. A soldier's hit of 2 or less that isn't its gun's is no
+  longer counted (`SIN.BUMP`).
+- **No scripted grenade blast.** The addon's own blast on an avatar
+  (HM-113) is skipped for a player with a stand-in, so a blast counts once.
+- **Nothing crashed.** The stand-in kept 100,000 health. The pair runs'
+  world compare matched every listed entity, and no `hlamp_sin_*` was in
+  it.
+
+Found: a zombie in a dark map hears nothing from a client's player, so
+without the scripted walk it would never come for a client farther than
+touch range. Making a client's player heard (their footsteps and shots as
+the game's own sounds at the stand-in) is found work for P-8.

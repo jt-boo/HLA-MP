@@ -181,7 +181,15 @@ it writes every state the host has into its game (`hlamp_wset`,
 - **The host's enemies and other players.** The host's addon sends an enemy
   after another player's avatar when that avatar is the nearest player; a
   hit on it goes to that player's game only (`hlamp_whurt`), which owns its
-  player's health.
+  player's health. HM-322 (P-8): soldiers (`npc_combine_s`) are never sent:
+  they notice, chase, shoot and throw grenades at the player's stand-in
+  (below) with their own AI. Zombies (`npc_zombie`) are only walked to
+  within 40 units of the avatar, where their own AI swipes the stand-in (in
+  a dark map like `a2_pistol` one never noticed a silent stand-in 90 units
+  off or more); the addon plays no attack of theirs. Every hit of both
+  comes from the stand-in, and a soldier's grenade hurts a player only
+  through it. The other kinds (headcrabs, manhacks, Jeff) keep the scripted
+  chase and hits for now.
 - **Stand-ins for other players** (P-8, HM-319; `hlamp_standins.lua`): the
   host's game keeps one awake `npc_vr_citizen_male`, named
   `hlamp_sin_<slot>`, at the feet of every other player in the map (a
@@ -212,7 +220,9 @@ it writes every state the host has into its game (`hlamp_wset`,
   bite 25, a bullet 7, a grenade's blast as read, a manhack's cut 15),
   through the same path as the scripted hits (`WNPCHIT`, then that game's
   `hlamp_whurt`, a blast for a grenade). Hits by the host's player, the
-  world, triggers or other NPCs are dropped.
+  world, triggers or other NPCs are dropped, and so is a soldier's hit of 2
+  or less that isn't its gun's: its grenade bouncing off the stand-in
+  (HM-322).
 
 ### Story cues
 

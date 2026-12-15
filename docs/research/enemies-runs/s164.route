@@ -1,0 +1,44 @@
+# HM-322 (s164): where in a2_pistol does a zombie walk to the client's stand-in?
+map a2_pistol
+
+step setup
+host 934 435 384
+client 934 300 384
+cmd host sv_cheats 1
+cmd host god
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host ent_fire bullseye_boards Kill
+cmd client hlamp_wsethealth 1000
+cmd host echo HM322SETUP
+
+step at the map's zombie spot, the client 150 units south
+client 747 570 338
+wait 2
+cmd host hle_spawnasync z1 npc_zombie 747 719 338 0
+wait 20
+cmd host hle_info z1
+cmd host hlamp_sininfo
+cmd host ent_fire z1 kill
+cmd host echo HM322A
+
+step the check's spot, the client 150 units south
+client 450 500 336
+wait 2
+cmd host hle_spawnasync z2 npc_zombie 450 650 336 0
+wait 20
+cmd host hle_info z2
+cmd host hlamp_sininfo
+cmd host ent_fire z2 kill
+cmd host echo HM322B
+
+step the check's spot, the client 150 units east, host near without notarget
+host 700 560 336
+client 600 650 336
+wait 2
+cmd host hle_spawnasync z3 npc_zombie 450 650 336 0
+wait 20
+cmd host hle_info z3
+cmd host hlamp_sininfo
+cmd host ent_fire z3 kill
+cmd host echo HM322C

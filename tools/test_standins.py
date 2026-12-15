@@ -67,6 +67,11 @@ class HitValues(unittest.TestCase):
         self.assertEqual(self.hit('npc_combine_s', 3), (3, 'grenade', True))
         self.assertEqual(self.hit('item_hlvr_grenade_frag', 40), (40, 'grenade', True))
 
+    def test_soldier_grenade_bump_not_counted(self):
+        # HM-322: its grenade bouncing off the stand-in reads 1 or 2
+        self.assertIsNone(self.hit('npc_combine_s', 1)[0])
+        self.assertIsNone(self.hit('npc_combine_s', 2)[0])
+
     def test_skill_cvars_win(self):
         self.lua.execute('_cv.sk_zombie_dmg_one_slash = 5; _cv.sk_npc_dmg_smg1 = 11')
         self.assertEqual(self.hit('npc_zombie', 20), (5, 'swipe', False))

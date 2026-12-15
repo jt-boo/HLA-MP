@@ -1,0 +1,42 @@
+# HM-322 (s162): does a zombie made in a2_pistol go for the client's stand-in
+# with its own AI (no scripted chase for zombies any more)? Where pair
+# --enemies step 3 makes its zombie (450,650,336), the client's player at
+# 600,650,336. First with the host's player at the map's start (about 530
+# units off), then with it 100 units from the client, notarget. The boards'
+# bullseye (every zombie hates it at rank 4) is removed first, as the map
+# does when the boards break. The host's STANDHIT lines say what hit the
+# stand-in; the client's WHURT lines what its player took.
+map a2_pistol
+
+step setup
+host 934 435 384
+client 600 650 336
+cmd host sv_cheats 1
+cmd host god
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host ent_fire bullseye_boards Kill
+cmd host hlamp_sininfo
+cmd client hlamp_wsethealth 1000
+cmd host echo HM322SETUP
+
+step a zombie, the host's player at the start
+cmd host hle_spawnasync z1 npc_zombie 450 650 336 0
+wait 20
+cmd host hlamp_sininfo
+cmd host hlamp_wnpcinfo 0
+cmd client hlamp_whealth
+cmd host ent_fire z1 kill
+cmd client hlamp_wsethealth 1000
+cmd host echo HM322FAR
+
+step a zombie, the host's player near with notarget
+host 700 560 336
+cmd host notarget
+wait 2
+cmd host hle_spawnasync z2 npc_zombie 450 650 336 0
+wait 20
+cmd host hlamp_sininfo
+cmd client hlamp_whealth
+cmd host ent_fire z2 kill
+cmd host echo HM322NEAR

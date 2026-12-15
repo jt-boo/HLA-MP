@@ -1,0 +1,27 @@
+# HM-322 (s167): does an AI sound at the client's stand-in bring a2_pistol's zombie?
+map a2_pistol
+
+step setup
+host 934 435 384
+client 934 300 384
+cmd host sv_cheats 1
+cmd host god
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host ent_fire bullseye_boards Kill
+cmd client hlamp_wsethealth 5000
+cmd host echo HM322SETUP
+
+step a player sound at the stand-in, 200 units east
+client 650 650 336
+wait 2
+cmd host hle_spawnasync z1 npc_zombie 450 650 336 0
+wait 3
+cmd host ent_create ai_sound {targetname hm322snd origin "650 650 340" soundtype 4 volume 600 duration 3}
+wait 1
+cmd host ent_fire hm322snd EmitAISound
+wait 12
+cmd host hle_info z1
+cmd host hlamp_sininfo
+cmd host ent_fire z1 kill
+cmd host echo HM322SND

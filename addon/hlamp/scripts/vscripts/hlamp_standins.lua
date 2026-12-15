@@ -200,6 +200,11 @@ SIN.HIT = {
 -- blast (the stand-in reads the soldier as attacker, not the grenade).
 SIN.GUNS = { { "sk_npc_dmg_smg1", 7 }, { "sk_npc_dmg_ar2", 12 } }
 SIN.HIT_WAIT = 0.25 -- seconds a drop and its attacker wait for each other
+-- HM-322: a soldier's grenade that lands on or bounces off the stand-in
+-- reads 1 with the soldier as attacker, seconds before it explodes (pair
+-- --grunts, twice in 0.1 s); sent as a blast it counted as three. A
+-- soldier's hit this small that isn't its gun's isn't counted.
+SIN.BUMP = 2
 
 S.sinHitValue = function(class, amount, cv)
     local h = SIN.HIT[class]
@@ -211,6 +216,9 @@ S.sinHitValue = function(class, amount, cv)
             if amount == cv(g[1], g[2]) then
                 return amount, "bullet", false
             end
+        end
+        if amount <= SIN.BUMP then
+            return nil -- HM-322: its grenade bouncing off the stand-in, not a blast
         end
         return amount, "grenade", true
     end
@@ -462,8 +470,16 @@ local function sendHit(slot, s, a, amount)
         emit("STANDHIT", line)
         return
     end
+    -- HM-322: counted as that enemy's hit (hlamp_wnpcinfo's hits=, the pair
+    -- checks), and a blast as its grenades' (hlamp_wnpcnade's hits=), as
+    -- the scripted chase counted its own.
+    local n = w ~= nil and w.npc ~= nil and w.npc[id] or nil
+    if n ~= nil and not blast then
+        n.hits = (n.hits or 0) + 1
+    end
     if blast and class == "npc_combine_s" and w ~= nil and w.nadeStats ~= nil and w.nadeStats[id] ~= nil
         and w.nadeStats[id].last ~= nil then
+        w.nadeStats[id].hits = w.nadeStats[id].hits + 1
         id = w.nadeStats[id].last -- its grenade's id: the client's game takes it as a blast
     end
     s.hits = (s.hits or 0) + 1

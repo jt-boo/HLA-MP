@@ -289,6 +289,13 @@ it has (`hlamp_wnpcinfo`, `hlamp_whealth`):
    (24 at worst) of the host's path, playing the host's animation in at
    least 80% of the samples; the zombie must hit the avatar and the client
    player must lose health.
+   HM-322 (P-8): the host's game first removes `bullseye_boards` (every
+   zombie of `a2_pistol` hates it at rank 4, above any player, until the
+   boards break). The addon only walks the zombie near the avatar: every
+   hit must be its own AI's swipe on the client's stand-in (no scripted
+   attack: `hlamp_wnpcinfo`'s `attacks` stays 0), and each must take 20
+   from the client's player (`sk_zombie_dmg_one_slash`; `hlamp_whealth`'s
+   `dmgs`, the last 16 hits' amounts).
    HM-53: while it walks, the client's player shoots its puppet's head: the
    puppet must be flinching at the bot's next look, and the shot must count
    as a head shot in both games, taking more than the body would.
@@ -428,25 +435,43 @@ Then:
    of the host's path on average and 48 at worst, playing only its kind's
    names, its firing heard there, and the shots must hurt the client's
    player (HM-113: god mode goes on for the client's player as soon as they
-   do, as a grenade and the shots could kill it);
+   do, as a grenade and the shots could kill it). HM-322 (P-8): with its
+   own AI only. The host's game tells it where the client's stand-in is
+   (`ent_fire check_grunt UpdateEnemyMemory hlamp_sin_<slot>`, as the maps'
+   enemy finders do for the player: facing away after its fight it once
+   never saw the silent stand-in in 40 s); it must never be sent by the
+   scripted chase (`hlamp_wnpcinfo`'s `chase` stays `-`), and each bullet
+   must take 7 or 12 from the client's player (its gun's value; blasts
+   aside);
 3b. (HM-113) once no grenade of its own is in the air, the client's player
-   is put back to 100 health and the host's game makes the grunt throw a
-   grenade at the client's avatar (`hlamp_wnpcthrow <id> <slot>`). The
+   is put to 1000 health (HM-322: its bullets keep coming meanwhile) and
+   the check waits up to 25 s (10 on later tries) for a grenade the grunt
+   throws by itself; only if none comes does the host's game make it throw
+   one at the client's avatar (`hlamp_wnpcthrow <id> <slot>`, said in the
+   result; one made to throw with no target dropped at its feet). The
    grenade must be shared once let go (an id in both games), the client's
    copy must stay on the host's grenade's path (16 units on average, 64 at
    worst, over the 1.5 s before each sample, from when the copy starts
    playing the host's motion; how far behind it was is reported), it must
    come to rest within 120 units of the avatar's feet, explode in the host's
    game and be shown exploding in the client's game within 4 units of the
-   host's place, and its blast must hurt the client's player exactly once;
-3c. (HM-113) the host's game makes a second zombie at 2250,200,10 and,
+   host's place, and its blast must hurt the client's player exactly once
+   (the game's own blast on the stand-in, HM-321). HM-322: a grenade that
+   rolls into the rail's gutter 90 units off explodes without reaching the
+   stand-in, so up to three grenades are taken; the first that hurts the
+   client's player once passes, and the ones before are named;
+3c. (HM-113) the host's game makes a second zombie at 2250,200,10 (HM-322:
+   or at 1900,131,10, whichever is farther from the grunt, which now goes
+   where its own AI takes it) and,
    1.5 s later, the grunt throw a grenade wherever its own AI throws it
    (`hlamp_wnpcthrow <id>`); the zombie is removed once the grenade is in
    the air (it could kill the grunt). The grenade must be shared, followed
    and shown exploding as in 3b;
 4. the client's shots (8 each) must kill it in as many as its health (at
    the start of this step: a blast may have hurt it) over 8 gives (70:
-   nine), each shot one request; the client's puppet goes and a ragdoll
+   nine), each shot one request (HM-322: a grunt on its own AI takes cover;
+   when shots keep meeting the world, the client's player steps out to 120
+   units from it, on the side of its spot); the client's puppet goes and a ragdoll
    falls there; every item the host's grunt drops (a new `item_*` within
    160 units of where it died) must be in the client's game within 24
    units (HM-113: its grenade is shared once dropped).

@@ -1,0 +1,53 @@
+# HM-322 (s166): at what distance does a zombie in a2_pistol notice the client's stand-in by itself?
+map a2_pistol
+
+step setup
+host 934 435 384
+client 934 300 384
+cmd host sv_cheats 1
+cmd host god
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host ent_fire bullseye_boards Kill
+cmd client hlamp_wsethealth 5000
+cmd host echo HM322SETUP
+
+step the client 90 units east
+client 540 650 336
+wait 2
+cmd host hle_spawnasync z0 npc_zombie 450 650 336 0
+wait 15
+cmd host hle_info z0
+cmd host hlamp_sininfo
+cmd host ent_fire z0 kill
+cmd host echo HM322D90
+
+step the client 120 units east
+client 570 650 336
+wait 2
+cmd host hle_spawnasync z1 npc_zombie 450 650 336 0
+wait 15
+cmd host hle_info z1
+cmd host hlamp_sininfo
+cmd host ent_fire z1 kill
+cmd host echo HM322D120
+
+step the client 200 units east
+client 650 650 336
+wait 2
+cmd host hle_spawnasync z2 npc_zombie 450 650 336 0
+wait 15
+cmd host hle_info z2
+cmd host hlamp_sininfo
+cmd host ent_fire z2 kill
+cmd host echo HM322D200
+
+step the client 300 units east
+client 750 650 336
+wait 2
+cmd host hle_spawnasync z3 npc_zombie 450 650 336 0
+wait 15
+cmd host hle_info z3
+cmd host hlamp_sininfo
+cmd host ent_fire z3 kill
+cmd host echo HM322D300
