@@ -56,6 +56,13 @@ tools/entlump.py does) and kept in the addon as tables:
   wiring, so when the addon replays a copy's output (a wheel's Position) it
   fires these inputs itself (a2_drainage's interactive_wheel2 raising
   its door).
+- made (HM-328): every named physics prop (prop_physics*) a template makes
+  (in any entity lump but the map's own) whose name no entity of the map's
+  own lump has, with its class. A template may run just before or just
+  after the host's world listing (a2_headcrabs_tunnel's shotgun bar, made
+  about a second after load), and a client's templates are removed, so
+  the host never lists one as a map entity: it goes out as a spawn (with
+  its model), which a client makes or binds its own copy to.
 
     python tools/mapkeys.py "<game>/game/hlvr/maps" [map ...]
     python tools/mapkeys.py "<game>/game/hlvr/maps" --lua
@@ -63,7 +70,7 @@ tools/entlump.py does) and kept in the addon as tables:
 
 --lua prints them as the addon keeps them (S.MAP_KEYS.looks,
 S.MAP_KEYS.crates, S.MAP_KEYS.damage, S.MAP_KEYS.ties,
-S.MAP_KEYS.triggers, S.MAP_KEYS.fences and S.MAP_KEYS.wires in
+S.MAP_KEYS.triggers, S.MAP_KEYS.fences, S.MAP_KEYS.wires and S.MAP_KEYS.made in
 hlamp_world.lua). --damage prints, map by map, how many entities' damage or
 break outputs drive map logic, and how a client treats each kind
 (docs/research/chapter.md, "Damage and constraint breaks"). Only
@@ -260,10 +267,27 @@ def wire_rows(made):
     return {n: r for n, r in rows.items() if r}
 
 
+def made_rows(props, main_names):
+    """HM-328: name -> class of each named physics prop a template makes
+    (props: (name, class)), unless the map's own lump has an entity of that
+    name (it could be listed at load in both games) or the name has a space
+    (the addon's rows are split at spaces). A name two templates give
+    different classes is left out."""
+    rows = {}
+    for name, cls in props:
+        if not name or name in main_names or any(c.isspace() for c in name):
+            continue
+        rows[name] = cls if rows.get(name, cls) == cls else None
+    return {n: c for n, c in rows.items() if c}
+
+
 def scan(path):
     entries, data_start = entlump.read_dir(path)
     # HM-116: (name, connections) of each wired entity a template makes.
     made = []
+    # HM-328: (name, class) of each physics prop a template makes; the
+    # names in the map's own lump.
+    props, main_names = [], set()
     looks, crates, skipped = [], {}, 0
     # HM-72: name -> (outputs, own filter); name -> set of tie lines; and
     # what isn't treated, by kind.
@@ -291,6 +315,10 @@ def scan(path):
                     names.setdefault(n, p)
                     if not name.endswith(MAIN_LUMP) and wired(cls):
                         made.append((n, ent.get('m_connections') or []))
+                    if name.endswith(MAIN_LUMP):
+                        main_names.add(n)
+                    elif str(cls or '').startswith('prop_physics'):
+                        props.append((n, cls))
                 for cn in ent.get('m_connections') or []:
                     feeds.append((n, cn.get('m_outputName'), clean(cn.get('m_targetName')),
                                   cn.get('m_inputName'), cn.get('m_flDelay')))
@@ -353,7 +381,7 @@ def scan(path):
             other['phys_* (one name, two holds)'] = other.get('phys_* (one name, two holds)', 0) + len(lines)
     return (sorted(set(looks)), {n: k for n, k in crates.items() if k}, skipped,
             damage, held, other, trigger_rows(found, names), fence_rows(fences, feeds),
-            wire_rows(made))
+            wire_rows(made), made_rows(props, main_names))
 
 
 def truthy(v):
@@ -408,19 +436,24 @@ def main():
                     '%s %s %s %s %s' % ((n,) + held[n]) for n in sorted(held))))
         print('},')
         print('triggers = {')
-        for m, *_, trig, _, _ in rows:
+        for m, *_, trig, _, _, _ in rows:
             if trig:
                 print('    %s = %s,' % (m, block('%s %s' % (k, trig[k]) for k in sorted(trig))))
         print('},')
         print('fences = {')
-        for m, *_, fen, _ in rows:
+        for m, *_, fen, _, _ in rows:
             if fen:
                 print('    %s = %s,' % (m, block('%s %s' % (k, fen[k]) for k in sorted(fen))))
         print('},')
         print('wires = {')
-        for m, *_, wir in rows:
+        for m, *_, wir, _ in rows:
             if wir:
                 print('    %s = %s,' % (m, block('%s %s' % (k, wir[k]) for k in sorted(wir))))
+        print('},')
+        print('made = {')
+        for m, *_, mad in rows:
+            if mad:
+                print('    %s = %s,' % (m, block('%s %s' % (k, mad[k]) for k in sorted(mad))))
         print('},')
         print('}')
         return

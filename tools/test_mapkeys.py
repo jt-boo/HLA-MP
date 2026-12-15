@@ -126,6 +126,22 @@ class WireRows(unittest.TestCase):
         self.assertFalse(mapkeys.wired('npc_zombie'))
         self.assertFalse(mapkeys.wired('logic_relay'))
 
+    # HM-328: a template's physics props, which the host shares as spawns.
+    def test_a2_headcrabs_tunnel_s_shotgun_bar_is_made(self):
+        r = mapkeys.made_rows([('12712_shotgun_bar_for_wheel', 'prop_physics')], set())
+        self.assertEqual(r, {'12712_shotgun_bar_for_wheel': 'prop_physics'})
+
+    def test_a_name_the_map_s_own_lump_has_or_with_a_space_is_left_out(self):
+        r = mapkeys.made_rows([('wheel_physics', 'prop_physics'),
+                               ('567_2743_explosion debris', 'prop_physics'),
+                               ('', 'prop_physics')], {'wheel_physics'})
+        self.assertEqual(r, {})
+
+    def test_one_name_two_classes_is_left_out(self):
+        r = mapkeys.made_rows([('a', 'prop_physics'), ('a', 'prop_physics_override'),
+                               ('b', 'prop_physics'), ('b', 'prop_physics')], set())
+        self.assertEqual(r, {'b': 'prop_physics'})
+
 
 if __name__ == '__main__':
     unittest.main()

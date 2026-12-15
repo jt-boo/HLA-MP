@@ -467,6 +467,9 @@ end
 -- one (spawnAs) has none of the map's wiring, so S.fireOut fires these
 -- inputs when the addon replays one of its outputs (a crank wheel's
 -- Position raising its door).
+-- HM-328: S.MAP_KEYS.made: each named physics prop a template makes, "name
+-- class": the host never lists one as a map entity (S.madeByTemplate), so
+-- one its template made just before the listing still goes out as a spawn.
 -- Generated from the maps' entity lumps by
 -- `python tools/mapkeys.py "<game>/game/hlvr/maps" --lua`
 -- (docs/research/chapter.md, "Looks, crates and the cardboard cage").
@@ -2806,6 +2809,126 @@ wires = {
             11478_6233_tutorial_wheel PositionInitialLimitsRemap,11478_6233_verticaldoor_wheel_tutorial,SetPosition,-,0 PositionInitialLimitsRemap,11478_6233_b_crank_pegged,Test,-,0 \\Position,11478_6233_crankgate_wheel_remap,InValue,-,0 OnCompletionA_Forward,11478_6233_vending_push,SetPushSpeed,200,0 OnCompletionA_Backward,11478_6233_vending_push,SetPushSpeed,20,0 OnCompletionB_Forward,11478_6233_b_crank_pegged,SetValue,0,0 OnCompletionB_Backward,11478_6233_b_crank_pegged,SetValue,1,0 OnCompletionC_Forward,11478_6233_b_crank_pegged,SetValue,1,0 OnCompletionC_Backward,11478_6233_b_crank_pegged,SetValue,0,0
         ]],
 },
+made = {
+    a1_intro_world = [[
+            patio_chair_for_player prop_physics
+        ]],
+    a1_intro_world_2 = [[
+            clip_crate prop_physics
+            figure_player prop_physics
+            lock_ladder_prop prop_physics_override
+            scanner_explode prop_physics_override
+        ]],
+    a2_drainage = [[
+            2678_4867_wheel_physics prop_physics
+            3338_2778_wheel_physics prop_physics
+            3338_rolling_tank prop_physics
+        ]],
+    a2_headcrabs_tunnel = [[
+            12712_293_debris_broken_bricks prop_physics
+            12712_301_debris_broken_bricks prop_physics
+            12712_330_debris_broken_bricks prop_physics
+            12712_shotgun_bar_for_wheel prop_physics
+            12712_shotgun_bar_for_wheel_extra prop_physics
+            bottle_sound prop_physics
+        ]],
+    a2_train_yard = [[
+            train_wreck_debris prop_physics
+            trainwreck_debris_piece_1 prop_physics_override
+        ]],
+    a3_c17_processing_plant = [[
+            270_trip_barrel_1 prop_physics
+            control_zombie_prop_1 prop_physics
+            dumpster_bhc_debris_prop_1 prop_physics
+            scanner_return_explode_npc prop_physics_override
+            scanner_return_phys_fake_1 prop_physics_override
+            scanner_return_phys_fake_2 prop_physics_override
+        ]],
+    a3_distillery = [[
+            11479_phys_prop_elevator_ground prop_physics
+            11479_rummage_prop_physics_a prop_physics
+            11479_rummage_prop_physics_b prop_physics
+            11479_rummage_prop_physics_c prop_physics
+            11578_2547_phys_hook prop_physics
+            11950_phys_prop_elevator_ground prop_physics
+            11950_rummage_prop_physics_a prop_physics
+            11950_rummage_prop_physics_b prop_physics
+            11950_rummage_prop_physics_c prop_physics
+            13389_accessibility_respirator prop_physics
+            5628_2901_phys_hook prop_physics
+            @tutorial_wheel_physics prop_physics
+            falling_plank_piece1 prop_physics
+            falling_plank_piece2 prop_physics
+            falling_plank_piece3 prop_physics
+            larry_bottle prop_physics
+            phys_hook prop_physics
+            rolling_bottle prop_physics
+            squished_trash prop_physics
+        ]],
+    a3_hotel_lobby_basement = [[
+            lift_powerdown_debris_prop_1 prop_physics
+            lift_powerdown_debris_prop_2 prop_physics
+            lift_powerdown_debris_prop_3 prop_physics
+            lobby_zombie_sit_prop_suitcase prop_physics
+        ]],
+    a3_station_street = [[
+            control_door_1_key_prop prop_physics
+            control_door_2_key_prop prop_physics
+        ]],
+    a4_c17_parking_garage = [[
+            debris_ufo_beam_prop_01 prop_physics_override
+            debris_ufo_beam_prop_02 prop_physics_override
+            debris_ufo_beam_prop_03 prop_physics_override
+            debris_ufo_beam_prop_04 prop_physics_override
+            debris_ufo_beam_prop_05 prop_physics_override
+            debris_ufo_beam_prop_06 prop_physics_override
+            debris_ufo_beam_prop_07 prop_physics_override
+            debris_ufo_beam_prop_08 prop_physics_override
+            debris_ufo_beam_prop_09 prop_physics_override
+            debris_ufo_beam_prop_10 prop_physics_override
+            debris_ufo_beam_prop_11 prop_physics_override
+            debris_ufo_beam_prop_12 prop_physics_override
+            debris_ufo_beam_prop_13 prop_physics_override
+            debris_ufo_beam_prop_14 prop_physics_override
+        ]],
+    a4_c17_tanker_yard = [[
+            19_6766_barrel prop_physics_override
+            3_8731_950_487_debris_broken_bricks prop_physics
+            prop_phys_zombie_cone prop_physics
+            tripwire_room_gascan prop_physics
+            tripwire_room_oildrums prop_physics
+        ]],
+    a4_c17_water_tower = [[
+            platform_pit_items_2 prop_physics
+            zombie_box prop_physics
+        ]],
+    a4_c17_zoo = [[
+            zombie_can prop_physics
+            zombie_tiger_skull prop_physics
+        ]],
+    a5_ending = [[
+            briefcase prop_physics_override
+            prop_crowbar prop_physics
+            prop_crowbar_gman prop_physics
+        ]],
+    a5_vault = [[
+            corridor2_debris prop_physics
+            corridorfight_firstarea_objects_large prop_physics
+            stairwell_object_prop_1 prop_physics
+            stairwell_object_prop_10 prop_physics
+            stairwell_object_prop_11 prop_physics
+            stairwell_object_prop_12 prop_physics
+            stairwell_object_prop_13 prop_physics
+            stairwell_object_prop_2 prop_physics
+            stairwell_object_prop_3 prop_physics
+            stairwell_object_prop_4 prop_physics
+            stairwell_object_prop_5 prop_physics
+            stairwell_object_prop_6 prop_physics
+            stairwell_object_prop_7 prop_physics
+            stairwell_object_prop_8 prop_physics
+            stairwell_object_prop_9 prop_physics
+        ]],
+},
 }
 
 -- The lines of an S.MAP_KEYS entry, by their first word.
@@ -3445,6 +3568,21 @@ S.holdsThing = function(trig, things)
     return false
 end
 
+-- HM-328: whether e is a physics prop of this map's templates
+-- (S.MAP_KEYS.made rows, `made`, by name and class) that no enemy carries
+-- (HM-77: a carried one is listed, and handed on to the enemy's puppet).
+S.madeByTemplate = function(e, made)
+    local ok, name = pcall(function() return e:GetName() end)
+    if not ok or name == nil or name == "" then
+        return false
+    end
+    local r = made[name]
+    if r == nil or r[2] ~= e:GetClassname() then
+        return false
+    end
+    return S.carrier == nil or S.carrier(e) == nil
+end
+
 -- Lists the shared entities: one WENT line each, then WLIST count=<n>
 -- map=<map> role=<role> time=<game time> (and on the host WREADY).
 -- (A field, not a local: the main chunk may hold at most 200 locals.)
@@ -3457,14 +3595,27 @@ function S.listWorld(role)
     -- place): one that goes before its id comes is still known by its id,
     -- so every look reports it gone and the desync repair makes it again.
     w.listInfo = {}
+    local made = nil
     if role == "host" then
         S.listTies(w) -- HM-79: which props hang on constraints at load
+        made = S.keyLines(S.MAP_KEYS.made and S.MAP_KEYS.made[mapName()])
     end
     local e = Entities:First()
     while e ~= nil do
         n = n + 1
-        w.seen[e] = true
-        if listable(e) then
+        -- HM-328: a physics prop a template made before this listing (its
+        -- template ran first) isn't a map entity: left unseen, the first
+        -- scan shares it as a spawn, with its model, just as when the
+        -- template runs after the listing. Its number n is still used up,
+        -- so every other entity keeps its id.
+        local late = made ~= nil and S.madeByTemplate(e, made)
+        if late then
+            emit("WTEMPLATED", { { "n", n }, { "class", e:GetClassname() },
+                { "name", e:GetName(), 128 } })
+        else
+            w.seen[e] = true
+        end
+        if not late and listable(e) then
             count = count + 1
             w.byN[n] = e
             local name = e:GetName()

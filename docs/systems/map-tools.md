@@ -14,7 +14,7 @@ model names and numbers come out.
 | Tool | What it prints | Used for |
 |---|---|---|
 | `entlump.py` | one map's entities (class, name, origin, named key values) and every output connection | finding which outputs a puzzle or scene fires; the reader the other tools share |
-| `mapkeys.py` | per map: looks, crates, damage, ties, triggers, fences and wires | `--lua`: the addon's `S.MAP_KEYS` table in `hlamp_world.lua` |
+| `mapkeys.py` | per map: looks, crates, damage, ties, triggers, fences, wires and (HM-328) the physics props a template makes (`made`, which the host never lists at load: they go out as spawns) | `--lua`: the addon's `S.MAP_KEYS` table in `hlamp_world.lua` |
 | `randomlogic.py` | per map: random choosers, what feeds them, random timers, map scripts | `--lua`: the addon's `RANDOM_LOGIC` table in `hlamp_world.lua` |
 | `storycues.py` | per map: every output wired to a story cue (scene, sound, music, speech, fade, mover, teleport) | `--lua`: the whole of `hlamp_storycues.lua` |
 | `campaign.py` | per map: starts, level changes, saves, counts of doors, puzzles, enemies, and classes the addon doesn't share yet | the tables in [docs/research/campaign.md](../research/campaign.md) |

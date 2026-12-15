@@ -48,7 +48,13 @@ what the desync digest hashes.
   that list (`Listed`: id, class, name, where it stood at load) is kept for
   the whole generation. An entity the host's game makes later gets the next
   id and goes out as a `Spawn` (class, name, model, place, template), which
-  other games make (`hlamp_wspawn`). Clients never hand out ids.
+  other games make (`hlamp_wspawn`). Clients never hand out ids. HM-328: a
+  named physics prop a template makes (`MAP_KEYS.made`, from
+  `tools/mapkeys.py --lua`) is never listed by the host, even when its
+  template ran just before the listing (`a2_headcrabs_tunnel`'s shotgun bar,
+  made about a second after load): it goes out as a spawn, with its model,
+  so a client, whose templates are removed, can make it (or binds its own
+  copy, as `hlamp_wspawn` does). A prop an enemy carries is still listed.
 - **State, not events.** `EntState` holds the flags (`REMOVED`, `OPEN`,
   `LOCKED`, `FIRED`, `SOLVED`, `BROKEN`, `ON`, `MOVING`, `TIED`, `LOOSE`; the
   addon uses the same numbers), the owner and epoch of a prop, health, the
