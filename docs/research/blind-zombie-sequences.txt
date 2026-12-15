@@ -1,0 +1,151 @@
+# Jeff (npc_zombie_blind) and the hearing flower: sequence names (HM-307)
+#
+# Read on 2026-12-14 from the game's pak01 with tools/modelseqs.py:
+#   python tools/modelseqs.py models/creatures/zombie_blind/zombie_blind.vmdl
+#   python tools/modelseqs.py models/props/xen/xen_coralear03.vmdl
+# (the flower's model as a quiet game reported it, probe s145).
+# A puppet (prop_dynamic with the model) can play only names its model has.
+# 'loop' marks a looping sequence. See docs/research/coop-requirements.md,
+# chapters 7 to 11, for what each does with them.
+#
+# zombie_blind: animgraphs/zombie_blind.vanmgrph, 129 sequences; 0 of the zombie puppet's 7 names (KINDS in hlamp_npcs.lua)
+# xen_coralear03 (xen_hearing_flower): animgraphs/xen_coralear.vanmgrph, 5 sequences
+# zombie_blind's graph parameters (--graph): b_alert b_attack_breakable b_close_sound b_elevator b_elevator_respawn b_fling b_headed_to_console b_headed_to_elevator b_headed_to_freezer_door b_kill_player b_locked_in_freezer b_melee b_melee_player b_moving_to_xen_door b_near_console b_new_sound b_nextscene b_outside_elevator b_ragdoll_recovery b_raging_bool b_sniff_startled b_suppress_movement b_use_lookat b_walking e_ragdoll_recovery_direction f_attack_height_normalized f_compression f_interest f_raging_float f_turret_deflection f_weapon_clipping
+
+== zombie_blind
+seq blind_zombie_wander_walk_n_base loop 
+seq blind_zombie_wander_walk_end_n_base_lf - 
+seq blind_zombie_wander_walk_end_n_base_passing_lf - 
+seq blind_zombie_wander_walk_start_n_base - 
+seq blind_zombie_wander_walk_end_n_base_rf - 
+seq blind_zombie_wander_walk_end_n_base_planting_rf - 
+seq blind_zombie_wander_walk_end_n_base - 
+seq blind_zombie_wander_walk_end_n_base_rf_temp - 
+seq blind_zombie_wander_walk_end_n_base_lf_temp - 
+seq blind_zombie_wander_turn_l_90 - 
+seq blind_zombie_wander_turn_r_90 - 
+seq blind_zombie_wander_turn_l_180 - 
+seq blind_zombie_wander_turn_r_180 - 
+seq blind_zombie_wander_idle_foot_adjust - 
+seq blind_zombie_wander_turn_to_walk_l_90 - 
+seq blind_zombie_wander_turn_to_walk_r_90 - 
+seq blind_zombie_wander_turn_to_walk_l_180 - 
+seq blind_zombie_wander_turn_to_walk_r_180 - 
+seq blind_zombie_wander_idle_alt1_darting_head loop 
+seq blind_zombie_wander_idle_base loop 
+seq blind_zombie_wander_idle_alt2_maw_yawn loop 
+seq blind_zombie_wander_to_aware_n_0_c - 
+seq zombie_ragdoll_revive_back - ACT_RAGDOLL_RECOVERY_BACK
+seq zombie_ragdoll_revive_right - ACT_RAGDOLL_RECOVERY_RIGHT
+seq zombie_ragdoll_revive_left - ACT_RAGDOLL_RECOVERY_LEFT
+seq zombie_ragdoll_revive_front - ACT_RAGDOLL_RECOVERY_FRONT
+seq zombie_blind_edge_falling - ACT_SCRIPTED_SEQ_ENTRY_A
+seq blind_zombie_aware_to_wander_short_a - 
+seq blind_zombie_aware_to_wander_short_b - 
+seq blind_zombie_aware_to_wander_long_a - 
+seq blind_zombie_aware_to_wander_long_b - 
+seq blind_zombie_aware_to_wander_long_c - 
+seq blind_zombie_shortstop_r - 
+seq blind_zombie_shortstop_l - 
+seq blind_zombie_wander_to_aware_turn_l_90 - 
+seq blind_zombie_wander_to_aware_turn_r_90 - 
+seq blind_zombie_wander_to_aware_turn_l_180 - 
+seq blind_zombie_wander_to_aware_turn_r_180 - 
+seq blind_zombie_aware_idle_01 loop 
+seq blind_zombie_aware_walk_n_base loop 
+seq blind_zombie_aware_turn_l_180_a - 
+seq blind_zombie_aware_turn_r_180_a - 
+seq blind_zombie_aware_turn_l_90_a - 
+seq blind_zombie_aware_turn_r_90_a - 
+seq blind_zombie_noise_react_r_90 - 
+seq blind_zombie_noise_react_r_180 - 
+seq blind_zombie_noise_react_l_90 - 
+seq blind_zombie_noise_react_l_180 - 
+seq blind_zombie_noise_react_0 - 
+seq blind_zombie_shortreact_0 - 
+seq blind_zombie_shortreact_l_90 - 
+seq blind_zombie_shortreact_r_90 - 
+seq blind_zombie_shortreact_l_180 - 
+seq blind_zombie_shortreact_r_180 - 
+seq blind_zombie_kill_player_180_l - 
+seq blind_zombie_kill_player_180_r - 
+seq blind_zombie_kill_player_0 - 
+seq blind_zombie_kill_player_45_l - 
+seq blind_zombie_kill_player_45_r - 
+seq blind_zombie_kill_player_90_l - 
+seq blind_zombie_kill_player_90_r - 
+seq elevator_exterior_blind_zombie_slam_start - 
+seq elevator_exterior_blind_zombie_slam_loop loop 
+seq elevator_exterior_blind_zombie_slam_end - 
+seq blind_zombie_ss_panel_munch_start loop 
+seq blind_zombie_ss_elevator_01_panel_munch_loop loop 
+seq blind_zombie_ss_elevator_02_panel_munch_end - 
+seq blind_zombie_ss_elevator_03_wait_ridestart_loop loop 
+seq blind_zombie_ss_elevator_04_ride_begin - 
+seq blind_zombie_ss_elevator_05_headcrab_tussle_pre_idle - 
+seq blind_zombie_ss_elevator_05_headcrab_tussle - 
+seq blind_zombie_ss_freezer_door_break_out - 
+seq freezer_blind_zombie_slam_end - 
+seq freezer_blind_zombie_slam_let_out_early - 
+seq freezer_blind_zombie_slam_loop loop 
+seq freezer_blind_zombie_slam_start - 
+seq freezer_blind_zombie_idle loop 
+seq blind_zombie_ss_control_room_breakout - 
+seq blind_zombie_aware_walk_n_freezer_interior loop 
+seq blind_zombie_console_slamming_start - 
+seq blind_zombie_console_slamming_loop loop 
+seq blind_zombie_console_slamming_end - 
+seq freezer_blind_zombie_new_noise - 
+seq freezer_blind_zombie_calm_down - 
+seq freezer_zombie_blind_door_smash_against loop ACT_SCRIPTED_SEQ_ENTRY_A
+seq freezer_blind_zombie_idle_old loop 
+seq blind_zombie_ss_intro_roller_door - 
+seq blind_zombie_ss_intro_roller_door_zombie - 
+seq blind_zombie_ss_intro_roller_door_zombie_pre_idle loop 
+seq blind_zombie_plug_noise_loop loop 
+seq blind_zombie_plug_noise_end - 
+seq blind_zombie_ss_rollerdoor_headcrab_breadbowl_zombie - 
+seq blind_zombie_noise_react_behind_rollerdoor - 
+seq temp_object_melee - 
+seq blind_zombie_ss_slam_door_open_breakout_01 - 
+seq blind_zombie_ss_slam_door_open_stagger_in_growl_01 - 
+seq blind_zombie_ss_slam_door_open_stagger_in_growl_02 - 
+seq blind_zombie_ss_slam_door_open_stagger_in_growl_03 - 
+seq blind_zombie_ss_slam_door_open_stagger_in_growl_04 - 
+seq blind_zombie_ss_slam_door_open_stationary_01 - 
+seq blind_zombie_ss_slam_door_open_stationary_02 - 
+seq blind_zombie_ss_slam_door_open_stationary_03 - 
+seq blind_zombie_ss_sniff_player_in_cubby_right_long_01 - 
+seq blind_zombie_ss_sniff_player_in_cubby_right_long_02 - 
+seq blind_zombie_ss_sniff_player_in_cubby_right_long_03 - 
+seq blind_zombie_ss_sniff_player_in_cubby_right_long_04 - 
+seq blind_zombie_ss_sniff_player_in_cubby_right_long_05 - 
+seq blind_zombie_ss_slam_door_open_breakout_011 - 
+seq blind_zombie_ss_slam_door_open_breakout_012 - 
+seq blind_zombie_aware_inspect_high_short_a - 
+seq blind_zombie_wander_to_aware_turn_180_l - 
+seq blind_zombie_wander_to_aware_turn_180_l_to_walk - 
+seq blind_zombie_wander_to_aware_turn_180_r_a - 
+seq zombie_blind_wander_to_aware_temp - 
+seq blind_zombie_wander_to_aware_bottle_hit - 
+seq zombie_blind_temp_outro - 
+seq zombie_blind_kill_player - 
+seq bz_end_fight_01 - 
+seq blind_zombie_endfight_01 - 
+seq blind_zombie_endfight_01_preidle - 
+seq refPose loop ACT_NEUTRAL_REF_POSE
+seq blind_zombie_additive_spores_wander loop 
+seq blind_zombie_additive_spores_wander_to_aware - 
+seq blind_zombie_additive_spores_aware loop 
+seq blind_zombie_additive_spores_aware_to_wander - 
+seq blind_zombie_fling_door - 
+seq blind_zombie_bash_door - 
+seq blind_zombie_wander_walk_end_n_base_lf_temp1 - 
+seq blind_zombie_wander_walk_end_n_base_rf_temp1 - 
+
+== xen_coralear03
+seq action_noise - 
+seq idle_closed loop 
+seq idle_open loop 
+seq transition_closed_to_open - 
+seq transition_open_to_closed - 

@@ -1,0 +1,24 @@
+# HM-307 (s146): the parking garage's burrowed poison headcrab. Its model
+# and graph have no burrow animation, so: spawn one with startburrowed 1
+# where the map's template puts it (-640 448 274), read its state and look,
+# send Unburrow as the template does, and read them again.
+map a4_c17_parking_garage
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd setpos -760 80 330
+cmd hle_spawnasync bhc npc_headcrab_black -640 448 274 270 startburrowed 1
+wait 4
+cmd hle_info bhc
+cmd hle_look bhc
+cmd hle_outputs bhc
+cmd hle_fire bhc Unburrow
+wait 1
+cmd hle_info bhc
+wait 4
+cmd hle_info bhc
+cmd hle_look bhc

@@ -1,0 +1,64 @@
+# HM-307 (s144): Jeff's numbers. The blind zombie's, hearing flowers' and
+# cough's cvars no skill file sets, one by one, at difficulty 2 (Normal);
+# then a blind zombie spawned alone near a3_distillery's start through
+# SpawnEntityFromTableAsynchronous (as s93 did), its health read back, its
+# outputs listed, and hurt hard twice to see whether damage can kill it.
+map a3_distillery
+cmd sv_cheats 1
+wait 2
+cmd skill
+cmd hl_blind_zombie_angry_donut
+cmd hl_blind_zombie_attack_chance
+cmd hl_blind_zombie_breakable_distance
+cmd hl_blind_zombie_cooldown
+cmd hl_blind_zombie_cough_kill
+cmd hl_blind_zombie_freezer_time
+cmd hl_blind_zombie_high_fidelity_touch
+cmd hl_blind_zombie_nav_sound_offset
+cmd hl_blind_zombie_noise_compressor_offset
+cmd hl_blind_zombie_noise_compressor_time
+cmd hl_blind_zombie_noise_event_suppress_time
+cmd hl_blind_zombie_noise_min_filter
+cmd hl_blind_zombie_noise_reject_distance
+cmd hl_blind_zombie_repeat_sound_timeout
+cmd hl_blind_zombie_shard_distance
+cmd hl_blind_zombie_shard_height
+cmd hl_blind_zombie_sniff_time
+cmd hl_blind_zombie_touch_cooldown
+cmd hl_blind_zombie_touch_window
+cmd hl_blind_zombie_wander_max_wait
+cmd hl_blind_zombie_wander_min_wait
+cmd hl_blind_zombie_wound_heal_blood
+cmd hl_blind_zombie_wound_heal_height
+cmd hl_noise_generator_accumulate_time
+cmd hl_zombie_noise_interest_time
+cmd xen_hearing_flower_min_range
+cmd xen_hearing_flower_max_range
+cmd xen_hearing_flower_min_delay
+cmd xen_hearing_flower_max_delay
+cmd hlvr_player_cough_enable
+cmd hlvr_player_cough_count
+cmd hlvr_player_cough_interval
+cmd hlvr_player_cough_suppressor_distance
+cmd hlvr_player_cough_use_handpose
+cmd hlvr_teleport_attract_blind_zombie_enable
+cmd vr_door_noise_event_speed
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_class npc_zombie_blind
+cmd hle_class xen_hearing_flower
+cmd hle_spawnasync jeff npc_zombie_blind 980 -544 352 0
+wait 8
+cmd hle_info jeff
+cmd hle_outputs jeff
+cmd hle_damage jeff 100
+wait 2
+cmd hle_info jeff
+cmd hle_damage jeff 5000
+wait 3
+cmd hle_info jeff
+cmd hle_class npc_zombie_blind
+wait 2

@@ -1,0 +1,29 @@
+# HM-307 (s145): after s144 showed bullet damage (type 2) leaves Jeff at 45,
+# other damage types on the map's own Jeff (@blind_zombie, awake at load):
+# crush (1), club (128), blast (64), burn (8); then a hearing flower's model
+# and whether 10 bullet damage kills it.
+map a3_distillery
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_info @blind_zombie
+cmd hle_damage @blind_zombie 100 1
+wait 1
+cmd hle_damage @blind_zombie 100 128
+wait 1
+cmd hle_damage @blind_zombie 100 64
+wait 1
+cmd hle_damage @blind_zombie 100 8
+wait 2
+cmd hle_info @blind_zombie
+cmd hle_info @xen_hearing_flower_start
+cmd hle_outputs @xen_hearing_flower_start
+cmd hle_damage @xen_hearing_flower_start 10
+wait 2
+cmd hle_info @xen_hearing_flower_start
+cmd hle_class xen_hearing_flower
+wait 2

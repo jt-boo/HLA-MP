@@ -7313,21 +7313,395 @@ floor turrets; HM-309 the strider, the Combine armour piece and
 `logic_navigation`. Each researches the same parts as chapters 1 to 3's
 enemies.
 
-- `npc_zombie_blind` (a3_distillery): Jeff. Placeholder; HM-307.
-- `xen_hearing_flower` (a3_distillery): placeholder; HM-307.
-- `trigger_blind_zombie_sound_area` (a3_distillery): placeholder; HM-307.
-- `trigger_blind_zombie_wander_area` (a3_distillery): placeholder; HM-307.
+- `npc_zombie_blind` (a3_distillery): Jeff. Below (HM-307).
+- `xen_hearing_flower` (a3_distillery): below (HM-307).
+- `trigger_blind_zombie_sound_area` (a3_distillery): below (HM-307).
+- `trigger_blind_zombie_wander_area` (a3_distillery): below (HM-307).
 - `npc_antlion` (a4_c17_zoo): placeholder; HM-308.
 - `info_npc_spawn_destination` (a4_c17_zoo): where antlions come out of
   the ground. Placeholder; HM-308.
 - `npc_turret_floor` (a4_c17_zoo): placeholder; HM-308.
 - `npc_headcrab_black` `startburrowed=true` (a4_c17_parking_garage): a
-  poison headcrab that starts underground. Placeholder; HM-308, with the
-  burrowed antlions.
+  poison headcrab that starts underground. Below (HM-307, as its ticket
+  asked); HM-308 adds what the burrowed antlions share with it.
 - `npc_strider` (a4_c17_parking_garage): placeholder; HM-309.
 - `combine_attached_armor_prop` (a4_c17_parking_garage): the Combine
   armour piece. Placeholder; HM-309.
 - `logic_navigation` (a4_c17_parking_garage): placeholder; HM-309.
+
+#### Jeff's sources (HM-307)
+
+Jeff is the one enemy in the campaign that hunts by sound alone, and
+nearly everything about him is code, not data. The sources, as in "Where
+the game keeps enemy numbers" (chapters 1 to 3):
+
+- **Map data:** `a3_distillery`'s lumps, templates included, read with
+  `tools/entlump.py` on 2026-12-14. The keys the reader doesn't name were
+  named by hashing every word in the game's `server.dll` (and the other
+  game DLLs) and matching: that names `target_sound_entity_name`,
+  `fire_output_immediately` and `companion_trigger`; Jeff's
+  `freezer_target_name` (value `barricade_exit_ss`) was found by hashing
+  guesses. Cited as "map data".
+- **No skill file sets anything for him:** `skill*.cfg` has no line with
+  "blind" in it. His numbers are cvars in `server.dll`, read one by one
+  in a quiet no-VR game at difficulty 2 (Normal), probe `s144` in
+  `docs/research/enemies-runs/`. Cited as "cvar, s144". They are read by
+  their names: no file says what each does.
+- **server.dll names:** the class names (`CBlindZombie`,
+  `CBlindZombieNoiseGameSystem`, `CBlindZombieSoundAreaTrigger`,
+  `CBlindZombieWanderTrigger`, `CXenHearingFlower`,
+  `CZombieNoiseGenerator`), his schedules, tasks, conditions, animation
+  events, inputs, outputs and fields. They say what he can do, never how
+  much.
+- **Probes:** `s144` (the cvars; a second blind zombie spawned and hurt),
+  `s145` (the map's own Jeff hurt with five damage types; a hearing
+  flower's model and health) and `s146` (the garage's burrowed poison
+  headcrab), all on 2026-12-14 in a quiet no-VR game, cheats on, through
+  the research probe `hlamp_enemies.lua` (enemies.md, "Re-running").
+- **Models:** `tools/modelseqs.py` on his model and the flower's: every
+  sequence and graph parameter is listed in
+  [blind-zombie-sequences.txt](blind-zombie-sequences.txt).
+- **What was already known:** [campaign.md](campaign.md), "Chapter 7:
+  Jeff" (the map's counts) and its enemy table (Jeff is "puppet by
+  prefix only"); chapters 4 to 6's `point_zombie_noise_generator` entry
+  (HM-289); this batch's freezer door, ladders, roll-up door and spore
+  fungus entries (HM-305) and `logic_distance_autosave` (HM-306).
+  [enemies.md](enemies.md) has nothing on Jeff beyond the look note.
+
+**What a quiet game can't show.** In a game without VR, Jeff stands still
+at his first spot (s145: the same place 5 s apart, his walk animation
+set): the map keeps him deaf and held (`SetDeafState 1`,
+`SetSuppressMovement 1` and `GagEnable` from a `logic_auto` at 1 to 1.2 s)
+until a player lifts the roll-up door, and a player without VR makes no
+noise he hears. So ranges and choices below that no cvar gives say how
+they could be measured: the debug cvars the game has for him
+(`hl_blind_zombie_noise_debug`, `_sound_debug`, `_wander_debug`,
+`_touch_debug`, `_debug_info`, `hl_noise_generator_debug`) draw or print
+what he hears and where he goes, so a run that fires a noise generator
+(`GenerateNoise`) or `hl_blind_zombie_generate_sound` at set distances
+from him after the roll-up door's outputs have freed him would measure
+them without a player. What a player's own body makes him hear (steps,
+a cough, a dropped bottle) needs a person in VR.
+
+#### `npc_zombie_blind`
+
+- **First in:** `a3_distillery` (chapter 7), and nowhere else. One Jeff,
+  `@blind_zombie`, in the template `@point_template_blind_zombie`; at load
+  he is already there (s145: at 26, 87, 258). The map removes and remakes
+  him to move him between stretches: 16 `env_entity_maker`s make him from
+  that template (10 in play: the intro, the roll-up door, the basement,
+  the elevator, the headcrab hallway, the hallway trap, the cellar
+  entrance, the trailer's headcrab hallway, the compactor, the
+  compactor's death; 6 named `debug`), each after a `Kill` of the old
+  one (map data: 14 `Kill`, 4 `kill`). The game allows one: a second
+  blind zombie prints "Too many blind zombies" every think (s144).
+- **Kind:** blind, covered in Xen fungus (his model has spore and light
+  attachments, and the spore animations `blind_zombie_additive_spores_*`),
+  `models/creatures/zombie_blind/zombie_blind.vmdl`; a second model,
+  `blind_zombie_crushed`, is his squashed body (pak01). His key values
+  are a zombie's (`sleepstate` 0, `wakeradius` 0, `physdamagescale` 1,
+  not revivable) plus `freezer_target_name` `barricade_exit_ss`, the
+  scripted sequence he breaks out of the freezer with (map data).
+- **State:** place, facing, animation (wander, aware, sniff, noise react,
+  the kill, the scripted scenes), wandering or hunting a sound, the sound
+  he is after, deaf or not, held in place or not, gagged or not, shut in
+  (the freezer, the compactor), which stretch's flags are set (headed to
+  the elevator, in it, outside it, headed to the console, near it,
+  headed to the freezer door); alive or squashed. His health shows
+  45 of 45 and never changes (below).
+- **Changed by:** what he hears (any game's noises reach only his own
+  game's noise system); his AI; map logic: 149 outputs aim at him (map
+  data): `SetDeafState` 37 (28 off, 9 on), `SetSuppressMovement` 18,
+  `ClearSounds` 14, `SetInLockIn` 14, `HitMark` 11 (walk to a scripted
+  sequence and play it), `Kill` 18, `SetHeadedToFreezerDoor` 6,
+  `SetAnimGraphParameter` 7, `GagEnable`/`GagDisable` 6,
+  `SetHeadedToConsole` 4, `SetFling` 3, `SetInElevator` 3,
+  `SetOutsideElevator` 3, `SetHeadedToElevator` 2, `SetNearConsole` 2,
+  `WalkTowardsTarget` 1; and his wander and sound areas (below).
+  A player touching him (`COND_BLIND_ZOMBIE_TOUCHED_BY_PLAYER`).
+- **Senses:** hearing and touch only; no sight (his graph has no
+  `b_can_see_enemy`; none of his conditions is a sight one). He hears
+  through the game's zombie noise system (`CBlindZombieNoiseGameSystem`,
+  `GenerateBlindZombieSound`):
+  - **What makes a noise:** the map's 61 `point_zombie_noise_generator`s
+    (map data: `GenerateNoise` with 1, 4 or 9, by its name a loudness, 33
+    times; doors, cranks, the ladders, the carts passing `path_track`s,
+    bloaters bursting, falling planks, a smashed window, the pigeons,
+    Larry's bottle and his ladder); the player's cough (`Cough`,
+    `OnPlayerCoughed`, `COND_BLIND_ZOMBIE_PLAYER_COUGHING`; the spores'
+    `!player.cough()`, HM-305); breaking glass (`hl_blind_zombie_shard_distance`
+    48, `_shard_height` 72, cvar s144: by their names how near and high a
+    glass shard must land to count); and what the zombie hearing of the
+    older code hears (`COND_HEAR_*`: combat, bullet impacts, physics
+    objects, glass, danger; chapters 1 to 3's "What no file gives"). What
+    a player's steps, a thrown bottle or a shot make him hear, and how
+    loud, isn't in the data; teleporting doesn't draw him
+    (`hlvr_teleport_attract_blind_zombie_enable` 0, cvar s144).
+  - **How he weighs them** (cvar s144, by their names): noises within
+    60 units are rejected, of what isn't said
+    (`hl_blind_zombie_noise_reject_distance` 60), a noise's loudness is
+    smoothed over 3 s (`_noise_compressor_time` 3, `_offset` 0.2) and
+    anything under 0.3 ignored (`_noise_min_filter`), one source counts
+    once per 1.5 s (`_noise_event_suppress_time`), the same sound again
+    within 4 s isn't new (`_repeat_sound_timeout`), a generator adds up
+    its noises over 3 s (`hl_noise_generator_accumulate_time`); each
+    generator waits 5 s between noises (`suppresstime` 5 on all 61), 29
+    wait 2 s before making one (`delay`), and 2 add up their noises
+    (`accumulate`, level 1; the rest level 12, off) (map data).
+  - **Touch:** a player who touches him gives himself away
+    (`hl_blind_zombie_touch_window` 2, `_touch_cooldown` 5,
+    `_high_fidelity_touch` 1, cvar s144, by their names).
+  - **Range:** no hearing range is in the data; how far a noise of each
+    loudness carries is measurable as above.
+- **Targets:** a sound, not a creature. He goes to where he last heard
+  something (`SCHED_BLIND_ZOMBIE_INVESTIGATE_SOUND`, `_ATTACK_SOUND`,
+  `_ATTACK_SOUND_CLOSE`), and attacks the player only once he is on him
+  (`SCHED_BLIND_ZOMBIE_ATTACK_PLAYER`, `b_close_sound`,
+  `b_melee_player`). Whether he picks the loudest or the latest of two
+  noises isn't in the data; the noise system's smoothing suggests the
+  loudest over the last 3 s. He fights headcrabs only in scripts: three
+  scripted sequences have him tussle with and eat one
+  (`blind_zombie_ss_elevator_05_headcrab_tussle` twice,
+  `blind_zombie_ss_rollerdoor_headcrab_breadbowl_zombie`;
+  `AE_BLIND_ZOMBIE_FIGHT_HEADCRAB`, the particle
+  `blind_zombie_vomit_kill_headcrab`). Whether he goes for citizens,
+  Combine or other zombies on his own isn't in the data; chapter 7 has
+  none near him but headcrabs, 5 barnacles and 2 bloaters
+  (campaign.md).
+- **Movement and behaviour** (server.dll; cvar s144):
+  - **Wandering:** inside his wander areas (below), waiting 1.5 to 10 s
+    between walks (`hl_blind_zombie_wander_min_wait`, `_max_wait`), with
+    idles (`blind_zombie_wander_idle_*`: darting head, yawn).
+  - **Investigating:** turns to a noise (`blind_zombie_noise_react_*`,
+    `_shortreact_*`), becomes aware (`blind_zombie_wander_to_aware_*`),
+    walks to it and sniffs for 3 s (`hl_blind_zombie_sniff_time`,
+    `ACT_ZOMBIE_BLIND_SNIFF_STARTLE`), then calms back to wandering
+    (`blind_zombie_aware_to_wander_*`). Interest in a noise lasts 5 s
+    (`hl_zombie_noise_interest_time`).
+  - **Obstacles:** he smashes breakables within 36 units in his way
+    (`hl_blind_zombie_breakable_distance` 36,
+    `TASK_BLIND_ZOMBIE_MOVE_FAIL_BREAKABLE_CRUSH`, `b_attack_breakable`)
+    and stops at others (`ACT_ZOMBIE_BLIND_OBSTACLE_STOP`).
+  - **Scripted moves** (map data): the **roll-up door** at the start
+    holds him deaf and still until a player lifts it, then
+    `relay_bz_showtime` ungags him and sends him to
+    `noise_gen_bz_showtime` (`WanderTo`); the **elevator**: he munches
+    the panel, waits, beats on the car (`OnElevatorBeat` picks a random
+    bash and sparks), rides it (`blind_zombie_ss_elevator_04_ride_begin`)
+    and is remade above it 13.3 s into the ride
+    (`@blind_zombie_spawn_elevator`); the **freezer**: the map flags him
+    headed to the freezer door, and once a player shuts him in
+    (`SetInLockIn`, HM-305's freezer door) he slams inside it
+    (`freezer_blind_zombie_slam_*`) until he flings the door open
+    (`SetFling`, `OnFling` → `barricade_fling`, a noise 1.25 s later) and
+    breaks out (`blind_zombie_ss_freezer_door_break_out`;
+    `hl_blind_zombie_freezer_time` 5, cvar s144, by its name how long he
+    stays shut in); the **console**: he bashes the plug console
+    (`HitMark` `combine_console_bz_bash_ss`); the **control room and
+    the barricade**: he breaks out through the wall
+    (`blind_zombie_ss_control_room_breakout`, `barricade_exit_ss`);
+    **Larry's bottles**: Larry's scene throws a bottle that makes a
+    noise (`noise_gen_larry_bottle`), and a gunshot (a game event
+    listener) breaks it; **the compactor** at the end: shut in with its
+    door (`bz_compactor_lockin_listener` → `WalkTowardsTarget`), the
+    elevator button down squashes him (below), or he is let out
+    (`relay_bz_freed`). Deaf spells: 9 `SetDeafState 1` during his
+    scripted sequences and scenes, then `ClearSounds` so old noises
+    don't pull him after.
+  - **How the map holds and frees him:** deaf, held still
+    (`SetSuppressMovement`), gagged (`GagEnable`: by its name no kill
+    while gagged), shut in (`SetInLockIn` with a sequence to leave by),
+    and moved by being remade elsewhere when a `logic_branch` finds he
+    didn't reach a spot (`branch_bz_in_hc_hallway`,
+    `logic_branch_bz_made_it_to_cellar`).
+- **Attacks:** **the kill:** when he reaches the player he grabs and
+  kills them (`AE_BLIND_ZOMBIE_KILL_PLAYER`, `b_kill_player`,
+  `Finished_Blind_Zombie_Kill_Player`, the particle
+  `blind_zombie_vomit_kill_player`; sequences
+  `blind_zombie_kill_player_0`, `_45_l`, `_45_r`, `_90_l`, `_90_r`,
+  `_180_l`, `_180_r` by the side he is on, and `zombie_blind_kill_player`).
+  No damage number exists in any file or cvar: the kill is a scripted
+  death, not a hit. `hl_blind_zombie_attack_chance` 1.0 (every chance
+  taken), `hl_blind_zombie_cooldown` 4 s (cvar s144, by their names).
+  `hl_blind_zombie_cough_kill` 1 (cvar s144): by its name a cough close
+  to him kills. No other attack; his "melee" (`b_melee`,
+  `temp_object_melee`) is breaking things.
+- **Health and damage taken:** 45 (s144, s145: `GetHealth` on the map's
+  Jeff and a spawned one; the same as `sk_zombie_health`, whether it
+  reads that value isn't known). **Nothing hurts him:** bullet (type 2:
+  100, then 5000), crush (1), club (128), blast (64) and burn (8), 100
+  each, left him at 45, `TakeDamage` returning 0 (s144, s145). His
+  wounds close by themselves (`hl_blind_zombie_wound_heal_blood` 0.2,
+  `_height` 0.4, cvar s144: by their names, a look). How a player's
+  shots look on him is a person-only check.
+- **How the map scripts him:** as above: 16 makers, 11 hit marks (the
+  console 4 times, the elevator, its door twice, the post-elevator mark
+  twice, one a test, the headcrab hallway, one with no sequence), 14 scripted
+  sequences on him (`m_iszentity` `@blind_zombie`), 43 wander and 26
+  sound areas, and 3 distance autosaves that wait until he is far
+  (HM-306). His outputs: `OnHeardNoise` (to every hearing flower group,
+  below), `OnFling`, `OnHitMark`, `OnElevatorBeat`, `OnUser1` (his breath
+  on a window), `OnPatrolBlindBroken` (in server.dll, unused here).
+- **How he dies:** only in the compactor. When he is shut in it
+  (`bz_compactor_lockin_listener`) and a player presses its elevator
+  button down, `relay_bz_gets_squished` removes him, makes him again at
+  `@blind_zombie_spawn_trash_compactor_death` (gagged, held), spawns his
+  squashed body 18 s later (`point_template_bz_squished_body`) and picks
+  Larry's goodbye for a dead Jeff; if he is let out
+  (`relay_bz_freed`), Larry's "Jeff lived" goodbye plays instead
+  (`ss_larry_goodbye_jeff_alive`) (map data). The game's console line
+  "Blind Zombie killed by %s" and the achievement
+  `CAchievementHLVRCloseToBlindZombie` (`close_to_blindzombie`) are in
+  server.dll.
+- **Alone:** no. One Jeff, run by one game's AI; he hears only noises
+  made in his own game, so in the host's game a client's player is
+  silent to him, and touching or coughing near the host's Jeff does
+  nothing from a client's game. The map's holds, flags and remakes are
+  host-only logic (rule 4), and a client's game would remake its own
+  copy from the same makers (map data). Today's addon shares him as an
+  ordinary zombie by class prefix (campaign.md's table; RQ-36).
+- **Need:** Shared, host decides: one Jeff, his place, animation, state
+  and the map's holds. A noise a client's player makes (a cough, a
+  thrown or dropped object, a shot, a door, a touch) is Shared, a player
+  causes it: it must reach the host's noise system as if made there.
+  His kill of a player is Per player, decided by the host. How two
+  players' noises combine Needs a decision (below).
+- **Question (new):** two players making two noises at once: Jeff goes
+  where the game's noise system sends him (by the cvars, the loudest
+  over the last 3 s). Should a client's noises count exactly as the
+  host's, so he may turn from one player to the other, or should he keep
+  to the first player he is after until he loses them?
+- **Question (new):** one player covers their mouth in the spores while
+  the other coughs: the cough is Per player (HM-305's fungus entry), and
+  Jeff hears whoever coughs. Should a cough near him kill only the
+  player who coughed (`hl_blind_zombie_cough_kill`), and should the
+  coughing player's position be the noise he goes to, not the host's
+  player's?
+- **Question (new):** which game hears a sound: the host's Jeff can only
+  hear noises in the host's game. Should a client's game send every
+  noise its own player makes (steps, objects, shots, coughs) to the host,
+  or only the ones the map or the game marks as noise (generators,
+  coughs, breaking glass), the rest staying silent?
+- **Question:** his kill: chapters 1 to 3's Question 46 (a death the map
+  scripts) covers what happens to a player he kills while the other
+  lives; Question 1 (which player an enemy goes for) covers whom he
+  attacks when both are close. The freezer with a player inside is
+  HM-305's freezer door question, his saves HM-306's
+  `logic_distance_autosave` question, and the elevator ride he is remade
+  above is Question 9 (a teleport aimed at "the player").
+- **Sequence names** for a puppet: [blind-zombie-sequences.txt](blind-zombie-sequences.txt)
+  (129; none of the zombie puppet's 7, so the zombie kind can't draw him).
+
+#### `xen_hearing_flower`
+
+- **First in:** `a3_distillery`, 185, all from templates, in 9 groups by
+  name: `_basement` 54, `_cellar` 42, `_start` 33, `_intro` 23,
+  `_headcrab_hallway` 11, `_trench_bottom` 9, `_cougher_intro` 7,
+  `_cellar_start` 3, `_tank_room` 3 (map data). Each group is its own
+  `point_template` (`@point_template_cellar_ears` and so on). Model
+  `models/props/xen/xen_coralear03.vmdl`, a Xen "coral ear" (s145).
+- **State:** closed, open or reacting (`idle_closed`, `idle_open`,
+  `transition_closed_to_open`, `_open_to_closed`, `action_noise`, its
+  five sequences); health 5 (s144, s145).
+- **Changed by:** Jeff hearing a noise: his `OnHeardNoise` sends
+  `HeardNoise` to all 9 groups (map data); and once, a timer during the
+  plug console (`timer_console_plug_timer` → the `_cougher_intro`
+  group). They react to noises from 50 to 500 units away after 0 to 1 s
+  (`xen_hearing_flower_min_range` 50, `_max_range` 500, `_min_delay` 0,
+  `_max_delay` 1, cvar s144, by their names): they show the player what
+  Jeff heard and where. They have no outputs (map data) and don't steer
+  him.
+- **Can a player hurt it:** 10 bullet damage left one at 5 (s145,
+  `TakeDamage` returned 0). Whether a player can knock or grab one is a
+  person-only check.
+- **Alone:** no: they react to the host's Jeff's hearing, which only the
+  host's game has.
+- **Need:** Shared, host decides: the host's game sends each reaction
+  (or `HeardNoise` and the noise's place) so every player sees the same
+  flowers open; cheap, since they don't move.
+- **Question:** none new: they follow whatever Jeff hears (the questions
+  above).
+
+#### `trigger_blind_zombie_wander_area`
+
+- **First in:** `a3_distillery`, 43 (map data): 8 main areas (the intro
+  trench twice, the intro alcove, the freezer room twice, the main
+  cellar, the plug room, the hallway before the headcrab) and 35
+  "companions" that join one (`companion_trigger` names the main area:
+  `wander_area_cellar_main` 8, `@freezer_room_wander` and `_b` 7 each,
+  the trench 8, the pre-hallway 3, the others 1). 18 start on and 25 off;
+  the map turns them on 14 times and off 14 (with the sound areas, from
+  relays, triggers, the freezer door, the roll-up door, the plug, scenes
+  and a counter). Spawn
+  flag 1: a player sets it off.
+- **What it does:** where Jeff wanders. By the class's fields
+  (`m_hWanderTriggers`, `m_hCompanionWanderTrigger`, `m_vWanderLocation`,
+  `WanderTo`) the area a player stands in, with its companions, is where
+  he picks his next spot; exactly how is measurable with
+  `hl_blind_zombie_wander_debug` (above).
+- **State:** on or off; which player is in it.
+- **Changed by:** map logic (on, off); a player walking in.
+- **Alone:** no: it steers the host's Jeff from the host's player's
+  place; a client's player standing in one counts for nothing.
+- **Need:** Shared, host decides (on or off). **Which player:** Needs a
+  decision.
+- **Question (new):** the two players stand in two different wander
+  areas: which area does Jeff wander in, the host's player's, the
+  nearest player's, or the area of the player he last heard?
+
+#### `trigger_blind_zombie_sound_area`
+
+- **First in:** `a3_distillery`, 26 (map data), 19 on at the start, 7
+  off, turned on 10 times and off 11; each names a noise generator (`target_sound_entity_name`: six
+  "post-elevator safe spots", the freezer door frame, the freezer cage,
+  the elevator alcove, the basement, the cellar entrance, the tank room
+  hallway and others) and `fire_output_immediately` false on all; one is
+  `sound_area_prevent_bz_basement_backtrack`. No outputs. Spawn flag 1:
+  a player sets it off.
+- **What it does** (read from the names; the class isn't documented): a
+  noise made by a player inside it is heard as coming from the named
+  generator instead, so the map can keep Jeff off a safe spot or stop
+  him going back. Measurable with `hl_blind_zombie_sound_debug`
+  (above).
+- **State:** on or off; who is in it.
+- **Changed by:** map logic; a player walking in.
+- **Alone:** no: it moves only noises made in the host's game.
+- **Need:** Shared, host decides (on or off); it must count a client's
+  player in it once a client's noises reach the host (Question above).
+- **Question (new):** a player hiding in a safe spot while the other
+  stays out: should the safe spot hide only the player in it, as it
+  would alone? (It does if the host's noise system knows where each
+  noise came from; the questions under Jeff decide that.)
+
+#### `npc_headcrab_black` `startburrowed=true`
+
+- **First in:** `a4_c17_parking_garage` (chapter 10), once:
+  `headcrab_black_underground_01` in `template_spawn_black_headcrabs_01`.
+  A `trigger_once` by the garage's entrance spawns it (and wakes a
+  Combine soldier from its ragdoll with `StopTemporaryRagdollAndSetEnemy
+  !activator`), and the template's `OnEntitySpawned` sends it `Unburrow`.
+  The same template output sends `Unburrow` to `_02` 2 s later, and
+  another trigger sends `BurrowImmediate` to `_03`: neither exists in
+  the map (map data).
+- **Kind:** the poison headcrab, as `npc_headcrab_black`'s entry
+  (chapters 1 to 3), starting under the ground (`startburrowed` true).
+  The game's burrowing (server.dll: `SCHED_HEADCRAB_BURROW_IN`,
+  `_OUT`, `_WAIT`, `Unburrow`, `OnUnBurrowed`) is the classic
+  headcrab's: the classic's graph has `b_burrow_in`, `b_burrow_out`,
+  `b_burrowed`, but the poison headcrab's model and graph have no burrow
+  animation or parameter (`tools/modelseqs.py`). Spawned burrowed where
+  the template puts it, it had 50 health and full alpha, played
+  `idle_ref`, and `Unburrow` moved it by 0.1 units (s146): what a player
+  sees as it comes up is a person-only check.
+- **State, changed by, senses, targets, attacks, health:** as
+  `npc_headcrab_black`; plus burrowed or not.
+- **Alone:** no (as the poison headcrab); the spawn and `Unburrow` are
+  host-only logic.
+- **Need:** as the poison headcrab: Shared, host decides, with burrowed
+  or not as part of its state.
+- **Question:** the trigger is the first player to walk in: chapters 1
+  to 3's Question 13 (a scene the first player to arrive starts) covers
+  it; whom it then attacks is Question 1.
 
 ### Things a player touches (HM-305)
 

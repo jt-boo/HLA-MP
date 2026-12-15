@@ -262,7 +262,7 @@ gravity-glove training, putting on a headset, hands up): HM-93.
 | Runner headcrab | `npc_headcrab_runner` | 5 | puppet by prefix only. HM-289: this *is* the Reviver (model `headcrab_reviver.vmdl`, none of the headcrab's sequence names); in depth in [coop-requirements.md](coop-requirements.md), chapters 4 to 6 |
 | Reviver | `prop_reviver_heart` (the heart it carries) | 5 | no. HM-289: the heart is what `npc_headcrab_runner` (the Reviver) drops when it dies |
 | Combine suppressor | `npc_combine_s` (`combine_suppressor`) | 6 | shared as the grunt's kind (HM-96); its model has 4 of the grunt puppet's 6 animation names; its own (windup, sweep fire, run) are in [combine-sequences.txt](combine-sequences.txt) (HM-288), in depth in [coop-requirements.md](coop-requirements.md), chapters 4 to 6 |
-| Jeff | `npc_zombie_blind` | 7 | puppet by prefix only (a zombie's animations; it isn't one) |
+| Jeff | `npc_zombie_blind` | 7 | puppet by prefix only (a zombie's animations; it isn't one). HM-307: his model has none of the zombie puppet's names (all 129 in [blind-zombie-sequences.txt](blind-zombie-sequences.txt)); he hunts by sound, kills on reaching a player, and no damage hurts him (probes s144, s145); in depth, with the hearing flowers and his wander and sound areas, in [coop-requirements.md](coop-requirements.md), chapters 7 to 11 |
 | Antlion (and antlion spawners) | `npc_antlion`, many template makers | 8 | no |
 | Combine turret | `npc_turret_floor` | 8 | no |
 | Strider | `npc_strider` | 10 (`a4_c17_parking_garage`) | no |
