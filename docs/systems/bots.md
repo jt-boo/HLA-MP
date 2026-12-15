@@ -389,7 +389,11 @@ Then:
    sequence is read back from the client's game, and a name the model
    lacks would leave another sequence playing. The fast headcrab doesn't
    walk in this game, so the client's player waits within its reach
-   (2320,1752,-135) and it isn't asked to move;
+   (2320,1752,-135) and it isn't asked to move. Its leap often misses
+   and it lands about 80 units past the player and stands there for good,
+   as it does against the host's own player (HM-331, probe s188); after 8 s
+   idle with no hit since its leap it is removed and made again, up to 5
+   times in all, and the run says so;
 3. its hit must hurt the client's player. HM-323 (P-8): the scripted
    chase only walks it near (80 units); the leap is its own AI's, on the
    client's stand-in, so no scripted attack may be played and every hit

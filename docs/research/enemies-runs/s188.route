@@ -1,0 +1,75 @@
+# HM-331 (s188): a fast headcrab that missed its leap in pair --crabs landed at about 2405,1693 (104 units past the
+# client's player at 2320,1752) and stood idle for good, even woken for the stand-in every 5 s. Would it fight on
+# against the host's own player there? A: the host's player at 2320,1752 (god, seen), the client far; a fast headcrab
+# made where the missed one landed, facing away (yaw 30, as it landed), watched 20 s. B: the same with the roles swapped
+# (the client's stand-in at 2320,1752, the host's player far with notarget, the addon's chase and wake on). C: three fast
+# headcrabs made where pair --crabs makes them (2250,1752), the host's player at 2320,1752: what one does after a miss.
+map a2_headcrabs_tunnel
+
+step setup
+host 2320 1752 -135
+client 1925 1705 -136
+cmd host sv_cheats 1
+cmd host god
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host hle_watchgraph b_walking b_can_see_enemy
+cmd client hlamp_wsethealth 5000
+cmd host echo HM331SETUP
+
+step A: the host's player 104 units from a fast headcrab that faces away
+cmd host hle_spawnasync fa npc_headcrab_fast 2405 1693 -137 30
+wait 1
+cmd host hle_watch 2 fa
+wait 20
+cmd host hle_watch
+cmd host hle_info fa
+cmd host ent_fire fa kill
+cmd host echo HM331A
+
+step B: the client's stand-in there instead
+host 1925 1705 -136
+client 2320 1752 -135
+cmd host notarget
+wait 2
+cmd host hle_spawnasync fb npc_headcrab_fast 2405 1693 -137 30
+wait 1
+cmd host hle_watch 2 fb
+wait 20
+cmd host hle_watch
+cmd host hle_info fb
+cmd host hlamp_wnpcinfo 0
+cmd host ent_fire fb kill
+cmd host echo HM331B
+
+step C: the host's player within reach of a fast headcrab, three times
+client 1925 1705 -136
+host 2320 1752 -135
+cmd host notarget
+wait 2
+cmd host hle_spawnasync fc1 npc_headcrab_fast 2250 1752 -127 0
+wait 1
+cmd host hle_watch 2 fc1
+wait 15
+cmd host hle_watch
+cmd host hle_info fc1
+cmd host ent_fire fc1 kill
+cmd host echo HM331C1
+host 2320 1752 -135
+cmd host hle_spawnasync fc2 npc_headcrab_fast 2250 1752 -127 0
+wait 1
+cmd host hle_watch 2 fc2
+wait 15
+cmd host hle_watch
+cmd host hle_info fc2
+cmd host ent_fire fc2 kill
+cmd host echo HM331C2
+host 2320 1752 -135
+cmd host hle_spawnasync fc3 npc_headcrab_fast 2250 1752 -127 0
+wait 1
+cmd host hle_watch 2 fc3
+wait 15
+cmd host hle_watch
+cmd host hle_info fc3
+cmd host ent_fire fc3 kill
+cmd host echo HM331C3

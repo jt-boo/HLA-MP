@@ -2853,3 +2853,45 @@ wakes (a wake isn't a chase). The pair check's step 3 client now waits at
   above the noise of so short a window. A woken enemy costs what it costs
   near the host's player, and only enemies near a client are woken.
 - Nothing crashed; no script error.
+
+### A fast headcrab that missed stands where it landed (HM-331, P-8 m2)
+
+The m2 gate (HM-324) saw `pair --world --crabs --map a2_headcrabs_tunnel`
+(quiet) fail 2 of 3 runs on the fast headcrab: it leapt once at the
+client's stand-in (the client's player at 2320,1752, within its reach, as
+it doesn't walk here), missed, landed about 100 units past it near
+2403,1693 and stood idle for the rest of the 40 s, inside the scripted
+approach's 80 to 160 units, so nothing walked it back.
+
+**Woken there: no.** Giving the "near" kinds `S.wakeAt` (HM-329's wake)
+while in reach was tried first, in 4 quiet pair runs: the missed fast
+headcrab was woken every 5 s (8 wakes) and still stood idle. Taken out
+again. (In one of those runs an armored headcrab, walked to 24 units from
+the stand-in, backed off to about 150 units and came again three times
+without a leap; a classic headcrab did the same later with no wake at all,
+so that's its own: HM-332.)
+
+**The host's own player gets the same** (probe s188,
+`enemies-runs/s188.route`, a quiet chapter run, 2026-12-15): the host's
+player at 2320,1752 (`god`, in view), the client far.
+
+| Step | What | What the fast headcrab did |
+| --- | --- | --- |
+| A | made at 2405,1693 facing away (yaw 30), the host's player 104 units off | Stood there 20 s. |
+| B | the same with the client's stand-in there instead (host far, `notarget`) | Stood there 20 s. |
+| C | made at 2250,1752 three times, the host's player 70 units off | Each leapt once over the player (about 70 units up at its top), landed at about 2391,1695 and stood there for the rest of 15 s. |
+
+So after a missed leap this kind stands at that spot against any player:
+it's the game's own fast headcrab in this corridor (it doesn't walk here,
+probe s63), and the addon is unchanged. Only the check changed: in
+`pair --crabs` a fast headcrab that stood 8 s idle with no hit since its
+last leap is removed and made again, up to 5 times (`CRAB_IDLE`,
+`CRAB_TRIES`), and only its own leaps count.
+
+**Results** (quiet `pair --world --crabs --map a2_headcrabs_tunnel`,
+2026-12-15, the addon as at HM-330): with up to 3 tries, runs 1 to 3
+passed (the fast headcrab hit on its first leap twice, on the second once)
+and run 4 failed with three misses in a row, so the tries went to 5. With
+5: one run passed on the first leap, one on the third, and one failed on
+the classic headcrab backing off (HM-332, above). Every fast headcrab hit
+sent 10 to the client's player and no scripted attack was played.

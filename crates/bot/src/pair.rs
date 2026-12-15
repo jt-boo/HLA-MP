@@ -726,6 +726,13 @@ const CRABS: &[(&str, bool, &[&str])] = &[
         ],
     ),
 ];
+/// HM-331: a headcrab that doesn't walk (the fast one) and whose leap
+/// missed stands where it landed for good, about 80 to 100 units past the
+/// player, as it does against the host's own player there (probe s188): after
+/// this long idle with no hit since its last leap it is removed and made
+/// again, up to `CRAB_TRIES` times in all. Only its own leaps count.
+const CRAB_IDLE: Duration = Duration::from_secs(8);
+const CRAB_TRIES: u32 = 5;
 /// HM-94: how near the client's puppet of a headcrab keeps to the host's
 /// path (units): on average, and at worst (a headcrab leaps).
 const CRAB_MEAN: f32 = 12.0;
@@ -5501,8 +5508,10 @@ impl Rig<'_> {
                 CRAB_CLIENT_NEAR
             };
             self.put_client(step, [wait_at[0], wait_at[1], wait_at[2] + LIFT], opts)?;
-            let name = format!("check_crab{k}");
-            let id = self.spawn_enemy_at(class, &name, CRAB_AT, step, opts)?;
+            let mut name = format!("check_crab{k}");
+            let mut id = self.spawn_enemy_at(class, &name, CRAB_AT, step, opts)?;
+            // HM-331: how many of this kind were made (CRAB_TRIES).
+            let mut tries = 1u32;
             // 1. Drawn alike.
             self.looks_match(&[id], step, opts)?;
             let first = self.npc_info(0, id, step, opts)?;
@@ -5510,7 +5519,7 @@ impl Rig<'_> {
             let host_look = first.look.clone();
             // 2. and 3. After the client's avatar, followed; its hit.
             let (hp0, hurts0) = self.player_health(1, step, opts)?;
-            let t0 = Instant::now();
+            let mut t0 = Instant::now();
             let mut host_samples: Vec<(Instant, [f32; 3])> = Vec::new();
             let mut client_samples: Vec<(Instant, [f32; 3])> = Vec::new();
             let mut seqs: BTreeSet<String> = BTreeSet::new();
@@ -5526,6 +5535,8 @@ impl Rig<'_> {
             let mut scripted = 0u32;
             let mut leaps = 0u32;
             let mut leaping = false;
+            // HM-331: when its last leap ended (CRAB_IDLE).
+            let mut leap_end: Option<Instant> = None;
             while t0.elapsed() < Duration::from_secs(CRAB_WATCH_MAX) {
                 let h = self.npc_info(0, id, step, opts)?;
                 let c = self.npc_info(1, id, step, opts)?;
@@ -5548,6 +5559,9 @@ impl Rig<'_> {
                 );
                 if leap && !leaping {
                     leaps += 1;
+                }
+                if leaping && !leap {
+                    leap_end = Some(now);
                 }
                 leaping = leap;
                 if let Some(a) = c.pupat {
@@ -5583,6 +5597,37 @@ impl Rig<'_> {
                     if now.duration_since(since) >= Duration::from_secs(CRAB_WATCH) {
                         break;
                     }
+                }
+                // HM-331: a fast headcrab that missed and stands where it
+                // landed is made again (its own AI leaps again only from
+                // where it was made).
+                if !*walks
+                    && hits == 0
+                    && hurt.is_none()
+                    && !leaping
+                    && tries < CRAB_TRIES
+                    && leap_end.is_some_and(|e| now.duration_since(e) >= CRAB_IDLE)
+                {
+                    self.say(&format!(
+                        "crabs: {class} {id}: its leap missed and it stood {:.0} s where it landed: made again ({} of {CRAB_TRIES})",
+                        CRAB_IDLE.as_secs_f32(),
+                        tries + 1
+                    ));
+                    self.players[0]
+                        .app
+                        .command(&format!("ent_fire {name} kill"));
+                    self.run(step, Duration::from_millis(500))?;
+                    tries += 1;
+                    name = format!("check_crab{k}_{tries}");
+                    id = self.spawn_enemy_at(class, &name, CRAB_AT, step, opts)?;
+                    t0 = Instant::now();
+                    host_samples.clear();
+                    client_samples.clear();
+                    leaps = 0;
+                    leaping = false;
+                    leap_end = None;
+                    last_host = None;
+                    continue;
                 }
                 self.run(step, Duration::from_millis(100))?;
             }
@@ -5695,8 +5740,13 @@ impl Rig<'_> {
                     ),
                 ));
             }
+            let made = if tries > 1 {
+                format!(" (made {tries} times: a leap that missed, HM-331)")
+            } else {
+                String::new()
+            };
             said.push(format!(
-                "its own AI leapt {leaps} time(s) in {watched:.0} s, {hits} on the client's stand-in, no scripted attack; the client's player lost {dmgs:?} ({} -> {} at the first)",
+                "its own AI leapt {leaps} time(s) in {watched:.0} s{made}, {hits} on the client's stand-in, no scripted attack; the client's player lost {dmgs:?} ({} -> {} at the first)",
                 hp0.unwrap_or(0),
                 hp1.unwrap_or(0)
             ));
