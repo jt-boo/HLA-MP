@@ -1,0 +1,175 @@
+# HM-335 (s201): after s198, whose drums often missed the small kinds
+# (thrown from 20 above the floor they struck the floor or grazed) and
+# whose paint cans broke: drums launched from the floor (origin at the
+# floor, 120 units away) at each headcrab kind at 700, 1000 and 1250;
+# light objects that don't break (a bucket, a cardboard box) at a zombie
+# at 1000 and 1250; drums at a hovering manhack from 80 units, three times.
+# a2_train_yard's yard strip; padded stand-ins held in place.
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd setpos 1000 -300 0
+cmd hle_spawnasync k1 npc_zombie 1300 300 8 180
+cmd hle_spawnasync k2 npc_headcrab 1700 300 8 180
+cmd hle_spawnasync k3 npc_headcrab_armored 2100 300 8 180
+cmd hle_spawnasync k4 npc_headcrab_black 2500 300 8 180
+cmd hle_spawnasync k5 npc_headcrab_fast 2900 300 8 180
+wait 6
+cmd hle_standin k1 100000
+cmd hle_sinneutral k1 player
+cmd hle_sinpath k1 0 1300 300 -14
+cmd hle_standin k2 100000
+cmd hle_sinneutral k2 player
+cmd hle_sinpath k2 0 1700 300 -14
+cmd hle_standin k3 100000
+cmd hle_sinneutral k3 player
+cmd hle_sinpath k3 0 2100 300 -14
+cmd hle_standin k4 100000
+cmd hle_sinneutral k4 player
+cmd hle_sinpath k4 0 2500 300 -14
+cmd hle_standin k5 100000
+cmd hle_sinneutral k5 player
+cmd hle_sinpath k5 0 2900 300 -14
+# Drums at 700 on the headcrabs.
+cmd hle_spawnabs w1k2 prop_physics 1580 300 -13 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs w1k3 prop_physics 1980 300 -13 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs w1k4 prop_physics 2380 300 -13 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs w1k5 prop_physics 2780 300 -13 0 model models/props/traffic_drum/traffic_drum.vmdl
+wait 2
+cmd hle_track w1k2 k2 2
+cmd hle_track w1k3 k3 2
+cmd hle_track w1k4 k4 2
+cmd hle_track w1k5 k5 2
+cmd hle_throw w1k2 k2 700
+cmd hle_throw w1k3 k3 700
+cmd hle_throw w1k4 k4 700
+cmd hle_throw w1k5 k5 700
+wait 3
+cmd ent_fire w1k2 kill
+cmd ent_fire w1k3 kill
+cmd ent_fire w1k4 kill
+cmd ent_fire w1k5 kill
+wait 1
+# Drums at 1000 on the headcrabs.
+cmd hle_spawnabs w2k2 prop_physics 1580 300 -13 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs w2k3 prop_physics 1980 300 -13 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs w2k4 prop_physics 2380 300 -13 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs w2k5 prop_physics 2780 300 -13 0 model models/props/traffic_drum/traffic_drum.vmdl
+wait 2
+cmd hle_track w2k2 k2 2
+cmd hle_track w2k3 k3 2
+cmd hle_track w2k4 k4 2
+cmd hle_track w2k5 k5 2
+cmd hle_throw w2k2 k2 1000
+cmd hle_throw w2k3 k3 1000
+cmd hle_throw w2k4 k4 1000
+cmd hle_throw w2k5 k5 1000
+wait 3
+cmd ent_fire w2k2 kill
+cmd ent_fire w2k3 kill
+cmd ent_fire w2k4 kill
+cmd ent_fire w2k5 kill
+wait 1
+# Drums at 1250 on the headcrabs.
+cmd hle_spawnabs w3k2 prop_physics 1580 300 -13 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs w3k3 prop_physics 1980 300 -13 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs w3k4 prop_physics 2380 300 -13 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs w3k5 prop_physics 2780 300 -13 0 model models/props/traffic_drum/traffic_drum.vmdl
+wait 2
+cmd hle_track w3k2 k2 2
+cmd hle_track w3k3 k3 2
+cmd hle_track w3k4 k4 2
+cmd hle_track w3k5 k5 2
+cmd hle_throw w3k2 k2 1250
+cmd hle_throw w3k3 k3 1250
+cmd hle_throw w3k4 k4 1250
+cmd hle_throw w3k5 k5 1250
+wait 3
+cmd ent_fire w3k2 kill
+cmd ent_fire w3k3 kill
+cmd ent_fire w3k4 kill
+cmd ent_fire w3k5 kill
+wait 1
+# models/props/bucket_1_nohandle.vmdl at 1000 on the zombie.
+cmd hle_spawnasync b1000 prop_physics 1180 300 10 0 model models/props/bucket_1_nohandle.vmdl
+wait 3
+cmd hle_mass b1000
+cmd hle_track b1000 k1 2
+cmd hle_throw b1000 k1 1000
+wait 3
+cmd ent_fire b1000 kill
+wait 1
+# models/props/bucket_1_nohandle.vmdl at 1250 on the zombie.
+cmd hle_spawnasync b1250 prop_physics 1180 300 10 0 model models/props/bucket_1_nohandle.vmdl
+wait 3
+cmd hle_mass b1250
+cmd hle_track b1250 k1 2
+cmd hle_throw b1250 k1 1250
+wait 3
+cmd ent_fire b1250 kill
+wait 1
+# models/props/cardboard_box_4a.vmdl at 1000 on the zombie.
+cmd hle_spawnasync c1000 prop_physics 1180 300 10 0 model models/props/cardboard_box_4a.vmdl
+wait 3
+cmd hle_mass c1000
+cmd hle_track c1000 k1 2
+cmd hle_throw c1000 k1 1000
+wait 3
+cmd ent_fire c1000 kill
+wait 1
+# models/props/cardboard_box_4a.vmdl at 1250 on the zombie.
+cmd hle_spawnasync c1250 prop_physics 1180 300 10 0 model models/props/cardboard_box_4a.vmdl
+wait 3
+cmd hle_mass c1250
+cmd hle_track c1250 k1 2
+cmd hle_throw c1250 k1 1250
+wait 3
+cmd ent_fire c1250 kill
+wait 1
+cmd hle_sinsum k1
+cmd hle_sinsum k2
+cmd hle_sinsum k3
+cmd hle_sinsum k4
+cmd hle_sinsum k5
+cmd ent_fire k1 kill
+cmd ent_fire k2 kill
+cmd ent_fire k3 kill
+cmd ent_fire k4 kill
+cmd ent_fire k5 kill
+wait 1
+# The manhack.
+cmd hle_spawnasync mh npc_manhack 1700 300 26 180
+wait 6
+cmd hle_standin mh 100000
+cmd hle_sinneutral mh player
+cmd hle_pt mh center
+cmd hle_spawnabs m0 prop_physics 1620 300 20 0 model models/props/traffic_drum/traffic_drum.vmdl
+wait 0.5
+cmd hle_track m0 mh 2
+cmd hle_throw m0 mh 700
+wait 3
+cmd ent_fire m0 kill
+wait 1
+cmd hle_pt mh center
+cmd hle_spawnabs m1 prop_physics 1620 300 20 0 model models/props/traffic_drum/traffic_drum.vmdl
+wait 0.5
+cmd hle_track m1 mh 2
+cmd hle_throw m1 mh 1000
+wait 3
+cmd ent_fire m1 kill
+wait 1
+cmd hle_pt mh center
+cmd hle_spawnabs m2 prop_physics 1620 300 20 0 model models/props/traffic_drum/traffic_drum.vmdl
+wait 0.5
+cmd hle_track m2 mh 2
+cmd hle_throw m2 mh 1000
+wait 3
+cmd ent_fire m2 kill
+wait 1
+cmd hle_sinsum mh
+wait 1

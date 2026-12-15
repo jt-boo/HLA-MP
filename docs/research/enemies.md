@@ -2972,3 +2972,144 @@ it clears. So `pair --crabs` step 4 now steps the client's player to y 1746
 beside the pipe (x clamped to 2380 to 2440) when the headcrab is behind
 it, and shoots from there, as a player would step up to see it. Nothing in
 the addon changes: the headcrab's place is the map's and its AI's.
+
+## A client's attacks against the host's (P-8 m3)
+
+HM-335 asked, for each enemy kind of chapters 1 to 3, what the host's own
+pistol shot (head and body), thrown object and frag grenade take from it in
+the host's game, how a script can make each one in a quiet no-VR game, and
+what a client's request takes today, so that m3's side-by-side check
+measures against the game and not against our own formula (RQ-33).
+
+Runs `s194` to `s202` in `docs/research/enemies-runs/`, on 2026-12-15, in
+`a2_train_yard`'s yard strip (floor about -14 at y 300, rails along it) at
+difficulty 2 (Normal), with the probe's new `hle_hit`, `hle_globals` and
+`hle_dimethods`. Most targets are padded stand-ins (`hle_standin`: the
+health put back after each hit, every hit's amount logged) held in place
+(`hle_sinpath`), so one target shows many hits.
+
+### What a script can make
+
+- **A script's damage is never scaled by where it lands.** `TakeDamage`
+  of 8, `DMG_BULLET`, from the host's player, at a zombie's `eyes` or 12
+  below its `chest`, from the front, the back or with a push, took 8 every
+  time; the same at a soldier's head and body, at every headcrab from the
+  front, the back and above, and at a manhack (s194). The damage info has
+  no hit group to set (`hle_dimethods`: 38 functions, none for a hit group
+  or a bone), and no global function fires a bullet (`hle_globals`: 232
+  functions; `TraceLine`, `TraceHull` and `CreateDamageInfo`, nothing like
+  `FireBullets`). The world as the attacker took the same as the player.
+- **The game doesn't apply `sk_dmg_inflict_scale<skill>` to it** either: 8
+  from the player took 8 at skill 1 (scale 1.5), 2 and 3 (0.75) (s202).
+- **The game's own bullets do scale.** No gun fires without VR (s29 to s31),
+  but a Combine soldier's bullets go through the game's shot (7 each,
+  `sk_npc_dmg_smg1`). On padded targets (s197, s199): a zombie took 7 (26
+  hits) and 12 or 13 (5 hits: 7 times `sk_zombie_dmg_head` 1.75 is 12.25);
+  another soldier, made hated by name, took 7 (21) and 10 or 11 (2: 7 times
+  `sk_combine_dmg_head` 1.5); headcrab, poison and fast headcrabs and a
+  manhack took only 7 (5, 20, 22 and 3 hits). So the game scales a bullet
+  by its part, and the fraction is kept between hits (12.25 shows as 12 or
+  13), as Source keeps it.
+- **The armored headcrab's shell stops the game's bullets.** Padded and
+  held 400 in front of a firing soldier, four armored headcrabs took no
+  bullet damage in 20 s each (s199, s200), while every other headcrab took
+  20 or more. Each turned to face the soldier on its own, even one made
+  facing away, so a shot from behind was never seen. Whether the soldier
+  fired at them at all wasn't logged. The soldier's grenades did hurt them
+  (64 to 68). A script's damage goes through the shell from any side (s194),
+  so the shell can only be modelled by the addon.
+- **A thrown object** is the game's own when the host's game throws it
+  (`ApplyAbsVelocityImpulse`, s42, s43): what a prop takes from a kind is
+  the game's physics damage, read below.
+- **A frag grenade can be armed by a script.** An `item_hlvr_grenade_frag`
+  spawned by a script lies unarmed; the input `ArmGrenade` pulls its pin
+  (its handle flies off) and it goes off 6.9 s later (s194, s195, s196).
+  `Arm`, `ExplodeNow`, `Detonate` and `Explode` did nothing (s194).
+- **Its blast is the NPC grenade's, whoever armed it:** 75
+  (`sk_npc_dmg_fraggrenade`) less by distance, about 75 times (1 - d / 175),
+  not `sk_plr_dmg_fraggrenade` 125. Armed by the probe (the host's player as
+  the input's activator) or from the console, a zombie about 46 away took
+  55 and 56 (s195). What a grenade thrown by a VR player takes can't be
+  seen without a headset. The world in the way stops it: a target lying
+  past a rail from the grenade took nothing (s196: a zombie 145 away, a
+  soldier 103 away; s195: a fast headcrab 41 away), as the addon's own
+  blast code already says ("a grenade in a rail's gutter").
+- **A barnacle** took 8 from 8 (24 to 16 to 8 to 0, s202). Barnacles stay
+  each game's own until m4.
+
+### The table
+
+The pistol fires 8 (`vr_energygun_dmg`). "Host" is what the host's game
+takes for that attack; "Client today" is what the host applies for a
+client's same attack now (`S.npcShot`, the thrown path's speed table, and
+for a grenade nothing). d is the distance from where the grenade lay to the
+target's origin.
+
+| Kind | Attack | Host | How it was made | Client today | Gap |
+| --- | --- | --- | --- | --- | --- |
+| Zombie | Pistol, head | 14 (8 x 1.75) | Soldier bullets: 7 body, 12 or 13 head (s197) | 14 (`sk_zombie_dmg_head`) | none |
+| Zombie | Pistol, body | 8 | s197 | 8 | none |
+| Combine soldier | Pistol, head | 12 (8 x 1.5) | Soldier bullets on a soldier: 7, 10 or 11 (s199) | 8 (`sk_npc_head` 1) | **4 short** (RQ-33) |
+| Combine soldier | Pistol, body | 8 | s199 (`sk_combine_dmg_chest`, `_stomach`, `_arm`, `_leg` all 1) | 8 | none |
+| Headcrab | Pistol | 8, no head scale | 7 for every bullet (s197) | 8 | none |
+| Armored headcrab | Pistol, from the front | 0 | No bullet took health in 4 x 20 s (s199, s200) | 8 | **8 too many**: the shell isn't modelled |
+| Armored headcrab | Pistol, from behind | not seen | It always turned to face the shooter (s199, s200) | 8 | unknown |
+| Poison headcrab | Pistol | 8 | 7 each (s199) | 8 | none |
+| Fast headcrab | Pistol | 8 | 7 each (s199) | 8 | none |
+| Manhack | Pistol | 8 | 7 each (s199) | 8 | none |
+| Barnacle | Pistol | 8 (script, s202) | each game's own (m4) | its own game's | none in m3 |
+| Zombie | Drum (25) | 0 under about 600; 5 at 639; 100 from 671 to 1043; 500 from 1155 (glancing: 5 or 10) | s42, s43, s198 | 5 from 600, 100 from 680, 500 from 1100 | 1100 to 1155: 500, not 100 (s198 1006 took 100) |
+| Combine soldier | Drum | 100 at 670 and 1005 | s198 | as the zombie | none seen |
+| Headcrab | Drum | not struck in 5 throws (the drum passed it) | s198, s201 | as the zombie | not measured |
+| Armored headcrab | Drum | 10 at 554 and 629; 100 at 907 and 1138; glancing (kept its speed) 10 at 858 | s198, s201 | 0 under 600, 5 at 600 to 680, 500 from 1100 | **10 not 0 or 5** at 550 to 680; **100 not 500** at 1138 |
+| Poison headcrab | Drum | 100 at 804 | s198 (struck once in 5) | 100 | none seen |
+| Fast headcrab | Drum | 10 at 628; 100 at 896 and 1124; glancing 10 at 856 | s198, s201 | as the armored one | **10 not 5** at 628; **100 not 500** at 1124 |
+| Manhack | Drum | not struck in 5 throws (it moves) | s198, s201 | as the zombie | not measured |
+| Zombie | Light object | cardboard box (4.1): 5 at 906 and 1139; paint can (1.4) broke on it at 993 and 1289 and took nothing; bucket (6.4) not struck | s198, s201 | 0 for anything under 5 | **5 not 0** for a light box |
+| Zombie | Frag grenade | 68 at d 20, 55 at 46, 50 at 62, 37 at 93, 34 at 100; 0 at 174 | s195, s196 (script-armed) | **nothing**: a client's grenade goes off only in its own game | **all of it** |
+| Combine soldier | Frag grenade | 59 at d 37 | s195 | nothing | all |
+| Headcrab | Frag grenade | 58 and 59 at d 43 | s195, s196 | nothing | all |
+| Armored headcrab | Frag grenade | 60 at d 41 (the shell doesn't stop a blast) | s195 | nothing | all |
+| Poison headcrab | Frag grenade | 59 at d 44 | s195 | nothing | all |
+| Fast headcrab | Frag grenade | 64 at d 32, 65 at d 30 | s196 | nothing | all |
+| Manhack | Frag grenade | 43 at d 78 (hovering, not held) | s197 | nothing | all |
+
+The numbers fit 75 (1 - d / 175) within 3, d a little shorter than the
+distance to the origin (to the target's box, as Source measures it). One
+blast didn't fit: in s195 a zombie 80 from the grenade took 44 and another
+150 away, standing behind it, took 45; it is left out.
+
+### Gaps, and what m3's later tickets need
+
+- **The side-by-side check (HM-336) can't give the host's player a gun.** A
+  script's damage is never scaled by part (s194), so dealing the client's
+  shot with `TakeDamage` on the host's twin is our formula again. The
+  game's own reference for a shot is a soldier's bullet: on a padded twin,
+  each hit's amount over 7 is the game's scale for that part. The check can
+  compare a client's 8 with 8 times that scale (or use this table's
+  numbers, each from a named run). Thrown objects and grenades can be the
+  host's game's own: a drum given the same speed at the twin
+  (`ApplyAbsVelocityImpulse`), a grenade armed by `ArmGrenade` the same
+  distance from it.
+- **Shots (HM-337):** the soldier's head is scaled by `sk_combine_dmg_head`
+  (1.5), its other parts by `sk_combine_dmg_*` (all 1). The armored
+  headcrab's shell has to be modelled: a client's shot from the front took
+  8 where the game's took nothing. Which side the shell covers (behind,
+  below, during a leap) wasn't seen and needs a probe that holds its facing.
+  `S.npcShot` also multiplies by `sk_dmg_inflict_scale<skill>`, which the
+  game doesn't apply to a script's damage (s202); whether a real VR bullet
+  gets it is unknown (at Normal it is 1).
+- **Thrown objects (HM-338):** the speed table is the zombie's. The small
+  kinds differ (10 from about 550, not 0 or 5; no 500 at 1124 to 1138), a
+  drum at 1006 to 1043 took 100 from a zombie and a soldier (the table's 500
+  starts at 1100), and a light box under 5 does 5. The plain headcrab and
+  the manhack were never struck, so their values are still open.
+- **A client's grenade (HM-339):** nothing reaches the host's enemies now.
+  The host's game can make the same blast itself (its own grenade, armed
+  where the client's lies, though its fuse is the game's 6.9 s), or the
+  addon can deal 75 (1 - d / 175) where nothing in the world is in the way
+  (as it does for the host's grenades on other players). Whether a VR
+  player's grenade does 125 (`sk_plr_dmg_fraggrenade`) is only for a
+  headset.
+- **Not measured here:** a hand throw's speed, and any real VR shot or
+  grenade (the gate, with a headset).

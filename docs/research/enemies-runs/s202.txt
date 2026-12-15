@@ -1,0 +1,49 @@
+# HM-335 (s202): two loose ends of s194. What a script's 8 (DMG_BULLET,
+# the host's player as attacker) takes from a barnacle (m3 only notes it:
+# barnacles stay each game's own until m4). And whether the game itself
+# applies sk_dmg_inflict_scale<skill> to damage from the host's player
+# (S.npcShot multiplies by it and deals the hit from the world): the same
+# 8 on a zombie at skill 1 (1.5), 2 (1) and 3 (0.75), from the player and
+# from the world. a2_train_yard's yard strip.
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd setpos 1000 -300 0
+cmd hle_spawnasync bn npc_barnacle 1400 300 120 0
+cmd hle_spawnasync z1 npc_zombie 1800 300 8 180
+cmd hle_spawnasync z2 npc_zombie 2200 300 8 180
+cmd hle_spawnasync z3 npc_zombie 2600 300 8 180
+wait 6
+cmd hle_hp bn
+cmd hle_hit bn center 0 8 2 player front 0
+wait 0.5
+cmd hle_hit bn center 0 8 2 player front 0
+wait 0.5
+cmd hle_hit bn center 0 8 2 world front 0
+wait 0.5
+cmd skill 1
+wait 0.5
+cmd hle_cvar skill sk_zombie_health
+cmd hle_hit z1 chest -12 8 2 player front 0
+wait 0.5
+cmd hle_hit z1 chest -12 8 2 world front 0
+wait 0.5
+cmd skill 3
+wait 0.5
+cmd hle_cvar skill sk_zombie_health
+cmd hle_hit z2 chest -12 8 2 player front 0
+wait 0.5
+cmd hle_hit z2 chest -12 8 2 world front 0
+wait 0.5
+cmd skill 2
+wait 0.5
+cmd hle_cvar skill
+cmd hle_hit z3 chest -12 8 2 player front 0
+wait 0.5
+cmd hle_hit z3 chest -12 8 2 world front 0
+wait 1

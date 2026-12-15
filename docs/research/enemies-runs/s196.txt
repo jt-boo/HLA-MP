@@ -1,0 +1,116 @@
+# HM-335 (s196): after s195, a frag grenade's damage by distance, one
+# target per grenade so nothing shields anything, and the kinds s195 saw
+# take nothing (the fast headcrab, a zombie 96 away, the manhack).
+# a2_train_yard's yard strip (floor about -14 at y 300). Four spots 500
+# apart (radius 175); each wave spawns fresh padded stand-ins held in
+# place, then arms a grenade at every spot (ArmGrenade, about 6.9 s).
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd setpos 1000 -300 0
+cmd hle_nades 200
+# Wave 1: zombies at 20, 60, 100, 140 (+x).
+cmd hle_spawnasync a1 npc_zombie 1270 300 8 180
+cmd hle_spawnasync a2 npc_zombie 1810 300 8 180
+cmd hle_spawnasync a3 npc_zombie 2350 300 8 180
+cmd hle_spawnasync a4 npc_zombie 2890 300 8 180
+cmd hle_spawnasync g1 item_hlvr_grenade_frag 1250 300 -10 0
+cmd hle_spawnasync g2 item_hlvr_grenade_frag 1750 300 -10 0
+cmd hle_spawnasync g3 item_hlvr_grenade_frag 2250 300 -10 0
+cmd hle_spawnasync g4 item_hlvr_grenade_frag 2750 300 -10 0
+wait 6
+cmd hle_standin a1 100000
+cmd hle_standin a2 100000
+cmd hle_standin a3 100000
+cmd hle_standin a4 100000
+cmd hle_sinpath a1 0 1270 300 -14
+cmd hle_sinpath a2 0 1810 300 -14
+cmd hle_sinpath a3 0 2350 300 -14
+cmd hle_sinpath a4 0 2890 300 -14
+wait 1
+cmd hle_pt a1 center
+cmd hle_fire g1 ArmGrenade
+cmd hle_fire g2 ArmGrenade
+cmd hle_fire g3 ArmGrenade
+cmd hle_fire g4 ArmGrenade
+wait 10
+cmd hle_sinsum a1
+cmd hle_sinsum a2
+cmd hle_sinsum a3
+cmd hle_sinsum a4
+cmd ent_fire a1 kill
+cmd ent_fire a2 kill
+cmd ent_fire a3 kill
+cmd ent_fire a4 kill
+wait 1
+# Wave 2: zombies at 170 and 100 (-x side, as s195's zb), a fast headcrab
+# and a plain one at 40 (+x).
+cmd hle_spawnasync b1 npc_zombie 1420 300 8 180
+cmd hle_spawnasync b2 npc_zombie 1650 300 8 0
+cmd hle_spawnasync b3 npc_headcrab_fast 2290 300 8 180
+cmd hle_spawnasync b4 npc_headcrab 2790 300 8 180
+cmd hle_spawnasync g5 item_hlvr_grenade_frag 1250 300 -10 0
+cmd hle_spawnasync g6 item_hlvr_grenade_frag 1750 300 -10 0
+cmd hle_spawnasync g7 item_hlvr_grenade_frag 2250 300 -10 0
+cmd hle_spawnasync g8 item_hlvr_grenade_frag 2750 300 -10 0
+wait 6
+cmd hle_standin b1 100000
+cmd hle_standin b2 100000
+cmd hle_standin b3 100000
+cmd hle_standin b4 100000
+cmd hle_sinpath b1 0 1420 300 -14
+cmd hle_sinpath b2 0 1650 300 -14
+cmd hle_sinpath b3 0 2290 300 -14
+cmd hle_sinpath b4 0 2790 300 -14
+wait 1
+cmd hle_fire g5 ArmGrenade
+cmd hle_fire g6 ArmGrenade
+cmd hle_fire g7 ArmGrenade
+cmd hle_fire g8 ArmGrenade
+wait 10
+cmd hle_sinsum b1
+cmd hle_sinsum b2
+cmd hle_sinsum b3
+cmd hle_sinsum b4
+cmd ent_fire b1 kill
+cmd ent_fire b2 kill
+cmd ent_fire b3 kill
+cmd ent_fire b4 kill
+wait 1
+# Wave 3: manhacks at 40 held 40 and 12 above the floor, a fast headcrab
+# not held (its own place), a soldier at 100.
+cmd hle_spawnasync c1 npc_manhack 1290 300 26 180
+cmd hle_spawnasync c2 npc_manhack 1790 300 0 180
+cmd hle_spawnasync c3 npc_headcrab_fast 2290 300 8 180
+cmd hle_spawnasync c4 npc_combine_s 2850 300 8 180
+cmd hle_spawnasync g9 item_hlvr_grenade_frag 1250 300 -10 0
+cmd hle_spawnasync g10 item_hlvr_grenade_frag 1750 300 -10 0
+cmd hle_spawnasync g11 item_hlvr_grenade_frag 2250 300 -10 0
+cmd hle_spawnasync g12 item_hlvr_grenade_frag 2750 300 -10 0
+wait 6
+cmd hle_standin c1 100000
+cmd hle_standin c2 100000
+cmd hle_standin c3 100000
+cmd hle_standin c4 100000
+cmd hle_sinpath c1 0 1290 300 26
+cmd hle_sinpath c2 0 1790 300 -2
+cmd hle_sinpath c4 0 2850 300 -14
+wait 1
+cmd hle_pt c3 origin
+cmd hle_fire g9 ArmGrenade
+cmd hle_fire g10 ArmGrenade
+cmd hle_fire g11 ArmGrenade
+cmd hle_fire g12 ArmGrenade
+wait 6
+cmd hle_pt c3 origin
+wait 4
+cmd hle_sinsum c1
+cmd hle_sinsum c2
+cmd hle_sinsum c3
+cmd hle_sinsum c4
+wait 1

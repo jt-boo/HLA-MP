@@ -2338,4 +2338,114 @@ Convars:RegisterCommand("hle_sched", function(_, name, goal, schedule, forcestat
         .. " schedule=" .. tostring(schedule) .. " forcestate=" .. tostring(forcestate))
 end, "HM-329: one scripted schedule on an NPC, removed after a while", 0)
 
+---------------------------------------------------------------------------
+-- HM-335 (P-8 m3): what the host's own game takes from an enemy for a
+-- shot a script can make.
+--
+-- hle_globals [filter]: the global functions (CreateDamageInfo, TraceLine
+--   and the like), filtered by name.
+-- hle_dimethods: the functions of a damage info handle.
+-- hle_hit <ent> <what> <dz> <amount> <dtype> <attacker> <side> <push>
+--   [Method value ...]: TakeDamage at a point on ent (an attachment,
+--   center or origin, raised dz), from attacker (player, world, self, none
+--   or a name), the shot coming from side (front, back, left, right, top)
+--   of the entity, force push times the amount along the shot. Each
+--   Method value pair is called on the damage info first (a number, or
+--   x,y,z for a vector). HLEHIT: health before and after.
+do
+    local function argOf(text)
+        local x, y, z = string.match(tostring(text), "^(-?[%d.]+),(-?[%d.]+),(-?[%d.]+)$")
+        if x ~= nil then
+            return Vector(tonumber(x), tonumber(y), tonumber(z))
+        end
+        return tonumber(text) or text
+    end
+
+    Convars:RegisterCommand("hle_globals", function(_, filter)
+        local names = {}
+        for k, v in pairs(_G) do
+            if type(v) == "function" and type(k) == "string"
+                and (filter == nil or string.find(string.lower(k), string.lower(filter), 1, true)) then
+                table.insert(names, k)
+            end
+        end
+        table.sort(names)
+        emitList("HLEGLOBALS", "filter=" .. tostring(filter) .. " n=" .. #names, names)
+    end, "HM-335: global functions", 0)
+
+    Convars:RegisterCommand("hle_dimethods", function()
+        local pl = player()
+        local info = CreateDamageInfo(pl, pl, Vector(0, 0, 0), Vector(0, 0, 0), 1, 2)
+        local seen, names = {}, {}
+        local t, depth = info, 0
+        while t ~= nil and depth < 20 do
+            local mt = getmetatable(t)
+            local idx = mt and mt.__index
+            if type(idx) ~= "table" then
+                break
+            end
+            for k, v in pairs(idx) do
+                if type(v) == "function" and not seen[k] then
+                    seen[k] = true
+                    table.insert(names, k)
+                end
+            end
+            t, depth = idx, depth + 1
+        end
+        DestroyDamageInfo(info)
+        table.sort(names)
+        emitList("HLEDIMETHODS", "n=" .. #names, names)
+    end, "HM-335: a damage info's functions", 0)
+
+    Convars:RegisterCommand("hle_hit", function(_, name, what, dz, amount, dtype, attacker, side, push, ...)
+        local e = byName(name)
+        local p = e and pointOn(e, what, dz)
+        if p == nil then
+            emit("HLEERR", "what=hit name=" .. tostring(name) .. " at=" .. tostring(what))
+            return
+        end
+        local a
+        if attacker == "player" or attacker == nil then
+            a = player()
+        elseif attacker == "world" then
+            a = Entities:FindByClassname(nil, "worldent")
+        elseif attacker == "self" then
+            a = e
+        elseif attacker ~= "none" then
+            a = byName(attacker)
+        end
+        local fwd = e:GetForwardVector()
+        local right = e:GetRightVector()
+        local from = ({
+            front = fwd, back = fwd * -1, left = right * -1, right = right, top = Vector(0, 0, 1),
+        })[side or "front"] or fwd
+        local dir = from * -1
+        local amt = tonumber(amount) or 8
+        local info = CreateDamageInfo(a, a, dir * amt * (tonumber(push) or 0), p, amt, tonumber(dtype) or 2)
+        local set = {}
+        local extra = { ... }
+        for i = 1, #extra - 1, 2 do
+            local okS, errS = pcall(function() info[extra[i]](info, argOf(extra[i + 1])) end)
+            table.insert(set, extra[i] .. "=" .. tostring(extra[i + 1]) .. (okS and "" or ("!" .. tostring(errS))))
+        end
+        local before = get(e, "GetHealth")
+        local ok, err = pcall(function() e:TakeDamage(info) end)
+        local taken = get(info, "GetDamage")
+        DestroyDamageInfo(info)
+        local after = valid(e) and get(e, "GetHealth") or "gone"
+        emit("HLEHIT", "t=" .. f2(Time()) .. " name=" .. name .. " class=" .. tostring(get(e, "GetClassname"))
+            .. " at=" .. tostring(what) .. " dz=" .. tostring(dz) .. " amount=" .. amt .. " type=" .. tostring(dtype)
+            .. " by=" .. tostring(attacker) .. " side=" .. tostring(side) .. " push=" .. tostring(push)
+            .. " ok=" .. tostring(ok) .. (ok and "" or (" err=" .. tostring(err)))
+            .. " before=" .. tostring(before) .. " after=" .. tostring(after)
+            .. " lost=" .. ((type(before) == "number" and type(after) == "number") and tostring(before - after) or "-")
+            .. " infodmg=" .. tostring(taken) .. " set=" .. (#set > 0 and table.concat(set, ";") or "-"))
+        -- The game may settle a hit after the command: health a tick later.
+        e:SetContextThink("hle_hit_after", function()
+            emit("HLEHITLATER", "t=" .. f2(Time()) .. " name=" .. name .. " hp=" .. tostring(valid(e) and get(e, "GetHealth") or "gone"))
+            return nil
+        end, 0.1)
+    end, "HM-335: damage at a point on an entity, from a side", 0)
+end
+
 emit("HLEHELLO", "map=" .. tostring(GetMapName and GetMapName() or "?"))

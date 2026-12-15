@@ -1,0 +1,123 @@
+# HM-335 (s194): what a script can deal that the host's game scales
+# itself. a2_train_yard's yard strip (floor 0, x 1000 to 3000, y 250 to
+# 350). The global functions and a damage info's functions; then each
+# chapters 1 to 3 kind takes the same 8 (the pistol's vr_energygun_dmg,
+# DMG_BULLET) from the host's player at its head and its body, from the
+# front, the back and above; the armored headcrab's shell front and back;
+# then a frag grenade spawned by a script: its functions and the inputs
+# that might arm it.
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd setpos 1000 -300 0
+cmd hle_cvar skill sk_npc_head sk_npc_chest sk_npc_stomach sk_npc_arm sk_npc_leg sk_zombie_dmg_head sk_combine_dmg_head sk_combine_dmg_chest sk_combine_dmg_stomach sk_dmg_inflict_scale1 sk_dmg_inflict_scale2 sk_dmg_inflict_scale3 vr_energygun_dmg sk_plr_dmg_fraggrenade sk_npc_dmg_fraggrenade sk_fraggrenade_radius sk_headcrab_health sk_headcrab_poison_health sk_manhack_health sk_combine_grunt_health sk_zombie_health
+cmd hle_globals
+cmd hle_dimethods
+cmd hle_api Damage
+cmd hle_api Hit
+# Zombie and the four headcrabs (they don't fight each other).
+cmd hle_spawnasync z1 npc_zombie 1400 300 8 180
+cmd hle_spawnasync h1 npc_headcrab 1600 300 8 180
+cmd hle_spawnasync ha npc_headcrab_armored 1800 300 8 180
+cmd hle_spawnasync hb npc_headcrab_black 2000 300 8 180
+cmd hle_spawnasync hf npc_headcrab_fast 2200 300 8 180
+wait 6
+cmd hle_methods ha
+cmd hle_pt z1 eyes
+cmd hle_pt z1 chest
+cmd hle_pt h1 center
+cmd hle_pt ha center
+# Zombie: head (eyes) and body (chest, 12 below) from the front.
+cmd hle_hit z1 eyes 0 8 2 player front 0
+wait 0.5
+cmd hle_hit z1 chest -12 8 2 player front 0
+wait 0.5
+cmd hle_hit z1 eyes 0 8 2 player back 0
+wait 0.5
+cmd hle_hit z1 eyes 0 8 2 world front 0
+wait 0.5
+cmd hle_hit z1 eyes 0 8 2 player front 1
+wait 0.5
+cmd hle_hit z1 chest -12 8 2 player front 1
+wait 0.5
+# Plain headcrab.
+cmd hle_hit h1 center 0 8 2 player front 0
+wait 0.5
+cmd hle_hit h1 center 4 8 2 player top 0
+wait 0.5
+# Armored: front, back, above, and from the world.
+cmd hle_hit ha center 0 8 2 player front 0
+wait 0.5
+cmd hle_hit ha center 0 8 2 player back 0
+wait 0.5
+cmd hle_hit ha center 4 8 2 player top 0
+wait 0.5
+cmd hle_hit ha center 0 8 2 world back 0
+wait 0.5
+cmd hle_hit ha center 0 8 2 player front 1
+wait 0.5
+cmd hle_hit ha center 0 8 2 player back 1
+wait 0.5
+cmd hle_hit ha center 0 8 128 player front 0
+wait 0.5
+# Poison and fast.
+cmd hle_hit hb center 0 8 2 player front 0
+wait 0.5
+cmd hle_hit hb center 0 8 2 player back 0
+wait 0.5
+cmd hle_hit hf center 0 8 2 player front 0
+wait 0.5
+cmd hle_hit hf center 0 8 2 player back 0
+wait 1
+cmd ent_fire z1 kill
+cmd ent_fire h1 kill
+cmd ent_fire ha kill
+cmd ent_fire hb kill
+cmd ent_fire hf kill
+wait 1
+# Soldier and manhack (allies of each other).
+cmd hle_spawnasync cs npc_combine_s 1600 300 8 180
+cmd hle_spawnasync mh npc_manhack 2000 300 64 180
+wait 6
+cmd hle_pt cs eyes
+cmd hle_pt cs chest
+cmd hle_hit cs eyes 0 8 2 player front 0
+wait 0.5
+cmd hle_hit cs chest -12 8 2 player front 0
+wait 0.5
+cmd hle_hit cs eyes 0 8 2 player back 0
+wait 0.5
+cmd hle_hit cs center -20 8 2 player front 0
+wait 0.5
+cmd hle_hit mh center 0 8 2 player front 0
+wait 0.5
+cmd hle_hit mh center 0 8 2 player top 0
+wait 1
+cmd ent_fire cs kill
+cmd ent_fire mh kill
+wait 1
+# A frag grenade made by a script: its functions, then inputs that might arm it.
+cmd hle_nades 40
+cmd hle_spawnasync g1 item_hlvr_grenade_frag 1500 300 16 0
+wait 3
+cmd hle_methods g1
+cmd hle_info g1
+cmd hle_fire g1 ArmGrenade
+wait 7
+cmd hle_spawnasync g2 item_hlvr_grenade_frag 1700 300 16 0
+wait 3
+cmd hle_fire g2 Arm
+wait 1
+cmd hle_fire g2 ExplodeNow
+wait 1
+cmd hle_fire g2 Detonate
+wait 1
+cmd hle_fire g2 Explode
+wait 7
+cmd hle_try g2 GetHealth
+wait 2

@@ -1,0 +1,63 @@
+# HM-335 (s200): s199's armored headcrab facing away from the soldier
+# again (s199's was killed before it was padded, by the grenade its
+# removed soldier dropped). Twice facing away, once facing the soldier,
+# each padded and held before a fresh soldier is made 400 in front; 10 s
+# between targets so nothing a removed soldier drops is still live.
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd setpos 1000 -300 0
+# Facing away.
+cmd hle_spawnasync a1 npc_headcrab_armored 1900 300 8 0
+wait 4
+cmd hle_standin a1 100000
+cmd hle_sinneutral a1 npc_combine_s player
+cmd hle_sinpath a1 0 1900 300 -14
+cmd hle_spawnasync sa1 npc_combine_s 1500 300 8 0
+wait 12
+cmd hle_try a1 GetAnglesAsVector
+wait 10
+cmd hle_try a1 GetAnglesAsVector
+cmd hle_sinsum a1
+cmd ent_fire sa1 kill
+wait 10
+cmd ent_fire a1 kill
+wait 1
+# Facing away, again.
+cmd hle_spawnasync a2 npc_headcrab_armored 1900 300 8 0
+wait 4
+cmd hle_standin a2 100000
+cmd hle_sinneutral a2 npc_combine_s player
+cmd hle_sinpath a2 0 1900 300 -14
+cmd hle_spawnasync sa2 npc_combine_s 1500 300 8 0
+wait 12
+cmd hle_try a2 GetAnglesAsVector
+wait 10
+cmd hle_try a2 GetAnglesAsVector
+cmd hle_sinsum a2
+cmd ent_fire sa2 kill
+wait 10
+cmd ent_fire a2 kill
+wait 1
+# Facing the soldier.
+cmd hle_spawnasync a3 npc_headcrab_armored 1900 300 8 180
+wait 4
+cmd hle_standin a3 100000
+cmd hle_sinneutral a3 npc_combine_s player
+cmd hle_sinpath a3 0 1900 300 -14
+cmd hle_spawnasync sa3 npc_combine_s 1500 300 8 0
+wait 12
+cmd hle_try a3 GetAnglesAsVector
+wait 10
+cmd hle_try a3 GetAnglesAsVector
+cmd hle_sinsum a3
+cmd ent_fire sa3 kill
+wait 10
+cmd ent_fire a3 kill
+wait 1

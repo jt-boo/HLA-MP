@@ -1,0 +1,124 @@
+# HM-335 (s197): the game's own bullets and hit groups. No gun fires
+# without VR (s29 to s31), but a Combine soldier's bullets go through the
+# game's own shot (HM-299: 7 each on a stand-in), so what each kind takes
+# per bullet shows how the game scales a bullet by where it lands. One
+# soldier in a2_train_yard's yard strip fires at one padded target at a
+# time (hle_standin, held 400 in front of it with hle_sinpath, neutral to
+# the soldier), 20 s each; every hit's amount is logged (HLESINHIT).
+# Then a manhack's blast, not held (s196's held manhacks were never where
+# they were put): a padded manhack hovering by a grenade, watched 10 times
+# a second.
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd setpos 1000 -300 0
+cmd hle_cvar skill sk_npc_dmg_smg1 sk_npc_dmg_ar2 sk_npc_head sk_combine_dmg_head sk_zombie_dmg_head
+cmd hle_spawnasync sh npc_combine_s 1500 300 8 0
+wait 4
+cmd hle_sinpath sh 0 1500 300 -14
+# 1. Zombie.
+cmd hle_spawnasync t1 npc_zombie 1900 300 8 180
+wait 4
+cmd hle_standin t1 100000
+cmd hle_sinneutral t1 npc_combine_s player
+cmd hle_sinpath t1 0 1900 300 -14
+wait 20
+cmd hle_sinsum t1
+cmd ent_fire t1 kill
+wait 2
+# 2. Headcrab.
+cmd hle_spawnasync t2 npc_headcrab 1900 300 8 180
+wait 4
+cmd hle_standin t2 100000
+cmd hle_sinneutral t2 npc_combine_s player
+cmd hle_sinpath t2 0 1900 300 -14
+wait 20
+cmd hle_sinsum t2
+cmd ent_fire t2 kill
+wait 2
+# 3. Armored headcrab facing the soldier, then 4. facing away.
+cmd hle_spawnasync t3 npc_headcrab_armored 1900 300 8 180
+wait 4
+cmd hle_standin t3 100000
+cmd hle_sinneutral t3 npc_combine_s player
+cmd hle_sinpath t3 0 1900 300 -14
+wait 10
+cmd hle_try t3 GetAnglesAsVector
+wait 10
+cmd hle_try t3 GetAnglesAsVector
+cmd hle_sinsum t3
+cmd ent_fire t3 kill
+wait 2
+cmd hle_spawnasync t4 npc_headcrab_armored 1900 300 8 0
+wait 4
+cmd hle_standin t4 100000
+cmd hle_sinneutral t4 npc_combine_s player
+cmd hle_sinpath t4 0 1900 300 -14
+wait 10
+cmd hle_try t4 GetAnglesAsVector
+wait 10
+cmd hle_try t4 GetAnglesAsVector
+cmd hle_sinsum t4
+cmd ent_fire t4 kill
+wait 2
+# 5. Poison headcrab. 6. Fast headcrab.
+cmd hle_spawnasync t5 npc_headcrab_black 1900 300 8 180
+wait 4
+cmd hle_standin t5 100000
+cmd hle_sinneutral t5 npc_combine_s player
+cmd hle_sinpath t5 0 1900 300 -14
+wait 20
+cmd hle_sinsum t5
+cmd ent_fire t5 kill
+wait 2
+cmd hle_spawnasync t6 npc_headcrab_fast 1900 300 8 180
+wait 4
+cmd hle_standin t6 100000
+cmd hle_sinneutral t6 npc_combine_s player
+cmd hle_sinpath t6 0 1900 300 -14
+wait 20
+cmd hle_sinsum t6
+cmd ent_fire t6 kill
+wait 2
+# 7. Another soldier, hated by name.
+cmd hle_spawnasync t7 npc_combine_s 1900 300 8 180
+wait 4
+cmd hle_standin t7 100000
+cmd hle_sinrel sh t7 1 99
+cmd hle_sinrel t7 sh 4 99
+cmd hle_sinneutral t7 player
+cmd hle_sinpath t7 0 1900 300 -14
+wait 20
+cmd hle_sinsum t7
+cmd ent_fire t7 kill
+wait 2
+# 8. A manhack, hated by name, held 40 above the floor.
+cmd hle_spawnasync t8 npc_manhack 1900 300 26 180
+wait 4
+cmd hle_standin t8 100000
+cmd hle_sinrel sh t8 1 99
+cmd hle_sinneutral t8 npc_combine_s player
+cmd hle_sinpath t8 0 1900 300 26
+wait 20
+cmd hle_sinsum t8
+cmd ent_fire t8 kill
+cmd ent_fire sh kill
+wait 2
+# 9. A manhack's blast, not held.
+cmd hle_spawnasync m9 npc_manhack 2300 300 20 180
+cmd hle_spawnasync g9 item_hlvr_grenade_frag 2300 300 -10 0
+wait 4
+cmd hle_standin m9 100000
+cmd hle_sinwatch 10 m9
+cmd hle_nades 15
+cmd hle_fire g9 ArmGrenade
+wait 9
+cmd hle_sinsum m9
+cmd hle_sinwatch 0
+wait 1

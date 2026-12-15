@@ -1,0 +1,190 @@
+# HM-335 (s198): HM-56's thrown objects on every chapters 1 to 3 kind in
+# the host's game (s42, s43 measured a zombie only). a2_train_yard's yard
+# strip (floor about -14 at y 300). Each target is a padded stand-in held
+# in place (hle_standin, hle_sinpath), so a hit of 500 shows as 500 and
+# the target stays for the next throw. A drum (traffic_drum, 25) and a
+# light object (a paint can) launched from 150 units away at its middle
+# (hle_throw), followed each frame (hle_track: the speed just before it
+# struck, HLESWEEP; the health, HLEHPCHG). Speeds 650 and 1000 (the pair
+# check's slow and fast throws) and 1300.
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd setpos 1000 -300 0
+cmd hle_spawnasync k1 npc_zombie 1300 300 8 180
+cmd hle_spawnasync k2 npc_headcrab 1700 300 8 180
+cmd hle_spawnasync k3 npc_headcrab_armored 2100 300 8 180
+cmd hle_spawnasync k4 npc_headcrab_black 2500 300 8 180
+cmd hle_spawnasync k5 npc_headcrab_fast 2900 300 8 180
+wait 6
+cmd hle_standin k1 100000
+cmd hle_standin k2 100000
+cmd hle_standin k3 100000
+cmd hle_standin k4 100000
+cmd hle_standin k5 100000
+cmd hle_sinneutral k1 player
+cmd hle_sinneutral k2 player
+cmd hle_sinneutral k3 player
+cmd hle_sinneutral k4 player
+cmd hle_sinneutral k5 player
+cmd hle_sinpath k1 0 1300 300 -14
+cmd hle_sinpath k2 0 1700 300 -14
+cmd hle_sinpath k3 0 2100 300 -14
+cmd hle_sinpath k4 0 2500 300 -14
+cmd hle_sinpath k5 0 2900 300 -14
+# Wave 1: drums at 650.
+cmd hle_spawnabs d1 prop_physics 1150 300 20 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs d2 prop_physics 1550 300 20 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs d3 prop_physics 1950 300 20 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs d4 prop_physics 2350 300 20 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs d5 prop_physics 2750 300 20 0 model models/props/traffic_drum/traffic_drum.vmdl
+wait 2
+cmd hle_mass d1
+cmd hle_track d1 k1 2
+cmd hle_track d2 k2 2
+cmd hle_track d3 k3 2
+cmd hle_track d4 k4 2
+cmd hle_track d5 k5 2
+cmd hle_throw d1 k1 650
+cmd hle_throw d2 k2 650
+cmd hle_throw d3 k3 650
+cmd hle_throw d4 k4 650
+cmd hle_throw d5 k5 650
+wait 3
+cmd ent_fire d1 kill
+cmd ent_fire d2 kill
+cmd ent_fire d3 kill
+cmd ent_fire d4 kill
+cmd ent_fire d5 kill
+wait 1
+# Wave 2: drums at 1000.
+cmd hle_spawnabs e1 prop_physics 1150 300 20 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs e2 prop_physics 1550 300 20 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs e3 prop_physics 1950 300 20 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs e4 prop_physics 2350 300 20 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs e5 prop_physics 2750 300 20 0 model models/props/traffic_drum/traffic_drum.vmdl
+wait 2
+cmd hle_track e1 k1 2
+cmd hle_track e2 k2 2
+cmd hle_track e3 k3 2
+cmd hle_track e4 k4 2
+cmd hle_track e5 k5 2
+cmd hle_throw e1 k1 1000
+cmd hle_throw e2 k2 1000
+cmd hle_throw e3 k3 1000
+cmd hle_throw e4 k4 1000
+cmd hle_throw e5 k5 1000
+wait 3
+cmd ent_fire e1 kill
+cmd ent_fire e2 kill
+cmd ent_fire e3 kill
+cmd ent_fire e4 kill
+cmd ent_fire e5 kill
+wait 1
+# Wave 3: paint cans at 1000.
+cmd hle_spawnasync p1 prop_physics 1150 300 20 0 model models/props/alyx_hideout/paint_can.vmdl
+cmd hle_spawnasync p2 prop_physics 1550 300 20 0 model models/props/alyx_hideout/paint_can.vmdl
+cmd hle_spawnasync p3 prop_physics 1950 300 20 0 model models/props/alyx_hideout/paint_can.vmdl
+cmd hle_spawnasync p4 prop_physics 2350 300 20 0 model models/props/alyx_hideout/paint_can.vmdl
+cmd hle_spawnasync p5 prop_physics 2750 300 20 0 model models/props/alyx_hideout/paint_can.vmdl
+wait 3
+cmd hle_mass p1
+cmd hle_track p1 k1 2
+cmd hle_track p2 k2 2
+cmd hle_track p3 k3 2
+cmd hle_track p4 k4 2
+cmd hle_track p5 k5 2
+cmd hle_throw p1 k1 1000
+cmd hle_throw p2 k2 1000
+cmd hle_throw p3 k3 1000
+cmd hle_throw p4 k4 1000
+cmd hle_throw p5 k5 1000
+wait 3
+cmd ent_fire p1 kill
+cmd ent_fire p2 kill
+cmd ent_fire p3 kill
+cmd ent_fire p4 kill
+cmd ent_fire p5 kill
+wait 1
+# Wave 4: paint cans at 1300.
+cmd hle_spawnasync q1 prop_physics 1150 300 20 0 model models/props/alyx_hideout/paint_can.vmdl
+cmd hle_spawnasync q2 prop_physics 1550 300 20 0 model models/props/alyx_hideout/paint_can.vmdl
+cmd hle_spawnasync q3 prop_physics 1950 300 20 0 model models/props/alyx_hideout/paint_can.vmdl
+cmd hle_spawnasync q4 prop_physics 2350 300 20 0 model models/props/alyx_hideout/paint_can.vmdl
+cmd hle_spawnasync q5 prop_physics 2750 300 20 0 model models/props/alyx_hideout/paint_can.vmdl
+wait 3
+cmd hle_track q1 k1 2
+cmd hle_track q2 k2 2
+cmd hle_track q3 k3 2
+cmd hle_track q4 k4 2
+cmd hle_track q5 k5 2
+cmd hle_throw q1 k1 1300
+cmd hle_throw q2 k2 1300
+cmd hle_throw q3 k3 1300
+cmd hle_throw q4 k4 1300
+cmd hle_throw q5 k5 1300
+wait 3
+cmd ent_fire q1 kill
+cmd ent_fire q2 kill
+cmd ent_fire q3 kill
+cmd ent_fire q4 kill
+cmd ent_fire q5 kill
+cmd hle_sinsum k1
+cmd hle_sinsum k2
+cmd hle_sinsum k3
+cmd hle_sinsum k4
+cmd hle_sinsum k5
+cmd ent_fire k1 kill
+cmd ent_fire k2 kill
+cmd ent_fire k3 kill
+cmd ent_fire k4 kill
+cmd ent_fire k5 kill
+wait 1
+# Soldier and manhack (allies): drum 650, drum 1000, paint can 1000.
+cmd hle_spawnasync k6 npc_combine_s 1300 300 8 180
+cmd hle_spawnasync k7 npc_manhack 1700 300 26 180
+wait 6
+cmd hle_standin k6 100000
+cmd hle_standin k7 100000
+cmd hle_sinneutral k6 player
+cmd hle_sinneutral k7 player
+cmd hle_sinpath k6 0 1300 300 -14
+cmd hle_spawnabs f6 prop_physics 1150 300 20 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs f7 prop_physics 1550 300 20 0 model models/props/traffic_drum/traffic_drum.vmdl
+wait 2
+cmd hle_pt k7 center
+cmd hle_track f6 k6 2
+cmd hle_track f7 k7 2
+cmd hle_throw f6 k6 650
+cmd hle_throw f7 k7 650
+wait 3
+cmd ent_fire f6 kill
+cmd ent_fire f7 kill
+cmd hle_spawnabs h6 prop_physics 1150 300 20 0 model models/props/traffic_drum/traffic_drum.vmdl
+cmd hle_spawnabs h7 prop_physics 1550 300 20 0 model models/props/traffic_drum/traffic_drum.vmdl
+wait 2
+cmd hle_pt k7 center
+cmd hle_track h6 k6 2
+cmd hle_track h7 k7 2
+cmd hle_throw h6 k6 1000
+cmd hle_throw h7 k7 1000
+wait 3
+cmd ent_fire h6 kill
+cmd ent_fire h7 kill
+cmd hle_spawnasync j6 prop_physics 1150 300 20 0 model models/props/alyx_hideout/paint_can.vmdl
+cmd hle_spawnasync j7 prop_physics 1550 300 20 0 model models/props/alyx_hideout/paint_can.vmdl
+wait 3
+cmd hle_pt k7 center
+cmd hle_track j6 k6 2
+cmd hle_track j7 k7 2
+cmd hle_throw j6 k6 1000
+cmd hle_throw j7 k7 1000
+wait 3
+cmd hle_sinsum k6
+cmd hle_sinsum k7
+wait 1

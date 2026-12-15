@@ -1,0 +1,106 @@
+# HM-335 (s195): a frag grenade armed by a script (ArmGrenade, s194)
+# going off beside each chapters 1 to 3 kind in the host's game.
+# a2_train_yard's yard strip (floor about -14 at y 300). Every target is a
+# padded stand-in (hle_standin: health put back after each hit, HLESINHIT
+# with the amount) held at its place (hle_sinpath speed 0), so one blast
+# shows what it takes at that distance. Grenades 500 apart (radius 175),
+# two targets each on opposite sides so neither shields the other. The
+# grenade's own place is read from hle_nades.
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd setpos 1000 -300 0
+cmd hle_cvar skill sk_plr_dmg_fraggrenade sk_npc_dmg_fraggrenade sk_fraggrenade_radius
+# Zombies and headcrabs (they don't fight each other).
+cmd hle_spawnasync za npc_zombie 1340 300 8 180
+cmd hle_spawnasync zb npc_zombie 1200 300 8 0
+cmd hle_spawnasync zc npc_zombie 1950 300 8 180
+cmd hle_spawnasync zd npc_zombie 1600 300 8 0
+cmd hle_spawnasync h1 npc_headcrab 2340 300 8 180
+cmd hle_spawnasync ha npc_headcrab_armored 2260 300 8 0
+cmd hle_spawnasync hb npc_headcrab_black 2840 300 8 180
+cmd hle_spawnasync hf npc_headcrab_fast 2760 300 8 0
+cmd hle_spawnasync ze npc_zombie 1880 300 8 180
+wait 6
+cmd hle_standin za 100000
+cmd hle_standin zb 100000
+cmd hle_standin zc 100000
+cmd hle_standin zd 100000
+cmd hle_standin ze 100000
+cmd hle_standin h1 100000
+cmd hle_standin ha 100000
+cmd hle_standin hb 100000
+cmd hle_standin hf 100000
+cmd hle_sinpath za 0 1340 300 -14
+cmd hle_sinpath zb 0 1200 300 -14
+cmd hle_sinpath zc 0 1950 300 -14
+cmd hle_sinpath zd 0 1600 300 -14
+cmd hle_sinpath h1 0 2340 300 -14
+cmd hle_sinpath ha 0 2260 300 -14
+cmd hle_sinpath hb 0 2840 300 -14
+cmd hle_sinpath hf 0 2760 300 -14
+cmd hle_sinpath ze 0 1880 300 -14
+cmd hle_nades 120
+# G1 at 1300: zombie 40 (+x) and 100 (-x).
+cmd hle_spawnasync g1 item_hlvr_grenade_frag 1300 300 -6 0
+# G2 at 1800: zombie 80 (ze, +x) and 200 (zd, -x); zc (150, +x) stands
+# behind ze, so it shows whether one enemy shields another.
+cmd hle_spawnasync g2 item_hlvr_grenade_frag 1800 300 -6 0
+# G3 at 2300: headcrab 40 (+x), armored 40 (-x, facing it).
+cmd hle_spawnasync g3 item_hlvr_grenade_frag 2300 300 -6 0
+# G4 at 2800: poison 40 (+x), fast 40 (-x).
+cmd hle_spawnasync g4 item_hlvr_grenade_frag 2800 300 -6 0
+wait 2
+cmd hle_fire g1 ArmGrenade
+cmd hle_fire g2 ArmGrenade
+cmd hle_fire g3 ArmGrenade
+cmd hle_fire g4 ArmGrenade
+wait 12
+cmd hle_sinsum za
+cmd hle_sinsum zb
+cmd hle_sinsum zc
+cmd hle_sinsum zd
+cmd hle_sinsum ze
+cmd hle_sinsum h1
+cmd hle_sinsum ha
+cmd hle_sinsum hb
+cmd hle_sinsum hf
+# G5: the same zombie at 40 again, armed from the console (ent_fire), to
+# see whether who armed it changes the amount.
+cmd hle_spawnasync g5 item_hlvr_grenade_frag 1300 300 -6 0
+wait 2
+cmd ent_fire g5 ArmGrenade
+wait 12
+cmd hle_sinsum za
+cmd hle_sinsum zb
+cmd ent_fire za kill
+cmd ent_fire zb kill
+cmd ent_fire zc kill
+cmd ent_fire zd kill
+cmd ent_fire ze kill
+cmd ent_fire h1 kill
+cmd ent_fire ha kill
+cmd ent_fire hb kill
+cmd ent_fire hf kill
+wait 1
+# Soldier and manhack (allies), the manhack held 40 above the floor.
+cmd hle_spawnasync cs npc_combine_s 1340 300 8 180
+cmd hle_spawnasync mh npc_manhack 1260 300 40 0
+wait 6
+cmd hle_standin cs 100000
+cmd hle_standin mh 100000
+cmd hle_sinpath cs 0 1340 300 -14
+cmd hle_sinpath mh 0 1260 300 26
+cmd hle_spawnasync g6 item_hlvr_grenade_frag 1300 300 -6 0
+wait 2
+cmd hle_fire g6 ArmGrenade
+wait 12
+cmd hle_sinsum cs
+cmd hle_sinsum mh
+wait 1

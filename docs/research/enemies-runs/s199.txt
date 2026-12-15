@@ -1,0 +1,119 @@
+# HM-335 (s199): s197 again for the kinds it missed (its soldier's own
+# grenade killed the armored headcrab before it was padded, and the soldier
+# fired at nothing after). Each target is padded and held first, then a
+# fresh soldier is made 400 in front of it and fires for 20 s; both are
+# removed after. Every hit's amount is logged (HLESINHIT), the soldier's
+# grenades among them (told apart by the attacker it names).
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd setpos 1000 -300 0
+# Armored headcrab facing the soldier.
+cmd hle_spawnasync t3 npc_headcrab_armored 1900 300 8 180
+wait 4
+cmd hle_standin t3 100000
+cmd hle_sinneutral t3 npc_combine_s player
+cmd hle_sinpath t3 0 1900 300 -14
+cmd hle_spawnasync s3 npc_combine_s 1500 300 8 0
+wait 4
+wait 8
+cmd hle_try t3 GetAnglesAsVector
+cmd hle_pt t3 origin
+wait 10
+cmd hle_try t3 GetAnglesAsVector
+cmd hle_sinsum t3
+cmd ent_fire t3 kill
+cmd ent_fire s3 kill
+wait 3
+# Armored headcrab facing away.
+cmd hle_spawnasync t4 npc_headcrab_armored 1900 300 8 0
+wait 4
+cmd hle_standin t4 100000
+cmd hle_sinneutral t4 npc_combine_s player
+cmd hle_sinpath t4 0 1900 300 -14
+cmd hle_spawnasync s4 npc_combine_s 1500 300 8 0
+wait 4
+wait 8
+cmd hle_try t4 GetAnglesAsVector
+cmd hle_pt t4 origin
+wait 10
+cmd hle_try t4 GetAnglesAsVector
+cmd hle_sinsum t4
+cmd ent_fire t4 kill
+cmd ent_fire s4 kill
+wait 3
+# Poison headcrab.
+cmd hle_spawnasync t5 npc_headcrab_black 1900 300 8 180
+wait 4
+cmd hle_standin t5 100000
+cmd hle_sinneutral t5 npc_combine_s player
+cmd hle_sinpath t5 0 1900 300 -14
+cmd hle_spawnasync s5 npc_combine_s 1500 300 8 0
+wait 4
+wait 8
+cmd hle_try t5 GetAnglesAsVector
+cmd hle_pt t5 origin
+wait 10
+cmd hle_try t5 GetAnglesAsVector
+cmd hle_sinsum t5
+cmd ent_fire t5 kill
+cmd ent_fire s5 kill
+wait 3
+# Fast headcrab.
+cmd hle_spawnasync t6 npc_headcrab_fast 1900 300 8 180
+wait 4
+cmd hle_standin t6 100000
+cmd hle_sinneutral t6 npc_combine_s player
+cmd hle_sinpath t6 0 1900 300 -14
+cmd hle_spawnasync s6 npc_combine_s 1500 300 8 0
+wait 4
+wait 8
+cmd hle_try t6 GetAnglesAsVector
+cmd hle_pt t6 origin
+wait 10
+cmd hle_try t6 GetAnglesAsVector
+cmd hle_sinsum t6
+cmd ent_fire t6 kill
+cmd ent_fire s6 kill
+wait 3
+# Another soldier, hated by name.
+cmd hle_spawnasync t7 npc_combine_s 1900 300 8 180
+wait 4
+cmd hle_standin t7 100000
+cmd hle_sinneutral t7 player npc_combine_s
+cmd hle_sinpath t7 0 1900 300 -14
+cmd hle_spawnasync s7 npc_combine_s 1500 300 8 0
+wait 4
+cmd hle_sinrel s7 t7 1 99
+wait 8
+cmd hle_try t7 GetAnglesAsVector
+cmd hle_pt t7 origin
+wait 10
+cmd hle_try t7 GetAnglesAsVector
+cmd hle_sinsum t7
+cmd ent_fire t7 kill
+cmd ent_fire s7 kill
+wait 3
+# A manhack, hated by name, not held (a held one isn't where it is put).
+cmd hle_spawnasync t8 npc_manhack 1900 300 26 180
+wait 4
+cmd hle_standin t8 100000
+cmd hle_sinneutral t8 npc_combine_s player
+cmd hle_spawnasync s8 npc_combine_s 1500 300 8 0
+wait 4
+cmd hle_sinrel s8 t8 1 99
+wait 8
+cmd hle_try t8 GetAnglesAsVector
+cmd hle_pt t8 origin
+wait 10
+cmd hle_try t8 GetAnglesAsVector
+cmd hle_sinsum t8
+cmd ent_fire t8 kill
+cmd ent_fire s8 kill
+wait 3
