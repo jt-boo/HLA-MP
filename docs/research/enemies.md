@@ -2895,3 +2895,65 @@ and run 4 failed with three misses in a row, so the tries went to 5. With
 5: one run passed on the first leap, one on the third, and one failed on
 the classic headcrab backing off (HM-332, above). Every fast headcrab hit
 sent 10 to the client's player and no scripted attack was played.
+
+### A walking headcrab walked onto the stand-in, and the ledge beside it (HM-332, P-8 m2)
+
+`pair --world --crabs --map a2_headcrabs_tunnel` (quiet) sometimes failed
+on a walking headcrab (classic or armored): walked to 30 to 55 units from
+the client's stand-in at 2425,1735,-139, it turned round, went back to
+about 160 units, was walked in again, and so on for 40 s with no leap.
+
+**Its own AI backs off when too near to leap** (probes s189, s190, quiet
+chapter runs, 2026-12-15; the host's player at the client's spot, `god`,
+in view, or the client's stand-in there with the host far and
+`notarget`):
+
+| Probe | Made | What it did |
+| --- | --- | --- |
+| s189 | classic x3, armored x2, 45 units from the host's player | Leapt from 37 to 52 units at once; after a leap that landed close, one classic backed off to 235 units and leapt again from 210, one armored to 138. |
+| s190 | classic, 25 units off, x2 by the host's player, x2 by the stand-in | All four first backed off, to 160 to 170 units (one to 268), turned and leapt from there; the same against either. |
+| s191 | classic x4 where `pair --crabs` makes it (175 units), by the host's player | Leapt by itself from 175, then went on leaping and backing off; none stood still for good. |
+
+So backing off to leap is the game's own. Two things in the addon cut it:
+- **The walk didn't end in reach.** The scripted walk (an
+  `aiscripted_schedule`, run to a goal entity at the avatar's feet) is
+  removed once the headcrab is within `near`, but the headcrab walks on to
+  the goal: with `near` 160 it still arrived at about 25 units (pair runs'
+  `hlamp_wnpcinfo` tracks). It then had to back off, and once it was
+  beyond `far` (160), it was walked in again, before it could leap.
+- So the goal of a "near" kind's walk is now a point `STANDOFF` (0.75) of
+  its `near` short of the avatar, on the line from the headcrab: the walk
+  itself ends there. The walking headcrabs' `near`/`far` went from 80/160
+  to 160/320, so it is walked to 120 units and left to its AI until beyond
+  320 (its back-off reached 310 once). The fast headcrab keeps 80/160.
+
+**The ledge.** A headcrab whose leap misses can land on a ledge beside
+the client's spot, at about 2425,1774,-112 (39 units from it, 25 up), and
+stand there turning for good (pair runs, 3 times). s192 made one there
+(classic and armored, 20 s each): it stood there with the host's own
+player below just the same as with the stand-in, never leaping. It's the
+map's, so the addon is unchanged for it; `pair --crabs` now makes a walking
+headcrab again too when its leap missed and it stood 8 s with no hit
+(HM-331's rule, which was only the fast one's). Waking it there
+(`S.wakeAt` every 5 s, 8 wakes) was tried first and did nothing.
+
+**The check.** A walking headcrab must have got 64 units from where it
+was made at its farthest (it may back off to near its start by the end),
+and the host's player is `notarget` for the step: in one run a headcrab
+that backed off past the middle went for the host's player instead.
+
+**Results** (quiet `pair --world --crabs`, 2026-12-15): the tries before
+the walk's new end (`far` 280, then `near` 160, then the wake) passed 3 of
+13 runs: the headcrab still walked onto the stand-in, then backed off past
+`far` (towards the host's player, before `notarget`) or stood by it. With
+the walk's new end but before the check made a walking headcrab again, 3
+of 6 (the ledge). With the final change, 6 of 8 passed, the last 4 in a
+row. Of the other two,
+one failed before the crabs (the host didn't draw the client yet, "see
+each other") and one at step 4: an armored headcrab that hit and then
+leapt onto the ledge, where the client's shots met the ledge's edge
+(HM-333). A walking headcrab was made again in 5 of the 8 runs (an armored
+one up to 5 times), so the ledge is common.
+Every hit sent 10 (25 for the poison headcrab) and no scripted attack was
+played; the walking headcrabs hit within 15 to 25 s of being made, not 21
+to 40.

@@ -1,0 +1,72 @@
+# HM-332 (s189): in pair --crabs a walking headcrab, walked by the addon to 30 to 55 units from the client's stand-in at
+# 2425,1735,-139, sometimes turned round, went back to about 160 units and was walked in again, 4 or 5 times, with no
+# leap. Is the backing off its own, and how far does it go against the host's own player when nothing walks it?
+# A: the host's player at 2425,1735,-139 (god, seen), the client far; a classic headcrab made 45 units off, facing the
+# player, watched 20 s; three times. B: the same with an armored headcrab, twice.
+#   HLAMP_PAIR_CONSOLE=<folder> hlamp-bot chapter --route docs/research/enemies-runs/s189.route --bots 0 --quiet
+map a2_headcrabs_tunnel
+
+step setup
+host 2425 1735 -139
+client 1925 1705 -136
+cmd host sv_cheats 1
+cmd host god
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host hle_watchgraph b_walking b_can_see_enemy
+cmd client hlamp_wsethealth 5000
+cmd host echo HM332SETUP
+
+step A1: a classic headcrab 45 units from the host's player
+cmd host hle_spawnasync ca1 npc_headcrab 2380 1740 -130 0
+wait 1
+cmd host hle_watch 4 ca1
+wait 20
+cmd host hle_watch
+cmd host hle_info ca1
+cmd host ent_fire ca1 kill
+cmd host echo HM332A1
+
+step A2: again
+host 2425 1735 -139
+cmd host hle_spawnasync ca2 npc_headcrab 2380 1740 -130 0
+wait 1
+cmd host hle_watch 4 ca2
+wait 20
+cmd host hle_watch
+cmd host hle_info ca2
+cmd host ent_fire ca2 kill
+cmd host echo HM332A2
+
+step A3: again
+host 2425 1735 -139
+cmd host hle_spawnasync ca3 npc_headcrab 2380 1740 -130 0
+wait 1
+cmd host hle_watch 4 ca3
+wait 20
+cmd host hle_watch
+cmd host hle_info ca3
+cmd host ent_fire ca3 kill
+cmd host echo HM332A3
+
+step B1: an armored headcrab 45 units from the host's player
+host 2425 1735 -139
+cmd host hle_spawnasync cb1 npc_headcrab_armored 2380 1740 -130 0
+wait 1
+cmd host hle_watch 4 cb1
+wait 20
+cmd host hle_watch
+cmd host hle_info cb1
+cmd host ent_fire cb1 kill
+cmd host echo HM332B1
+
+step B2: again
+host 2425 1735 -139
+cmd host hle_spawnasync cb2 npc_headcrab_armored 2380 1740 -130 0
+wait 1
+cmd host hle_watch 4 cb2
+wait 20
+cmd host hle_watch
+cmd host hle_info cb2
+cmd host ent_fire cb2 kill
+cmd host echo HM332B2

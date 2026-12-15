@@ -1,0 +1,67 @@
+# HM-332 (s190): in pair --crabs (far 280) a classic headcrab twice ended 22 to 34 units from the client's stand-in at
+# 2425,1735,-139, shuffling in place with no leap for 20 s or more. Does it do that against the host's own player too?
+# A: the host's player at 2425,1735,-139 (god, seen), the client far; a classic headcrab made 25 units off, facing the
+# player, watched 20 s; twice. B: the same with the client's stand-in there instead (the host's player far, notarget,
+# the addon's chase on); twice.
+#   HLAMP_PAIR_CONSOLE=<folder> hlamp-bot chapter --route docs/research/enemies-runs/s190.route --bots 0 --quiet
+map a2_headcrabs_tunnel
+
+step setup
+host 2425 1735 -139
+client 1925 1705 -136
+cmd host sv_cheats 1
+cmd host god
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host hle_watchgraph b_walking b_can_see_enemy
+cmd client hlamp_wsethealth 5000
+cmd host echo HM332SETUP
+
+step A1: a classic headcrab 25 units from the host's player
+cmd host hle_spawnasync ha1 npc_headcrab 2400 1740 -134 0
+wait 1
+cmd host hle_watch 4 ha1
+wait 20
+cmd host hle_watch
+cmd host hle_info ha1
+cmd host ent_fire ha1 kill
+cmd host echo HM332A1
+
+step A2: again
+host 2425 1735 -139
+cmd host hle_spawnasync ha2 npc_headcrab 2400 1740 -134 0
+wait 1
+cmd host hle_watch 4 ha2
+wait 20
+cmd host hle_watch
+cmd host hle_info ha2
+cmd host ent_fire ha2 kill
+cmd host echo HM332A2
+
+step B1: the client's stand-in there instead
+host 1925 1705 -136
+client 2425 1735 -139
+cmd host notarget
+wait 2
+cmd host hle_spawnasync hb1 npc_headcrab 2400 1740 -134 0
+wait 1
+cmd host hle_watch 4 hb1
+wait 20
+cmd host hle_watch
+cmd host hle_info hb1
+cmd host hlamp_wnpcinfo 0
+cmd host ent_fire hb1 kill
+cmd host echo HM332B1
+
+step B2: again
+host 1925 1705 -136
+client 2425 1735 -139
+cmd host hle_spawnasync hb2 npc_headcrab 2400 1740 -134 0
+wait 1
+cmd host hle_watch 4 hb2
+wait 20
+cmd host hle_watch
+cmd host hle_info hb2
+cmd host hlamp_wnpcinfo 0
+cmd host ent_fire hb2 kill
+cmd host echo HM332B2

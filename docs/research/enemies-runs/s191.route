@@ -1,0 +1,62 @@
+# HM-332 (s191): with the walk ending short of the client's stand-in (120 units), a classic headcrab in pair --crabs
+# leapt from about 110, missed, landed beside it (2424,1773, 30 units up, or 2400,1740) and stood there for good in
+# 1 run of 3. Does it do that against the host's own player? The host's player at the client's spot 2425,1735,-139
+# (god, seen), the client far; a classic headcrab made where pair --crabs makes it (2250,1752), its own AI, watched
+# 20 s; four times.
+#   HLAMP_PAIR_CONSOLE=<folder> hlamp-bot chapter --route docs/research/enemies-runs/s191.route --bots 0 --quiet
+map a2_headcrabs_tunnel
+
+step setup
+host 2425 1735 -139
+client 1925 1705 -136
+cmd host sv_cheats 1
+cmd host god
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host hle_watchgraph b_walking b_can_see_enemy
+cmd client hlamp_wsethealth 5000
+cmd host echo HM332SETUP
+
+step C1: a classic headcrab 175 units from the host's player
+host 2425 1735 -139
+cmd host hle_spawnasync hc1 npc_headcrab 2250 1752 -127 0
+wait 1
+cmd host hle_watch 4 hc1
+wait 20
+cmd host hle_watch
+cmd host hle_info hc1
+cmd host ent_fire hc1 kill
+cmd host echo HM332C1
+
+step C2: a classic headcrab 175 units from the host's player
+host 2425 1735 -139
+cmd host hle_spawnasync hc2 npc_headcrab 2250 1752 -127 0
+wait 1
+cmd host hle_watch 4 hc2
+wait 20
+cmd host hle_watch
+cmd host hle_info hc2
+cmd host ent_fire hc2 kill
+cmd host echo HM332C2
+
+step C3: a classic headcrab 175 units from the host's player
+host 2425 1735 -139
+cmd host hle_spawnasync hc3 npc_headcrab 2250 1752 -127 0
+wait 1
+cmd host hle_watch 4 hc3
+wait 20
+cmd host hle_watch
+cmd host hle_info hc3
+cmd host ent_fire hc3 kill
+cmd host echo HM332C3
+
+step C4: a classic headcrab 175 units from the host's player
+host 2425 1735 -139
+cmd host hle_spawnasync hc4 npc_headcrab 2250 1752 -127 0
+wait 1
+cmd host hle_watch 4 hc4
+wait 20
+cmd host hle_watch
+cmd host hle_info hc4
+cmd host ent_fire hc4 kill
+cmd host echo HM332C4

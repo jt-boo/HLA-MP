@@ -88,6 +88,7 @@ local EYE = 64            -- an avatar's eyes above its feet (no-VR players)
 local RENAME_BACK = 0.2   -- seconds a chased enemy keeps the name its schedule found it by
 local WAKE_EVERY = 5.0    -- HM-329: seconds between wakes of one enemy (S.wakeAt), and of no own hit before one
 local WAKE_FOR = 1.0      -- HM-329: seconds a wake's schedule is kept before it is removed
+local STANDOFF = 0.75     -- HM-332: a "near" kind is walked to this much of its `near` from the avatar
 local FLOOR_MASK = 33570827
 
 -- Kinds of enemy (by class prefix): the animgraph parameters that say what
@@ -253,7 +254,12 @@ local KINDS = {
     -- giving back.
     {
         prefix = "npc_headcrab_black", reach = 96, dmg = 25, attack = "b_ranged_attack",
-        near = 80, far = 160, -- HM-323: walked this near, then its own AI until this far
+        -- HM-323: walked this near, then its own AI until this far. HM-332:
+        -- 160 and 320, not 80 and 160: walked to 80 it came in to 25 to 55,
+        -- too near to leap, so its own AI backed off to about 170 (up to
+        -- 310) before leaping, as against the host's own player (probes s189,
+        -- s190), and a walk again at 160 cut that every time.
+        near = 160, far = 320,
         params = {
             { "b_ranged_attack", A_ATTACK2 }, { "b_aiinterrupt_flinch", A_FLINCH },
             { "b_threat_display", A_THREAT },
@@ -274,12 +280,22 @@ local KINDS = {
     -- docs/research/enemies.md, "Armored, poison and fast headcrabs").
     {
         prefix = "npc_headcrab_armored", reach = 96, dmg = 5, attack = "b_ranged_attack",
-        near = 80, far = 160, -- HM-323: walked this near, then its own AI until this far
+        -- HM-323: walked this near, then its own AI until this far. HM-332:
+        -- 160 and 320, not 80 and 160: walked to 80 it came in to 25 to 55,
+        -- too near to leap, so its own AI backed off to about 170 (up to
+        -- 310) before leaping, as against the host's own player (probes s189,
+        -- s190), and a walk again at 160 cut that every time.
+        near = 160, far = 320,
         -- params and anims: the classic's, set below.
     },
     {
         prefix = "npc_headcrab", reach = 96, dmg = 5, attack = "b_ranged_attack",
-        near = 80, far = 160, -- HM-323: walked this near, then its own AI until this far
+        -- HM-323: walked this near, then its own AI until this far. HM-332:
+        -- 160 and 320, not 80 and 160: walked to 80 it came in to 25 to 55,
+        -- too near to leap, so its own AI backed off to about 170 (up to
+        -- 310) before leaping, as against the host's own player (probes s189,
+        -- s190), and a walk again at 160 cut that every time.
+        near = 160, far = 320,
         params = {
             { "b_ranged_attack", A_ATTACK2 }, { "b_hug_player_face", A_ATTACK },
             { "b_aiinterrupt_flinch", A_FLINCH }, { "b_threat_display", A_THREAT },
@@ -1600,7 +1616,8 @@ end, "HLA-MP: the host's enemy throws a grenade (checks)", 0)
 -- (npc_zombie_blind) takes no stand-in and keeps the whole chase.
 -- It stays in reach until beyond `far` (else `reach`), then is walked again.
 -- HM-323: headcrabs are "near" too (walked to 80 units, left to leap until
--- 160): none follows a moving stand-in on foot (s111 to s119). "once": one
+-- 160; HM-332: to 120 short of it, left until 320, but the fast one):
+-- none follows a moving stand-in on foot (s111 to s119). "once": one
 -- scripted flight, then its own AI for good (it is handed over once in
 -- reach, or once its own cut landed on the stand-in): a manhack never
 -- notices a stand-in by itself, but one flight to it hands it over (s129,
@@ -1675,6 +1692,18 @@ local function chaseLook(w, now)
                 local t = chaseTarget(w, best, n.kind.flyAt ~= nil)
                 if t ~= nil then
                     local goal = feet[best] + Vector(0, 0, n.kind.flyAt or 0)
+                    if own == "near" and n.kind.near ~= nil then
+                        -- HM-332: the walk ends short of the avatar, where
+                        -- the kind attacks from. Removing the schedule in
+                        -- reach doesn't stop its walk (HM-332's pair runs):
+                        -- a headcrab walked on to 25 units, too near to leap,
+                        -- and backed off, or stood on the stand-in for good.
+                        local away = Vector(at.x - goal.x, at.y - goal.y, 0)
+                        local len = away:Length()
+                        if len > 1 then
+                            goal = goal + away * (math.min(len, n.kind.near * STANDOFF) / len)
+                        end
+                    end
                     t:SetAbsOrigin(goal)
                     c.dist = flatDist(feet[best], at)
                     -- HM-96: a ranged kind shoots only with nothing in the

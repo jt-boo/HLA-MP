@@ -382,7 +382,11 @@ and the host's game makes one at 2250,1752,-127 (a line along the
 corridor a headcrab walks; nearer its middle, rails and rubble stop one).
 Then:
 1. the client's game must draw it alike (puppet and copy, as `--enemies`);
-2. it must go after the client's avatar (64 units at least), with the
+2. it must go after the client's avatar (64 units at least from where it
+   was made, at its farthest: HM-332, as a walking headcrab too near to
+   leap backs off, up to about 310 units, and may end near its start;
+   the host's player is `notarget` for the step, as a headcrab that backed
+   off towards it went for it instead), with the
    client's puppet within 12 units of the host's path on average and 48 at
    worst, playing only that kind's own animations, walking or running among
    them, and its attack (watched up to 2 s after the hit). The puppet's
@@ -393,9 +397,13 @@ Then:
    and it lands about 80 units past the player and stands there for good,
    as it does against the host's own player (HM-331, probe s188); after 8 s
    idle with no hit since its leap it is removed and made again, up to 5
-   times in all, and the run says so;
+   times in all, and the run says so. HM-332: so is a walking one, which
+   can land on a ledge beside the client's player (2425,1774, 25 units up)
+   and stand there, as by the host's own player (probe s192);
 3. its hit must hurt the client's player. HM-323 (P-8): the scripted
-   chase only walks it near (80 units); the leap is its own AI's, on the
+   chase only walks it near (HM-332: to 120 units short of the avatar,
+   and again only once it is beyond 320; the fast one 80 and 160); the
+   leap is its own AI's, on the
    client's stand-in, so no scripted attack may be played and every hit
    must take the player's value from the client's player (10, or 25 for
    the poison headcrab). From its first hit the client's player is in

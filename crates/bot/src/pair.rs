@@ -731,6 +731,9 @@ const CRABS: &[(&str, bool, &[&str])] = &[
 /// player, as it does against the host's own player there (probe s188): after
 /// this long idle with no hit since its last leap it is removed and made
 /// again, up to `CRAB_TRIES` times in all. Only its own leaps count.
+/// HM-332: a walking one too: one that missed can land on a ledge beside the
+/// client's player (2425,1774,-112) and stand there, as by the host's own
+/// player (probe s192).
 const CRAB_IDLE: Duration = Duration::from_secs(8);
 const CRAB_TRIES: u32 = 5;
 /// HM-94: how near the client's puppet of a headcrab keeps to the host's
@@ -5490,6 +5493,12 @@ impl Rig<'_> {
         let mut god = false;
         let hits0 = self.players[1].app.world_stats().hits;
         let mut total_shots = 0u64;
+        // HM-332: the host's player is hidden from enemies (notarget) for
+        // the step. After a leap a walking headcrab backs off up to about 235
+        // units (probe s189), here along the corridor towards the host's
+        // player, and once nearer to it went for it (6 leaps at it in one
+        // run), so which player it fights would be left to chance.
+        self.players[0].app.command("sv_cheats 1;notarget");
         for (k, (class, walks, anims)) in CRABS.iter().enumerate() {
             if god {
                 self.players[1].app.command("sv_cheats 1;god");
@@ -5600,9 +5609,11 @@ impl Rig<'_> {
                 }
                 // HM-331: a fast headcrab that missed and stands where it
                 // landed is made again (its own AI leaps again only from
-                // where it was made).
-                if !*walks
-                    && hits == 0
+                // where it was made). HM-332: a walking one too: one that
+                // missed can land on a ledge beside the client's player
+                // (2425,1774, 25 units up) and stands there for good, as it
+                // does by the host's own player (probe s192).
+                if hits == 0
                     && hurt.is_none()
                     && !leaping
                     && tries < CRAB_TRIES
@@ -5635,15 +5646,20 @@ impl Rig<'_> {
             self.say(&format!(
                 "crabs: {class} {id}: {leaps} leap(s) in {watched:.0} s, {hits} of them hit the client's stand-in, {scripted} scripted attack(s)"
             ));
-            let walked = match (host_samples.first(), host_samples.last()) {
-                (Some(a), Some(b)) => dist(&a.1, &b.1),
-                _ => 0.0,
-            };
+            // HM-332: the farthest it got from where it was made, not where
+            // it ended: after a leap its own AI backs off (up to about 235
+            // units, probe s189) and may be back near its start by then.
+            let walked = host_samples.first().map_or(0.0, |a| {
+                host_samples
+                    .iter()
+                    .map(|b| dist(&a.1, &b.1))
+                    .fold(0.0f32, f32::max)
+            });
             if *walks && walked < 64.0 {
                 return Err(fail(
                     step,
                     format!(
-                        "the host's {class} moved only {walked:.0} units in {:.0} s with the client's avatar the nearest player (the host's game: {last_host:?})",
+                        "the host's {class} got only {walked:.0} units from where it was made in {:.0} s with the client's avatar the nearest player (the host's game: {last_host:?})",
                         t0.elapsed().as_secs_f32()
                     ),
                 ));
@@ -5817,6 +5833,8 @@ impl Rig<'_> {
                 ));
             }
         }
+        // HM-332: notarget is a toggle: the host's player is seen again.
+        self.players[0].app.command("sv_cheats 1;notarget");
         said.push(format!(
             "every shot was one request ({total_shots}); the battery ({}) is in both games",
             bats.iter()
