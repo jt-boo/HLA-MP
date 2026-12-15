@@ -6787,6 +6787,748 @@ in the vault; none in the ending. The piano, weapon stripping, 13
 `func_movelinear`s and 5 teleport triggers in the vault; 40 scenes in the
 ending.
 
+### What co-op needs here (HM-315)
+
+The two maps' one-off scripted events, in about the order a player meets
+them, in the same shape as chapter 10's parts above (*Starts*, *Alone*,
+*Need*; the Need values of [coop-requirements.md](coop-requirements.md),
+"What each Need means"). Every one-off scripted entity that
+`tools/inventory.py --chapters 11` names (its `SCRIPTED` lines: 94 names
+for `a5_vault`, 104 for `a5_ending`) is listed under its event. Found with
+`tools/entlump.py` (the wiring, templates included), `tools/randomlogic.py`
+(what is random), `tools/storycues.py` (which outputs are story cues: in
+these maps fades, movers, music, scenes, sounds and teleport triggers,
+never particles, lights or `point_teleport`) and `tools/campaign.py`
+(starts, level changes, saves); timers' and movers' keys were read with the
+inventory's `key_value`. No route runs these maps yet, so *Alone* rests on
+the wiring and on [chapter.md](chapter.md) ("Random map logic", "Damage and
+constraint breaks"). Each class is covered in general by its entry in
+coop-requirements.md: the vault's soldiers ("The vault's and the water
+tower's Combine soldiers"), the debris groups, `point_vort_energy`, the
+vortigaunt energy in the gloves, `point_hlvr_strip_player`, the health set
+by the map, `env_tonemap_controller` and `game_text` are HM-305's,
+HM-306's and HM-309's ("Debris groups" says the upside-down apartment's
+event is HM-314's: it is this ticket's, below); this part gives the maps'
+own wiring and points back to them. The short list in coop-requirements.md
+("Chapter 11") points back here. "Nothing fires it", "names nothing" and
+"commented out" mean what they mean in the water tower's part. Design
+questions are marked **Question:**; a number is one in "Design questions
+for chapters 1 to 3" unless it says chapters 4 to 6's. *Built* is left for
+HM-316.
+
+#### `a5_vault`
+
+The vault is a run of rooms the G-Man's prison has torn loose, joined by
+four teleports, then a two-part fight with the Combine and an airlock that
+takes the weapons. In order: the first room and corridor, the stairwell,
+teleport 1 to the supply room and the rooftop, teleport 2 to the sideways
+lobby, the upside-down kitchen, the second corridor, teleport 3 to the
+peeled corridor, teleport 4 to the upside-down apartment whose gravity
+turns over, the teleport out to the Combine catwalk, the fight at the two
+locks, the long corridor's fight and the energy wave, the end door and
+the airlock.
+
+**The same all through the map.** The music (`@snd_music_hallway1`,
+`@snd_music_sideways_room`, `@snd_music_kitchen2`, `@snd_music_mirror1`,
+`@snd_music_inner_vault1` to `3`, `@snd_music_combat1` to `4`,
+`@snd_music_combat_end` from `@snd_music_combat_stop_relay`, the gravity
+beam's and stairwell's, each under its event) and the sound boxes
+(`snd_opvar_set_obb`s such as `snd_sideways_addin_obb` and
+`@snd_combine_hall_addin_obb`): story cues, Each game alone once started.
+The vortigaunt-energy blasts: `@snd_d20_explo_relay` plays eight
+`snd_d20_vort_energy_explo_*` sounds over 37 s; three fixed timers fire it
+every 40 s, each over one stretch (`@snd_d20_explosion_timer` from the
+rooftop door's opening to the trigger at -1039 -39 -516,
+`@snd_d20_explosion_timer_02` from the catwalk to the lock area's entry,
+`@snd_d20_explosion_timer_03` from the end door to the airlock; the
+commented-out `snd_explo_txt` `game_text` showed them). The timers are
+host-only logic, the sounds cues: *Need:* Each game alone once started,
+started by the host. The main chamber's storm (`mainvault_rubble_FX_start_relay`
+with `mainvault_rubble_FX_stop_relay`, `_enable_relay`, `_disable_relay`:
+the debris field, the falling chunks, the core's lightning, the lights'
+flicker, `gman_warp_fx`; `timer_electrical_storm`, every 40 s while on,
+restarts the lightning and the flicker) is started and stopped by doors and
+triggers on the way: particles and lights, not cue kinds, so they run in
+the host's game only. *Need:* Each game alone once started, started and
+stopped by the host. The hints: `energy_hint_offhand` and
+`energy_hint_dominanthand` (`point_instructor_event`) show 20 s after the
+host's player's hand takes energy (`playerproxy`'s
+`OnVortEnergyAcquiredOffHand` and `PrimaryHand` through
+`energy_aquired_offhand_relay`, `energy_aquired_dominanthand_relay` and
+their branches, armed at the lock area's entry), end when the energy is
+released or lock 1 breaks: Per player, Question 44. The picture frames
+(hinges that break when the frame is picked up or swings to its limit) and
+the two toilets (`20691_toilet_cistern`, `3739_81_toilet_cistern`): their
+entries (Shared, a player causes it; the cisterns are in the world table's
+damage list). The cabinets' and closets' knobs (`prop_handpose` on
+`updowntapt_cabinet*` and `3739_564_door*`, `use` on the door): Shared, a
+player causes it. The kill volumes (`firstroom_killthings_trigger`,
+`supplyroom_killthings_trigger`, `apartment_killthings_trigger`,
+`lobby_killthings_trigger`, `corridor2_killthings_trigger`,
+`corridorfight_firstarea_killragdolls_trigger`,
+`corridorfight_killragdolls_trigger`, the stairwell's and the
+apartment's) take physics props or bodies only (their spawn flags), so a
+player is never removed: they clear props left behind as a door shuts.
+*Need:* with the props (Shared, host decides). Two health stations
+(`item_healthcharger`) and three vials: their entries.
+
+- **Start.** From `a4_c17_parking_garage` (the beam's teleport), relative to
+  `landmark_strider_to_vault` (-1830 2932 -6). Three `info_player_start`s,
+  none flagged: -1830 2930 -6 by the landmark, -2570 -2370 -78 in the
+  upside-down apartment and -1017 377 -520 by the rooftop door, for
+  starting there directly. A `logic_auto` at load: `start_fade`,
+  `firstroom_dust_sound`, `equip_player` `EquipNow` (the gloves, pockets and
+  backpack, no weapons), `!player.EnableTeleport(1)` at 3 s, `start_map_lcs`
+  at 3 s, once (Alyx's reaction as the view fades up,
+  `alyx_react_fade_up_in_apartments.vcd`), and the first corridor's boards
+  set loose (`firstcorridor_boards_setup_expl` at 1.1 s, the welds off, the
+  physics volume's limits). *Starts:* the load (each game runs its own
+  `logic_auto`). *Alone:* yes for the kit, the teleport and the fade (each
+  game at its own load); the scene is a cue. *Need:* the kit, teleport and
+  fade Per player (Question 16 for a client loading later); the scene
+  Shared, host decides (Question 43 for Alyx's line). The way back: the
+  unnamed `trigger_changelevel` to `a4_c17_parking_garage`, on from load, a
+  box beside the start (-1796..-1736, 2804..2880); the garage is left by a
+  teleport, so whether a player can walk into it is a person-only check
+  (the host's player there would take everyone back).
+- **The first room's view.** `firstroom_vista_debris_01_timer` (a
+  `logic_auto`, despite its name) fires `firstroom_vista_debris_03_relay`
+  at load, `firstroom_vista_debris_02_relay` at 3 s and
+  `firstroom_vista_debris_01_relay` at 6 s; each spawns its template's
+  props now and again 15 s later, and three `trigger_multiple`s fire their
+  relay again whenever their volume empties (`OnEndTouchAll`); three more
+  remove props that drift out. `firstroom_dust_particle_timer` (on from
+  load, every 5 to 12 s at random) picks one of six puffs of dust
+  (`firstroom_dust_particle_case` `PickRandom`). Leaving the room (the
+  trigger at -1732 2708 24) locks `firstroom_exitdoor` behind (its
+  no-backtrack brush, a slam) and 5 s later `firstroom_killvista_relay`
+  removes the skybox, the three groups' props, the dust timer and the
+  relays. *Starts:* the load; a place. *Alone:* no (a random timer,
+  physics, host-only triggers). *Need:* the props as "Debris groups"
+  (`firstvista_debris`); the dust: a random timer, host's game only
+  (chapter.md), Each game alone would do (it changes nothing else); the
+  door Shared, host decides (Question 12: it shuts behind the first player
+  out).
+- **The first corridor's flash and boards.** `firstcorridor_looktrigger`
+  (a look at `firstcorridor_trigger_target`, or its time-out) fires
+  `firstcorridor_looktrigger_relay`: `firstcorridor_flash_relay` (two
+  bright lights for 0.15 s and the exposure pushed up with
+  `tonemap_controller`) and 0.3 s later `firstcorridor_boards_relay` (the
+  welded boards let go and caught again in steps over 15 s,
+  `firstcorridor_boards_expl`, `firstcorridor_physics`' push, dust,
+  `@snd_creepy_vox_01`), with `@snd_music_hallway1_2`. The trigger at
+  -1543 2604 24 locks `firstcorridor_exitdoor` behind, saves and turns on
+  `firstroom_killthings_trigger`. *Starts:* a player's look or the
+  time-out. *Alone:* no. *Need:* the look Shared, a player causes it
+  (`trigger_look`'s entry; in the world table's looks); the boards Shared,
+  host decides (physics the map moves); the flash and exposure as
+  `env_tonemap_controller`'s entry; the door Question 12.
+- **The stairwell.** `stairwell_object_timer` (on from load, every 0.1 to
+  1 s at random) fires `stairwell_object_spawn_relay`, which picks one of
+  13 gravel templates (`stairwell_object_case` `PickRandomShuffle`; case
+  12 also makes `stairwell_object_healthpen_template`, a health pen) while
+  `stairwell_object_toomanyprops_counter` is under 110;
+  `stairwell_objects_kill_triggers` remove them at the top. The trigger at
+  the top (-1515 2742 302): `stairwell_object_stop_relay` (the props
+  removed 2 s later, the timer off), `teleport_1_trigger` on, the main
+  chamber's storm enabled, the first corridor's boards and `citizen1` (a
+  vault citizen figure, `prop_dynamic`, with its suitcase and plunger)
+  removed 1 s later, `teleport_1_door_slam`. *Starts:* the load; a place.
+  *Alone:* no (random picks, physics). *Need:* as "Debris groups"
+  (`stairwell_objects`); the health pen once taken Shared, a player causes
+  it (Question 26).
+- **Teleport 1: to the supply room.** `teleport_1_trigger` (filtered by
+  `filter_teleport_trigger`) moves whoever stands in it to
+  `teleport_1_destination` (-1282 352 -512). Turning it on is a story cue:
+  each game turns on its own and moves its own player, and it stays on, so
+  a player who comes later goes through on their own. *Need:* Per player,
+  turned on by the host's cue (`trigger_teleport`'s entry; Question 10).
+  The same holds for teleports 2 to 4 and the apartment's exit below.
+- **The rooftop.** `rooftop_door` (a player opens it): a save 2 s later
+  (once), `floating_debris_explode`, `@snd_music_inner_vault1`, the storm
+  started, `rooftoparea_zerog_trigger` on, `@snd_d20_explosion_timer` on,
+  and 23 s later `rooftop_concretedislodge_relay` (three concrete chunks
+  set moving and pushed, lightning, a save, their invalid spot removed).
+  The trigger at -938 362 -468 shuts and locks the door behind and turns
+  on `supplyroom_killthings_trigger`. *Starts:* a player's hand on the
+  door; a timer. *Alone:* no. *Need:* the door Shared, a player causes it;
+  the chunks and the zero-g volume Shared, host decides; Question 12.
+- **Teleport 2: to the lobby.** The trigger at -1039 -39 -516:
+  `teleport_2_trigger` on (to `teleport_2_destination`, -368 3324 -554),
+  `citizen2` removed, the rooftop's zero-g off 1 s later, a slam, the
+  explosion sounds' timer off and reset (`@snd_d20_explo_relay` back on
+  5 s later). `first_teleport_apartment_objects` and `teleport_2_branch2`
+  (from `teleport_2_door1`) name nothing. *Need:* as teleport 1.
+- **The sideways lobby.** The `clowndoor`: a player opening it swings it
+  into a trigger filtered to the door itself (`filter_clowndoor`), which
+  detaches it, blows it off (`clowndoor_physexpl`, magnitude 1000), starts
+  `@snd_music_sideways_room` and 0.7 s later `lobby_reaction_lcs` (Alyx,
+  `alyx_react_first_instance_weird_gravity.vcd`); a `trigger_autosave` with
+  the same filter saves. The trigger at -296 2953 -570 spawns
+  `lobby_fallingdebris_template` and 1 s later `lobby_fallingcrab_template`;
+  the one at -372 2953 -614 spawns `lobby_fallingdebris1_template` and
+  `lobby_fallingdebris1a_template` and pushes `lobby_physicstrigger`; two
+  triggers filtered to the debris play its landing and the piano's sound.
+  The `piano` (`hlvr_piano`) stands here until `corridor2_start_relay`
+  removes it. *Starts:* a player's hand on the door; places. *Alone:* no.
+  *Need:* the door's break Shared, a player causes it; the debris Shared,
+  host decides; the piano as its entry (chapters 4 to 6's Question 11);
+  the scene Shared, host decides (Question 43).
+- **The upside-down kitchen.** `kitchen_cutlery_trigger`: the cutlery
+  (`upsidedownapt_cutlery`) set moving and blown, and 5 s later
+  `upsidedownapt_cutlery_relay` and `@snd_music_kitchen2`. The two cutlery
+  relays call each other (`upsidedownapt_cutlery_relay2` 20 s after the
+  first, the first 17 s after the second): the cutlery floats in
+  `upsidedownapt_cutlery_phystrigger`, is held, let go and blown, on a loop
+  until `kitchen_cleanup_relay` (from `corridor2_start_relay`) stops both
+  and removes the cutlery and the chairs. The trigger at 188 2744 -488:
+  `upsidedownapt_chairs_relay` (the three chairs `upsidedownapt_chair1` to
+  `3`, `prop_welded_physics_to_target`, welded to their ceiling targets for
+  3 s, then let go into `upsidedownapt_chairs_physics`;
+  `@snd_creepy_vox_04`). `closet_trigger` (filtered to the closet's doors,
+  `filter_closet_doors`: a player opening them) pushes `closet_items` out
+  for 4 s; the room's door at 52 2881 frees the closet doors 2 s after it
+  opens. *Starts:* places; a player's hand on the closet. *Alone:* no
+  (physics on host-only relays). *Need:* the cutlery and chairs Shared,
+  host decides; the closet Shared, a player causes it.
+- **The second corridor.** `corridor2_looktrigger` (a look at
+  `corridor2_boards_trigger_target`) or `corridor2_trigger` (a place),
+  whichever is first, fires `corridor2_start_relay`: `corridor2_boards1_relay`
+  (the boards as "Debris groups", `corridor2_objects`; a dead headcrab
+  blown off; at 15 s the pinned zombie's body, `corridor2_zombie`, let go:
+  its constraint off, its invalid spot and player clip removed,
+  `corridor2_zombie_explode`), `upsidedownroom_exitdoor` locked behind
+  with its brush, `kitchen_cleanup_relay`, `lobby_killthings_trigger` on,
+  the piano removed, `corridor2_music`. The target's `OnMapSpawn` makes
+  `corridor1a_template` at load and its objects 5 s later; the trigger at
+  231 2674 -491 makes `filter_corridor2_debris_template`, which blows its
+  debris. *Starts:* a look or a place. *Alone:* no. *Need:* the look
+  Shared, a player causes it; the rest Shared, host decides; Question 12.
+- **Teleport 3: to the peeled corridor.** The trigger at 248 2248 -672:
+  `teleport_3_trigger` on (to `teleport_3_destination`, -1306 474 280),
+  `teleport_3_door` unlocked, `corridor2_debris` removed,
+  `corridor2_killthings_trigger` on 1 s later. *Need:* as teleport 1.
+- **The peeled corridor and the soldiers' assembly.** `peeled_corridor_door`
+  opening pushes the exposure up and lights `peeled_corridor_brightlight`
+  (`@snd_music_mirror1`). `soldiers_assemble_looktrigger` (a look at
+  `soldiers_assemle_trigger_target`) makes `template_grunt_01`: four grunts
+  (`combine_grunt_01_spawned` to `combine_grunt_04_spawned`) in
+  `scripted_entrance_grunt_01_s`, `scripted_entrance_grunt_02_s`,
+  `scripted_entrance_grunt_03_s` and `scripted_entrance_grunt_04_s`
+  (looping `vault_grunt_*` poses, gravity ignored), with "in position"
+  lines; a trigger at -1344 333 304 flashes lightning (`core_lightningstrike_b1`,
+  `_b2`). The trigger at -1534 458 272: the light off, the door shut and
+  locked behind, `peeled_corridor_fade`, `peeled_corridor_explode`,
+  `peeled_corridor_phystriggers` pulling then pushing, `peeled_corridor_objects`
+  woken, the four grunts removed 3 s later (they never fight),
+  `@snd_music_mirror1_2`, `@snd_creepy_vox_02`. Picking up any of the
+  corridor's objects frees `peeled_corridor_killobject1` and `2`
+  (`peeled_corridor_killobject1_2_relay`, once);
+  `peeled_corridor_killphysobjects_trigger` removes props that fall into it
+  with a flash and a sound (`peeled_corridor_killphysobjects_relay`). The
+  trigger at -1534 358 272 shuts `apartment2_door` behind and stops the
+  storm. *Starts:* a player's hand on the door; a look; places. *Alone:*
+  no. *Need:* the grunts Shared, host decides (scripted sequences' entry;
+  they never fight); the look Shared, a player causes it; the fade Per
+  player by the host's cue (Question 11); the props Shared, host decides,
+  and one a player holds Shared, a player causes it.
+- **Teleport 4: to the upside-down apartment.** The trigger at -1583 650 74
+  (the teleport's own spot): `teleport_4_trigger` on (to
+  `teleport_4_destination`, -2576 -2372 -34), the fog's indirect light off,
+  `updownapt_bathroom_door2` locked, the peeled corridor's objects, boards
+  and mirror plane removed; `vault_orbit_stop_relay` names nothing.
+  `teleport_to_inverted_relay` starts off and nothing fires it; it would
+  turn on `teleport_to_inverted`, which names nothing. *Need:* as
+  teleport 1.
+- **The upside-down apartment: gravity turns over.** The trigger at -2499
+  -2336 -24 shuts and locks the bathroom's doors behind
+  (`updownapt_bathroom_door`, `updownapt_bathroom_door2`, a brush) and
+  removes `updownapt_objects_bathroom` 3 s later. The trigger at -2690
+  -2290 -30: a shake and sound, 1.5 s later `updownapt_lights_flicker_relay`
+  (the rooms' lights and their models flicker, sparks), 3 s later
+  `updownapt_ashtrays_relay` (the ashtrays, `updownapt_ashtrays`, woken and
+  floated by `updownapt_ashtray_phystriggers` and the hall's volume,
+  `@snd_music_mirror2_ashtrays`; 15 s later
+  `updownapt_evac_exitdoor_creak_timer` on: every 3 to 7 s at random the
+  exit door bangs open and shut and the ashtrays are blown, the first time
+  with a save; 28 s later `updownapt_evac_start_trigger` on).
+  `updownapt_evac_start_trigger` (a look at its target): the creak timer
+  off, 1.5 s later `updownapt_evac_relay`: the hall's gravity inverter
+  removed, the exit door (`updownapt_evac_exitdoor`) torn off, the rooms
+  turned over one by one (`updownapt_evac_maintop_relay` now, then the
+  kitchen's top and bottom at 3 and 5 s, the living room's at 7 and 9 s,
+  the bedroom's at 11 and 13 s, through `updownapt_evac_kitchentop_relay`
+  and its kin: each wakes its room's objects, turns on its
+  `trigger_physics` volumes, removes its gravity inverter and puts its
+  lights out), `updownapt_evac_dislodge_kitchen_relay`,
+  `updownapt_evac_dislodge_living_relay` and
+  `updownapt_evac_dislodge_bedroom_relay` at 10, 14 and 18 s (the room's
+  volumes off for 1.5 s while a dislodge volume shakes things loose; the
+  bedroom's also fires `updownapt_evac_wakeall_relay`), and
+  `updownapt_evac_timer` from 10 s (fired at once, then every 3 s:
+  `updownapt_evac_physexpl`, the exit's volume flicked off and on,
+  `updownapt_evac_wakeall_relay`, which wakes every room's objects; 12.5 s
+  after its first firing, once: the exit's interaction layer removed,
+  `updownapt_exit_traversal` and `updownapt_exit_teleport_trigger` on, the
+  exit's physics volume, `updownapt_exitdoor_bottom` torn off, a light,
+  `updownapt_exitdoor_bottom_killtriggers`, which remove props that reach
+  them and turn on `updownapt_evac_killtrigger1` and `2`; 16.5 s after:
+  `updownapt_evac_stop_relay` removes every volume). *Starts:* places, a
+  timer, a player's look. *Alone:* no (the creak timer is random,
+  host-only: the world table's choosers; physics; host-only relays).
+  *Need:* the props as "Debris groups" (`updownapt_evac_objects`); the
+  rooms' gravity volumes Shared, host decides; the look Shared, a player
+  causes it; the lights' flicker Each game alone once started; Question 12
+  for the bathroom.
+- **The way out: the Combine catwalk.** `updownapt_exit_teleport_trigger`
+  moves whoever stands in it to `updownapt_exit_teleport_target` (-1834
+  -752 104; as teleport 1). Arriving there sets off `combine_catwalk` (a
+  `trigger_once` at -1920 -736 144): `backtomainvault_fade`, the storm
+  started, `updownapt_evac_killall_relay` (the apartment's props removed),
+  `soldier_a_group1_1_template` and `soldier_a_group1_2_template`,
+  `corridorfight_firstarea_objects_template` (168 props; once spawned,
+  `corridorfight_firstarea_disturb_objects_relay` sets them moving in a
+  zero-g volume), `longcorridor_outerdoor1` opened, `@snd_music_inner_vault2`,
+  `@snd_d20_explosion_timer_02` on. `devonly_setupmap_relay` does the same
+  for a direct start; nothing fires it. *Starts:* a place. *Need:* the
+  fade Per player by the host's cue (Question 11); the props as "Debris
+  groups" (`corridorfight_firstarea_objects_layer`); the soldiers and door
+  Shared, host decides. **Question:** the catwalk's trigger removes the
+  apartment's props and starts the fight when the first player arrives,
+  while the other may still be in the apartment: Question 13 (a scene the
+  first player to arrive starts) and Question 12.
+- **Lock 1: the first fight.** The trigger at -2454 -682 133 (past
+  `longcorridor_outerdoor1`): the outer door and `longcorridor_airlockdoors`
+  shut behind (a brush), the storm stopped, the damage taken scaled to 0.75
+  (`playerproxy`), the energy hints armed, a save, lock 2's and the end
+  door's mugs (`5_3178_mug`, `5_4194_mug`) given filters no damage passes,
+  the explosion sounds reset. Beside it `soldier_a_group1_1_seq_looktrigger`
+  (a `trigger_once`, despite its name) starts `soldier_a_group1_1_seq1`
+  (`vault_ending_grunt_01`, looped: the grunt aims at `!player`,
+  `SetForceAim`, `ForceLookAtTarget`) and his alert line, and
+  `soldier_a_group1_1_seq2_relay`: 20 s later his loop ends,
+  `soldier_a_group1_1_seq2` (the exit) begins, `SetForceAim !player`,
+  `soldier_a_group1_1_seq2_release_relay` is armed and
+  `soldier_a_group1_2_seq1` begins. The lock is two mugs (`5_3193_mug`,
+  `5_7087_mug`, `priority_energy_target`, hurt only by vortigaunt energy),
+  broken with energy pulled from lock 1's bank (`point_vort_energy`'s
+  entry); both broken (`lock1a_lock1b_counter`) fire
+  `longcorridor_doors_1_relay`: `longcorridor_doors_1` opens, the grunts'
+  sequences end, `soldiers_a_enemyfinder` on, `soldiers_relationship` back
+  to its default, the release relay starts `soldier_a_group1_sched` (a
+  schedule toward `!player`), `soldier_a_group2_1_template` and
+  `soldier_a_group2_2_template` (their `soldier_a_group2_1_seq` and
+  `soldier_a_group2_2_seq` begin when `soldier_a_group2_2` finds a player
+  or dies), lock 1's bank removed, the hints ended,
+  `@snd_music_combat1`. *Starts:* places; a player's energy breaking the
+  mugs. *Alone:* no. *Need:* the soldiers Shared, host decides (Questions
+  1 and 2: `SetForceAim` and `ForceLookAtTarget` aim at the host's player);
+  the mugs Shared, a player causes it (the world table reports a client's
+  damage); the doors Shared, host decides; Question 12.
+- **The closet ambush.** The trigger at -2548 -395 96 (past
+  `longcorridor_doors_1`): `soldier_a_group4_1_template` (its
+  `soldier_a_group4_1_seq1`), the doors shut behind, lock 1's 12 nodes off
+  1 s later. The trigger at -2638 -224 96, or `soldiercloset_door_looktrigger`
+  (turned on after three of the soldiers die,
+  `soldiercloset_door_looktrigger_counter`), fires
+  `soldier_a_group3_spawn_relay`: three soldiers from the closet
+  (`soldier_a_group3_1_template` to `_3_template`, `soldiercloset_door`
+  opening; `soldier_a_group3_1_seq`, `soldier_a_group3_3_seq`, and
+  `soldier_a_group3_2_seq1` held until `soldier_a_group3_2_release_relay`),
+  and ends `soldier_a_group4_1_seq1`. The trigger at -2596 -56 96,
+  `soldier_a_group4_spawn_trigger` (on after two of the closet's three
+  die) or all three dead fire `soldier_a_group4_spawn_relay` once: the
+  charger `soldier_a_group4_2` (health 50, `soldier_a_group4_2_seq`) and the
+  suppressor `soldier_a_group4_suppressor` (`soldier_a_group4_suppressor_seq`).
+  `grenade_magnet_volume` turns thrown grenades on an enemy (`TargetEnemy`,
+  `filter_grenade`). All ten of these soldiers dead
+  (`soldiers_a_alldead_counter`): the enemy finder off,
+  `soldiers_spawn_relay` (the long corridor's five), a save
+  (`SaveDangerous`), `grenades_template` once, `@snd_music_combat2`, lock
+  2's mug opened to energy. *Starts:* places, a look, deaths. *Need:* the
+  soldiers Shared, host decides; the look Shared, a player causes it; the
+  save as `logic_autosave`'s entry.
+- **Lock 2 and the long corridor's start.** `5_3178_mug` (lock 2, on its
+  bank of 9 nodes refilled at random: `lock2_energysource_counter`,
+  `lock2_energysource_case`) broken with energy: `longcorridor_innerdoor`
+  opens, lock 2's bank and every other node removed
+  (`corridorfight_firstarea_killenergysources_relay`), its light. The
+  trigger at -2246 -70 124 shuts `longcorridor_innerdoor` behind (a player
+  clip); fully shut, once: bodies removed and 0.5 s later
+  `longcorridor_start_relay`: the relationship back to default,
+  `debris_shoot_in_relay` (the long corridor's debris,
+  `debris2_models_template` then `debris1_models_template`, made and shot
+  in by `debris_shooter_trigger1a` to `2b` and the push-out volumes; the
+  shooters' brushes removed at 5 s, `longcorridor_killphysclips_relay` at
+  7 s removing the debris' clips and blockers, the main room's zero-g on;
+  four volumes put a `debris_blocker` back and stop their shooter once the
+  debris has left them; the G-Man's disturbance sounds),
+  `longcorridor_airlockdoors` open, `soldiers_enemyfinder` on, group 1's
+  sequences moved on (`soldier_group1_02_seq1` to `soldier_group1_02_seq2`,
+  `soldier_group1_01_seq1` to `soldier_group1_01_seq2`, each letting its
+  soldier walk 5 s later), `soldier_suppressor_seq` ended,
+  `energy_event_countdown_timer` on, `@snd_music_combat3`. *Starts:* a
+  player's energy; a place. *Need:* the mug Shared, a player causes it;
+  the debris as "Debris groups" (`debris1a`, `debris1b`, `debris2a`,
+  `debris2b`); the door and the rest Shared, host decides; Question 12.
+- **The long corridor's fight and the energy wave.** The five from
+  `soldiers_spawn_relay` (`soldier_group1_01_template`,
+  `soldier_group1_02_template`, `soldier_group2_01_template`,
+  `soldier_group2_02_template`, `soldier_suppressor_template`; sequences
+  `soldier_group1_01_seq1`, `soldier_group1_02_seq1`, `soldier_group2_01_seq`,
+  `soldier_group2_02_seq`, `soldier_suppressor_seq`) run in, group 2
+  unhurt on the way (the soldiers' entry); the triggers at -1966 -70 124
+  and -1358 -70 124 and group 1's deaths (`soldier_group1_alldead_counter`)
+  end group 2's runs and make them killable. `soldiers_aggressive_relay`:
+  nothing fires it. `energy_event_countdown_timer` adds 1 a second to
+  `energy_event_counter` (to 120); each of the 14 grenades
+  `grenades_template` made (`grenades`) adds 5 the first time a player
+  picks it up, each death of
+  groups 1 and 2 takes 20, and all four dead adds 500 three seconds later.
+  At 120, `longcorridor_energyevent_attack_relay` tests
+  `suppressor_stand_aside_listener` (on `is_suppressor_alive_branch`): the
+  suppressor alive (`stand_aside_listener_alltrue_relay`) runs
+  `suppressor_stand_aside_relay`: `soldier_suppressor_sched` walks him to
+  `soldier_suppressor_sched_target`, where
+  `soldier_suppressor_standaside_trigger` (filtered to him) starts
+  `soldier_suppressor_standaside_seq` and tests the two branches below;
+  dead (`stand_aside_listener_allfalse_relay`) starts the energy wave and
+  `corridorfight_soldiers_alldead_trigger`; `stand_aside_listener_mixed_relay`
+  tests the branches. `group3_spawn_branch` (set once group 1 or group 2 is
+  all dead): true fires `group3_spawn_relay` once
+  (`soldier_group3_01_template`, `soldier_group3_02_template` with
+  `soldier_group3_01_seq` and `soldier_group3_02_seq`, `longcorridor_enddoor`
+  open, `group3_4_soldiers_throughdoor_trigger`, which shuts the end door
+  once they are through and ends the suppressor's stand-aside,
+  `corridorfight_soldiers_alldead_trigger`, the energy wave 3 s later,
+  `group4_spawn_relay` removed); false starts the wave at once.
+  `group4_spawn_branch` (set once groups 1 and 2 are all dead) fires
+  `group4_spawn_relay` (`soldier_group4_01_template`,
+  `soldier_group4_02_template`; `soldier_group4_01_seq`,
+  `soldier_group4_02_seq`). The wave, `longcorridor_energyevent_relay`: the
+  debris woken and floated (`longcorridor_levitate_physicstrigger` for
+  5.5 s), and 0.5 s later `surpriseattack_particlewave_train` (a
+  `func_tracktrain`, 250 units a second) runs from
+  `surpriseattack_particlewave_train_path1` to `_path8` with the wave's
+  particles; passing each track turns on three nodes
+  (`longcorridor_energysource_01_activate_relay`,
+  `longcorridor_energysource_02_activate_relay`,
+  `longcorridor_energysource_03_activate_relay`,
+  `longcorridor_energysource_04_activate_relay`,
+  `longcorridor_energysource_05_activate_relay`,
+  `longcorridor_energysource_06_activate_relay`,
+  `longcorridor_energysource_07_activate_relay`: 21 nodes), and the train
+  carries `surpriseattack_particlewave_train_energytrigger`, which gives
+  `!player` the energy (`GiveVortEnergy`); at the last track the wave and
+  train are removed. *Starts:* time, grenades picked up, deaths, the
+  suppressor's place. *Alone:* no (host-only counters and branches; the
+  train is not a cue). *Need:* the soldiers Shared, host decides; the
+  count Shared, host decides, and a grenade any player picks up should
+  count (Question 4: whose action moves a scene on); the train Shared,
+  host decides (a mover both see, `func_tracktrain`'s entry); the nodes as
+  `point_vort_energy`'s entry; the energy Per player (its entry): the
+  trigger gives it to the host's player only (Question 2).
+- **The end door.** `corridorfight_soldiers_alldead_trigger` (a volume
+  for NPCs), once no soldier is in it: the combat music stopped
+  (`@snd_music_combat_stop_relay`), `5_4194_mug` opened to energy; breaking
+  it fires `longcorridor_enddoor_open_relay` (`longcorridor_enddoor` open,
+  the storm, `@snd_music_inner_vault3`, its player clip off,
+  `@snd_d20_explosion_timer_03` on). The trigger at -706 -16 194 past it
+  shuts the end door behind (a clip) and clears bodies 2 s later.
+  *Starts:* the last soldier gone; a player's energy. *Need:* the mug
+  Shared, a player causes it; the door Shared, host decides; Question 12.
+- **The airlock and the weapons.** `aitlock_door_trigger` (-90 -16 194,
+  its name misspelt) opens `airlock_outerdoor`. The trigger inside (126 -24
+  152): the outer door shut behind (a brush), the hall's sounds off, 2 s
+  later the six `airlock_lightstrips` open (8 units at 40 a second), the
+  storm stopped, the explosion sounds ended. The strips fully open (the
+  one at 160 -96 176, once): `weaponstrip_sound1` to `3`, the red light,
+  `airlock_ceilingdevices_start` (the ceiling devices spun) and 6 s later
+  `airlock_ceilingdevices_stop` (let go and removed), 2 s `strip_player`
+  `StripPlayer` (with sound), 1.5 s the health refilled over 4 s, 1 s the
+  brush removed, 9 s the strips shut and the light off, 12 s
+  `changelevel_trigger` on. *Starts:* places; a mover's end. *Alone:* no
+  (the movers are cues, but their `OnFullyOpen` runs in the host's game
+  only). *Need:* the doors and strips Shared, host decides; the strip and
+  health Per player (their entries and the strip's Question); chapters 4
+  to 6's Question 5 and Question 12 (the door shuts with whoever is in).
+- **End.** `changelevel_trigger` (to `a5_ending`, `landmark_vault_ending`,
+  with a `trigger_transition` of the same name; `OnChangeLevel` plays
+  `@snd_a5_vault_end_transition`), off until 12 s after the strips open;
+  its box holds the airlock's trigger, so whoever is in the airlock then
+  leaves. What must be true first: lock 1's two mugs, lock 2's and the end
+  door's broken, every soldier of the first fight dead (lock 2's filter),
+  no soldier left in the long corridor (the end door's), and a player in
+  the airlock. *Starts:* the strips' 12 s. *Need:* Shared, host decides; a
+  client's player anywhere is taken along by the host's level change (the
+  levels page's rules).
+- **Fail states.** What kills: the 19 soldiers who fight (the vault's 23
+  less the assembly's four: grunts, the charger, two suppressors; their
+  entries and grenades), the player's own grenades, falls and thrown
+  physics. No `trigger_hurt`, kill volume for players or hurt-on-touch is
+  in the map. The blocks: every no-backtrack door above (`firstroom_exitdoor`,
+  `firstcorridor_exitdoor`, `rooftop_door`, `upsidedownroom_exitdoor`,
+  `apartment2_door`, `peeled_corridor_door`, the bathroom's two,
+  `longcorridor_outerdoor1`, `longcorridor_doors_1`,
+  `longcorridor_innerdoor`, `longcorridor_enddoor`, `airlock_outerdoor`:
+  each shut by a `trigger_once` as the first player passes, Question 12),
+  the three energy locks, the debris' blockers and clips, the end door's
+  clip, and the teleports, which work only once turned on.
+- **Checks only a person can make here** (for HM-316's list): with a VR
+  headset, see whether the start's way back can be walked into; pull
+  energy from a node and break lock 1's mugs as a client; stand in the
+  long corridor as a client when the energy wave passes and see whether
+  the client's gloves get energy; walk through each teleport as the client
+  after the host; step into the airlock with only one player inside and
+  see who is stripped and who arrives in `a5_ending`.
+
+#### `a5_ending`
+
+The G-Man's inner vault, then a chain of scenes the player is teleported
+between: the G-Man's void, the warehouse where Eli dies, the Advisor's
+void, the credits, and Gordon's warehouse after them. No enemies; nothing
+in the map damages the player.
+
+**The same all through the map.** The music and sounds (`innervault_music`,
+`snd_music_innervault_approach`, `snd_music_shutdown`, the force field's
+`snd_forcefield_c` and `snd_forcefield_l` points through
+`snd_forcefield_logic` and `snd_forcefield_stop_logic`,
+`snd_music_planet_reveal`, `snd_music_white_xfer`, `snd_music_triumph`,
+`snd_music_crowbar`, `snd_music_alyx`, `@snd_warehouse_amb`'s volume, each
+under its event) and the 13 scenes: story cues, each game plays them on
+the host's cue; the scenes' outputs run in the host's game only. The
+fades (`fade_*`): cues, Per player by the host's cue (Question 11). Every
+move of the player is a `point_teleport` aimed at `!player`
+(`teleport_void`, `teleport_warehouse_player`, `teleport_gordon_end`,
+`teleport_ending`): not cues, so they move the host's player only
+(`point_teleport`'s entry, Question 9); the one `trigger_teleport`
+(`trigger_teleport_advisor_void`) moves each game's own player standing in
+it. The lighting rigs' teleports (`teleport_gman_light_3`,
+`teleport_lighting_briefcase`, `teleport_lighting_gman_2`,
+`teleport_lighting_intro`, `target_gordon_lighting`): Shared, host
+decides. The energy inputs on `!player` (`GiveVortEnergyHint`,
+`GiveVortEnergyResidual`, `GiveVortEnergyOverload` and their stops) and
+`player_proxy`'s (`SetHUDDisable`, `SetPreventSaving`, `SetGlovesGordon`,
+`HapticPulseHands`): the host's player only; Per player (the energy's
+entry, Question 2). The ghost speakers (`speaker_gman_a`, `speaker_gman_b`
+in the warehouse, `ghost_gman_1` in the void, `speaker_eli` by the credits
+room): no wiring of their own, the scenes speak through them; the first
+three are removed with their scene (`relay_advisor_void`,
+`relay_clean_up_space_actors`). *Need:* Each game alone
+(`ghost_speaker`'s entry).
+
+- **Start.** From `a5_vault`, relative to `landmark_vault_ending`, in this
+  map's copy of the airlock. Three `info_player_start`s, none flagged: -143
+  -144 -2448 and -60 -144 -2440 in the airlock, 759 2678 -339 in the void
+  (for starting there); an unnamed `info_hlvr_equip_player` at the start
+  (Per player, its entry). `logic_auto`s at load: `innervault_enter_relay`
+  at 2 s (`innervault_door` opens 1 s later, `innervault_music` and
+  `snd_music_innervault_approach`, the force field's sounds), the fog's
+  draw distance, `gmanvault_template` (the G-Man in his cage, `gmanvault`,
+  idle), `gmanvault_grav_explode`, the cage's lights. The airlock's parts
+  copied from the vault (`airlock_lightstrips`, six; `airlock_ceilingdevices_start`;
+  `airlock_ceilingdevices_stop`; the strips' `OnFullyOpen` with a strip and
+  `changelevel_trigger.Enable`, which names nothing here): nothing opens
+  the strips, so none of it runs. The way back (an unnamed
+  `trigger_changelevel` to `a5_vault`) is on and its box holds the
+  arrival; single player isn't sent back, so the game lets a player who
+  arrives inside it stay (not checked here); the inner door shuts it off.
+  *Starts:* the load. *Need:* the door Shared, host decides (a mover cue);
+  the cage Shared, host decides; the level change as the levels page.
+- **Into the inner vault.** The trigger at -45 -152 -2392: `innervault_door`
+  shuts behind (`innervault_door_nobacktrack_brush`), the transition light
+  off, the vault's sound boxes off, the G-Man's free idle,
+  `achievement_reach_weapon` 2 s later, `!player` residual energy. The
+  trigger at 188 -148 -2432: `innervault_energize_event_relay` (an overload
+  on `!player` 1 s later, the cage's arcs and sounds, the handles' lights,
+  `gmancage_energy_timer` faster, the handles `g_release_hand1` and
+  `g_release_hand2` on 1.1 s later), 2 s later `innervault_unenergize_relay`
+  (all of it back, a quiet strip, the handles off; it sets
+  `lefthand_energized_branch` and `righthand_energized_branch`, which name
+  nothing), the force field's sounds 4 s later. The trigger at 496 -146
+  -2414: the candelabras `l_candler` and `r_candler` rise. All through,
+  `gmancage_energy_timer` (every 0.15 s from load) picks one of nine arcs
+  at random (`gmancage_energy_case` `PickRandomShuffle`). *Starts:*
+  places; a timer. *Alone:* no (host-only triggers; the arcs random,
+  host-only: the world table's choosers). *Need:* the door Shared, host
+  decides (Question 12); the arcs Each game alone would do (looks), today
+  the host's game picks; the achievement Per player (its entry); the
+  energy Per player.
+- **The cage: freeing the G-Man.** The trigger at 620 -144 -2432: the
+  light bridge behind removed (`innervault_lightbridge`, a brush), its
+  sounds, `gmancage_reaction_lcs` (Alyx, `alyx_approach_gman_cube.vcd`),
+  and 13 s later, once, the energize relay again: the overload, the
+  handles on. Each hand posed on a handle (`prop_handpose` grab poles on
+  the apparatus) fires its relay (`left_hand_posed_and_energized_relay`,
+  `right_hand_posed_and_energized_relay`): 1 on
+  `single_handed_mode_freegman_counter`, its effect, that hand's overload
+  stopped. In single-controller mode (`accessibiity`, the
+  `hl_vr_accessibility`, turns on `single_handed_mode_active_relay`) each
+  pose counts 2. At 2, `energy_overload_relay` (once): a quiet strip,
+  `player_hands_posedandenergized_listener` removed (it names nothing), the
+  wind-up, `relay_handles_grabbed` (the cage breaking; the candelabras'
+  `busted` outputs are disabled), residual energy, the overload stopped
+  and the handles let go at 3 s, `snd_music_shutdown`, and 2.2 s later
+  `innvervault_powerdown_relay`: the cage's arcs out and exploding, its
+  lights, `@snd_vault_shutdown` (the cage's explosion 0.8 s later), the
+  force field's sounds and the arcs' timer off, and 3 s later
+  `gmancage_reveal_relay`: the hero light, then `gmanvault_wake_relay`:
+  the G-Man freed (`bGmanFree`), his gravity field off at 3 s,
+  `relay_teleport_fade_outof_innervault` at 9 s (a white screen effect; its
+  two fades are disabled outputs), the G-Man removed at 10 s,
+  `innervault_exit_relay` at 11 s (the light off, `relay_gman_space`).
+  `@snd_gman_space` (stops the cage's sound) is aimed at with a trailing
+  space in `relay_gman_space`, so nothing fires it. *Starts:* a place;
+  hands on the handles. *Alone:* no (a hand pose fires in the host's game;
+  the counter is host-only). *Need:* the handles Shared, a player causes
+  it (`prop_handpose`'s entry); the cage and the G-Man Shared, host
+  decides. **Question:** the counter counts poses, not players: one
+  player's two hands free the G-Man, and so would one hand from each of
+  two players. Should two players be able to share the handles, and whose
+  overload stops (Question 23; single-controller mode Question 48)?
+- **The G-Man's void.** `relay_gman_space`: 4.5 s `teleport_void` moves
+  `!player` to the void (800 2673 -339) and turns its teleport off;
+  `player_speak` silences Alyx (`SilencePlayer`); `@snd_music_intro`,
+  `snd_gman_space`, `snd_space_whoosh`; the lighting rigs moved;
+  `spawner_gman` makes `gman_enter`; the starfield at 4.5 s; the HUD off;
+  `tonemap_void`; at 9 s `vcd_gman_space` (`gman_speech_alyx.vcd`),
+  `vcd_gman_space_enter` and `ss_gman_intro` (`gman_enter`'s entrance; its
+  event makes `gman_enter_split` in `ss_gman_enter_split`). `vcd_gman_space`
+  makes the next G-Man at each mark: `gman_1` (`ss_gman_1`, which starts
+  `vcd_gman_space_1`; its event makes the seven split G-Men, `npc_furniture`:
+  `gman_split_a`, `gman_split_b`, `gman_split_c`, `gman_split_d`,
+  `gman_split_e`, `gman_split_f` and `gman_split_g` in `ss_gman_split_a`,
+  `ss_gman_split_b`, `ss_gman_split_c`, `ss_gman_split_d`,
+  `ss_gman_split_e`, `ss_gman_split_f` and `ss_gman_split_g`), `gman_2` (`ss_gman_2`, `vcd_gman_space_2`;
+  `gman_2_split` in `ss_gman_split_2`), `gman_3` (`ss_gman_3`,
+  `vcd_gman_space_3`; 14 s later `gman_3_b` in `ss_gman_3_b`), `gman_4`
+  (`ss_gman_4`, `vcd_gman_space_4`; its event makes the briefcase), the
+  negative look and `snd_music_planet_reveal`. Each G-Man is removed as his
+  sequence or scene ends. *Starts:* the cage's end (timers). *Alone:* no:
+  the teleport moves the host's player only; the scenes are cues and the
+  G-Men are scene actors (their poses go out with them). *Need:* the
+  teleport Needs a decision (Question 9); the actors Shared, host decides
+  (`generic_actor`'s entry; whom he faces, the scenes' Question).
+- **The briefcase.** `briefcase` (a `prop_physics_override`) appears by
+  the player; a player pulling or grabbing it (`OnPhysGunPickup`), or
+  `timer_briefcase` 15 s after it appears, fires `relay_fade_to_warehouse`:
+  the fades, its sound, at 1 s `teleport_warehouse_player` (`!player` to
+  the warehouse, 792 -3832 -240), `spawner_die_actors` (`alyx_die`,
+  `eli_die`, `advisor_warehouse`), `vcd_warehouse_a` and the two
+  `ss_father_die` (Eli's and Alyx's "the moment"), `snd_music_white_xfer`,
+  and 2 s later `relay_clean_up_space_actors` (`gman_4`, the briefcase, its
+  timer, the starfield, the skybox). *Starts:* a player's hand or the
+  timer. *Need:* the grab Shared, a player causes it (Question 4: whose
+  grab moves the scene on); the teleport Question 9.
+- **The warehouse: the moment undone.** `vcd_warehouse_a`
+  (`gman_warehouse_unless_alt.vcd`): the black-and-white look,
+  `GiveVortEnergyHint` and residual energy on `!player`, `sound_time_freeze`,
+  then the three `ss_rewind`s (the Advisor, Alyx and Eli rewinding; Eli's
+  blood). The Advisor's rewind event: `fade_void_in` and `fade_void_out`,
+  and 0.5 s later `trigger_teleport_advisor_void` on: it moves whoever
+  stands in it to `target_player_teleport` (the Advisor's void, 816 -3841
+  -1317); a cue, so each game moves its own player if that player stands
+  there. Its end: `relay_advisor_void`: `vcd_mask_prompt_b` 3 s later,
+  `spawner_void_actors` (`gman`, `eli_void`, `advisor_void`, in the two
+  `ss_advisor_void`), the mask's starfield and the void's look, the
+  warehouse's actors removed, the speakers removed, the hint at 4 s and an
+  overload at 7 s on `!player`, `relay_void_energy_counter` on. *Need:* the
+  actors Shared, host decides; the trigger teleport Per player by the
+  host's cue, but only the host's player stands in it (Question 10).
+- **Killing the Advisor.** `brush_target` (a `func_physbox` only the
+  energy beam hurts, `filter_energy_beam_only`; the world table leaves its
+  filter alone) damaged fires `relay_advisor_dead`. Each release of the
+  player's energy (`player_proxy` `OnVortEnergyReleasedLeft`, `Right`)
+  adds 1 to `counter_energy_use`; at 2 with the Advisor alive,
+  `branch_advisor_dead` gives the overload again. `relay_advisor_dead`: at
+  5 s `vcd_warehouse_combined` and `ss_gman_post_advisor_death`, the
+  prompt timers removed (`timer_buzz_hands` and `timer_mask_prompt`:
+  nothing turns them on, so `case_mask_prompt` and `vcd_mask_prompt_d`
+  never play), `brush_target` removed, `ss_advisor_void` (the Advisor's
+  drop), a quiet strip, `snd_music_triumph`, the lights, the energy
+  stopped, `achievement_ending`. `ss_gman_post_advisor_death`'s events:
+  `spawner_gordon` (Gordon, faded in), `spawner_crowbar_gman` (the G-Man's
+  crowbar, `prop_crowbar_gman`, then removed), `spawner_gman_door`
+  (`gman_door` opens, a light, a sound), the door shut, the G-Man faded
+  out. `prop_crowbar_gman`, if a player takes it before it goes, fires
+  `relay_end_credits`. `vcd_warehouse_combined` fades the Advisor and Eli
+  out and at its 14th trigger fires `relay_dossier`.
+  `dev_relay_advisor_void`: nothing fires it. *Starts:* the host's
+  player's energy on the target. *Alone:* no. *Need:* the target Shared, a
+  player causes it (any player's beam: the energy's entry and Question 2);
+  the scenes and door Shared, host decides; the achievement Per player.
+- **The dossier and the credits.** `relay_dossier`: the fades, the white
+  brush and the door's light removed 2 s later, hands hidden 0.5 s later
+  (`player_no_hands`, a `point_hlvr_player_input_modifier`), saving
+  prevented, `relay_first_credits_start`: `teleport_ending` (`!player` to
+  the credits room, 0 1024 -1436) at 0.5 s, the three dossier panels
+  (`spawner_panel_1` to `3`, with `snd_dossier_01` to `03`), and at 14 s
+  `relay_credits` (the credits panels, `point_clientui_world_panel`s, given
+  `StartCredits`) as the dossier fades. `@relay_credits_end` (the credits
+  done) and `@relay_credits_skip` (skipped: `snd_music_alyx`): no output in
+  the map fires them; by their `@` names and the panels, the credits
+  panel's own script does (not checked). Both fire `relay_alyx_logo`: the
+  logo (`logo_intro_relay`: `logo_prop_face` and `logo_prop_y_face`
+  animate; `logo_skin_draw_dark_relay`), `logo_outro_relay` at 8 s,
+  `relay_post_credit` at 10 s. `logo_alpha_relay`, `logo_alpha_start_relay`,
+  `logo_skin_relay` and `logo_skin_dark_relay`: nothing fires them.
+  *Starts:* a scene's trigger; the credits' end or a skip. *Need:* the
+  teleport Question 9; the hands Per player (their entry); the panels as
+  their entry. **Question (new):** the credits run in a world panel that
+  ends or is skipped by the viewer: whose skip moves everyone on, and
+  should a client see the credits at all if only the host's player was
+  moved to the credits room?
+- **After the credits: Gordon.** `relay_post_credit` (once) starts
+  `vcd_ending` (`warehouse_ending.vcd`): `relay_ending_prep`
+  (`spawner_ending`: `eli_ending`, `dog_ending`, `helicopter_end`,
+  `prop_crowbar`; `spawner_gman_balcony` (`gman_balcony`) and
+  `trigger_look_gman` on; the void's actors and `gordon` removed; smoke),
+  then `vcd_ending_eli` (`eli_warehouse_ending.vcd`) and the three
+  `ss_gordon`s (Eli; the dog, with its glove effect; the helicopter), the
+  dog's loop 12 s later. `vcd_ending_eli`: `fade_gordon_in`, then
+  `teleport_gordon_end` (`!player` to 824 712 -240) with `fade_gordon_out`,
+  `equip_ending`, `SetGlovesGordon`, the hands back, the glasses' effect.
+  `trigger_look_gman` (a look at `gman_balcony`; in the world table's
+  looks) fires `ss_gman_balcony`: he turns and leaves, and is removed.
+  Eli's `ss_gordon` event lets `prop_crowbar` be picked up; its end turns
+  on `timer_ending` (10 s). *Starts:* the credits' end. *Need:* the
+  teleport Question 9; the equipping Per player (Question 33); the look
+  Shared, a player causes it; the actors Shared, host decides.
+- **End.** `prop_crowbar` picked up (`OnPlayerPickup`: Eli lets go, a
+  pulse in the hands, `snd_music_crowbar`) 1 s later, or `timer_ending`,
+  fires `relay_end_credits`: `relay_teleport_fade` 1 s later (`fade_in_teleport`,
+  `fade_out_teleport` at 3 s), the crowbar removed and the hands hidden at
+  4 s, the glasses off, `relay_end_credits_start`: `teleport_ending` at
+  4 s (`!player` back to the credits room) and at 10 s `credits_clientcommand`
+  (`point_clientcommand`) sends `map startup`: the game's start map, its
+  menu. What must be true first: the G-Man freed, the briefcase taken or
+  its 15 s passed, the Advisor hit, the credits ended or skipped, then
+  the crowbar taken or 10 s. *Starts:* a player's hand or the timer.
+  *Need:* the crowbar Shared, a player causes it (Question 4); the map
+  command Shared, host decides (`point_clientcommand`'s entry: the host's
+  map command takes everyone). **Question (new):** the game's end loads
+  `startup` through the host's map command, which takes every player to
+  the menu and ends the co-op run: should it, or should each player's game
+  end on its own? And what each player sees: every move in this map is a
+  teleport of "the player" (void, warehouse, credits room, Gordon, credits
+  room again), so today a client's player stays in the inner vault and
+  hears the scenes from there, far from them. Nothing in the map waits for
+  a second player (the cage counts poses, the Advisor one beam, the
+  crowbar one pickup): whether both must be there is Question 9's
+  decision.
+- **Fail states.** Nothing kills: no enemies, no hurt volumes, nothing
+  aimed at the player's health (map data). The blocks: the inner door and
+  the light bridge behind, the void and the warehouse reached only by
+  teleport, the teleport turned off in the void (`enableteleport(0)`, never
+  turned back on in the map), the hands hidden in the credits, saving
+  prevented from the dossier on.
+- **Checks only a person can make here** (for HM-316's list): with a VR
+  headset, pose a hand on a cage handle as a client, and one hand each
+  with the host; take the briefcase and the crowbar as a client; see what
+  a client's player sees and hears from the G-Man's void to the menu while
+  only the host's player is teleported; see whether both games reach the
+  menu at the end.
+
 ## Tickets made for chapters 1 to 3 (P-2 m1)
 
 | Ticket | What | Needed by |

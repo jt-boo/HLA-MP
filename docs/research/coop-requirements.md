@@ -10091,7 +10091,185 @@ grabbed (correcting the gun's entry above).
 
 ### Chapter 11 (HM-315)
 
-To be written.
+Each one-off scripted event in `a5_vault` and `a5_ending`, one line each:
+what starts it and its Need. The wiring, the entities in each event (all
+94 and 104 names the inventory's `SCRIPTED` lines give for the two maps)
+and the evidence for *Alone* are in [campaign.md](campaign.md), "Chapter
+11", "What co-op needs here (HM-315)"; each class is covered by its entry
+above (the vault's soldiers HM-309's; the debris groups,
+`point_vort_energy`, the gloves' energy, `point_hlvr_strip_player`, the
+health set by the map, `env_tonemap_controller` and `game_text` HM-305's
+and HM-306's). **Built** is left for HM-316. A question number is chapters
+1 to 3's unless it says otherwise. In these maps the story cues are fades,
+movers, music, scenes, sounds and teleport triggers; particles, lights and
+`point_teleport`s are not, so they run in the host's game only.
+
+**`a5_vault`**
+
+What kills the player here: the 19 soldiers who fight (16 grunts, a
+charger, 2 suppressors; the assembly's four grunts never fight), grenades,
+falls and thrown physics. No `trigger_hurt` or player kill volume: the
+map's kill volumes take props and bodies only. The other fail states are
+blocks: fourteen doors shut behind the first player through
+(Question 12), the three energy locks, the debris' blockers and clips,
+and teleports that work only once turned on. Names that do nothing:
+`vault_orbit_stop_relay`, `teleport_to_inverted` (and its relay, which
+nothing fires), `first_teleport_apartment_objects`, `teleport_2_branch2`,
+`soldiers_aggressive_relay` and `devonly_setupmap_relay` (nothing fires
+them).
+
+- Start: from `a4_c17_parking_garage`, relative to
+  `landmark_strider_to_vault`; three `info_player_start`s, none flagged
+  (two for direct starts). The kit, teleport-on and fade at load Per player
+  (Question 16); Alyx's opening scene Shared, host decides (Question 43).
+  The way back to the garage is on from load beside the start: whether a
+  player can reach it is a person-only check.
+- Through the map: the music, sound boxes and the vortigaunt blasts
+  (`@snd_d20_explo_relay` from three 40 s timers) Each game alone once
+  started; the main chamber's storm (particles and lights, with
+  `timer_electrical_storm`) Each game alone once started, started and
+  stopped by the host; the energy hints Per player (Question 44); picture
+  frames, toilets and knobs Shared, a player causes it.
+- The first room's view (debris templates, the random dust, the door
+  locked behind): the load and a place. Debris as "Debris groups"; the
+  dust random, host's game only, Each game alone would do; the door Shared,
+  host decides.
+- The first corridor's flash and boards: a player's look or its time-out.
+  The look Shared, a player causes it; the boards Shared, host decides;
+  the exposure as `env_tonemap_controller`'s entry.
+- The stairwell's falling gravel (random, up to 110) and its health pen:
+  the load; stopped by a place. As "Debris groups"; the pen once taken
+  Shared, a player causes it (Question 26).
+- The four teleports and the apartment's exit (`teleport_1_trigger` to
+  `teleport_4_trigger`, `updownapt_exit_teleport_trigger`): places turn
+  them on. Per player, turned on by the host's cue (`trigger_teleport`'s
+  entry); each stays on, so a later player goes through alone (Question
+  10).
+- The rooftop (the door, zero-g, the concrete chunks 23 s later): a
+  player's hand on the door. The door Shared, a player causes it; the rest
+  Shared, host decides.
+- The sideways lobby (the clown door blown off, Alyx's reaction, falling
+  debris, the piano): a player's hand on the door; places. The door's
+  break Shared, a player causes it; the debris Shared, host decides; the
+  piano chapters 4 to 6's Question 11.
+- The upside-down kitchen (the cutlery's loop, the chairs, the closet):
+  places; a player's hand on the closet. Shared, host decides; the closet
+  Shared, a player causes it.
+- The second corridor (the boards, the pinned body let go, the kitchen
+  shut behind): a look or a place. The look Shared, a player causes it;
+  the rest Shared, host decides.
+- The peeled corridor (the soldiers' assembly seen through a gap, the
+  fade, the props pulled): a door, a look, places. The grunts Shared, host
+  decides; the fade Per player by the host's cue (Question 11).
+- The upside-down apartment (lights, ashtrays, the random door creak,
+  gravity turned over room by room, the exit torn open): places, a timer,
+  a player's look. As "Debris groups" (`updownapt_evac_objects`); the
+  gravity volumes Shared, host decides; the creak random, host's game
+  only.
+- The Combine catwalk (the apartment's props removed, the first soldiers,
+  168 props in zero-g): the first player to arrive. **Question:** as
+  Questions 12 and 13, it starts while the other player may still be in
+  the apartment.
+- Lock 1 (two mugs broken by energy; the first soldiers aiming at
+  `!player`): places and a player's energy. The soldiers Shared, host
+  decides (Questions 1, 2); the mugs Shared, a player causes it.
+- The closet ambush (three from the closet, the charger and suppressor;
+  all ten dead opens lock 2 and sends the next five): places, a look,
+  deaths. Shared, host decides.
+- Lock 2 and the long corridor's start (the inner door, the debris shot
+  in): a player's energy, a place. The mug Shared, a player causes it; the
+  debris as "Debris groups"; the rest Shared, host decides.
+- The long corridor's fight (a count to 120: time, grenades picked up,
+  deaths; the suppressor stands aside; groups 3 and 4) and the energy wave
+  (a `func_tracktrain` turning on 21 nodes and giving `!player` the energy):
+  host-only counters. Shared, host decides; a grenade any player picks up
+  should count (Question 4); the energy Per player, today the host's only
+  (Question 2).
+- The end door (its mug opens to energy when no soldier is left): the
+  last soldier gone, a player's energy. The mug Shared, a player causes
+  it; the door Shared, host decides.
+- The airlock (the outer door shut behind, the light strips, the strip
+  with sound, health refilled): a place. The doors and strips Shared, host
+  decides; the strip and health Per player (the strip's Question);
+  chapters 4 to 6's Question 5.
+- End: `changelevel_trigger` (to `a5_ending`, `landmark_vault_ending`),
+  on 12 s after the strips open, its box around the airlock. Shared, host
+  decides; first the three locks broken, the first fight's soldiers dead,
+  none left in the long corridor, and a player in the airlock.
+- Checks only a person can make here (for HM-316's list): with a VR
+  headset, try to walk into the start's way back; break lock 1's mugs as a
+  client; stand in the long corridor as a client when the energy wave
+  passes; go through each teleport as the client after the host; step
+  into the airlock with only one player inside.
+
+**`a5_ending`**
+
+Nothing kills the player here: no enemies, no hurt volumes. The blocks:
+the inner door and the light bridge behind, the void and the warehouse
+reached only by teleport, teleport turned off in the void and never back
+on, hands hidden in the credits, saving prevented from the dossier on.
+The airlock's parts copied from the vault never run (nothing opens the
+strips); `timer_buzz_hands`, `timer_mask_prompt` (so `case_mask_prompt` and
+`vcd_mask_prompt_d`), `dev_relay_advisor_void` and four logo relays are
+never fired; `@snd_gman_space` is aimed at with a trailing space and never
+fires.
+
+- Start: from `a5_vault`, relative to `landmark_vault_ending`, in the
+  airlock's copy; three `info_player_start`s, none flagged (one in the
+  void for direct starts); the kit Per player. The inner door opens at
+  2 s; the G-Man waits in his cage. The way back is on and holds the
+  arrival (the inner door shuts it off).
+- Through the map: the music, sounds and 13 scenes are cues; the fades
+  Per player by the host's cue (Question 11); every move of the player is
+  a `point_teleport` on `!player`, which moves the host's player only
+  (Question 9); the energy and `player_proxy` inputs the host's player's
+  only (Per player, Question 2); the ghost speakers Each game alone.
+- Into the inner vault (the door shut behind, the achievement, a first
+  energy pulse, the candelabras, the cage's random arcs): places. The
+  door Shared, host decides (Question 12); the arcs host's game only, Each
+  game alone would do; the achievement Per player.
+- The cage (two hand poses on its handles, each counting 1, or 2 in
+  single-controller mode; the power-down, the G-Man freed): a place, then
+  hands. The handles Shared, a player causes it; the rest Shared, host
+  decides. **Question (new):** the counter counts poses, so one player's
+  two hands or one hand from each player free him: allowed, and whose
+  overload stops (Question 23; Question 48)?
+- The G-Man's void (the teleport, Alyx silenced, the HUD off, the G-Men
+  and their split selves, the speeches): the cage's timers. The teleport
+  Needs a decision (Question 9); the actors Shared, host decides.
+- The briefcase: a player's grab or 15 s. Shared, a player causes it
+  (Question 4); its teleport to the warehouse Question 9.
+- The warehouse and the Advisor's void (Eli's death rewound; a
+  `trigger_teleport` into the void, each game's own for a player standing
+  in it): the scene's events. Shared, host decides; the trigger teleport
+  Per player by the host's cue (Question 10).
+- Killing the Advisor (`brush_target`, only the energy beam hurts it; the
+  overload given back after two misses; the G-Man's door, Gordon, the
+  achievement): the host's player's energy. Shared, a player causes it
+  (Question 2); the achievement Per player.
+- The dossier and the credits (hands hidden, saving prevented, the
+  teleport to the credits room, the panels; `@relay_credits_end` or
+  `@relay_credits_skip`, from the credits panel itself, then the logo):
+  a scene's trigger, the panel. **Question (new):** whose skip moves
+  everyone on, and what a client sees of credits shown in a room only the
+  host's player is moved to.
+- After the credits (Eli, the dog and the helicopter; Gordon's gloves and
+  `equip_ending`; the G-Man on the balcony, a look): the credits' end. The
+  teleport Question 9; equipping Per player (Question 33); the look Shared,
+  a player causes it.
+- End: the crowbar taken (or `timer_ending`, 10 s) fires
+  `relay_end_credits`, and 10 s after it `credits_clientcommand` sends
+  `map startup`. Shared, host decides (`point_clientcommand`'s entry: the
+  host's map command takes everyone to the menu). **Question (new):**
+  should the game's end take every player to the menu and end the co-op
+  run, or each player's game on its own? Nothing in the map waits for a
+  second player, and every scene's teleport moves the host's player only,
+  so whether both must be there is Question 9's decision.
+- Checks only a person can make here (for HM-316's list): with a VR
+  headset, pose a hand on a cage handle as a client, and one hand each
+  with the host; take the briefcase and the crowbar as a client; see what
+  a client's player sees and hears from the void to the menu; see whether
+  both games reach the menu.
 
 ### Design questions for chapters 7 to 11
 
