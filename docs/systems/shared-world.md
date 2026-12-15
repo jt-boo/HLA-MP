@@ -189,10 +189,14 @@ it writes every state the host has into its game (`hlamp_wset`,
   hit on it goes to that player's game only (`hlamp_whurt`), which owns its
   player's health. HM-322 (P-8): soldiers (`npc_combine_s`) are never sent:
   they notice, chase, shoot and throw grenades at the player's stand-in
-  (below) with their own AI. Zombies (`npc_zombie`) are only walked to
-  within 40 units of the avatar, where their own AI swipes the stand-in
-  (HM-327: an enemy out of the host's player's view doesn't think at all,
-  and the walk is what wakes it); the addon plays no attack of theirs. Every hit of both
+  (below) with their own AI. HM-329: zombies (`npc_zombie`) aren't sent
+  either. An enemy out of the host's player's view doesn't think at all
+  (HM-327) and goes back to sleep there once idle, so while another
+  player's avatar is a zombie's or soldier's nearest player, in a clear
+  line from its eyes, and it stands still with no hit of its own, the
+  host wakes it every 5 s at most with one short scripted schedule that
+  gives it that player's stand-in as its enemy; the rest is its own AI.
+  The addon plays no attack of theirs. Every hit of both
   comes from the stand-in, and a soldier's grenade hurts a player only
   through it. HM-323: headcrabs (all four kinds) are only walked to within
   80 units, then left to leap at the stand-in until beyond 160; a manhack

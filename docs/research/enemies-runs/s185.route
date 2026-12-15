@@ -1,0 +1,60 @@
+# HM-329 (s185): an NPC out of the host's player's view stays awake once woken (s184). Can it be woken without being
+# told anything: one aiscripted_schedule "walk to" an info_target at its own feet (hle_sched, removed after 1 s), so its
+# own senses find the client's stand-in? A zombie at 450,650 and a Combine soldier at 450,650 (both asleep there), the
+# client's stand-in at 450,500, the scripted walk off.
+map a2_pistol
+
+step setup
+host 934 435 384
+client 934 300 384
+cmd host sv_cheats 1
+cmd host god
+cmd host notarget
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host ent_fire bullseye_boards Kill
+cmd host hlamp_sinchase 0
+cmd host hle_watchgraph b_walking b_melee b_rage b_can_see_enemy
+cmd client hlamp_wsethealth 5000
+cmd host hle_spawnabs here info_target 450 650 337 0
+cmd host echo HM329SETUP
+
+step a zombie woken by a walk to its own feet
+client 450 500 336
+wait 2
+cmd host hle_spawnasync za npc_zombie 450 650 340 0
+wait 2
+cmd host hle_sinwatch 1 hlamp_sin_1 za
+wait 3
+cmd host hle_sched za here 1 3 0 1
+wait 25
+cmd host hle_sinwatch 0
+cmd host hle_info za
+cmd host ent_fire za kill
+cmd host echo HM329A
+
+step a zombie woken the same way, again
+wait 1
+cmd host hle_spawnasync zb npc_zombie 450 650 340 0
+wait 2
+cmd host hle_sinwatch 1 hlamp_sin_1 zb
+wait 3
+cmd host hle_sched zb here 1 3 0 1
+wait 25
+cmd host hle_sinwatch 0
+cmd host hle_info zb
+cmd host ent_fire zb kill
+cmd host echo HM329B
+
+step a soldier woken the same way
+wait 1
+cmd host hle_spawnasync sa npc_combine_s 450 650 340 0
+wait 2
+cmd host hle_sinwatch 1 hlamp_sin_1 sa
+wait 3
+cmd host hle_sched sa here 1 3 0 1
+wait 20
+cmd host hle_sinwatch 0
+cmd host hle_info sa
+cmd host ent_fire sa kill
+cmd host echo HM329C

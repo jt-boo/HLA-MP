@@ -2759,8 +2759,97 @@ What this means:
   whether the woken zombie then goes for the stand-in (s180's didn't in
   15 s) aren't measured.
 
-Not built: `S.OWN_AI`'s `npc_zombie` stays "near". Found work for P-8 m2:
+Not built (then): `S.OWN_AI`'s `npc_zombie` stays "near". Found work for P-8 m2:
 keep the host's enemies near a client's player awake (measure
 `pvs_flowtype 1` and anything narrower, such as an entity that counts as a
 viewer at the stand-in), then let zombies, and whatever else sleeps out of
 the host's view, lose the walk.
+(HM-329, below: built as a wake, and the walk is gone.)
+
+### Keeping the host's enemies near a client awake (HM-329, P-8 m2)
+
+HM-329 looked for a way to keep an enemy near a client's player thinking
+as it would near the host's. Quiet pair runs on 2026-12-15 in `a2_pistol`,
+`hlamp-bot chapter --route docs/research/enemies-runs/s18N.route --bots 0
+--quiet` (s181 to s187, s186 also with `--fast 16`), the consoles kept
+outside the repo. As in HM-327: the host's player at 934,435 (`notarget`),
+a zombie made at 450,650 out of its view, the client's stand-in 150 units
+south at 450,500, the scripted chase off (`hlamp_sinchase 0`), watched with
+`hle_sinwatch`.
+
+**Short answer.** No setting or entity keeps the host's enemies awake for
+a client. What works is waking one: an enemy once woken keeps thinking out
+of the host's view while it has an enemy, and an idle one there sleeps
+again. Built: zombies and soldiers are woken for the client's stand-in by
+one short scripted schedule, and the scripted walk is gone.
+
+| Run | What was tried on a zombie at 450,650 | What it did |
+| --- | --- | --- |
+| s181 | made with `spawnflags 1024` (Source 1's "think outside PVS") | Woke in about 4 s, saw the stand-in, walked to it (22 units off). |
+| s181 | a `point_camera` at the stand-in, turned on | Nothing in 20 s. |
+| s181 | `pvs_flowtype 1`, a new zombie | Nothing in 30 s. (s180's zombie that "woke" with it walked to 369,526 and never saw the stand-in: s182 shows a zombie made there sometimes wakes by itself and walks there.) |
+| s182 | `spawnflags 1024` again; a soldier with and without it | The zombie woke in 6 s and walked to the stand-in. The soldier without it did nothing in 20 s; with it, it turned and shot the stand-in (7 a bullet). |
+| s183 | `ent_keyvalue`, `ent_setkeyvalue` (no such commands), inputs `AddSpawnFlags`, `SetSpawnFlags`, `AddOutput "spawnflags 1024"` (refused: outputs only) | Nothing: the flag can be given only when an NPC is made. VScript has no setter either (`hle_methods`). The map's enemies are made without it. |
+| s184 | one `aiscripted_schedule` "set the goal entity as enemy" (3, combat), the stand-in the goal, removed after 1 s (`hle_sched`) | Woke at once, walked to the stand-in and kept at it for 25 s out of view. |
+| s184 | one "walk to the stand-in" (1) that anything interrupts, removed after 1 s | The same; 7 swipes of 20. |
+| s184 | the host's player in view of it for 4 s, then back out of view | Woke, walked to the stand-in, 11 swipes of 20 after the host's player had left. |
+| s185 | one "walk to" an `info_target` at its own feet (woken, told nothing) | Turned towards the stand-in, then stood (twice): idle, it sleeps again. |
+
+What this means:
+
+- **The sleep is per enemy and comes back.** An enemy out of every
+  player's view doesn't think until woken, and thinks again only while it
+  has something to do (an enemy, a schedule). So a wake must give it the
+  enemy, and has to be repeated when it goes idle (the client's player out
+  of sight, then back).
+- **`pvs_flowtype 1`** didn't wake one reliably (none in s181's 30 s) and
+  would make every place count as seen for the whole game, so it isn't
+  used. Its frame cost wasn't worth measuring further.
+- **Spawnflag 1024** works but only on an NPC made with it; giving the map's
+  enemies a copy made with it would lose their map outputs.
+- **Soldiers sleep the same way** (s182; HM-322's `--grunts` soldier that
+  "didn't see" the stand-in was likely one), though one made at the same
+  place in s185 woke by itself.
+
+**Built (`hlamp_npcs.lua`).** `S.OWN_AI`'s `npc_zombie` and `npc_combine_s`
+are "wake": never sent by the scripted chase. While another player's
+avatar is such an enemy's nearest player (within 768 units, nearer than
+the host's player), in a clear line from its eyes to the avatar's chest
+(`S.clearShot`, what it would see awake), and it stands still with no hit
+of its own in the last 5 s, `S.wakeAt` gives it one `aiscripted_schedule`
+(schedule 3, the stand-in as its enemy, combat, interruptible by anything),
+removed after 1 s, at most every 5 s. Everything after is its own AI:
+`hlamp_wnpcinfo` counts the wakes (`wakes=`). `hlamp_sinchase 0` keeps the
+wakes (a wake isn't a chase). The pair check's step 3 client now waits at
+450,500 (`CLIENT_SEEN`), in a clear line from the zombie.
+
+**Results.**
+
+- **s186, s187 (scripted chase off):** a zombie at 450,650 was woken at
+  once and came 130 units by itself to 22 units from the stand-in at
+  450,500, twice. At that spot it then stepped about without swiping in
+  20 to 30 s, as zombies given the stand-in by spawnflag 1024 or a schedule
+  did in s181, s182 and s184 (and as s171's did): the place, not the wake
+  (the pair check's zombie at the same place swiped). With the stand-in at
+  450,600 a zombie from 450,750 came and swiped 4 times, 20 each. Five
+  zombies made out of view slept while the client's player was far; once it
+  came among them all five turned to it, four walked, two swiped (15 hits
+  of 20); one stood with a prop in its line.
+- **`pair --world --enemies --map a2_pistol` (quiet):** step 3 passed: the
+  zombie, woken (2 wakes) and never sent (`own=0,0`), went 88 units after
+  the client's avatar and swiped the stand-in, the client's player losing
+  20 a swipe (9 zombie `STANDHIT`s in the run), no scripted attack. This run needed a
+  local, uncommitted skip of step 1's bone-merge test for a pipe headcrab:
+  that step fails on this map also without HM-329's changes (found work,
+  HM-330).
+- **`pair --world --grunts --map a2_train_yard` (quiet):** passed: the
+  soldier went 145 units and shot the stand-in on its own AI (7 a bullet),
+  and its own grenade's blast took 42.
+- **The host's frames** (s186, `hle_rate` against the console log's clock):
+  five zombies asleep against the same five woken and fighting. At the
+  default 4 times speed the game kept up in both (356 and 357 frames a real
+  second at 90 a game second). With `--fast 16`, where the game can't keep
+  up, about 400 frames a real second asleep and 475 woken: no cost shows
+  above the noise of so short a window. A woken enemy costs what it costs
+  near the host's player, and only enemies near a client are woken.
+- Nothing crashed; no script error.

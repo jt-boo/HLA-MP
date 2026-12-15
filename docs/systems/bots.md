@@ -283,15 +283,17 @@ it has (`hlamp_wnpcinfo`, `hlamp_whealth`):
    made there).
 2. The host's game makes a zombie (`check_zombie` at 450,650,336): the
    client's game must draw it, looking like the host's (HM-52).
-3. The client player stands at 600,650,336, nearer to the zombie than the
-   host's player: the host's zombie must walk at least 64 units towards the
+3. The client player stands at 450,500,336 (HM-329: 150 units south of
+   the zombie, in a clear line from its eyes; from 600,650 the line is
+   blocked at eye height), nearer to the zombie than the host's player: the host's zombie must walk at least 64 units towards the
    client's avatar; the client's puppet must stay within 8 units on average
    (24 at worst) of the host's path, playing the host's animation in at
    least 80% of the samples; the zombie must hit the avatar and the client
    player must lose health.
    HM-322 (P-8): the host's game first removes `bullseye_boards` (every
    zombie of `a2_pistol` hates it at rank 4, above any player, until the
-   boards break). The addon only walks the zombie near the avatar: every
+   boards break). HM-329: the addon only wakes the zombie (out of the host's
+   player's view it would sleep) and walks it nowhere: every
    hit must be its own AI's swipe on the client's stand-in (no scripted
    attack: `hlamp_wnpcinfo`'s `attacks` stays 0), and each must take 20
    from the client's player (`sk_zombie_dmg_one_slash`; `hlamp_whealth`'s

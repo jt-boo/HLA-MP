@@ -1,0 +1,81 @@
+# HM-329 (s181): keep an enemy near a client awake. A zombie made at 450,650 (out of view of the host's player at
+# 934,435) sleeps (s177). Tried here: the NPC spawnflag 1024 (Source 1's "think outside PVS"), a point_camera at the
+# client's stand-in, then pvs_flowtype 1 watched 30 s; the host's frames per real second with pvs_flowtype 0 and 1
+# (hle_rate, read against the console log's clock). The client's stand-in 150 south (450,500), the scripted walk off.
+map a2_pistol
+
+step setup
+host 934 435 384
+client 934 300 384
+cmd host sv_cheats 1
+cmd host god
+cmd host notarget
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host ent_fire bullseye_boards Kill
+cmd host hlamp_sinchase 0
+cmd host hle_watchgraph b_walking b_melee b_rage b_can_see_enemy
+cmd client hlamp_wsethealth 5000
+cmd host find pvs
+cmd host find vis_
+cmd host find simulat
+cmd host find think
+cmd host find sleep
+cmd host echo HM329SETUP
+
+step frames with pvs_flowtype 0
+client 450 500 336
+wait 2
+cmd host hle_rate
+cmd host echo HM329R0A
+wait 10
+cmd host hle_rate
+cmd host echo HM329R0B
+
+step spawnflags 1024
+wait 1
+cmd host hle_spawnasync za npc_zombie 450 650 340 0 spawnflags 1024
+wait 1
+cmd host hle_sinwatch 1 hlamp_sin_1 za
+wait 20
+cmd host hle_sinwatch 0
+cmd host hle_info za
+cmd host hlamp_sininfo
+cmd host ent_fire za kill
+cmd host echo HM329A
+
+step a point_camera at the stand-in
+wait 1
+cmd host hle_spawnabs cam point_camera 450 500 400 90 FOV 90
+cmd host ent_fire cam SetOn
+cmd host ent_fire cam SetOnAndTurnOthersOff
+cmd host hle_spawnasync zb npc_zombie 450 650 340 0
+wait 1
+cmd host hle_sinwatch 1 hlamp_sin_1 zb
+wait 20
+cmd host hle_sinwatch 0
+cmd host hle_info zb
+cmd host hlamp_sininfo
+cmd host ent_fire zb kill
+cmd host ent_fire cam kill
+cmd host echo HM329B
+
+step pvs_flowtype 1: frames, then a zombie watched 30 s
+wait 1
+cmd host pvs_flowtype 1
+wait 2
+cmd host hle_rate
+cmd host echo HM329R1A
+wait 10
+cmd host hle_rate
+cmd host echo HM329R1B
+cmd host hle_spawnasync zc npc_zombie 450 650 340 0
+wait 1
+cmd host hle_sinwatch 1 hlamp_sin_1 zc
+wait 30
+cmd host hle_sinwatch 0
+cmd host hle_info zc
+cmd host hlamp_sininfo
+cmd host ent_fire zc kill
+cmd host pvs_flowtype 0
+cmd host echo HM329C

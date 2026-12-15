@@ -2281,4 +2281,38 @@ thisEntity:SetContextThink("hle_think297", function()
     return 0
 end, 0)
 
+-- HM-329: hle_sched <npc> <goal> <schedule> <forcestate> <interruptability>
+-- [secs]: one aiscripted_schedule on a named NPC (schedule 1 walk to the
+-- goal entity, 2 run, 3 set the goal entity as its enemy; forcestate 3
+-- combat), removed after secs (default 1). Does one wake an NPC out of the
+-- host's player's view for good?
+Convars:RegisterCommand("hle_sched", function(_, name, goal, schedule, forcestate, interrupt, secs)
+    local e = byName(name)
+    if e == nil then
+        emit("HLEERR", "what=sched name=" .. tostring(name))
+        return
+    end
+    local p = e:GetAbsOrigin()
+    local ok, s = pcall(SpawnEntityFromTableSynchronous, "aiscripted_schedule", {
+        targetname = "hle_sched_" .. name,
+        origin = string.format("%.3f %.3f %.3f", p.x, p.y, p.z),
+        m_iszEntity = name,
+        goalent = tostring(goal),
+        schedule = tostring(schedule or "3"),
+        forcestate = tostring(forcestate or "3"),
+        interruptability = tostring(interrupt or "0"),
+    })
+    if not ok or not valid(s) then
+        emit("HLEERR", "what=sched spawn name=" .. name)
+        return
+    end
+    DoEntFireByInstanceHandle(s, "StartSchedule", "", 0, nil, nil)
+    s:SetContextThink("hle_sched_end", function()
+        UTIL_Remove(s)
+        return nil
+    end, tonumber(secs) or 1)
+    emit("HLESCHED", "t=" .. f2(Time()) .. " name=" .. name .. " goal=" .. tostring(goal)
+        .. " schedule=" .. tostring(schedule) .. " forcestate=" .. tostring(forcestate))
+end, "HM-329: one scripted schedule on an NPC, removed after a while", 0)
+
 emit("HLEHELLO", "map=" .. tostring(GetMapName and GetMapName() or "?"))

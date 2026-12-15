@@ -814,6 +814,11 @@ const NADE_TRIES: usize = 3;
 /// host's game makes, and where the client's player waits for it.
 const ZOMBIE_AT: [f32; 3] = [450.0, 650.0, 336.0];
 const CLIENT_WAITS: [f32; 3] = [600.0, 650.0, 336.0];
+/// HM-329: where the client's player waits in step 3, 150 units south of
+/// the zombie with a clear line to its eyes (from `CLIENT_WAITS` the line
+/// is blocked at eye height, s171), so the addon wakes it for the client's
+/// stand-in and its own AI comes.
+const CLIENT_SEEN: [f32; 3] = [450.0, 500.0, 336.0];
 /// A client's copy of an enemy is kept this far above the host's health.
 const HP_PAD: i32 = 100_000;
 /// HM-55: an enemy's scripted animation on the client: its puppet begins
@@ -2095,12 +2100,13 @@ impl Rig<'_> {
                 (p.len() == 3).then(|| [p[0], p[1], p[2]])
             }),
             sends: format!(
-                "{} goal {} named {} dist {} own {} attacks {}",
+                "{} goal {} named {} dist {} own {} wakes {} attacks {}",
                 t.get("sends").unwrap_or("-"),
                 t.get("goal").unwrap_or("-"),
                 t.get("named").unwrap_or("-"),
                 t.get("cdist").unwrap_or("-"),
                 t.get("own").unwrap_or("-"),
+                t.get("wakes").unwrap_or("-"),
                 t.get("attacks").unwrap_or("-")
             ),
         })
@@ -2516,11 +2522,11 @@ impl Rig<'_> {
         ));
 
         // 3. The client's player is the nearest player: the host's zombie
-        // goes after it (HM-322: walked near by the addon, as a zombie in
-        // a dark map never notices a silent stand-in farther off; every
-        // swipe its own AI's on the client's stand-in, never a scripted
-        // attack), the client's puppet follows, and each swipe takes the
-        // player's value.
+        // goes after it (HM-329: woken by the addon for the client's
+        // stand-in, out of the host's player's view, and from then on its
+        // own AI, never a scripted walk or attack; the client waits at
+        // CLIENT_SEEN, in a clear line from it), the client's puppet
+        // follows, and each swipe takes the player's value.
         let start = self.players[1]
             .pose
             .ok_or_else(|| fail(step, "no pose from the client game"))?
@@ -2534,7 +2540,7 @@ impl Rig<'_> {
             .head
             .pos;
         let from_host = dist(&host_at, &ZOMBIE_AT);
-        let from_client = dist(&CLIENT_WAITS, &ZOMBIE_AT);
+        let from_client = dist(&CLIENT_SEEN, &ZOMBIE_AT);
         if from_host < from_client + 64.0 {
             return Err(fail(
                 step,
@@ -2554,7 +2560,7 @@ impl Rig<'_> {
         let (hp0, hurts0) = self.player_health(1, step, opts)?;
         self.put_client(
             step,
-            [CLIENT_WAITS[0], CLIENT_WAITS[1], CLIENT_WAITS[2] + LIFT],
+            [CLIENT_SEEN[0], CLIENT_SEEN[1], CLIENT_SEEN[2] + LIFT],
             opts,
         )?;
         let t0 = Instant::now();
@@ -2626,7 +2632,7 @@ impl Rig<'_> {
             if let (Some(a), Some(code)) = (c.pupat, c.anim) {
                 client_samples.push((now, a.pos, code, c.seq.clone()));
             }
-            // "<sends> goal <x,y,z> named <0|1> dist <d> own <f>,<h> attacks <n>"
+            // "<sends> goal <x,y,z> named <0|1> dist <d> own <f>,<h> wakes <w> attacks <n>"
             if let Some(a) = h
                 .sends
                 .rsplit(' ')
@@ -5505,7 +5511,7 @@ impl Rig<'_> {
                 if let Some(a) = h.at {
                     host_samples.push((now, a.pos));
                 }
-                // "<sends> goal <x,y,z> named <0|1> dist <d> own <f>,<h> attacks <n>"
+                // "<sends> goal <x,y,z> named <0|1> dist <d> own <f>,<h> wakes <w> attacks <n>"
                 if let Some(a) = h
                     .sends
                     .rsplit(' ')
@@ -5841,7 +5847,7 @@ impl Rig<'_> {
             if let Some(a) = h.at {
                 host_samples.push((now, a.pos));
             }
-            // "<sends> goal <x,y,z> named <0|1> dist <d> own <f>,<h> attacks <n>"
+            // "<sends> goal <x,y,z> named <0|1> dist <d> own <f>,<h> wakes <w> attacks <n>"
             if let Some((f, hd)) = h
                 .sends
                 .split(" own ")

@@ -707,6 +707,7 @@ end
 -- hlamp_sinchase 0|1 (checks, HM-320): 0 stops the scripted chase
 -- (hlamp_npcs.lua) on this game, so only the enemies' own AI goes after
 -- the stand-ins; 1 (the default) brings it back. Answers SINCHASE.
+-- HM-329: the wakes of S.OWN_AI's "wake" kinds go on either way.
 Convars:RegisterCommand("hlamp_sinchase", function(_, on)
     S.sinNoChase = (on == "0")
     emit("SINCHASE", { { "on", S.sinNoChase and 0 or 1 } })

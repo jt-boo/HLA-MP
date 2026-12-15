@@ -1,0 +1,60 @@
+# HM-329 (s183): spawnflags 1024 keeps an NPC thinking out of the host's player's view (s181, s182), but the map's
+# enemies are made without it and VScript has no way to set spawnflags. Which console commands or inputs could give
+# it to an NPC already made? Each step a new zombie at 450,650 (out of view), the client's stand-in at 450,500, the
+# scripted walk off; first the commands that exist are listed.
+map a2_pistol
+
+step setup
+host 934 435 384
+client 934 300 384
+cmd host sv_cheats 1
+cmd host god
+cmd host notarget
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host ent_fire bullseye_boards Kill
+cmd host hlamp_sinchase 0
+cmd host hle_watchgraph b_walking b_melee b_rage b_can_see_enemy
+cmd client hlamp_wsethealth 5000
+cmd host find ent_
+cmd host find keyvalue
+cmd host find flags
+cmd host echo HM329SETUP
+
+step ent_keyvalue spawnflags 1024
+client 450 500 336
+wait 2
+cmd host hle_spawnasync za npc_zombie 450 650 340 0
+wait 2
+cmd host hle_sinwatch 1 hlamp_sin_1 za
+cmd host ent_keyvalue za spawnflags 1024
+cmd host ent_setkeyvalue za spawnflags 1024
+wait 20
+cmd host hle_sinwatch 0
+cmd host hle_info za
+cmd host ent_fire za kill
+cmd host echo HM329A
+
+step inputs AddSpawnFlags and SetSpawnFlags
+wait 1
+cmd host hle_spawnasync zb npc_zombie 450 650 340 0
+wait 2
+cmd host hle_sinwatch 1 hlamp_sin_1 zb
+cmd host ent_fire zb AddSpawnFlags 1024
+cmd host ent_fire zb SetSpawnFlags 1024
+wait 20
+cmd host hle_sinwatch 0
+cmd host hle_info zb
+cmd host ent_fire zb kill
+cmd host echo HM329B
+
+step a zombie with no flag and nothing done, for the base
+wait 1
+cmd host hle_spawnasync zc npc_zombie 450 650 340 0
+wait 2
+cmd host hle_sinwatch 1 hlamp_sin_1 zc
+wait 20
+cmd host hle_sinwatch 0
+cmd host hle_info zc
+cmd host ent_fire zc kill
+cmd host echo HM329C

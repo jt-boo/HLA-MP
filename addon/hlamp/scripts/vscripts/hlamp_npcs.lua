@@ -86,6 +86,8 @@ local ATTACK_END = 1.0    -- seconds the attack parameter stays set
 local ATTACK_REST = 1.6   -- seconds between attacks
 local EYE = 64            -- an avatar's eyes above its feet (no-VR players)
 local RENAME_BACK = 0.2   -- seconds a chased enemy keeps the name its schedule found it by
+local WAKE_EVERY = 5.0    -- HM-329: seconds between wakes of one enemy (S.wakeAt), and of no own hit before one
+local WAKE_FOR = 1.0      -- HM-329: seconds a wake's schedule is kept before it is removed
 local FLOOR_MASK = 33570827
 
 -- Kinds of enemy (by class prefix): the animgraph parameters that say what
@@ -1121,6 +1123,49 @@ local function sendAfter(w, id, n, slot, target, now)
     c.next = now + CHASE_EVERY
 end
 
+-- HM-329 (host): wakes enemy n for the stand-in of player `slot` (S.OWN_AI
+-- "wake"): an enemy out of the host's player's view runs no thinking until
+-- something wakes it, and an idle one there sleeps again (docs/research/
+-- enemies.md, "Keeping the host's enemies near a client awake"). One
+-- aiscripted_schedule "set the goal entity as enemy" (3) on it, the stand-in
+-- the goal, removed after WAKE_FOR: from then on its own AI chooses what to
+-- do. Only with a clear line from its eyes to the avatar (what it would
+-- see awake), while it stands still with no hit of its own for WAKE_EVERY.
+S.wakeAt = function(w, id, n, slot, feet, now)
+    local e = n.copy
+    if now < (n.wakeNext or 0) or (n.speed or 0) >= NPC_WALK
+        or now - (n.ownHitAt or -1000) < WAKE_EVERY or not S.clearShot(e, feet) then
+        return
+    end
+    local sin = Entities:FindByName(nil, (S.SIN_PREFIX or "hlamp_sin_") .. tostring(slot))
+    if not valid(sin) then
+        return
+    end
+    n.wakeNext = now + WAKE_EVERY
+    local own = e:GetName() or ""
+    local unique = "hlamp_npc_" .. id
+    pcall(function() e:SetEntityName(unique) end)
+    local p = e:GetAbsOrigin()
+    local ok, sched = pcall(SpawnEntityFromTableSynchronous, "aiscripted_schedule", {
+        targetname = "hlamp_wake_" .. id,
+        origin = string.format("%.3f %.3f %.3f", p.x, p.y, p.z),
+        m_iszEntity = unique,
+        goalent = sin:GetName(),
+        schedule = "3",         -- set the goal entity as its enemy
+        forcestate = "3",       -- combat
+        interruptability = "0", -- anything ends it: its own AI goes on
+    })
+    if ok and valid(sched) then
+        fire(sched, "StartSchedule")
+        sched:SetContextThink("hlamp_wake_end", function()
+            UTIL_Remove(sched)
+            return nil
+        end, WAKE_FOR)
+        n.wakes = (n.wakes or 0) + 1
+    end
+    w.renames[id] = { due = now + RENAME_BACK, name = own }
+end
+
 -- HM-96 (host): whether enemy e (a ranged kind) can shoot an avatar
 -- standing at `feet`: nothing in the world between its eyes and the
 -- avatar's chest (what the trace meets within 32 units of the chest is the
@@ -1560,8 +1605,15 @@ end, "HLA-MP: the host's enemy throws a grenade (checks)", 0)
 -- reach, or once its own cut landed on the stand-in): a manhack never
 -- notices a stand-in by itself, but one flight to it hands it over (s129,
 -- s132). docs/projects/P-8.md, "Which kinds keep the scripted chase".
+-- HM-329: "wake": no scripted chase either, but an enemy that has never
+-- been in the host's player's view sleeps (HM-327), and one awake goes
+-- back to sleep once idle out of it (s185). So while another player's
+-- avatar is its nearest player, in a clear line from its eyes, and it is
+-- standing still with no hit of its own for WAKE_EVERY, it is woken with
+-- one short scripted schedule that gives it that player's stand-in as its
+-- enemy (S.wakeAt); everything after is its own AI (s184).
 S.OWN_AI = {
-    npc_zombie = "near", npc_combine_s = "all", npc_manhack = "once",
+    npc_zombie = "wake", npc_combine_s = "wake", npc_manhack = "once",
     npc_headcrab = "near", npc_headcrab_fast = "near", npc_headcrab_armored = "near",
     npc_headcrab_black = "near",
 }
@@ -1597,7 +1649,11 @@ local function chaseLook(w, now)
             if own == "once" and (n.hits or 0) > 0 then
                 n.handed = true -- HM-323: its own cut landed: its AI has the stand-in
             end
-            if S.sinNoChase or own == "all" or n.handed then
+            if own == "wake" and best ~= nil then
+                -- HM-329: a wake isn't a chase, so hlamp_sinchase 0 keeps it.
+                S.wakeAt(w, id, n, best, feet[best], now)
+            end
+            if S.sinNoChase or own == "all" or own == "wake" or n.handed then
                 -- HM-320 checks: hlamp_sinchase 0, the AI alone. HM-322:
                 -- soldiers fight another player's stand-in with their own
                 -- AI, never sent after its avatar. HM-323: nor a manhack
@@ -3120,6 +3176,7 @@ Convars:RegisterCommand("hlamp_wnpcinfo", function(_, idText)
         { "own", n and string.format("%d,%d", n.flights or 0, n.handed and 1 or 0) or "-" },
         { "attacks", n and (n.attacks or 0) or "-" },
         { "hits", n and n.hits or "-" },
+        { "wakes", n and (n.wakes or 0) or "-" }, -- HM-329: S.wakeAt's schedules
         -- HM-52: the look this game shows (host: its enemy; client: the
         -- puppet) and, on a client, the copy's and the ragdoll's.
         { "look", (n and S.lookOf(w.role == "client" and n.puppet or n.copy)) or "-", S.LOOK_MAX },

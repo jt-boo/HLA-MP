@@ -1,0 +1,64 @@
+# HM-329 (s186): the addon's wake (S.OWN_AI "wake", S.wakeAt) as built. A: a zombie made at 450,650, out of the host's
+# player's view, the client's stand-in 150 south (450,500), the scripted chase off (hlamp_sinchase 0): does it come and
+# swipe within 20 s with nothing but the addon's wake? B: the host's frames: five zombies made out of view with the
+# client's player far (asleep, no wake), frames over 10 s; then the client's player among them (woken, fighting), frames
+# over 10 s (hle_rate, against the console log's clock). Run at the default speed and again with --fast 16.
+map a2_pistol
+
+step setup
+host 934 435 384
+client 934 300 384
+cmd host sv_cheats 1
+cmd host god
+cmd host notarget
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host ent_fire bullseye_boards Kill
+cmd host hlamp_sinchase 0
+cmd host hle_watchgraph b_walking b_melee b_rage b_can_see_enemy
+cmd client hlamp_wsethealth 5000
+cmd host echo HM329SETUP
+
+step the addon's wake alone, 20 s
+client 450 500 336
+wait 2
+cmd host hle_spawnasync za npc_zombie 450 650 340 0
+wait 1
+cmd host hle_sinwatch 1 hlamp_sin_1 za
+wait 20
+cmd host hle_sinwatch 0
+cmd host hle_info za
+cmd host hlamp_sininfo
+cmd host ent_fire za kill
+cmd host echo HM329A
+
+step frames: five zombies asleep (the client far)
+client 934 300 384
+wait 2
+cmd host hle_spawnasync f1 npc_zombie 450 650 340 0
+cmd host hle_spawnasync f2 npc_zombie 400 650 340 0
+cmd host hle_spawnasync f3 npc_zombie 500 650 340 0
+cmd host hle_spawnasync f4 npc_zombie 420 700 340 0
+cmd host hle_spawnasync f5 npc_zombie 480 700 340 0
+wait 3
+cmd host hle_rate
+cmd host echo HM329R0A
+wait 10
+cmd host hle_rate
+cmd host echo HM329R0B
+
+step frames: the same five woken by the client's player
+client 450 500 336
+wait 5
+cmd host hle_rate
+cmd host echo HM329R1A
+wait 10
+cmd host hle_rate
+cmd host echo HM329R1B
+cmd host hlamp_sininfo
+cmd host ent_fire f1 kill
+cmd host ent_fire f2 kill
+cmd host ent_fire f3 kill
+cmd host ent_fire f4 kill
+cmd host ent_fire f5 kill
+cmd host echo HM329B
