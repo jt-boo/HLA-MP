@@ -1547,9 +1547,11 @@ end, "HLA-MP: the host's enemy throws a grenade (checks)", 0)
 -- "all": no scripted chase at all (a soldier notices, chases, shoots and
 -- throws by itself). "near": the scripted walk only, stopped `near` units
 -- from the avatar (the kind's own), where its AI takes the stand-in: a
--- zombie in a dark map (a2_pistol) never noticed a silent stand-in 90 units
--- off or more, but swiped it at 48 (probes s162 to s167,
--- docs/research/enemies.md). Exact classes, not prefixes: Jeff
+-- zombie in a2_pistol never noticed a stand-in 90 units off or more, but
+-- swiped it at 48 (probes s162 to s167). HM-327 (s171 to s180): it was
+-- asleep, not deaf: the game runs no thinking for an enemy out of the
+-- host's player's view, and the scripted walk is what wakes it
+-- (docs/research/enemies.md). Exact classes, not prefixes: Jeff
 -- (npc_zombie_blind) takes no stand-in and keeps the whole chase.
 -- It stays in reach until beyond `far` (else `reach`), then is walked again.
 -- HM-323: headcrabs are "near" too (walked to 80 units, left to leap until

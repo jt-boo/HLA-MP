@@ -1,0 +1,55 @@
+# HM-327 (s175): a2_pistol's zombie at 450,650 facing east never turned to a stand-in 150 south (s174).
+# Does a player sound (footsteps) or a combat sound (a shot) at the stand-in turn it, and does it then come?
+map a2_pistol
+
+step setup
+host 934 435 384
+client 934 300 384
+cmd host sv_cheats 1
+cmd host god
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host ent_fire bullseye_boards Kill
+cmd host hlamp_sinchase 0
+cmd host hle_watchgraph b_walking b_melee b_rage b_can_see_enemy
+cmd client hlamp_wsethealth 5000
+cmd host echo HM327SETUP
+
+step player sounds (footsteps) at the stand-in 150 south
+client 450 500 336
+wait 2
+cmd host hle_spawnasync za npc_zombie 450 650 336 0
+wait 1
+cmd host hle_sinwatch 1 hlamp_sin_1 za
+cmd host ent_create ai_sound {targetname hm327step origin "450 500 340" soundtype 4 volume 600 duration 0.5}
+wait 4
+cmd host ent_fire hm327step EmitAISound
+wait 1
+cmd host ent_fire hm327step EmitAISound
+wait 1
+cmd host ent_fire hm327step EmitAISound
+wait 1
+cmd host ent_fire hm327step EmitAISound
+wait 1
+cmd host ent_fire hm327step EmitAISound
+wait 15
+cmd host hle_sinwatch 0
+cmd host hle_info za
+cmd host hlamp_sininfo
+cmd host ent_fire za kill
+cmd host echo HM327A
+
+step one combat sound (a shot) at the stand-in 150 south
+wait 2
+cmd host hle_spawnasync zb npc_zombie 450 650 336 0
+wait 1
+cmd host hle_sinwatch 1 hlamp_sin_1 zb
+cmd host ent_create ai_sound {targetname hm327shot origin "450 500 380" soundtype 1 volume 1500 duration 0.5}
+wait 4
+cmd host ent_fire hm327shot EmitAISound
+wait 18
+cmd host hle_sinwatch 0
+cmd host hle_info zb
+cmd host hlamp_sininfo
+cmd host ent_fire zb kill
+cmd host echo HM327B

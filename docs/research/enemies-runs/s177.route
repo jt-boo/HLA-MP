@@ -1,0 +1,52 @@
+# HM-327 (s177): a zombie made at 450,650 never turned, moved or even settled onto the floor (s174 to s176), while one at
+# 450,450 found the stand-in at once (s172). Is the 450,650 zombie asleep because the host's player (934,435) can't see
+# its place (the game's AI runs efficient or dormant out of a player's PVS)? The host's player moved near, with notarget.
+map a2_pistol
+
+step setup
+host 934 435 384
+client 934 300 384
+cmd host sv_cheats 1
+cmd host god
+cmd host notarget
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host ent_fire bullseye_boards Kill
+cmd host hlamp_sinchase 0
+cmd host hle_watchgraph b_walking b_melee b_rage b_can_see_enemy
+cmd client hlamp_wsethealth 5000
+cmd host echo HM327SETUP
+
+step the host's player at 934,435: the zombie at 450,650 above the floor, the client 150 south
+client 450 500 336
+wait 2
+cmd host hle_spawnasync za npc_zombie 450 650 345 0
+wait 1
+cmd host hle_sinwatch 1 hlamp_sin_1 za
+wait 10
+cmd host hle_info za
+cmd host echo HM327A
+
+step the host's player moved to 450,400 (in sight of the place, notarget): the same zombie
+host 450 400 336
+wait 20
+cmd host hle_sinwatch 0
+cmd host hle_info za
+cmd host hlamp_sininfo
+cmd host ent_fire za kill
+cmd host echo HM327B
+
+step the host's player back at 934,435; ai_efficiency_override 1, a new zombie
+host 934 435 384
+wait 2
+cmd host ai_efficiency_override 1
+cmd host hle_spawnasync zb npc_zombie 450 650 345 0
+wait 1
+cmd host hle_sinwatch 1 hlamp_sin_1 zb
+wait 20
+cmd host hle_sinwatch 0
+cmd host hle_info zb
+cmd host hlamp_sininfo
+cmd host ent_fire zb kill
+cmd host ai_efficiency_override 0
+cmd host echo HM327C

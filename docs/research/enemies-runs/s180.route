@@ -1,0 +1,51 @@
+# HM-327 (s180): an enemy out of the host's player's view stays asleep (s177, s178). Does pvs_flowtype 1 ("always
+# visible") or npc_thinknow wake one? A new zombie at 450,650 each step, the client's stand-in 150 south.
+map a2_pistol
+
+step setup
+host 934 435 384
+client 934 300 384
+cmd host sv_cheats 1
+cmd host god
+cmd host notarget
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host ent_fire bullseye_boards Kill
+cmd host hlamp_sinchase 0
+cmd host hle_watchgraph b_walking b_melee b_rage b_can_see_enemy
+cmd client hlamp_wsethealth 5000
+cmd host find hlvr_
+cmd host find area
+cmd host echo HM327SETUP
+
+step pvs_flowtype 1
+client 450 500 336
+wait 2
+cmd host pvs_flowtype 1
+cmd host hle_spawnasync za npc_zombie 450 650 340 0
+wait 1
+cmd host hle_sinwatch 1 hlamp_sin_1 za
+wait 15
+cmd host hle_sinwatch 0
+cmd host hle_info za
+cmd host hlamp_sininfo
+cmd host ent_fire za kill
+cmd host pvs_flowtype 0
+cmd host echo HM327A
+
+step npc_thinknow
+wait 2
+cmd host hle_spawnasync zb npc_zombie 450 650 340 0
+wait 2
+cmd host hle_sinwatch 1 hlamp_sin_1 zb
+cmd host npc_thinknow zb
+wait 1
+cmd host npc_thinknow zb
+wait 1
+cmd host npc_thinknow zb
+wait 12
+cmd host hle_sinwatch 0
+cmd host hle_info zb
+cmd host hlamp_sininfo
+cmd host ent_fire zb kill
+cmd host echo HM327B

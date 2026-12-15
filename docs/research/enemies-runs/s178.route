@@ -1,0 +1,64 @@
+# HM-327 (s178): a zombie out of the host's player's view stays asleep (s177). What wakes it from a script?
+# Each step: a new zombie at 450,650 (out of view of the host's player at 934,435), the client's stand-in 150 south.
+map a2_pistol
+
+step setup
+host 934 435 384
+client 934 300 384
+cmd host sv_cheats 1
+cmd host god
+cmd host notarget
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host ent_fire bullseye_boards Kill
+cmd host hlamp_sinchase 0
+cmd host hle_watchgraph b_walking b_melee b_rage b_can_see_enemy
+cmd client hlamp_wsethealth 5000
+cmd host find efficien
+cmd host find think_opt
+cmd host find dormant
+cmd host find ai_sleep
+cmd host echo HM327SETUP
+
+step ai_use_efficiency 0 and ai_use_think_optimizations 0
+client 450 500 336
+wait 2
+cmd host ai_use_efficiency 0
+cmd host ai_use_think_optimizations 0
+cmd host hle_spawnasync za npc_zombie 450 650 340 0
+wait 1
+cmd host hle_sinwatch 1 hlamp_sin_1 za
+wait 15
+cmd host hle_sinwatch 0
+cmd host hle_info za
+cmd host hlamp_sininfo
+cmd host ent_fire za kill
+cmd host ai_use_efficiency 1
+cmd host ai_use_think_optimizations 1
+cmd host echo HM327A
+
+step UpdateEnemyMemory, the line clear
+wait 2
+cmd host hle_spawnasync zb npc_zombie 450 650 340 0
+wait 2
+cmd host hle_sinwatch 1 hlamp_sin_1 zb
+cmd host ent_fire zb UpdateEnemyMemory hlamp_sin_1
+wait 15
+cmd host hle_sinwatch 0
+cmd host hle_info zb
+cmd host hlamp_sininfo
+cmd host ent_fire zb kill
+cmd host echo HM327B
+
+step the Wake input
+wait 2
+cmd host hle_spawnasync zc npc_zombie 450 650 340 0
+wait 2
+cmd host hle_sinwatch 1 hlamp_sin_1 zc
+cmd host ent_fire zc Wake
+wait 15
+cmd host hle_sinwatch 0
+cmd host hle_info zc
+cmd host hlamp_sininfo
+cmd host ent_fire zc kill
+cmd host echo HM327C

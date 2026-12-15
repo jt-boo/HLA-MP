@@ -2625,7 +2625,9 @@ game's, caught by the stand-in. Step 3b takes up to three grenades.
 Found: a zombie in a dark map hears nothing from a client's player, so
 without the scripted walk it would never come for a client farther than
 touch range. Making a client's player heard (their footsteps and shots as
-the game's own sounds at the stand-in) is found work for P-8.
+the game's own sounds at the stand-in) is found work for P-8. (HM-327,
+below: that zombie wasn't deaf but asleep, out of the host's player's
+view, and those stand-ins were also hidden from it.)
 
 ### Headcrabs and manhacks keep only the scripted approach (HM-323, P-8 m2)
 
@@ -2697,3 +2699,68 @@ came back (s160). HM-326 measured whether the game itself gives poison back.
   rate of the single game. A classic headcrab landed no leap in its 25 s
   (they leap rarely, above); its slash path is unchanged. The stand-in kept
   100,000 health, no script error, the compare clean.
+
+### Why a2_pistol's zombie never came: asleep, not deaf (HM-327, P-8 m2)
+
+HM-322 kept a scripted walk for zombies because `a2_pistol`'s zombie never
+came for a stand-in 90 units off or more ("a dark map", s162 to s167), and
+thought a client's player needed to be heard. HM-327 looked for what single
+player's zombie uses to notice the player. Quiet pair runs on 2026-12-15,
+`hlamp-bot chapter --route docs/research/enemies-runs/s17N.route --bots 0
+--quiet` (s171 to s180), the scripted chase off on the host
+(`hlamp_sinchase 0`), the research probe watching the zombie
+(`hle_sinwatch`, with a line of sight traced from its middle to the
+stand-in's). The host's player stood at its usual 934,435 unless said.
+
+**Short answer.** A zombie the host's player can't see doesn't think at
+all: it never turns, walks, senses or even settles onto the floor. Every
+zombie of s162 to s167 was made at 450,650, which is such a place; the
+stand-ins east of it were also behind something at eye height. Sound had
+nothing to do with it. With the host's player's view on it, a zombie finds
+a stand-in by sight, walks to it and swipes it with its own AI. So the
+scripted walk stays for zombies (it is what moves a sleeping one), and
+keeping the enemies near a client awake is found work.
+
+| Run | Zombie, client's stand-in | What the zombie did |
+| --- | --- | --- |
+| s171 | 450,650 facing east; 650,650 (s166's 200) | Nothing in 15 s. The trace met the world at 537,650,381, 45 units above the floor. `b_can_see_enemy` false. Its speed read 0,0,-19.3 throughout: made 1 unit into the floor (there at 337.2), it never settled. |
+| s171 | the same, with a combat `ai_sound` (volume 2000) at the stand-in three times; then `UpdateEnemyMemory hlamp_sin_1` | Nothing. |
+| s171, s172 | 450,450 facing north; 450,650 (200, a clear line) | Saw it at once, there in 4 to 5 s. It stood 24 units off playing its swipe (`b_melee`) and no hit landed (not settled: too close, or a pistol clip that falls there). |
+| s172 | 450,450 facing north; 450,600 (150) | Saw it at once, there in 5 s, 8 swipes of 20, each sent to the client as 20. |
+| s172 | 450,450 facing south, away; 450,700 (250) | Turned and saw it within 1.5 s, stopped 62 off, 11 swipes of 20. |
+| s173 | `a2_train_yard` 1950,300 facing it; 2200,260 (250) | Saw it at once, stopped 63 off, 10 swipes of 20. |
+| s173 | 2350,300 facing away; 2200,260 (155) | Turned within 3 s, stopped 70 off, 12 swipes of 20. |
+| s174 | 450,650 facing east, the boards' bullseye standing, then removed; then a new one | 150 south, a clear line: nothing in 40 s, nor the new one in 20 s. |
+| s175 | 450,650; player sounds (`ai_sound` type 4) at the stand-in five times, then a combat sound on a new one | Nothing: never turned. |
+| s176 | made at 450,650 8 units above the floor | Hung there, 8 units up, for 20 s: nothing moved it, not even falling. |
+| s177 | 450,650, 150 south; after 10 s the host's player (`notarget`) moved to 450,400, in view of it | Nothing for 10 s; 3 s after the host's player came, it dropped, turned, saw the stand-in and walked to it. Back at 934,435, `ai_efficiency_override 1` and a new zombie: nothing. |
+| s178 | 450,650, 150 south: `ai_use_efficiency 0` with `ai_use_think_optimizations 0`; `UpdateEnemyMemory` with a clear line; the `Wake` input | Nothing, each 15 s. |
+| s180 | 450,650, 150 south: `pvs_flowtype 1` ("flow through spawn groups for vis: always visible") | Woke at once and walked, but to 369,526, 87 units from the stand-in, never seeing it (`b_can_see_enemy` false) and no swipe in 15 s. |
+| s180 | `npc_thinknow` on a new one three times | Nothing. |
+
+What this means:
+
+- **The cause is the host's player's view** (its PVS), not light or
+  sound. The game runs no thinking for an NPC outside every player's view;
+  the host's game has one player. In single player the zombie that hunts the
+  player is in view by then, so it never comes up. For a client far from the
+  host's player it is the rule, for every kind (the soldier that "didn't
+  see" the stand-in in HM-322's `--grunts` may be the same).
+- **What the scripted walk does** is wake it: an `aiscripted_schedule`
+  runs a sleeping NPC (HM-322's step 3 zombie walked 129 units and its own
+  AI then swiped). That is why the walk works and has to stay for now.
+- **Sound** turns a zombie that is awake (s109) but doesn't send it walking
+  (s107, s171), and a sleeping one hears nothing (s175). A client's
+  footsteps as AI sounds wouldn't bring a sleeping zombie, so none were
+  built.
+- **What woke one from a script:** only `pvs_flowtype 1`, a whole-game
+  setting that makes the game treat every place as in view. Its cost
+  (every NPC of the map thinking, what the host's own client is sent) and
+  whether the woken zombie then goes for the stand-in (s180's didn't in
+  15 s) aren't measured.
+
+Not built: `S.OWN_AI`'s `npc_zombie` stays "near". Found work for P-8 m2:
+keep the host's enemies near a client's player awake (measure
+`pvs_flowtype 1` and anything narrower, such as an entity that counts as a
+viewer at the stand-in), then let zombies, and whatever else sleeps out of
+the host's view, lose the walk.

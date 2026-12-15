@@ -1,0 +1,55 @@
+# HM-327 (s172): a2_pistol's zombie with a clear line to the client's stand-in, the scripted walk off (hlamp_sinchase 0).
+# s171 found a wall at x 537 between s162 to s167's zombie (450,650) and the client east of it.
+map a2_pistol
+
+step setup
+host 934 435 384
+client 934 300 384
+cmd host sv_cheats 1
+cmd host god
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host ent_fire bullseye_boards Kill
+cmd host hlamp_sinchase 0
+cmd host hle_watchgraph b_walking b_melee b_swat b_rage b_can_see_enemy
+cmd client hlamp_wsethealth 5000
+cmd host echo HM327SETUP
+
+step 200 north, facing it, 30 s
+client 450 650 336
+wait 2
+cmd host hle_spawnasync za npc_zombie 450 450 336 90
+wait 1
+cmd host hle_sinwatch 2 hlamp_sin_1 za
+wait 30
+cmd host hle_sinwatch 0
+cmd host hle_info za
+cmd host hlamp_sininfo
+cmd host ent_fire za kill
+cmd host echo HM327A
+
+step 150 north, facing it, 25 s
+client 450 600 336
+wait 2
+cmd host hle_spawnasync zb npc_zombie 450 450 336 90
+wait 1
+cmd host hle_sinwatch 2 hlamp_sin_1 zb
+wait 25
+cmd host hle_sinwatch 0
+cmd host hle_info zb
+cmd host hlamp_sininfo
+cmd host ent_fire zb kill
+cmd host echo HM327B
+
+step 250 north, facing away, 25 s
+client 450 700 336
+wait 2
+cmd host hle_spawnasync zc npc_zombie 450 450 336 270
+wait 1
+cmd host hle_sinwatch 2 hlamp_sin_1 zc
+wait 25
+cmd host hle_sinwatch 0
+cmd host hle_info zc
+cmd host hlamp_sininfo
+cmd host ent_fire zc kill
+cmd host echo HM327C

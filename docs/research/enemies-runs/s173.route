@@ -1,0 +1,38 @@
+# HM-327 (s173): a2_train_yard's yard, the scripted walk off (hlamp_sinchase 0), the host's player far off with notarget:
+# a zombie 150 to 300 units from the client's stand-in, facing it and facing away.
+map a2_train_yard
+
+step setup
+host 1000 -300 0
+client 2200 260 0
+cmd host sv_cheats 1
+cmd host notarget
+cmd host god
+cmd host hlamp_sinchase 0
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host hle_watchgraph b_walking b_melee b_swat b_rage b_can_see_enemy
+cmd client hlamp_wsethealth 5000
+cmd host echo HM327SETUP
+
+step 250 west, facing it, 25 s
+cmd host hle_spawnasync za npc_zombie 1950 300 8 0
+wait 1
+cmd host hle_sinwatch 2 hlamp_sin_1 za
+wait 25
+cmd host hle_sinwatch 0
+cmd host hle_info za
+cmd host hlamp_sininfo
+cmd host ent_fire za kill
+cmd host echo HM327A
+
+step 150 east, facing away, 25 s
+cmd host hle_spawnasync zb npc_zombie 2350 300 8 0
+wait 1
+cmd host hle_sinwatch 2 hlamp_sin_1 zb
+wait 25
+cmd host hle_sinwatch 0
+cmd host hle_info zb
+cmd host hlamp_sininfo
+cmd host ent_fire zb kill
+cmd host echo HM327B

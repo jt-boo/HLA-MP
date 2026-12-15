@@ -1,0 +1,76 @@
+# HM-327 (s171): what brings a2_pistol's zombie to a client's stand-in 200 units off, with the scripted walk off?
+map a2_pistol
+
+step setup
+host 934 435 384
+client 934 300 384
+cmd host sv_cheats 1
+cmd host god
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host ent_fire bullseye_boards Kill
+cmd host hlamp_sinchase 0
+cmd host hle_watchgraph b_walking b_melee b_rage b_can_see_enemy
+cmd client hlamp_wsethealth 5000
+cmd host echo HM327SETUP
+
+step nothing: the client 200 east, the zombie facing it
+client 650 650 336
+wait 2
+cmd host hle_spawnasync za npc_zombie 450 650 336 0
+wait 1
+cmd host hle_sinwatch 1 hlamp_sin_1 za
+wait 15
+cmd host hle_sinwatch 0
+cmd host hle_info za
+cmd host hlamp_sininfo
+cmd host ent_fire za kill
+cmd host echo HM327A
+
+step s103's place: the client 200 north of a zombie at 450,450 facing it
+client 450 650 336
+wait 2
+cmd host hle_spawnasync zb npc_zombie 450 450 336 90
+wait 1
+cmd host hle_sinwatch 1 hlamp_sin_1 zb
+wait 15
+cmd host hle_sinwatch 0
+cmd host hle_info zb
+cmd host hlamp_sininfo
+cmd host ent_fire zb kill
+cmd host echo HM327B
+
+step a combat sound at the stand-in, 200 east
+client 650 650 336
+wait 2
+cmd host hle_spawnasync zc npc_zombie 450 650 336 0
+wait 1
+cmd host hle_sinwatch 1 hlamp_sin_1 zc
+cmd host ent_create ai_sound {targetname hm327snd origin "650 650 340" soundtype 1 volume 2000 duration 2}
+wait 1
+cmd host ent_fire hm327snd EmitAISound
+wait 4
+cmd host ent_fire hm327snd EmitAISound
+wait 4
+cmd host ent_fire hm327snd EmitAISound
+wait 7
+cmd host hle_sinwatch 0
+cmd host hle_info zc
+cmd host hlamp_sininfo
+cmd host ent_fire zc kill
+cmd host ent_fire hm327snd kill
+cmd host echo HM327C
+
+step told where it is: UpdateEnemyMemory, 200 east
+client 650 650 336
+wait 2
+cmd host hle_spawnasync zd npc_zombie 450 650 336 0
+wait 1
+cmd host hle_sinwatch 1 hlamp_sin_1 zd
+cmd host ent_fire zd UpdateEnemyMemory hlamp_sin_1
+wait 15
+cmd host hle_sinwatch 0
+cmd host hle_info zd
+cmd host hlamp_sininfo
+cmd host ent_fire zd kill
+cmd host echo HM327D

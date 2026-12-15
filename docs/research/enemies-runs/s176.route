@@ -1,0 +1,55 @@
+# HM-327 (s176): every zombie made at 450,650,336 (s162 to s167, s171, s174, s175) kept a falling speed (vel z -19.3)
+# and never turned or moved; the floor there is at 337.2. Made 8 units above the floor instead: does it find the stand-in?
+map a2_pistol
+
+step setup
+host 934 435 384
+client 934 300 384
+cmd host sv_cheats 1
+cmd host god
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host ent_fire bullseye_boards Kill
+cmd host hlamp_sinchase 0
+cmd host hle_watchgraph b_walking b_melee b_rage b_can_see_enemy
+cmd client hlamp_wsethealth 5000
+cmd host echo HM327SETUP
+
+step made above the floor, facing east; the client 150 south
+client 450 500 336
+wait 2
+cmd host hle_spawnasync za npc_zombie 450 650 345 0
+wait 1
+cmd host hle_sinwatch 1 hlamp_sin_1 za
+wait 20
+cmd host hle_sinwatch 0
+cmd host hle_info za
+cmd host hlamp_sininfo
+cmd host ent_fire za kill
+cmd host echo HM327A
+
+step made above the floor, facing east; the client 200 east (s166's place)
+client 650 650 336
+wait 2
+cmd host hle_spawnasync zb npc_zombie 450 650 345 0
+wait 1
+cmd host hle_sinwatch 1 hlamp_sin_1 zb
+wait 20
+cmd host hle_sinwatch 0
+cmd host hle_info zb
+cmd host hlamp_sininfo
+cmd host ent_fire zb kill
+cmd host echo HM327B
+
+step made above the floor, facing east; the client 300 east
+client 750 650 336
+wait 2
+cmd host hle_spawnasync zc npc_zombie 450 650 345 0
+wait 1
+cmd host hle_sinwatch 1 hlamp_sin_1 zc
+wait 20
+cmd host hle_sinwatch 0
+cmd host hle_info zc
+cmd host hlamp_sininfo
+cmd host ent_fire zc kill
+cmd host echo HM327C

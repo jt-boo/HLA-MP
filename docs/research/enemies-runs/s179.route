@@ -1,0 +1,15 @@
+# HM-327 (s179): which of the game's settings could keep an enemy out of the host's player's view awake?
+# (s178: ai_use_efficiency 0, ai_use_think_optimizations 0, UpdateEnemyMemory and Wake didn't.) Lists them only.
+map a2_pistol
+
+step setup
+host 934 435 384
+client 934 300 384
+cmd host sv_cheats 1
+cmd host find ai_
+cmd host find sleep
+cmd host find pvs
+cmd host find simulat
+cmd host find npc_think
+cmd host find think
+cmd host echo HM327LIST

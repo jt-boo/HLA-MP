@@ -1,0 +1,45 @@
+# HM-327 (s174): pair --enemies step 3's zombie (made at 450,650 while a2_pistol's boards bullseye stands) didn't move
+# for a stand-in 150 south with a clear line. Does the bullseye hold it, and does it look again once the bullseye goes?
+map a2_pistol
+
+step setup
+host 934 435 384
+client 934 300 384
+cmd host sv_cheats 1
+cmd host god
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host hlamp_sinchase 0
+cmd host hle_watchgraph b_walking b_melee b_rage b_can_see_enemy
+cmd client hlamp_wsethealth 5000
+cmd host echo HM327SETUP
+
+step the bullseye standing: the client 150 south of a zombie at 450,650
+client 450 500 336
+wait 2
+cmd host hle_spawnasync za npc_zombie 450 650 336 0
+wait 1
+cmd host hle_sinwatch 1 hlamp_sin_1 za
+wait 15
+cmd host echo HM327A
+
+step the bullseye removed: the same zombie
+cmd host ent_fire bullseye_boards Kill
+wait 25
+cmd host hle_sinwatch 0
+cmd host hle_info za
+cmd host hlamp_sininfo
+cmd host ent_fire za kill
+cmd host echo HM327B
+
+step a new zombie at 450,650, the bullseye gone
+wait 2
+cmd host hle_spawnasync zb npc_zombie 450 650 336 0
+wait 1
+cmd host hle_sinwatch 1 hlamp_sin_1 zb
+wait 20
+cmd host hle_sinwatch 0
+cmd host hle_info zb
+cmd host hlamp_sininfo
+cmd host ent_fire zb kill
+cmd host echo HM327C
