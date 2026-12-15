@@ -4256,9 +4256,9 @@ events in the six maps.
 This section adds to chapters 1 to 3's entries and never rewrites them: a
 class used here the way its entry already says needs nothing new; one used
 in a new way gets a variant entry here, or a line under its old entry
-saying what is new, marked with the ticket. Each kind below lists its new
-classes and variants as placeholders (the class or variant and the map it
-first appears in); the ticket named with each turns it into an entry.
+saying what is new, marked with the ticket. Each kind below has a full
+entry for each of its new classes and variants (some share one), written
+by the ticket named in the kind's heading.
 
 ### Enemies and NPCs (HM-288, HM-289)
 
@@ -7241,6 +7241,239 @@ nothing here has been run.
 57. The scanner's return: when the client's player hacks the shed's locker
     and looks at the drone, do the three scenes play in both games, and
     does the client's player hear Russell?
+
+## Chapters 7 to 11
+
+Chapters 7 (Jeff), 8 (Captivity), 9 (Revelations), 10 (Breaking and
+Entering) and 11 (Point Extraction): `a3_distillery` to `a5_ending`, seven
+maps (`a3_distillery`; `a4_c17_zoo`; `a4_c17_tanker_yard`;
+`a4_c17_water_tower`, `a4_c17_parking_garage`; `a5_vault`, `a5_ending`).
+The inventory finds 23 classes first seen here (10 enemies, NPCs and the
+AI around them, 5 things a player touches, 1 logic, 4 effects, 2 triggers,
+1 of the player's own systems, none editor-only) and 44 variants: old
+classes with a model or kind first seen here (`--variants --chapters 7-11
+--new`, see "How to check it is complete"). Everything else in these maps
+already has its entry under chapters 1 to 3 or 4 to 6.
+
+This section adds to the earlier batches' entries and never rewrites them:
+a class used here the way its entry already says needs nothing new; one
+used in a new way gets a variant entry here, or a line under its old entry
+saying what is new, marked with the ticket. Each kind below lists its new
+classes and variants as placeholders (the class or variant and the map it
+first appears in); the ticket named with each turns it into an entry.
+
+**Kinds of the new classes (HM-304).** The variants list names new values
+of old classes only; a class first seen here has one entry, and that entry
+covers every kind it comes in. The inventory isn't changed to list those
+kinds, because the ones that play differently are mostly not a key a list
+could name (the antlion spitters differ by spawn flags), and each class
+has a single ticket that reads all of its entities anyway. The kinds the
+maps hold, read with `tools/entlump.py` and the key names hashed from the
+game's `server.dll` (the inventory's `key_value`), for those tickets to
+cover each:
+
+- Antlions (`npc_antlion`, 92 in chapters 8 to 10): 10 start burrowed
+  (`startburrowed`); most come from templates and `npc_antlion_portal`
+  makers placed at `info_npc_spawn_destination` points (44 of them, with
+  `reusedelay` and `renamenpc`); `a4_c17_tanker_yard`'s three
+  `antlion_tanker_spitter_*` and `spitting_burrowed_antlion` are the
+  spitters (the game's code calls them workers: `AE_ANTLION_WORKER_SPIT`),
+  each held to an area by `navrestrictionvolume`. The spitters share spawn
+  flag bits `0x600` with three ordinary antlions, so which flag makes one
+  a spitter is HM-308's to find.
+- Floor turrets (`npc_turret_floor`, 6 in `a4_c17_zoo` and
+  `a4_c17_water_tower`): two have
+  `keepupright` set and four don't, so some can be knocked over and some
+  can't.
+- The strider (`npc_strider`, `a4_c17_parking_garage`), Jeff
+  (`npc_zombie_blind`, `a3_distillery`), `combine_attached_armor_prop`
+  and `logic_navigation`: one entity each, so no kinds.
+
+**The vault's debris layers (HM-304).** 17 of the 44 variants are
+`a5_vault`'s `prop_physics` and `prop_physics_override` with an
+`interactas` that names a group, not a keycard or a socket: `debris1a`,
+`corridor2_objects`, `updownapt_evac_objects` and so on, each a set of
+planks, bricks, cushions and rubble set up for one stretch of the vault
+(the falling corridors, the upside-down apartment). `a4_c17_parking_garage`'s
+`ufo_beam_debris` (14 props under the tractor beam) and `a5_ending`'s
+`innervault_ashtray` (one prop) are the same kind of group. They are one
+thing in play, told apart only by the stretch they belong to and what the
+map does to them there, so they share one entry under "Things a player
+touches", with one list item per variant so the check counts each. They
+don't go to "Nothing to replicate": they are physics props a player can
+pick up and throw, and the map spawns some of them partway through (a
+`trigger_once` force-spawns `lobby_fallingdebris1a_template`), so whether
+both games see the same debris is a real question for HM-305.
+
+### Enemies and NPCs (HM-307, HM-308, HM-309)
+
+HM-307 covers Jeff (`npc_zombie_blind`), the hearing flowers and the blind
+zombie's areas in depth; HM-308 the antlions, their spawn points and the
+floor turrets; HM-309 the strider, the Combine armour piece and
+`logic_navigation`. Each researches the same parts as chapters 1 to 3's
+enemies.
+
+- `npc_zombie_blind` (a3_distillery): Jeff. Placeholder; HM-307.
+- `xen_hearing_flower` (a3_distillery): placeholder; HM-307.
+- `trigger_blind_zombie_sound_area` (a3_distillery): placeholder; HM-307.
+- `trigger_blind_zombie_wander_area` (a3_distillery): placeholder; HM-307.
+- `npc_antlion` (a4_c17_zoo): placeholder; HM-308.
+- `info_npc_spawn_destination` (a4_c17_zoo): where antlions come out of
+  the ground. Placeholder; HM-308.
+- `npc_turret_floor` (a4_c17_zoo): placeholder; HM-308.
+- `npc_headcrab_black` `startburrowed=true` (a4_c17_parking_garage): a
+  poison headcrab that starts underground. Placeholder; HM-308, with the
+  burrowed antlions.
+- `npc_strider` (a4_c17_parking_garage): placeholder; HM-309.
+- `combine_attached_armor_prop` (a4_c17_parking_garage): the Combine
+  armour piece. Placeholder; HM-309.
+- `logic_navigation` (a4_c17_parking_garage): placeholder; HM-309.
+
+### Things a player touches (HM-305)
+
+- `func_door` (a4_c17_zoo): placeholder; HM-305.
+- `hlvr_vault_tractor_beam_console` (a4_c17_water_tower): placeholder;
+  HM-305.
+- `item_hlvr_grenade_bomb` (a4_c17_parking_garage): placeholder; HM-305.
+- `phys_keepupright` (a4_c17_parking_garage): placeholder; HM-305.
+- `prop_welded_physics` (a5_vault): placeholder; HM-305.
+- `item_hlvr_prop_battery` `interactas=cellar_battery` (a3_distillery):
+  placeholder; HM-305.
+- `item_hlvr_prop_battery` `interactas=introbattery` (a4_c17_zoo):
+  placeholder; HM-305.
+- `prop_animinteractable` `model=combine_switch_arclever` (a3_distillery):
+  placeholder; HM-305.
+- `prop_animinteractable` `model=combine_switch_pulltwist` (a3_distillery):
+  placeholder; HM-305.
+- `prop_animinteractable` `model=combine_switch_slide` (a3_distillery):
+  placeholder; HM-305.
+- `prop_animinteractable` `model=industrial_freezer_door` (a3_distillery):
+  placeholder; HM-305.
+- `prop_animinteractable` `model=industrial_freezer_door_hook`
+  (a3_distillery): placeholder; HM-305.
+- `prop_animinteractable` `model=ladder_larry` (a3_distillery):
+  placeholder; HM-305.
+- `prop_animinteractable` `model=ladder_sliding` (a3_distillery):
+  placeholder; HM-305.
+- `prop_animinteractable` `model=twohandlift_no_move_singlehand`
+  (a3_distillery): placeholder; HM-305.
+- `prop_animinteractable` `model=citizen_switch_slide` (a4_c17_tanker_yard):
+  placeholder; HM-305.
+- `prop_animinteractable` `model=combine_barrel_arm_winch`
+  (a4_c17_tanker_yard): placeholder; HM-305.
+- `prop_animinteractable` `model=desk_lever` (a4_c17_water_tower):
+  placeholder; HM-305.
+- `prop_animinteractable` `model=combine_truck_gun01_interactable`
+  (a4_c17_parking_garage): placeholder; HM-305.
+- `prop_physics` `interactas=cellar_crank` (a3_distillery): placeholder;
+  HM-305.
+- `prop_physics` `interactas=larry_ladder_crate` (a3_distillery):
+  placeholder; HM-305.
+- `prop_physics` `interactas=crane_control` (a4_c17_water_tower):
+  placeholder; HM-305.
+- `prop_physics` `interactas=hanging_pipe` (a4_c17_water_tower):
+  placeholder; HM-305.
+- `prop_physics` `interactas=falling_door` (a4_c17_parking_garage):
+  placeholder; HM-305.
+- `prop_physics_override` `interactas=cabinet_door` (a4_c17_parking_garage):
+  placeholder; HM-305.
+- `xen_foliage` `model=xen_v2_fungus` (a3_distillery): placeholder; HM-305.
+- `item_item_crate` `itemclass=item_hlvr_clip_shotgun_multiple`
+  (a4_c17_water_tower): placeholder; HM-305.
+
+#### Debris groups (`a4_c17_parking_garage`, `a5_vault`, `a5_ending`)
+
+One entry for all of them (see "The vault's debris layers" above).
+Placeholder; HM-305.
+
+- `prop_physics_override` `interactas=ufo_beam_debris`
+  (a4_c17_parking_garage): placeholder; HM-305.
+- `prop_physics` `interactas=corridor2_objects` (a5_vault): placeholder;
+  HM-305.
+- `prop_physics` `interactas=corridorfight_firstarea_objects_layer`
+  (a5_vault): placeholder; HM-305.
+- `prop_physics` `interactas=debris1a` (a5_vault): placeholder; HM-305.
+- `prop_physics` `interactas=debris1b` (a5_vault): placeholder; HM-305.
+- `prop_physics` `interactas=debris2a` (a5_vault): placeholder; HM-305.
+- `prop_physics` `interactas=debris2b` (a5_vault): placeholder; HM-305.
+- `prop_physics` `interactas=firstvista_debris` (a5_vault): placeholder;
+  HM-305.
+- `prop_physics` `interactas=stairwell_objects` (a5_vault): placeholder;
+  HM-305.
+- `prop_physics` `interactas=updownapt_evac_objects` (a5_vault):
+  placeholder; HM-305.
+- `prop_physics` `interactas=upsidedownapt_evac_objects` (a5_vault):
+  placeholder; HM-305.
+- `prop_physics_override` `interactas=corridor2_objects` (a5_vault):
+  placeholder; HM-305.
+- `prop_physics_override` `interactas=corridorfight_firstarea_objects_layer`
+  (a5_vault): placeholder; HM-305.
+- `prop_physics_override` `interactas=debris1a` (a5_vault): placeholder;
+  HM-305.
+- `prop_physics_override` `interactas=debris1b` (a5_vault): placeholder;
+  HM-305.
+- `prop_physics_override` `interactas=debris2a` (a5_vault): placeholder;
+  HM-305.
+- `prop_physics_override` `interactas=debris2b` (a5_vault): placeholder;
+  HM-305.
+- `prop_physics_override` `interactas=firstvista_debris` (a5_vault):
+  placeholder; HM-305.
+- `prop_physics_override` `interactas=innervault_ashtray` (a5_ending):
+  placeholder; HM-305.
+
+### Map logic and scripted machinery (HM-306)
+
+- `math_remap` (a3_distillery): placeholder; HM-306.
+
+### Sound and effects (HM-306)
+
+- `hl_vr_environmental_interaction_volume` (a4_c17_zoo): placeholder;
+  HM-306.
+- `env_tonemap_controller` (a5_vault): placeholder; HM-306.
+- `game_text` (a5_vault): placeholder; HM-306.
+- `point_vort_energy` (a5_vault): placeholder; HM-306.
+
+### Triggers and player checks (HM-306)
+
+- `logic_distance_autosave` (a3_distillery): placeholder; HM-306.
+- `trigger_foliage_interaction` (a4_c17_zoo): placeholder; HM-306.
+- `trigger_hurt` `damagetype=64` (a4_c17_tanker_yard): a hurt volume of a
+  new damage kind. Placeholder; HM-306.
+- `trigger_hurt` `damagetype=1024` (a4_c17_parking_garage): a hurt volume
+  of a new damage kind. Placeholder; HM-306.
+
+### The player's own systems (HM-305)
+
+- `point_hlvr_strip_player` (a4_c17_parking_garage): takes the player's
+  weapons or gear. Placeholder; HM-305.
+
+### Chapter 7 (HM-310)
+
+To be written.
+
+### Chapter 8 (HM-311)
+
+To be written.
+
+### Chapter 9 (HM-312)
+
+To be written.
+
+### Chapter 10 (HM-313, HM-314)
+
+To be written.
+
+### Chapter 11 (HM-315)
+
+To be written.
+
+### Design questions for chapters 7 to 11
+
+To be gathered (HM-316).
+
+### Checks only a person can make (chapters 7 to 11)
+
+To be gathered (HM-316).
 
 ## Nothing to replicate
 
