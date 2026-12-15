@@ -4568,6 +4568,500 @@ outside); 7 checkpoints; 6 wire puzzles (26 paths), the crafting station.
 turrets, 2 grunts, a captain, a charger, 13 zombies, poison headcrabs, 8
 barnacles. Xen bloaters (9) and grenade plants.
 
+### What co-op needs here (HM-311)
+
+`a4_c17_zoo`'s one-off scripted events, in about the order a player meets
+them (the tunnel from the distillery, the vet building, the viewing
+gallery, the feeding area, the first antlion fight, the reptile house, the
+worker hall and the greenhouse, the aquarium, the canal and its Combine
+platform, the health trap, the hidden room, the second arena, and the
+storage building with its wire puzzle, zombies, Combine squad and shield),
+in the same shape as chapter 7's part (*Starts*, *Alone*, *Need*; the Need
+values of [coop-requirements.md](coop-requirements.md), "What each Need
+means"). Every one-off scripted entity that `tools/inventory.py --chapters
+8` names for this map (its `SCRIPTED` lines, 101 names) is listed under its
+event. Found with `tools/entlump.py` (the wiring, templates included),
+`tools/randomlogic.py` (what is random), `tools/storycues.py` (lines,
+music and sounds) and `tools/campaign.py` (starts, level changes, saves).
+No route runs this map yet, so *Alone* rests on the wiring. Each class is
+covered in general by its entry in coop-requirements.md (chapters 1 to
+3's, 4 to 6's or 7 to 11's; the antlions, their makers and spawn
+destinations and the floor turrets are HM-308's entries); the short list
+there ("Chapter 8") points back here. "Nothing fires it" means no output
+in the map's wiring, templates included, names it; "names nothing" means
+an output aims at a name no entity in the map has, so the input goes
+nowhere; "commented out" means the map's makers wrote `//` or `\\` before
+an output. Two entities, the power door's lock bar and the greenhouse
+zombie's mask, are in the lump but `tools/entlump.py` can't read their
+keys; they are known here by the outputs that name them. Design questions
+are marked **Question:**; a number is one in "Design questions for
+chapters 1 to 3" unless it says chapters 4 to 6's, and a new one is left
+for HM-316 to number. *Built* is left for HM-316.
+
+Several names are shared by two entities, so one input reaches both: the
+two `twohander` lifts (the worker hall's and the reptile house's: each
+one's `SetReturnToCompletionAmount` goes to both), the two `point_template`s
+(the greenhouse's subway-sign zombie, `1345_2885`, and the storage
+building's, `npc_zombie_spawning_a`: either `ForceSpawn` makes both), and
+the two `surprise_tiger_mask_template_1`s (the storage building's and the
+greenhouse's).
+
+**The same all through the map.** Russell's and Alyx's lines
+(`@player_speak_radio` `SpeakConcept`: `radio_holding_vodka`,
+`zoo_gorilla`, `eli_vault`, `alyx_asks_about_data_pod`, `alyx_startled`,
+`russell_antlions_2`, `eli_prison`, and the poison headcrab's
+`first_headcrab_killed`, which names nothing): the voice-line rules,
+Question 43; their events are below. The music (`snd_music_cats_*`,
+`snd_music_insects`, `snd_music_aquatic`, `snd_music_xen1`,
+`snd_music_puffer1`, `snd_music_vort_pod_seq`, `music_first_battle`
+through `relay_start_first_battle_music`, and the cats' combat music with
+its `antlion_cats_combat_counter`, a `logic_npc_counter_aabb` that sets
+the close-combat mix by how near an antlion is to the player): Each game alone.
+`counter_disable_first_battle_music` would stop the first battle's music
+at 3, but nothing adds to it. The hints: `hint_mantle_delay`,
+`hint_crouch_delay` and `hint_stand_delay`, started by player triggers
+(nine for the mantle hint, two for the crouch, one for stand), each
+showing its hint 4 s later; `hint_jump_delay`: nothing fires it. Per
+player, Question 44. The flashlight: on 0.5 s after load, off and on again
+by `trigger_transition_flashlight_off` and `_on` in the tunnel, and on and
+off by `trigger_flashlight` in the greenhouse's dark tunnel
+(`@player_proxy` `SetFlashlightEnable`): Per player (Question 31). The two
+achievements (`achievement_vodka`, `achievement_aquarium`): Per player.
+The wire puzzles' spark effects (the `*_pt_spark_effect` and
+`*_point_template_elevator_sparks` templates): as the relays that make
+them, below. Test relays: nothing fires `@debug_relay_end_combat`,
+`@debug_relay_zombies`, `@debug_relay_zombies_and_combat`,
+`@debug_relay_end_of_toner`, `@debug_relay_toner_no_combat`,
+`@debug_relay_vertical_door_open` or
+`589_puzzle_end_combine_debug_combat_relay` (they open the vertical door,
+kill the storage building's enemies and teleport `!player` with
+`589_debug_teleport_player_kitchen` or `589_debug_teleport_player_gate`):
+nothing to replicate.
+
+**How it starts.** `a3_distillery`'s level change keeps the player where
+they stood, relative to `landmark_tunnel` (7626 -3728 56), in the cave
+tunnel. Three `info_player_start`s: 7666 -3552 -58 (flagged, with the
+`info_hlvr_equip_player` beside it), and two unflagged ones at the worker
+hall (5408 -1984 -128) and the vet building's door (7193 -3695 32), by
+their places for the makers' tests. At load the `logic_auto`s turn the
+flashlight on, set the power unit's light (`295_469`), switch off the vet
+hallway's and the exhibit signs' lights (`vet_hallway_lights_disable`),
+make the gallery's Combine body (`viewing_ragdoll_combine_template_1`),
+pause the Combine radio's static (`567_5529_relay_pause_static`), forbid
+the platform captain's manhacks, place the ground-burst antlion
+(`14_5_logic_auto_unburrow_ground_burst`), fix the stunt man's termite
+mound (its outputs name nothing, `14_2827_antlion_termite_mound_03`) and
+shut the storage building's floor drain. The way back (the
+`trigger_changelevel` to `a3_distillery` at 8624 -4080 464) starts off and
+nothing turns it on. **Fail states:** antlions (28 placed and 20 makers),
+13 zombies, 4 headcrabs and a poison headcrab, 8 barnacles, the Combine
+(a captain and a grunt on the canal platform, a charger and a grunt in the
+storage building; the captain may throw manhacks once the fight with the
+player starts), 9 Xen bloaters and 2 grenade plants (their entries); four
+trip mines (`health_trap_tripmine_1` and `_3`, armed by the health trap's
+wire, and two `589_vertical_door_tripmine`s by the vertical door); and the
+grenade booby trap. No `trigger_hurt` and no fall kill. **Blocks:** the
+vet building's power door until a battery or a heart is in its power unit
+and its switch is pulled; the health trap's door until its wire is
+powered; the hidden room's padlocked door until the padlock is shot (a
+side room); the storage building's vertical door until its wire is
+powered; and the Combine fence across the way out until wire path 11 and
+the panel's switch take it down. It ends at the `trigger_changelevel` to
+`a4_c17_tanker_yard` (6236 2392 -152, landmark `@landmark_alley1`, on from
+load), past that fence. A second `trigger_changelevel` (6706 2092 -152, its
+map key `a4_c17_zoo` itself) starts off and nothing turns it on.
+
+- **The vodka bottles.** A `trigger_once` in the tunnel (7410 -3703) asks
+  `@player_proxy` `CheckPlayerHasVodkaBottleInWristPocket`; one bottle
+  fires `relay_player_carried_vodka` (a context for Russell's line,
+  `achievement_vodka` on) and two `relay_player_carried_vodka_multi` (the
+  same, a second context). A `trigger_multiple` with a filter of the
+  distillery's bottle names (`filter_vodka_bottle`) does the same for a
+  bottle carried in by hand, counted by `vodka_counter` (2 for the
+  multi). `trigger_alyx_russell_radio_1` then plays
+  `radio_holding_vodka` and fires the achievement. *Starts:* a place; the
+  player's wrist pockets or hands. *Alone:* yes, given the same pockets
+  (no randomness). *Need:* Per player (the line and the achievement);
+  Question 43. **Question (new):** whose wrist pockets count for
+  Russell's vodka line: each player's own line in their own game, or the
+  host's player's for both?
+- **The vet building's power door.** A `trigger_once` at the tunnel's end
+  (7407 -3708) makes `vet_battery` (`template_vet_battery`); six fall triggers
+  (`filter_vet_battery`) remove it and make it again 0.1 s later. The power
+  unit `295_469` opens when a player is near
+  (`295_469_trigger_open_power_unit`), shows its battery hologram 2.5 s
+  later (`295_469_powerunit_relay_start_hologram_delay`,
+  `_start_hologram`) and takes the battery
+  (`295_469_powerunit_relay_battery_inserted`, through a
+  `trigger_lerp_object`) or a reviver's heart
+  (`295_469_powerunit_relay_reviver_inserted`; taking it out,
+  `295_469_powerunit_relay_reviver_removed`). Either swaps the cable
+  brushes and fires `relay_power_receive` 1.25 s later (the switch's light
+  goes green and `relay_flip_switch` is enabled). Pulling `door_reset` (a
+  frankenswitch, `prop_animinteractable`) fires `relay_flip_switch`: it
+  locks the switch and opens `powered_door_lock_bar` 0.25 s later, whose
+  fully-open fires `powered_door_relay_unlock`: the gate
+  (`powered_door_rotating`) unlocks and is blown open, and 3 s later
+  `vet_hallway_lights_enable` and `@exhibit_relay_lights_enable` light the
+  hallway and the exhibit signs one by one (its own call to
+  `exhibit_relay_lights_enable`, without the `@`, names nothing).
+  *Starts:* a player's hands (the battery or heart, the switch); a place
+  (the unit opening). *Alone:* no (who carries the battery; the heart is
+  chapters 4 to 6's). *Need:* the battery and switch Shared, a player
+  causes it (`item_hlvr_prop_battery` `interactas=introbattery`'s and the
+  power unit's entries; chapters 4 to 6's Question 8 for the heart); the
+  door, lights and unit Shared, host decides; the switch as
+  `prop_animinteractable` `model=frankenswitch`'s entry.
+- **The crafting station.** `295_797_crafting_station` with its hacking
+  plug and four spawn targets, in the vet building. *Starts:* a player's
+  hands. *Alone:* no. *Need:* as `prop_hlvr_crafting_station`'s entry;
+  Question 30.
+- **The stunt man.** A `trigger_once` at 6873 -3460 fires
+  `14_2827_relay_start_sequence` 1 s later: the two upright turrets
+  (`14_2827_combine_turret`) switch on, an antlion unburrows in the
+  gallery's glass (`14_2827_ss_antlion_unburrow`), and 5 s later leaps at
+  the turrets (`14_2827_ss_antlion_leap`) and is shot down through the
+  middle pane (its event shatters the pane and makes the glass effect,
+  `14_2827_spawn_vfx_middle_pane`; the turrets are disabled 5 s and
+  removed 10 s after). `14_2827_relay_leggie_vo` plays Russell's
+  `russell_antlions_2` 1.75 s later. A failsafe `trigger_once` nearer the
+  glass (`14_2827_failsafe_trigger_antlion_death`) starts the leap at
+  once. *Starts:* a place. *Alone:* no (the turrets' AI and aim, though
+  the leap is a scripted sequence). *Need:* Shared, host decides
+  (`npc_turret_floor`'s entry, "the stunt man"); the line Per player
+  (Question 43).
+- **The gallery and the first arena's set-up.**
+  `arena_ragdoll_trigger_setup` (6320 -3399) makes the arena's Combine
+  bodies (`arena_ragdoll_combine_template_1`) and the feeding area's
+  zombie (`template_feeding_area_zombie`), and enables six background
+  walker prefabs (`prefab_antlion_walkers_exhibit_a_interior_*`: they
+  name nothing). `trigger_autosoave_viewing_gallery` is a
+  `trigger_autosave` (its own save; its output to `intro_autosave` names
+  nothing). *Starts:* places. *Alone:* yes (fixed). *Need:* the bodies
+  Shared, host decides (chapters 1 to 3's Question 20).
+- **The feeding area.** A `trigger_once` (6311 -3983) or a hit starts
+  `ss_feeding_area_zombie` (a zombie leaning on the wall, then hunting the
+  player: `UpdateEnemyMemory(!player)` at its end or cancel); an NPC-only
+  trigger opens `exhibit_feeding_door_01` away from the zombie; a
+  `trigger_once` at 6398 -3736 starts `schedule_hidden_headcrab` on
+  `feeding_area_headcrab`. Items: `feeding_area_items_template`.
+  *Starts:* places, a hit. *Alone:* no (AI). *Need:* Shared, host decides
+  (`npc_zombie`'s and `aiscripted_schedule`'s entries); Question 2 for
+  `!player`.
+- **The turret and the antlion actor.**
+  `14_7844_trigger_antlion_vs_turret` switches on the two turrets and the
+  maker of the antlion actor (`14_7844_ss_antlion_crafted_walk_path_b`, a
+  drop with a bullseye on its belly); tipping a turret ends it. *Starts:*
+  a place; a player's push (tipping). *Alone:* no. *Need:* as
+  `npc_turret_floor`'s entry, "Turret and antlion actor": Shared, host
+  decides; the tip Shared, a player causes it.
+- **The first antlion fight.** `trigger_smallcombat_entry` (6200 -2788)
+  fires `relay_trigger_smallcombat_entry_trigger` 1 s later: dirt, the
+  cats' music stops and the combat music starts
+  (`@relay_snd_music_cats_stop_trigger_trigger`), and 0.1 s later
+  `14_5_logic_relay_unburrow_ground_burst`: the placed antlion bursts out
+  of the ground (`14_5_ss_unburrow_ground_burst`; its portal input names
+  nothing). A player's hit on it fires the same relay. Its death and
+  `trigger_smallcombat_middle` fill `counter_spawn_second_antlions` (2):
+  `relay_spawn_second_antlions` starts the battle music and enables three
+  termite-mound makers 0.7, 1.05 and 1.45 s later (`14_469_ss_antlion_portal`,
+  `14_470_ss_antlion_portal`, `14_468_ss_antlion_portal`).
+  `trigger_arena_surrounding_antlions` and
+  `trigger_arena_upper_deck_antlions` start the upper deck's background
+  walkers (`14_7861_ss_antlion_crafted_walk_path_a`,
+  `14_7862_ss_antlion_crafted_walk_path_b`,
+  `14_7850_ss_antlion_crafted_walk_path_b`; the prefab names nothing);
+  `counter_first_antlion_combat` (5 deaths) stops them and the music, as
+  does `exhibits_ragdoll_trigger_setup` further on. *Starts:* places,
+  shots, deaths. *Alone:* no (AI; the makers' picks). *Need:* Shared,
+  host decides (`npc_antlion`'s entry); a client's kill must count on the
+  host's counters; the background walkers are HM-308's question.
+- **The reptile house.** Lifting a `twohander` (5708 -1664, a two-handed
+  lift) fires `relay_spawn_reptile_exhibit_creatures`: the glass case's
+  poison headcrab (`template_headcrab_glass_exhibit`) and a Combine zombie
+  (`template_zombie_combine_01`) are made, and 0.5 s later `skylight_relay`
+  fires `14_1179_logic_relay_skylights`: four antlions made by
+  `14_1179_triggers_the_point_template_antlions` run across the skylights
+  (`14_1179_ss_antlion_termite_mound_skylight_runner_01`,
+  `14_1179_ss_antlion_termite_mound_skylight_runner_02`,
+  `14_1179_ss_antlion_termite_mound_skylight_runner_04`,
+  `14_1179_ss_antlion_termite_mound_skylight_runner_05`) and remove themselves; a hit ragdolls one. A look at
+  `antlion_crawl_target` (or its timeout) fires `antlion_crawl_relay`,
+  whose maker names nothing (`antlion_spawn_corner_crawl_out`).
+  *Starts:* a player's hands (the lift), a look. *Alone:* no (who lifts;
+  AI). *Need:* the lift Shared, a player causes it (the two-handed
+  lift's entry; Question 22); the rest
+  Shared, host decides.
+- **The worker hall's barnacles.** A `trigger_once` (5328 -2000) saves
+  (`autosave_exhibit_c`) and fires `relay_drop_barnacle_tongues` 0.25 s
+  later: seven barnacles drop their tongues and ceiling panels wake over
+  3 s (four of the barnacle names and two panel names name nothing), and
+  4 s in the `trigger_barnacle_tiles` turn on, making a barnacle let go of
+  a stuck object (`filter_barnacle_stuck_objs`). Its call to
+  `template_armored_headcrab_in_cage` names nothing. The hall's other
+  `twohander` (5148 -2136) drops the mannequins (`falling_mannequin`) at
+  its B end. *Starts:* a place; a player's hands. *Alone:* no (physics,
+  AI). *Need:* Shared, host decides (`npc_barnacle`'s entry; Question
+  41); the lift Shared, a player causes it.
+- **The greenhouse's zombies.** Walking in (5048 -1792) makes
+  `tempalte_c_zombie_01`'s five lying zombies, saves, and makes both
+  `point_template`s (above); four `trigger_once`s and any player's hit
+  wake them (`StopTemporaryRagdollAndSetEnemy(!player)`; two more
+  `trigger_once`s send it to `!self`, the trigger, and wake nothing). The
+  far one's trigger, a hit on `exhibit_c_zombie_06` or one of those
+  `!self` triggers fires `relay_zombie_guy_mask`: a mask is made 0.5 s later (`surprise_tiger_mask_template_1`) and parented to the zombie
+  4.5 s after. At the gorilla's glass (4152, ten `func_shatterglass`
+  panes) a look plays `zoo_gorilla`, and a broken pane opens its nav
+  blocker. The subway-sign zombie: a `trigger_once` or a hit fires
+  `1345_2885_logic_relay_spawning_zombie`
+  (`1345_2885_zombie_spawn_sequence`: it drops from a sign and looks at
+  the player). The gnats, the bloaters and the two grenade plants
+  (`1345_1432_xen_grenade_spawner`, `1345_1648_xen_grenade_spawner`) are
+  their entries. *Starts:* places, hits, a look. *Alone:* no (AI).
+  *Need:* Shared, host decides; Question 2 (`!player`); the gorilla line
+  Per player.
+- **The aquarium headcrab.** Walking in (5508 -936) makes
+  `aquariumHeadcrab` (a `prop_dynamic` headcrab in the tank,
+  `template_aquarium_headcrab`); a look at it (5650 -912) plays its jump
+  at the glass (`headcrab_zoo_jumpscare_trigger_dmx`), Alyx's
+  `alyx_startled` 0.4 s later, and removes it 15.65 s later.
+  `achievement_aquarium` fires from a `trigger_once` 1 s after.
+  *Starts:* a place, a look. *Alone:* yes, given the same look. *Need:*
+  the headcrab Shared, host decides (one look plays it for both); the line
+  Per player. **Question (new):** a scare one player's look starts: play
+  it for both, or for the one who looked (it is a prop, not an enemy)?
+- **The Combine and the antlions.** `trigger_combine` (5964 -880) makes the
+  canal platform's captain and grunt (`template_combine`; they hate
+  antlions, `combine_hate_antlions_relation`), enables
+  `fodder_antlion_maker` (endless, two alive, hating `antlion_bullseye`),
+  saves, and makes a Combine body. `end_combine_vs_antlions_relay` ends it
+  when a player walks in (`trigger_end_combine_vs_antlions`), the fodder is
+  all dead, a soldier dies, sees or is hurt by a player, or a blast is
+  heard (`trigger_detect_explosion`): `kill_fodder_antlions_relay`
+  burrows and removes the fodder, the soldiers turn on the player
+  (`combine_hate_player_relation`, `UpdateEnemyMemory(!player)`), the
+  captain may throw manhacks, and `enemyfinder_plat_combine` is on for
+  5 s. `trigger_stop_fodder_antlions_spawning` removes the maker (its
+  outputs that would start the second arena's walkers are commented
+  out). *Starts:* places, deaths, a player seen, a blast. *Alone:* no
+  (AI, endless random spawns). *Need:* Shared, host decides
+  (`npc_combine_s`'s and `npc_antlion`'s entries); Questions 1 and 2.
+- **The canal waves.** A `trigger_once` at 6196 -151 fires
+  `antlion_wave1_start`: the antlions' cry, the bullseye relation off,
+  `npc_finder_exhibit_b` on, a ceiling drop 5.7 s later
+  (`567_780_ss_antlion_portal`) and the burrowed medium maker (its blast to
+  tip a generator names nothing). `antlion_wave1_counter` (3) fires
+  `antlion_wave2_start`: antlions turn on zombies and barnacles 2 s later
+  and two termite mounds make more (`567_4115_ss_antlion_portal`,
+  `567_4117_ss_antlion_portal`). `counter_second_antlion_combat` (5)
+  turns the finder off and saves. `trigger_burrow`, on once a player is
+  past 6471 626, sends any antlion touching it underground. A trigger at
+  6148 1158 opens the exhibit's nav blocker. *Starts:* places, deaths.
+  *Alone:* no. *Need:* Shared, host decides; a client's kill counts on
+  the host's counters.
+- **The van.** `567_2825`'s parts flinch and break when hit: the tyres
+  (`567_2825_van_left_front_tyre`, `567_2825_van_left_rear_tyre`,
+  `567_2825_van_right_rear_tyre`, `567_2825_van_right_front_tyre`, a flinch animation that becomes the default), the
+  headlights, grille and hood (`567_2825_van_headlight_right`,
+  `567_2825_van_headlight_left`, `567_2825_van_front_grille`, `567_2825_van_hood`: an
+  animation and a counter that sets a broken body group on the first hit
+  and another at its maximum), the windows and the bumper (body groups;
+  the bumper comes loose). A hand posed on the wheel sounds the horn while
+  held (`prop_handpose`). *Starts:* damage; a player's hand. *Alone:* no
+  (who hits what). *Need:* the hits Shared, a player causes it; the parts'
+  state Shared, host decides; the horn Shared, a player causes it (a
+  sound). Cheap to leave per game, but then the two players see a
+  different van.
+- **The health trap.** A wire (`port_health_trap`): powering
+  `path_health_trap_2` fires `logic_tripmine_enable` (two trip mines arm,
+  and `logic_tripmine_enable_awaken_zombie` once) and unpowering it
+  `logic_tripmine_disable`; `path_health_trap_4` runs
+  `timer_wire_sparks_health_trap` (random 0.85 to 2 s); `path_health_trap_5`
+  fires `health_trap_door_open` once (the door unlocks and is pushed open;
+  its light goes blue). The zombie (`template_ragdoll_zombie_exhibit_b_01`,
+  made by a `trigger_once` at 6148 1016) lies as a body: a `trigger_once`
+  at 5930 1321 wakes it at the player; if the mines are armed first, the
+  awaken relay stands it up 6 s later, liking the player (`ragdoll_zombie_exhibit_b_01_likes_player`,
+  `schedule_ragdoll_zombie_exhibit_b_01` once it stands); 9 s in, a look
+  (`look_trigger_tripmine_zombie`) or its 6 s timeout turns it on the
+  player, so it walks into the mines; a hit turns it at once. The Combine
+  radio nearby: `567_5529_timer_combine_static` (random 2 to 4 s) picks
+  pause or unpause of the static at random
+  (`567_5529_case_combine_static`, a shuffle); a `trigger_once` plays the
+  Combine voice once (`567_5529_relay_combine_static_pause`), walking out
+  pauses it (`567_5529_relay_pause_static`) and a trigger by the exhibit
+  unpauses it (`567_5529_relay_unpause_static`). Items:
+  `post_trap_toner_items_template`, `exhibit_b_items_1_template`.
+  *Starts:* a player's hands (the wire), places, a look, a hit, timers.
+  *Alone:* no (the wire, AI; the static is random). *Need:* the wire
+  Shared, a player causes it (`info_hlvr_toner_port`'s entry); the mines
+  and door Shared, host decides (chapters 4 to 6's Question 12); the
+  zombie Shared, host decides; the static Each game alone (a sound).
+  **Question (new):** the zombie's 6 s "look" test reads one player's
+  view; whose look should send it walking, the host's player's or
+  either's?
+- **The hidden room.** A `trigger_once` makes the caged zombie
+  (`567_5553_template_exhibit_b_zombie_01`) and another the cage's
+  headcrabs (`567_5553_template_cage_headcrabs`); walking up, a look or a
+  hit wakes the zombie (`567_5553_relay_exhibit_b_zombie_01_getup`).
+  Shooting the padlock breaks its constraint and fires
+  `567_5553_11_locked_door_relay_break_lock` (the hasp falls, the door
+  unlocks and is pushed); `567_5553_hidden_room_save` saves inside.
+  *Starts:* places, a look, a shot. *Alone:* no. *Need:* the padlock
+  Shared, a player causes it (chapter 7's cellar padlock); the door and
+  zombie Shared, host decides.
+- **The second arena and Eli's prison line.** A `trigger_once` (6452
+  1392) saves, makes a Combine body and disables the background walker
+  makers whose sequences are `567_5543_ss_antlion_crafted_walk_path_a`,
+  `567_5548_ss_antlion_crafted_walk_path_a`,
+  `567_5549_ss_antlion_crafted_walk_path_b`,
+  `567_5550_ss_antlion_crafted_walk_path_c` and
+  `567_5545_ss_antlion_crafted_walk_path_c`: nothing enables them (the
+  only enables are commented out), so they never walk. A `trigger_once`
+  at 6732 1393 makes an antlion crawling in from a corner
+  (`567_2743_ss_antlion_portal`, with its blast template). A `trigger_once`
+  at 7240 1374 adds to `counter_eli_prison_vo` and fires
+  `567_5497_logic_relay_skylights` 1 s later (three skylight runners,
+  `567_5497_ss_antlion_termite_mound_skylight_runner_02`,
+  `567_5497_ss_antlion_termite_mound_skylight_runner_03`,
+  `567_5497_ss_antlion_termite_mound_skylight_runner_05`);
+  the other is the crawling antlion's death: Eli's
+  `eli_prison` 2 s later and a dangerous save. The booby trap: picking up
+  `currency_booby_trap` fires `relay_grenade_booby_trap` (the grenade
+  arms, a push, the body and chair move); picking up the grenade first
+  disables it and cuts its rope. Two `trigger_once`s send
+  `Spawn_Antlions` and `Destroy_Antlions` to `antlion_water_tower`, which
+  names nothing. *Starts:* places, a death, a player's hands (the pickup).
+  *Alone:* no. *Need:* Shared, host decides; the pickups Shared, a player
+  causes it; the line Per player. **Question (new):** the booby trap goes
+  off for whoever picks up the resin: should it, with two players, and
+  whom does the grenade hurt (chapters 1 to 3's Question 42)?
+- **The storage building's wire puzzle.** Walking in (7224 2047) starts
+  `589_timer_looping_toner_sparks` and makes the first items
+  (`589_storage_toner_items_1_template`); the next `trigger_once` (7224
+  2143) removes `npc_zombie_spawning_a` if the greenhouse made it early
+  (its own save is commented out). The paths and ports (six ports, 26
+  paths, `info_hlvr_toner_*` entries): `589_path_2` shows and enables port
+  2 and sparks once (`589_relay_puzzle_a_wire_sparks`), `589_path_6` port 3
+  (`589_relay_puzzle_b_wire_sparks`), `589_path_12` port 5 and the floor
+  drain's look triggers, `589_path_9` port 4a (`589_relay_enable_port4a`,
+  `589_relay_disable_port4a`) and the dead-end sparks
+  (`589_relay_puzzle_c_wire_sparks_on`, `_off`, whose `589_dead_end_sparks_c`
+  names nothing), `589_path_a` removes those two relays, `589_path_7` runs
+  `589_electrical_box_1_spark_timer` (random 3 to 9 s), `589_path_1` sets
+  the looping sparks to 12 to 35 s 25 s after it is powered, and
+  `589_path_unlock_door` and `589_path_11` open the vertical door and the
+  shield's panel (below). The looping sparks pick one, two or three bursts
+  at random (`589_toner_looping_spark_random_pick`,
+  `589_relay_toner_looping_spark_oneshot`); a `trigger_once` (7076 2692)
+  plays three. `589_relay_puzzle_d_wire_sparks` and
+  `589_relay_headcrab_vent_scare`: nothing fires them;
+  `589_storage_toner_items_3_template`: nothing makes it. The two
+  `589_cough_volume`s cough the player on entering and run `@timer_cough`
+  while inside (as chapter 7's spores). *Starts:* a player's hands (the
+  wires), places. *Alone:* no (who connects; the sparks are random).
+  *Need:* the wires Shared, a player causes it (chapters 1 to 3's
+  Question 29 for seeing it played); the doors and relays they open
+  Shared, host decides; the sparks Each game alone; the cough Per player
+  (Question 2).
+- **The floor drain headcrab.** Once `589_path_12` is powered, a look at
+  the drain (`589_look_trigger_floor_drain_hc`, two) fires
+  `589_relay_spawn_ground_headcrab`: a blast lifts the drain's cover and
+  the maker makes a headcrab that climbs out of the pipe
+  (`589_6253_headcrab_pipe_spawn`, two sequences of that name: the
+  headcrab's and the pipe's, `589_6253_npc_headcrab_pipe_spawn_prop`, an
+  `npc_furniture`; `589_6253_pipe_and_headcrab_no_collision`). Its bottle
+  blast names nothing. *Starts:* a look, after a wire. *Alone:* no (AI,
+  one player's look). *Need:* Shared, host decides; the look as the
+  aquarium's question.
+- **The vertical door.** Powering `589_path_unlock_door` fires
+  `589_vertical_door_relay_open`: `589_vertical_door` (a `func_door`) opens
+  slowly, the light goes blue, an autosave, and once only
+  `589_vertical_door_hc_spawn`: two headcrabs behind it and a finder, and
+  `589_storage_zombie_trigger_spawn` is turned on. Unpowering closes it
+  (`589_vertical_door_relay_close`, faster). While it moves, two flicker
+  timers (`589_vertical_door_flicker_light_on_timer`,
+  `589_vertical_door_flicker_light_off_timer`, each
+  random 0.5 to 1.5 s) flash the light and make sparks; six
+  `trigger_multiple`s on the door's path spark as it passes
+  (`589_filter_vertical_door_spark_widget`). Two trip mines lie by it.
+  *Starts:* a player's hands (the wire). *Alone:* no. *Need:* as
+  `func_door`'s entry: Shared, host decides; the flicker Each game alone.
+- **The storage zombies and the cough.** `589_storage_zombie_trigger_spawn`
+  (on once the door opens) fires `589_storage_zombie_relay_spawn`: the
+  leaning zombie (`589_storage_zombie_template_1`, sequence
+  `589_storage_zombie_1_seq_wall`), the surprise zombie
+  (`surprise_tiger_template_1`) and both `point_template`s (the kitchen's
+  `npc_zombie_spawning_a`, on `zombie_spawn_sequence`). A player's cough
+  (`@player_proxy` `OnPlayerCoughed`) fires
+  `@relay_player_coughed_zombies_attack` while it is on (a trigger deep in
+  the building turns it on, one by the vertical door off): the leaning
+  zombie starts (`589_storage_zombie_1_relay_begin_seq`, which fires the
+  relay again 2.5 s later), hunts `!player`, the kitchen zombie wakes
+  (`589_prefab_storage_zombie_2_npc_activate`, `logic_relay_spawning_zombie`)
+  and, if the Combine are in, they spot the player. A gunshot inside does
+  the same (`589_storage_building_gunshot_listen_zombies`, on while a
+  player is in a trigger); so do walking up and a hit.
+  `589_storage_zombie_2_relay_begin_seq` (fired by an `ai_markup_hlvr`'s
+  `OnKilled`; its call from the cough relay is commented out) aims at
+  `589_storage_zombie_2_*`, which names nothing. *Starts:* a player's
+  cough, a gunshot, places, hits. *Alone:* no (whose cough; AI). *Need:*
+  Shared, host decides; the cough Per player. **Question (new):** a
+  client's player's cough should wake the host's zombies and alert the
+  Combine here (the map listens to the one player proxy): yes, and does
+  every player's cough count (chapter 7's cough question asks it of
+  Larry)?
+- **The surprise zombie.** `surprise_tiger_npc_1` lies on a stand
+  (`surprise_tiger_stand_1`, hinged); a hit pushes it, and the hinge's
+  limit, a hit on the zombie or `589_surprise_trigger_zombie_proximity`
+  fires `surprise_tiger_relay_zombie_wake`: it gets up at the player, the
+  push fires, and its mask is made 0.5 s later and re-parented 4.5 s
+  after. *Starts:* a place, hits, physics. *Alone:* no. *Need:* Shared,
+  host decides; Question 2.
+- **The shield panel.** Powering `589_path_11` enables
+  `589_relay_combine_shield_goes_down` and unlocks `589_panel_switch` (a
+  frankenswitch; posing a hand on its panel opens a door,
+  `589_electrical_panel_3_door`, which names nothing, and picking up the
+  other panel door breaks a hinge that names nothing). Pulling the switch
+  back fires the relay: sparks along the cable over 3.7 s, the fence brush
+  off, the branch `589_branch_combine_gate_down` true, the switch stays,
+  `589_6941_cfence_relay_disable` 4 s later (the fence `589_6941` powers
+  down), a dangerous save 4 s later, and the looping sparks stop.
+  `589_6941_cfence_relay_enable`: nothing fires it. A `logic_auto`'s lock
+  of `589_panel_switch_pulltwist` names nothing. *Starts:* a player's
+  hands. *Alone:* no. *Need:* the switch Shared, a player causes it
+  (`prop_animinteractable` `model=frankenswitch`'s entry, Question 22); the fence
+  Shared, host decides (`func_combine_barrier`'s entry).
+- **The Combine squad.** With the shield down and the vertical door open
+  (`589_puzzle_end_combine_branch_listener`, which also stops the door
+  closing again), `589_puzzle_end_combine_trigger_spawn` turns on; a
+  player walking into it (6795 2868) fires `589_relay_ending_combine_spawn`:
+  a charger and a grunt are made 0.75 s later
+  (`589_puzzle_end_combine_template_1`, gagged, liking zombies, antlions
+  and barnacles), their radio chatter plays, they patrol their
+  `path_corner`s with callouts, and `@relay_player_coughed_combine_attack`
+  is turned on (a cough: their lines, then
+  `589_relay_ending_combine_spot_player` 3.25 s later).
+  `589_relay_ending_combine_spot_player` fires on any of: a soldier's
+  `OnFoundPlayer` or hurt by a player, the patrol's last corner, a gunshot
+  (`589_storage_building_gunshot_listen`), a cough, or the zombies' cough
+  relay: chatter stops, both hunt `!player`, they turn on the storage
+  zombies (two of the three relation targets name nothing), their enemy
+  finder is made, they speak and ungag, and the zombies turn on them
+  2.1 s later. `589_puzzle_end_schedule_1` and `589_puzzle_end_schedule_2`: nothing
+  starts them.
+  Two deaths fill `589_counter_supply_room_combine` (the finder is
+  removed). *Starts:* a place (after two wires and the switch), then the
+  player seen, a shot, a cough. *Alone:* no. *Need:* Shared, host decides
+  (`npc_combine_s`'s entry); Questions 1 and 2; the cough as above.
+- **The end.** The fence down, the way west is open: the
+  `trigger_changelevel` to `a4_c17_tanker_yard` (6236 2392, on from load,
+  landmark `@landmark_alley1` and its `trigger_transition`) plays the end
+  sound on the change. Nothing else must be true; the Combine squad and
+  the zombies may still be alive. *Starts:* a place. *Alone:* yes
+  (fixed). *Need:* Shared, host decides; Question 12 (the first player
+  through takes both).
+
 ## Chapter 9: Revelations
 
 `a4_c17_tanker_yard`. Level change to `a4_c17_water_tower`

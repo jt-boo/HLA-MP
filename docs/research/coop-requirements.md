@@ -9642,7 +9642,123 @@ and the plug.
 
 ### Chapter 8 (HM-311)
 
-To be written.
+Each one-off scripted event in `a4_c17_zoo`, one line each: what starts it
+and its Need. The wiring, the entities in each event (all 101 the
+inventory's `SCRIPTED` lines name for this map) and the evidence for
+*Alone* are in [campaign.md](campaign.md), "Chapter 8", "What co-op needs
+here"; each class is covered by its entry above (the antlions, their
+makers and destinations and the floor turrets are HM-308's). **Built** is
+left for HM-316. A question number is chapters 1 to 3's unless it says
+otherwise. What kills the player here: the enemies (antlions, 13 zombies,
+4 headcrabs and a poison headcrab, 8 barnacles, a captain, a charger and
+two grunts, the captain's manhacks, 9 Xen bloaters, 2 grenade plants; their
+entries), four trip mines (two armed by the health trap's wire, two by the
+vertical door) and the grenade booby trap; no `trigger_hurt`, no fall
+kill. The other fail states are blocks: the way back (its
+`trigger_changelevel` starts off and nothing turns it on), the vet
+building's power door, the health trap's door, the hidden room's padlock,
+the vertical door, and the Combine fence across the way out. Many outputs
+here name entities the map doesn't have (the antlion portals, the
+background walker prefabs, `antlion_water_tower`, a second storage
+zombie): they do nothing in either game.
+
+**`a4_c17_zoo`**
+
+- Start: from `a3_distillery`, relative to `landmark_tunnel`; three
+  `info_player_start`s (one flagged); the flashlight on. The level change
+  Shared, host decides.
+- Through the map: Russell's, Eli's and Alyx's lines Per player (Question
+  43); hints Per player (Question 44); the music, the Combine radio's
+  random static and the wire sparks (random timers) Each game alone; the
+  flashlight Per player (Question 31); the two achievements Per player;
+  test relays: nothing fires them.
+- The vodka bottles: a place; the player's wrist pockets or a carried
+  bottle pick Russell's line. Per player. **Question (new):** whose
+  pockets count for the line?
+- The vet building's power door: a battery (or a heart) in the power unit,
+  then the switch; the gate opens and the lights come on. The battery and
+  switch Shared, a player causes it (chapters 4 to 6's Question 8); the
+  door and lights Shared, host decides.
+- The crafting station: a player's hands. As its entry; Question 30.
+- The stunt man: a place; the turrets switch on, an antlion leaps through
+  the gallery glass and is shot. Shared, host decides (`npc_turret_floor`).
+- The gallery and the first arena's set-up: places make bodies and the
+  feeding zombie. Shared, host decides (Question 20).
+- The feeding area: a place or a hit starts the zombie's scene; the
+  hidden headcrab's schedule. Shared, host decides; Question 2.
+- The turret and the antlion actor: a place; tipping a turret ends it.
+  Shared, host decides; the tip Shared, a player causes it.
+- The first antlion fight: places; the ground burst, three termite mounds
+  after a death and a place, background walkers until 5 deaths. Shared,
+  host decides; a client's kill counts on the host's counters.
+- The reptile house: a two-handed lift makes a poison headcrab, a Combine
+  zombie and the skylight runners; a look starts a crawler (its maker
+  names nothing). The lift Shared, a player causes it (Question 22); the
+  rest Shared, host decides.
+- The worker hall's barnacles: a place drops seven tongues over 3 s; the
+  hall's lift drops the mannequins. Shared, host decides (Question 41);
+  the lift Shared, a player causes it.
+- The greenhouse's zombies: places and hits wake five zombies and the
+  subway-sign zombie; a mask is parented on; the gorilla's glass and line.
+  Shared, host decides; Question 2; the line Per player.
+- The aquarium headcrab: a look plays the headcrab's jump at the glass
+  and Alyx's line. The headcrab Shared, host decides; the line Per
+  player. **Question (new):** a scare one player's look starts: for both,
+  or for the one who looked?
+- The Combine and the antlions: a place makes the platform's captain and
+  grunt and endless fodder antlions; a place, a death, a sighting or a
+  blast turns them on the player. Shared, host decides; Questions 1, 2.
+- The canal waves: a place starts wave 1, 3 deaths wave 2, 5 deaths a
+  save. Shared, host decides.
+- The van: hits flinch and break its parts; a hand on the wheel sounds the
+  horn. Shared, a player causes it; the parts Shared, host decides.
+- The health trap: a wire arms two trip mines and wakes a zombie that
+  walks into them (after a look or 6 s), another wire opens the door.
+  The wire Shared, a player causes it; the mines, door and zombie Shared,
+  host decides (chapters 4 to 6's Question 12). **Question (new):** whose
+  look sends the zombie walking?
+- The hidden room: places, a look or a hit wake the caged zombie; a shot
+  padlock opens the door. The padlock Shared, a player causes it; the
+  rest Shared, host decides.
+- The second arena and Eli's line: places, a crawling antlion's death
+  (Eli's line and a save), skylight runners; the booby trap goes off when
+  the resin is picked up first. Shared, host decides; the pickups Shared,
+  a player causes it. **Question (new):** the booby trap with two players,
+  and whom its grenade hurts (Question 42)?
+- The storage building's wire puzzle: wires open ports, sparks (random),
+  the floor drain's look and the doors; the cough volumes. The wires
+  Shared, a player causes it (Question 29); what they open Shared, host
+  decides; the sparks Each game alone; the cough Per player.
+- The floor drain headcrab: a look, once a wire is powered; it climbs out
+  of the pipe. Shared, host decides.
+- The vertical door: a wire opens it (headcrabs and the storage zombies'
+  trigger after it); unpowered it closes. Shared, host decides
+  (`func_door`).
+- The storage zombies and the cough: the player's cough (`@player_proxy`
+  `OnPlayerCoughed`), a gunshot, places or hits wake them and, once in,
+  alert the Combine. Shared, host decides; the cough Per player.
+  **Question (new):** should a client's player's cough wake the host's
+  zombies and alert the Combine (chapter 7's cough question)?
+- The surprise zombie: a place, a hit or its stand's hinge. Shared, host
+  decides.
+- The shield panel: wire path 11, then the switch pulled back; the fence
+  powers down 4 s later and a save. The switch Shared, a player causes it
+  (Question 22); the fence Shared, host decides.
+- The Combine squad: with the shield down and the door open, a place
+  makes a charger and a grunt on patrol; a sighting, a hit, a shot or a
+  cough sends them at the player. Shared, host decides; Questions 1, 2.
+- End: past the fence, the level change to `a4_c17_tanker_yard`
+  (`@landmark_alley1`), on from load; nothing else must be true. Shared,
+  host decides; Question 12. A second level change (to this map) starts
+  off and nothing turns it on.
+- Checks only a person can make here (for HM-316's list): with a VR
+  headset, carry a distillery bottle in a wrist pocket into the tunnel and
+  hear Russell's vodka line; lift the reptile house's two-handed lift and
+  see the poison headcrab and the skylight runners appear; look at the
+  aquarium's headcrab and see it jump at the glass; arm the health trap's
+  wire and watch whether the zombie walks into the mines; stand in the
+  storage building's spores until you cough, and see the zombies (and,
+  once they are in, the Combine) come for you.
 
 ### Chapter 9 (HM-312)
 
