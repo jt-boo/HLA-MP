@@ -476,6 +476,7 @@ local function sendHit(slot, s, a, amount)
     local n = w ~= nil and w.npc ~= nil and w.npc[id] or nil
     if n ~= nil and not blast then
         n.hits = (n.hits or 0) + 1
+        n.ownHitAt = Time() -- HM-323: a manhack's puppet shows its attack code a moment
     end
     if blast and class == "npc_combine_s" and w ~= nil and w.nadeStats ~= nil and w.nadeStats[id] ~= nil
         and w.nadeStats[id].last ~= nil then

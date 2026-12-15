@@ -2626,3 +2626,47 @@ Found: a zombie in a dark map hears nothing from a client's player, so
 without the scripted walk it would never come for a client farther than
 touch range. Making a client's player heard (their footsteps and shots as
 the game's own sounds at the stand-in) is found work for P-8.
+
+### Headcrabs and manhacks keep only the scripted approach (HM-323, P-8 m2)
+
+HM-323 took the scripted attack and hit off headcrabs and manhacks
+(`S.OWN_AI` in `hlamp_npcs.lua`), so only their own AI's attacks on the
+stand-in reach a client's player, at the player's values (HM-321's table).
+Barnacles are unchanged (no stand-in).
+
+**Headcrabs** (all four kinds, "near"): the scripted walk brings one to 80
+units from the client's avatar, then its AI has the stand-in until the
+headcrab is beyond 160, when it is walked again. Probe s168
+(`enemies-runs/s168.route`, a quiet chapter run on `a2_headcrabs_tunnel`,
+`--no-tracks`): each kind made where `pair --crabs` makes it, 175 units
+from the client's stand-in (the fast headcrab 70, as it doesn't walk
+here), watched 25 s, first walked near and then left alone
+(`hlamp_sinchase 0`). Leaps are the attack codes begun in the host's WNPC
+lines; hits the host's `STANDHIT` lines.
+
+| Kind | Walked near: leaps, hits | Left alone: leaps, hits | What the client's player took |
+| --- | --- | --- | --- |
+| classic | 2, 1 | 2, 2 | 10 a leap |
+| armored | 1, 1 | 4, 2 | 10 a leap |
+| poison | 2, 1 | 2, 0 | 25 a bite (read 5) |
+| fast | 1, 1 | 1, 1 | 10 a leap |
+
+So at this distance the walk neither adds nor costs leaps: with HM-320's
+hate every kind noticed the stand-in 175 units off and came by itself,
+unlike m1's probes (s111 to s119, before the hate by name), where most
+leapt once and sat. Every one of the 9 hits sent the player's value, and
+no scripted hit (`WNPCHIT` of 5 or 25 with no `STANDHIT`) came. The walk
+stays for a headcrab farther off than it notices.
+
+**Manhacks** ("once"): one scripted flight to the avatar's chest, then its
+own AI for good, from the first look it is in reach or the first of its
+own cuts on the stand-in (`hlamp_wnpcinfo`'s `own=<flights>,<handed>`).
+In `pair --world --manhacks --map a2_drainage` (quiet, passed) the
+manhack's first cut came 1.1 s after it was made; one flight was sent,
+then its own AI cut the stand-in four times in about 8 s, 1 each read
+and 15 each to the client's player, with no scripted attack. Its puppet
+shows the attack code for a second after each of its own cuts.
+
+Found: `pair --world --map a2_headcrabs_tunnel`, and so `--crabs`, fails
+most runs at its world step on a template's prop (HM-328), also with the
+addon from before m2.

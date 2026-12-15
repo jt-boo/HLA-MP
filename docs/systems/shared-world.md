@@ -188,8 +188,11 @@ it writes every state the host has into its game (`hlamp_wset`,
   a dark map like `a2_pistol` one never noticed a silent stand-in 90 units
   off or more); the addon plays no attack of theirs. Every hit of both
   comes from the stand-in, and a soldier's grenade hurts a player only
-  through it. The other kinds (headcrabs, manhacks, Jeff) keep the scripted
-  chase and hits for now.
+  through it. HM-323: headcrabs (all four kinds) are only walked to within
+  80 units, then left to leap at the stand-in until beyond 160; a manhack
+  gets one scripted flight to the avatar, then its own AI for good. Neither
+  has a scripted attack or hit any more. Jeff keeps the scripted chase and
+  hits.
 - **Stand-ins for other players** (P-8, HM-319; `hlamp_standins.lua`): the
   host's game keeps one awake `npc_vr_citizen_male`, named
   `hlamp_sin_<slot>`, at the feet of every other player in the map (a

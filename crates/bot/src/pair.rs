@@ -676,6 +676,19 @@ const CRAB_CLIENT_NEAR: [f32; 3] = [2320.0, 1752.0, -135.0];
 /// from the model files: a name a model lacks leaves another sequence
 /// playing): walk, run, idle, attack, flinch, threat.
 const CRABS: &[(&str, bool, &[&str])] = &[
+    // HM-323: the classic too, so all four kinds' own leaps are checked.
+    (
+        "npc_headcrab",
+        true,
+        &[
+            "headcrab_classic_walk",
+            "headcrab_classic_run",
+            "headcrab_classic_idle",
+            "headcrab_classic_jumpattack",
+            "headcrab_classic_flinch_03",
+            "headcrab_classic_threatdisplay",
+        ],
+    ),
     (
         "npc_headcrab_armored",
         true,
@@ -717,6 +730,16 @@ const CRABS: &[(&str, bool, &[&str])] = &[
 /// path (units): on average, and at worst (a headcrab leaps).
 const CRAB_MEAN: f32 = 12.0;
 const CRAB_WORST: f32 = 48.0;
+/// HM-323: seconds each headcrab is watched after its first hit on the
+/// client (its leaps counted), and at most in all.
+const CRAB_WATCH: u64 = 10;
+const CRAB_WATCH_MAX: u64 = 40;
+/// HM-323: what a client's player takes from a headcrab's own leap on its
+/// stand-in, the single-player values at the default skill
+/// (`sk_headcrab_melee_dmg`; the poison headcrab's
+/// `sk_headcrab_poison_accumulate_dmg_amt`; docs/projects/P-8.md, "Its hits").
+const CRAB_LEAP: i32 = 10;
+const CRAB_BITE: i32 = 25;
 /// HM-95: where the manhacks step puts things in `a2_drainage` (the low
 /// floor, z 114, south-west of the player's start, where the map's first
 /// manhack comes; probes s65 and a floor probe): the host's player, the
@@ -733,6 +756,9 @@ const MANHACK_SEQ: &str = "manhack_blade_spin";
 /// path (units): on average, and at worst (it darts and bobs).
 const MANHACK_MEAN: f32 = 12.0;
 const MANHACK_WORST: f32 = 48.0;
+/// HM-323: what a client's player takes from a manhack's own cut on its
+/// stand-in (`sk_manhack_melee_dmg` at the default skill; the stand-in reads 1).
+const MANHACK_CUT: i32 = 15;
 /// HM-96: where the grunts step puts things in `a2_train_yard` (the yard
 /// by the soldiers-versus-zombies schedules; probes s72 to s74). For the
 /// fight: the host's player near it (where s72's player stood: an enemy far
@@ -2069,11 +2095,12 @@ impl Rig<'_> {
                 (p.len() == 3).then(|| [p[0], p[1], p[2]])
             }),
             sends: format!(
-                "{} goal {} named {} dist {} attacks {}",
+                "{} goal {} named {} dist {} own {} attacks {}",
                 t.get("sends").unwrap_or("-"),
                 t.get("goal").unwrap_or("-"),
                 t.get("named").unwrap_or("-"),
                 t.get("cdist").unwrap_or("-"),
+                t.get("own").unwrap_or("-"),
                 t.get("attacks").unwrap_or("-")
             ),
         })
@@ -2599,7 +2626,7 @@ impl Rig<'_> {
             if let (Some(a), Some(code)) = (c.pupat, c.anim) {
                 client_samples.push((now, a.pos, code, c.seq.clone()));
             }
-            // "<slot> goal <x,y,z> named <0|1> dist <d> attacks <n>"
+            // "<sends> goal <x,y,z> named <0|1> dist <d> own <f>,<h> attacks <n>"
             if let Some(a) = h
                 .sends
                 .rsplit(' ')
@@ -5390,7 +5417,10 @@ impl Rig<'_> {
     /// 2. it goes after the client's avatar, and the client's puppet follows
     ///    its path and plays only that kind's animations ([`CRABS`]),
     ///    walking or running among them;
-    /// 3. its hit hurts the client's player;
+    /// 3. its hit hurts the client's player. HM-323: its own AI's leap on
+    ///    the client's stand-in, no scripted attack, each hit the player's
+    ///    value ([`CRAB_LEAP`], [`CRAB_BITE`]); its leaps counted while
+    ///    watched [`CRAB_WATCH`] s after the first;
     /// 4. the client's shots kill it in as many as one game's values give
     ///    (its health over a shot's damage), each applied once; a ragdoll in
     ///    both games, looking alike.
@@ -5462,13 +5492,36 @@ impl Rig<'_> {
             let mut last_host = None;
             let mut next_health = Instant::now();
             let mut hurt_seen: Option<Instant> = None;
-            while t0.elapsed() < Duration::from_secs(30) {
+            // HM-323: scripted attacks the host's addon played (none: the
+            // leap is the AI's own), and the leaps the host's headcrab made
+            // (its attack codes begun), counted while it is watched.
+            let mut scripted = 0u32;
+            let mut leaps = 0u32;
+            let mut leaping = false;
+            while t0.elapsed() < Duration::from_secs(CRAB_WATCH_MAX) {
                 let h = self.npc_info(0, id, step, opts)?;
                 let c = self.npc_info(1, id, step, opts)?;
                 let now = Instant::now();
                 if let Some(a) = h.at {
                     host_samples.push((now, a.pos));
                 }
+                // "<sends> goal <x,y,z> named <0|1> dist <d> own <f>,<h> attacks <n>"
+                if let Some(a) = h
+                    .sends
+                    .rsplit(' ')
+                    .next()
+                    .and_then(|x| x.parse::<u32>().ok())
+                {
+                    scripted = scripted.max(a);
+                }
+                let leap = matches!(
+                    h.anim,
+                    Some(hlamp_net::enemies::anim::ATTACK | hlamp_net::enemies::anim::ATTACK2)
+                );
+                if leap && !leaping {
+                    leaps += 1;
+                }
+                leaping = leap;
                 if let Some(a) = c.pupat {
                     client_samples.push((now, a.pos));
                 }
@@ -5483,29 +5536,32 @@ impl Rig<'_> {
                 if now >= next_health {
                     next_health = now + Duration::from_millis(500);
                     let (hp, hurts) = self.player_health(1, step, opts)?;
-                    if hurts > hurts0 {
+                    if hurts > hurts0 && hurt.is_none() {
+                        // The first hit is proven: the client's player is
+                        // kept alive while the headcrab is watched (HM-323:
+                        // a poison bite takes 25) and while it shoots.
                         hurt = Some((hp, hurts - hurts0));
+                        self.players[1].app.command("sv_cheats 1;god");
+                        god = true;
+                    } else if let Some(x) = hurt.as_mut() {
+                        x.1 = hurts - hurts0;
                     }
                 }
-                // The puppet's attack may show after the hurt (the host
-                // sends both; under a bad network the animation's sample
-                // can come later): up to 2 s more to see it.
+                // HM-323: watched CRAB_WATCH s after its first hit, to count
+                // the leaps its own AI makes (its puppet's attack is seen
+                // in that time too).
                 if hurt.is_some() && hits > 0 {
                     let since = *hurt_seen.get_or_insert(now);
-                    if seqs.contains(anims[3])
-                        || now.duration_since(since) >= Duration::from_secs(2)
-                    {
+                    if now.duration_since(since) >= Duration::from_secs(CRAB_WATCH) {
                         break;
                     }
                 }
                 self.run(step, Duration::from_millis(100))?;
             }
-            // The hits are proven: the client's player is kept alive while
-            // it shoots.
-            if hurt.is_some() {
-                self.players[1].app.command("sv_cheats 1;god");
-                god = true;
-            }
+            let watched = t0.elapsed().as_secs_f32();
+            self.say(&format!(
+                "crabs: {class} {id}: {leaps} leap(s) in {watched:.0} s, {hits} of them hit the client's stand-in, {scripted} scripted attack(s)"
+            ));
             let walked = match (host_samples.first(), host_samples.last()) {
                 (Some(a), Some(b)) => dist(&a.1, &b.1),
                 _ => 0.0,
@@ -5589,8 +5645,30 @@ impl Rig<'_> {
                     ),
                 ));
             }
+            if scripted > 0 {
+                return Err(fail(
+                    step,
+                    format!(
+                        "the host's addon played {scripted} scripted attack(s) of its {class} on the client's avatar: a headcrab's leap on a client is its own AI's (HM-323)"
+                    ),
+                ));
+            }
+            let want_dmg = if *class == "npc_headcrab_black" {
+                CRAB_BITE
+            } else {
+                CRAB_LEAP
+            };
+            let (_, dmgs) = self.hurt_dmgs(1, hurts0, step, opts)?;
+            if dmgs.is_empty() || dmgs.iter().any(|d| *d != want_dmg.to_string()) {
+                return Err(fail(
+                    step,
+                    format!(
+                        "the {class}'s hits took {dmgs:?} from the client's player, not {want_dmg} each (its player value)"
+                    ),
+                ));
+            }
             said.push(format!(
-                "its hit hurt the client's player ({} -> {})",
+                "its own AI leapt {leaps} time(s) in {watched:.0} s, {hits} on the client's stand-in, no scripted attack; the client's player lost {dmgs:?} ({} -> {} at the first)",
                 hp0.unwrap_or(0),
                 hp1.unwrap_or(0)
             ));
@@ -5679,7 +5757,9 @@ impl Rig<'_> {
     /// 2. it flies after the client's avatar, and the client's puppet
     ///    follows its path in the air, height too, playing only
     ///    [`MANHACK_SEQ`];
-    /// 3. its hit hurts the client's player;
+    /// 3. its hit hurts the client's player. HM-323: one scripted flight,
+    ///    then its own AI for good; no scripted attack, each cut
+    ///    [`MANHACK_CUT`];
     /// 4. the client's shots kill it in as many as one game's values give,
     ///    each applied once; the client's puppet goes and its game makes no
     ///    ragdoll of its own: the pieces the host's manhack breaks into
@@ -5748,12 +5828,37 @@ impl Rig<'_> {
         let mut hits = 0;
         let mut last_host = None;
         let mut next_health = Instant::now();
+        // HM-323: the scripted flights sent in all and whether it was handed
+        // to its own AI for good (`own <flights>,<0|1>` in `sends`), and the
+        // scripted attacks played (its last number).
+        let mut flights = 0u32;
+        let mut scripted = 0u32;
+        let mut handed = false;
         while t0.elapsed() < Duration::from_secs(30) {
             let h = self.npc_info(0, id, step, opts)?;
             let c = self.npc_info(1, id, step, opts)?;
             let now = Instant::now();
             if let Some(a) = h.at {
                 host_samples.push((now, a.pos));
+            }
+            // "<sends> goal <x,y,z> named <0|1> dist <d> own <f>,<h> attacks <n>"
+            if let Some((f, hd)) = h
+                .sends
+                .split(" own ")
+                .nth(1)
+                .and_then(|x| x.split(' ').next())
+                .and_then(|x| x.split_once(','))
+            {
+                flights = flights.max(f.parse().unwrap_or(0));
+                handed |= hd == "1";
+            }
+            if let Some(a) = h
+                .sends
+                .rsplit(' ')
+                .next()
+                .and_then(|x| x.parse::<u32>().ok())
+            {
+                scripted = scripted.max(a);
             }
             if let Some(a) = c.pupat {
                 client_samples.push((now, a.pos));
@@ -5769,8 +5874,13 @@ impl Rig<'_> {
             if now >= next_health {
                 next_health = now + Duration::from_millis(500);
                 let (hp, hurts) = self.player_health(1, step, opts)?;
-                if hurts > hurts0 {
+                if hurts > hurts0 && hurt.is_none() {
+                    // HM-323: the first cut is proven; 15 a cut, its own AI
+                    // cuts often: the client's player is kept alive.
                     hurt = Some((hp, hurts - hurts0));
+                    self.players[1].app.command("sv_cheats 1;god");
+                } else if let Some(x) = hurt.as_mut() {
+                    x.1 = hurts - hurts0;
                 }
             }
             // The puppet's attack code may show after the hurt (the host
@@ -5786,11 +5896,8 @@ impl Rig<'_> {
             }
             self.run(step, Duration::from_millis(100))?;
         }
-        // The hit is proven: the client's player is kept alive while it
-        // shoots.
-        if hurt.is_some() {
-            self.players[1].app.command("sv_cheats 1;god");
-        }
+        // The hit is proven: the client's player was kept alive (god, set
+        // at the first cut) and stays so while it shoots.
         // From where it was made: it is quick, and may have reached the
         // avatar before the first sample.
         let flew = host_samples
@@ -5873,8 +5980,33 @@ impl Rig<'_> {
                 format!("the client's puppet of the manhack never had the attack code: {codes:?}"),
             ));
         }
+        if scripted > 0 {
+            return Err(fail(
+                step,
+                format!(
+                    "the host's addon played {scripted} scripted attack(s) of its manhack on the client's avatar: a manhack's cuts on a client are its own AI's (HM-323)"
+                ),
+            ));
+        }
+        if !handed {
+            return Err(fail(
+                step,
+                format!(
+                    "the host's manhack was never handed to its own AI after its scripted flight ({flights} flight(s) sent)"
+                ),
+            ));
+        }
+        let (_, dmgs) = self.hurt_dmgs(1, hurts0, step, opts)?;
+        if dmgs.is_empty() || dmgs.iter().any(|d| *d != MANHACK_CUT.to_string()) {
+            return Err(fail(
+                step,
+                format!(
+                    "the manhack's cuts took {dmgs:?} from the client's player, not {MANHACK_CUT} each (sk_manhack_melee_dmg)"
+                ),
+            ));
+        }
         said.push(format!(
-            "its hit hurt the client's player ({} -> {})",
+            "{flights} scripted flight(s), then its own AI: {hits} cut(s) on the client's stand-in, no scripted attack; the client's player lost {dmgs:?} ({} -> {} at the first)",
             hp0.unwrap_or(0),
             hp1.unwrap_or(0)
         ));

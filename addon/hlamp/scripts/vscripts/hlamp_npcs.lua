@@ -41,9 +41,9 @@ local setAt = S.setAt
 -- animation code, A_* below, from its animgraph parameters and its speed)
 -- go out as WNPC lines, while it moves or changes and at least every
 -- NPC_KEEP seconds. Its health and death go as state (WHP, WGONE). Soldiers
--- fight another player through its stand-in with their own AI; zombies are
--- only walked near it (P-8, HM-322: S.OWN_AI; hlamp_standins.lua sends
--- their hits). For the other kinds, when the nearest player to an enemy is another player's
+-- fight another player through its stand-in with their own AI; zombies and
+-- headcrabs are only walked near it, a manhack flown to it once (P-8,
+-- HM-322, HM-323: S.OWN_AI; hlamp_standins.lua sends their hits). For the other kinds, when the nearest player to an enemy is another player's
 -- avatar, the host's addon sends the enemy after it (an aiscripted_schedule
 -- to a target kept at the avatar's feet: the host's AI knows only its own
 -- player) and, within reach, plays its attack and reports the hit
@@ -226,6 +226,7 @@ local KINDS = {
     -- which would take it by prefix.
     {
         prefix = "npc_headcrab_fast", reach = 96, dmg = 5, attack = "b_ranged_attack",
+        near = 80, far = 160, -- HM-323: walked this near, then its own AI until this far
         params = {
             { "b_ranged_attack", A_ATTACK2 }, { "b_hug_player_face", A_ATTACK },
             { "b_aiinterrupt_flinch", A_FLINCH }, { "b_threat_display", A_THREAT },
@@ -250,6 +251,7 @@ local KINDS = {
     -- giving back.
     {
         prefix = "npc_headcrab_black", reach = 96, dmg = 25, attack = "b_ranged_attack",
+        near = 80, far = 160, -- HM-323: walked this near, then its own AI until this far
         params = {
             { "b_ranged_attack", A_ATTACK2 }, { "b_aiinterrupt_flinch", A_FLINCH },
             { "b_threat_display", A_THREAT },
@@ -270,10 +272,12 @@ local KINDS = {
     -- docs/research/enemies.md, "Armored, poison and fast headcrabs").
     {
         prefix = "npc_headcrab_armored", reach = 96, dmg = 5, attack = "b_ranged_attack",
+        near = 80, far = 160, -- HM-323: walked this near, then its own AI until this far
         -- params and anims: the classic's, set below.
     },
     {
         prefix = "npc_headcrab", reach = 96, dmg = 5, attack = "b_ranged_attack",
+        near = 80, far = 160, -- HM-323: walked this near, then its own AI until this far
         params = {
             { "b_ranged_attack", A_ATTACK2 }, { "b_hug_player_face", A_ATTACK },
             { "b_aiinterrupt_flinch", A_FLINCH }, { "b_threat_display", A_THREAT },
@@ -1017,6 +1021,11 @@ local function animOf(n, e, speed)
     if (n.kind.attack == nil or n.kind.ranged) and n.chase ~= nil and n.chase.attacking then
         return A_ATTACK
     end
+    -- HM-323: or (the manhack) for a second after its own hit landed on a
+    -- stand-in (hlamp_standins.lua sets ownHitAt).
+    if n.kind.attack == nil and n.ownHitAt ~= nil and Time() - n.ownHitAt < 1 then
+        return A_ATTACK
+    end
     for _, pc in ipairs(n.kind.params) do
         if (pc[3] ~= "still" or speed < NPC_WALK) and graphBool(e, pc[1]) then
             return pc[2]
@@ -1105,6 +1114,7 @@ local function sendAfter(w, id, n, slot, target, now)
         c.sched = sched
         fire(sched, "StartSchedule")
         c.sends = (c.sends or 0) + 1
+        n.flights = (n.flights or 0) + 1 -- HM-323: in all, kept after the chase (WNPCINFO own=)
     end
     w.renames[id] = { due = now + RENAME_BACK, name = own }
     c.sentAt = target:GetAbsOrigin()
@@ -1526,9 +1536,18 @@ end, "HLA-MP: the host's enemy throws a grenade (checks)", 0)
 -- off or more, but swiped it at 48 (probes s162 to s167,
 -- docs/research/enemies.md). Exact classes, not prefixes: Jeff
 -- (npc_zombie_blind) takes no stand-in and keeps the whole chase.
--- Headcrabs and manhacks keep it too (docs/projects/P-8.md, "Which kinds
--- keep the scripted chase").
-S.OWN_AI = { npc_zombie = "near", npc_combine_s = "all" }
+-- It stays in reach until beyond `far` (else `reach`), then is walked again.
+-- HM-323: headcrabs are "near" too (walked to 80 units, left to leap until
+-- 160): none follows a moving stand-in on foot (s111 to s119). "once": one
+-- scripted flight, then its own AI for good (it is handed over once in
+-- reach, or once its own cut landed on the stand-in): a manhack never
+-- notices a stand-in by itself, but one flight to it hands it over (s129,
+-- s132). docs/projects/P-8.md, "Which kinds keep the scripted chase".
+S.OWN_AI = {
+    npc_zombie = "near", npc_combine_s = "all", npc_manhack = "once",
+    npc_headcrab = "near", npc_headcrab_fast = "near", npc_headcrab_armored = "near",
+    npc_headcrab_black = "near",
+}
 
 -- Host, every CHASE_LOOK: which enemies go after another player.
 local function chaseLook(w, now)
@@ -1558,10 +1577,14 @@ local function chaseLook(w, now)
                 best = nil -- our own player is nearer: the game's own AI decides
             end
             local own = S.OWN_AI[w.classOf[id] or ""]
-            if S.sinNoChase or own == "all" then
+            if own == "once" and (n.hits or 0) > 0 then
+                n.handed = true -- HM-323: its own cut landed: its AI has the stand-in
+            end
+            if S.sinNoChase or own == "all" or n.handed then
                 -- HM-320 checks: hlamp_sinchase 0, the AI alone. HM-322:
                 -- soldiers fight another player's stand-in with their own
-                -- AI, never sent after its avatar.
+                -- AI, never sent after its avatar. HM-323: nor a manhack
+                -- once handed over.
                 best = nil
             end
             if best == nil then
@@ -1587,8 +1610,12 @@ local function chaseLook(w, now)
                     -- HM-322: a "near" kind is in reach within `near`, and
                     -- stays so until beyond `reach` (its own swipes come
                     -- from up to about that far; a new walk would cut them).
-                    local inReach = c.dist <= ((own and not c.close) and n.kind.near or n.kind.reach)
+                    local inReach = c.dist <= ((own and not c.close) and (n.kind.near or n.kind.reach)
+                        or (own and n.kind.far) or n.kind.reach)
                     c.close = own and inReach
+                    if own == "once" and inReach then
+                        n.handed = true -- HM-323: there; its own AI from now on (stopped next look)
+                    end
                     if inReach and n.kind.ranged then
                         inReach = S.clearShot(e, feet[best])
                     end
@@ -3064,6 +3091,9 @@ Convars:RegisterCommand("hlamp_wnpcinfo", function(_, idText)
             n.chase.sentAt.x, n.chase.sentAt.y, n.chase.sentAt.z) or "-" },
         { "named", (n and n.chase and n.chase.named) and 1 or 0 },
         { "cdist", (n and n.chase and n.chase.dist) and string.format("%.0f", n.chase.dist) or "-" },
+        -- HM-323: the scripted sends in all and whether it was handed to its
+        -- own AI for good (a manhack after its one flight).
+        { "own", n and string.format("%d,%d", n.flights or 0, n.handed and 1 or 0) or "-" },
         { "attacks", n and (n.attacks or 0) or "-" },
         { "hits", n and n.hits or "-" },
         -- HM-52: the look this game shows (host: its enemy; client: the

@@ -367,8 +367,8 @@ host's loop within 1 s, and its eyes are compared with the host's zombie's
 go back to the animation codes when the host's ends.
 
 **`--crabs`** (HM-94; with `--world`, `--map a2_headcrabs_tunnel`) checks
-the armored, poison and fast headcrabs (`npc_headcrab_armored`,
-`npc_headcrab_black`, `npc_headcrab_fast`). It runs on the map that holds
+the classic (HM-323), armored, poison and fast headcrabs (`npc_headcrab`,
+`npc_headcrab_armored`, `npc_headcrab_black`, `npc_headcrab_fast`). It runs on the map that holds
 them, because made in `a2_pistol` they neither move nor animate (their
 models and animgraphs aren't loaded there). For each kind in turn the
 host's player stands at 1925,1705,-136 and the client's at 2425,1735,-139,
@@ -384,7 +384,13 @@ Then:
    lacks would leave another sequence playing. The fast headcrab doesn't
    walk in this game, so the client's player waits within its reach
    (2320,1752,-135) and it isn't asked to move;
-3. its hit must hurt the client's player;
+3. its hit must hurt the client's player. HM-323 (P-8): the scripted
+   chase only walks it near (80 units); the leap is its own AI's, on the
+   client's stand-in, so no scripted attack may be played and every hit
+   must take the player's value from the client's player (10, or 25 for
+   the poison headcrab). From its first hit the client's player is in
+   `god` and the headcrab watched 10 s more; the run prints its leaps
+   (attack codes begun in the host's game) and how many hit;
 4. the client's shots (8 each, at its middle) must kill it in as many as
    its health over 8 gives, each shot one request, with a ragdoll in both
    games that looks alike.
@@ -405,8 +411,12 @@ host's game makes a manhack in the air at 3800,-3480,170. Then:
    client's puppet within 12 units of the host's path on average and 48 at
    worst, height included, over at least 8 s, playing only
    `manhack_blade_spin`, and with the attack code once it reaches the
-   avatar;
-3. its hit must hurt the client's player;
+   avatar (HM-323: shown for a second after each of its own cuts);
+3. its hit must hurt the client's player. HM-323 (P-8): one scripted
+   flight, then its own AI for good (`hlamp_wnpcinfo`'s `own` says it was
+   handed over); no scripted attack may be played, and every cut must
+   take 15 from the client's player (`sk_manhack_melee_dmg`), who is in
+   `god` from the first;
 4. the client's shots (8 each) must kill it in as many as its health over 8
    gives (15: two), each shot one request; the client's puppet goes, and
    the client's game must break it into as many pieces (gibs and the camera

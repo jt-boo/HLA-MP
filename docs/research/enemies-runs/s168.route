@@ -1,0 +1,103 @@
+# HM-323 (s168): headcrabs keep only the scripted walk into leaping range.
+# Each of the four kinds is made where pair --crabs makes it (2250,1752,-127)
+# with the client's player 175 units on (2425,1735,-139; the fast headcrab,
+# which doesn't walk here, 70 units on), the host's player far behind with
+# notarget. First with the scripted walk (HM-323), then left alone
+# (hlamp_sinchase 0: the stand-in only, as m1's probes). 25 s each. The
+# host's STANDHIT lines say which leaps landed on the stand-in and what the
+# client's player was sent; its WNPC lines give the headcrab's attack codes
+# (its leaps); WNPCHIT with dmg 5 or 25 would be a scripted hit.
+map a2_headcrabs_tunnel
+
+step setup
+host 1925 1705 -136
+client 2425 1735 -139
+cmd host sv_cheats 1
+cmd host notarget
+cmd host god
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd client hlamp_wsethealth 1000
+cmd host hlamp_sininfo
+cmd host echo HM323SETUP
+
+step classic, walked near
+cmd host hle_spawnasync w1 npc_headcrab 2250 1752 -127 0
+wait 25
+cmd host hlamp_wnpcinfo 0
+cmd host hle_info w1
+cmd client hlamp_whealth
+cmd host ent_fire w1 kill
+cmd host echo HM323W1
+
+step armored, walked near
+cmd client hlamp_wsethealth 1000
+cmd host hle_spawnasync w2 npc_headcrab_armored 2250 1752 -127 0
+wait 25
+cmd host hle_info w2
+cmd client hlamp_whealth
+cmd host ent_fire w2 kill
+cmd host echo HM323W2
+
+step poison, walked near
+cmd client hlamp_wsethealth 1000
+cmd host hle_spawnasync w3 npc_headcrab_black 2250 1752 -127 0
+wait 25
+cmd host hle_info w3
+cmd client hlamp_whealth
+cmd host ent_fire w3 kill
+cmd host echo HM323W3
+
+step fast, the client within its reach
+client 2320 1752 -135
+cmd client hlamp_wsethealth 1000
+cmd host hle_spawnasync w4 npc_headcrab_fast 2250 1752 -127 0
+wait 25
+cmd host hle_info w4
+cmd client hlamp_whealth
+cmd host ent_fire w4 kill
+cmd host echo HM323W4
+
+step the scripted walk off
+client 2425 1735 -139
+cmd host hlamp_sinchase 0
+wait 2
+cmd host echo HM323ALONE
+
+step classic, left alone
+cmd client hlamp_wsethealth 1000
+cmd host hle_spawnasync a1 npc_headcrab 2250 1752 -127 0
+wait 25
+cmd host hle_info a1
+cmd client hlamp_whealth
+cmd host ent_fire a1 kill
+cmd host echo HM323A1
+
+step armored, left alone
+cmd client hlamp_wsethealth 1000
+cmd host hle_spawnasync a2 npc_headcrab_armored 2250 1752 -127 0
+wait 25
+cmd host hle_info a2
+cmd client hlamp_whealth
+cmd host ent_fire a2 kill
+cmd host echo HM323A2
+
+step poison, left alone
+cmd client hlamp_wsethealth 1000
+cmd host hle_spawnasync a3 npc_headcrab_black 2250 1752 -127 0
+wait 25
+cmd host hle_info a3
+cmd client hlamp_whealth
+cmd host ent_fire a3 kill
+cmd host echo HM323A3
+
+step fast, left alone, the client within its reach
+client 2320 1752 -135
+cmd client hlamp_wsethealth 1000
+cmd host hle_spawnasync a4 npc_headcrab_fast 2250 1752 -127 0
+wait 25
+cmd host hle_info a4
+cmd client hlamp_whealth
+cmd host ent_fire a4 kill
+cmd host hlamp_sinchase 1
+cmd host echo HM323A4
