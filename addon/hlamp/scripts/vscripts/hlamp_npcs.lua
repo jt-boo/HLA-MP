@@ -1206,6 +1206,21 @@ S.isNade = function(class)
     return type(class) == "string" and string.sub(class, 1, 17) == "item_hlvr_grenade"
 end
 
+-- HM-326: enemies whose hit on a player is poison (DMG_POISON), which the
+-- game brings back by itself (docs/research/enemies.md, "Poison on a
+-- client"). Told by our copy's class, or the world's class for the id.
+S.DMG_POISON = 131072
+S.POISONERS = { npc_headcrab_black = true }
+S.isPoisoner = function(copy, class)
+    if copy ~= nil then
+        local ok, c = pcall(function() return copy:GetClassname() end)
+        if ok and S.POISONERS[c] then
+            return true
+        end
+    end
+    return type(class) == "string" and S.POISONERS[class] == true
+end
+
 -- Whether grenade e shows armed (vr_grenade_arm_idle; a carried one plays
 -- vr_grenade_unarmed_idle).
 S.nadeArmed = function(e)
@@ -2966,8 +2981,12 @@ Convars:RegisterCommand("hlamp_whurt", function(_, amountText, idText)
     local by = (n and valid(n.copy)) and n.copy or player
     -- HM-113: the blast of the host's grenade (its id): blast damage
     local nade = n == nil and S.isNade(w.classOf[tonumber(idText) or -1])
+    -- HM-326: a poison headcrab's bite is poison, which the game itself
+    -- gives back (s169: 25 back in about 5 s, as in single player).
+    local poison = not nade and S.isPoisoner(n and valid(n.copy) and n.copy or nil, w.classOf[tonumber(idText) or -1])
     local before = health(player)
-    local info = CreateDamageInfo(by, by, Vector(0, 0, 0), player:GetAbsOrigin(), amount, nade and 64 or 4)
+    local info = CreateDamageInfo(by, by, Vector(0, 0, 0), player:GetAbsOrigin(), amount,
+        nade and 64 or (poison and S.DMG_POISON or 4))
     local ok, err = pcall(function() player:TakeDamage(info) end)
     DestroyDamageInfo(info)
     w.hurts = w.hurts + 1
@@ -2977,6 +2996,9 @@ Convars:RegisterCommand("hlamp_whurt", function(_, amountText, idText)
     table.insert(w.hurtDmgs, string.format("%s%d", nade and "b" or "", math.floor(amount + 0.5)))
     if #w.hurtDmgs > 16 then
         table.remove(w.hurtDmgs, 1)
+    end
+    if poison then
+        w.poisonHurts = (w.poisonHurts or 0) + 1
     end
     if nade then
         w.blastHurts = (w.blastHurts or 0) + 1
@@ -3177,10 +3199,12 @@ Convars:RegisterCommand("hlamp_wnpcspawn", function(_, class, x, y, z, yaw, name
     end)
 end, "HLA-MP: make an enemy (checks)", 0)
 
--- hlamp_whealth: answers WHEALTH hp=<our player's health> hurts=<n>.
+-- hlamp_whealth: answers WHEALTH hp=<our player's health> hurts=<n>
+-- (poison=<n>: how many were a poison bite, HM-326).
 Convars:RegisterCommand("hlamp_whealth", function()
     local p = localPlayer()
     local d = W().hurtDmgs
     emit("WHEALTH", { { "hp", p and (health(p) or "-") or "-" }, { "hurts", W().hurts },
-        { "dmgs", (d ~= nil and #d > 0) and table.concat(d, ",") or "-", 96 } })
+        { "dmgs", (d ~= nil and #d > 0) and table.concat(d, ",") or "-", 96 },
+        { "poison", W().poisonHurts or 0 } })
 end, "HLA-MP: print our player's health (checks)", 0)

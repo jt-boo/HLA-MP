@@ -2540,7 +2540,7 @@ headcrabs and manhack; s160 and s161 set `hl_headcrab_deliberate_miss_chance
 - **The poison doesn't come back.** After 8 bites the client's player stood
   at 800 and was still 800 20 s later; single player brings it back slowly.
   The client's `hlamp_whurt` applies a hit as a slash or a blast, never as
-  poison. Found work: HM-326.
+  poison. Found work: HM-326, built below ("Poison on a client").
 - **Hits twice for now.** The scripted hits still came alongside: a
   headcrab's 5, a poison headcrab's 25, a manhack's 3, and the addon's own
   blast for a grenade near an avatar (30 and 31 after the stand-in's 65 and
@@ -2670,3 +2670,30 @@ shows the attack code for a second after each of its own cuts.
 Found: `pair --world --map a2_headcrabs_tunnel`, and so `--crabs`, fails
 most runs at its world step on a template's prop (HM-328), also with the
 addon from before m2.
+
+### Poison on a client (HM-326, P-8 m2)
+
+A poison headcrab's bite on a client's stand-in reached the client's game as
+25 (`sk_headcrab_poison_accumulate_dmg_amt`), but as a slash, so it never
+came back (s160). HM-326 measured whether the game itself gives poison back.
+
+- **The game does it (s169, one quiet game in `a2_pistol`, real time):** the
+  player at 100 took 25 by `TakeDamage`. As a slash (4) it stayed at 75 for
+  20 s. As poison (`DMG_POISON`, 131072) it read 75, then 85, 95 and 100
+  two, four and six seconds later; the same with a poison headcrab as the
+  attacker, and with poison and paralyze together (163840). Skill 2 read
+  `sk_headcrab_poison_do_poison` 2 and `sk_headcrab_poison_npc_damage` 20.
+- **Built:** the client's `hlamp_whurt` applies the hit as `DMG_POISON` when
+  the enemy id's class is a poisoner (`S.POISONERS`: `npc_headcrab_black`;
+  our copy's class, else the world's class for the id). `hlamp_whealth`
+  counts them (`poison=`). Nothing new crosses the network: the hit's id
+  already names the headcrab.
+- **On a client (s170, quiet pair run in `a2_train_yard` at real time,
+  `hlamp-bot chapter --route docs/research/enemies-runs/s170.route --bots 0
+  --quiet --no-tracks`):** the client's player at 100, one poison headcrab
+  at a time 80 units from the stand-in. Seven bites (three and four), each
+  read 5 on the stand-in and sent as 25: the client's player went 100 to 75
+  and was back at 100 in 5 to 7 s each time, 10 about every 1.5 to 2 s, the
+  rate of the single game. A classic headcrab landed no leap in its 25 s
+  (they leap rarely, above); its slash path is unchanged. The stand-in kept
+  100,000 health, no script error, the compare clean.

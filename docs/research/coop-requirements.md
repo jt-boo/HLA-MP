@@ -402,8 +402,9 @@ game files.
 - **Question:** as the classic's; and does the bitten player alone get
   the slow return?
 - **Built:** partly built: as the classic (HM-94, `KINDS`); a bite on a
-  client's player takes the poison's 25 at once, with no slow return of
-  health.
+  client's player takes the poison's 25 as poison (HM-326), which the
+  client's own game gives back as single player does (25 back in about
+  5 s, s169, s170); only the bitten player gets it back.
 
 #### `npc_headcrab_fast`
 

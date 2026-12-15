@@ -1,0 +1,206 @@
+# HM-326 (s170): a poison headcrab's bite on the client's stand-in, sent
+# to the client's game as poison, comes back there as in single player.
+# As s160's poison step (a2_train_yard, scripted chase off, no deliberate
+# miss), with one headcrab at a time, made 80 units off (where s161's
+# leapt), and the client's player at 100 (its max health), so a bite can
+# come back. At real time (a chapter run is faster by default, and the
+# game's own return with it). Each headcrab has 25 s, the client's health
+# read every second; then it is killed. WHURT gives each hit's drop and the
+# time; WHEALTH poison= counts the poison bites. Last a classic headcrab,
+# whose leap must not come back.
+map a2_train_yard
+speed real
+
+step setup
+host 1000 -300 0
+client 2200 260 0
+cmd host sv_cheats 1
+cmd host notarget
+cmd host god
+cmd host hlamp_sinchase 0
+cmd host hl_headcrab_deliberate_miss_chance 0
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host hle_events
+cmd client hlamp_wsethealth 100
+cmd host echo HM326SETUP
+
+step first poison headcrab
+cmd client hlamp_wsethealth 100
+cmd host hle_spawnasync p1 npc_headcrab_black 2120 260 8 0
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd host ent_fire p1 kill
+cmd host hlamp_sininfo
+cmd client hlamp_whealth
+wait 5
+cmd client hlamp_whealth
+cmd host echo HM326FIRST
+
+step second poison headcrab
+cmd client hlamp_wsethealth 100
+cmd host hle_spawnasync p2 npc_headcrab_black 2200 180 8 90
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd host ent_fire p2 kill
+cmd host hlamp_sininfo
+cmd client hlamp_whealth
+wait 5
+cmd client hlamp_whealth
+cmd host echo HM326SECOND
+
+step a classic headcrab, not poison
+cmd client hlamp_wsethealth 100
+cmd host hle_spawnasync h1 npc_headcrab 2120 260 8 0
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd client hlamp_whealth
+wait 1
+cmd host ent_fire h1 kill
+cmd host hlamp_sininfo
+cmd client hlamp_whealth
+wait 5
+cmd client hlamp_whealth
+cmd host echo HM326CLASSIC

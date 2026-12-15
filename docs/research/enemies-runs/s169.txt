@@ -1,0 +1,92 @@
+# HM-326 (s169): does the game bring a poison hit on the player back by
+# itself? One quiet game, no enemies near. The player (entity 1) takes 25
+# by TakeDamage with each damage type, health read every 2 s:
+# DMG_SLASH (4, what hlamp_whurt sends today), DMG_POISON (131072, from the
+# player itself, then from a poison headcrab as attacker), and
+# DMG_POISON | DMG_PARALYZE (131072 + 32768). The skill cvars are read
+# first. No god (it blocks the damage); notarget so nothing attacks.
+map a2_pistol
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd notarget
+cmd hle_events
+cmd hle_cvar sk_headcrab_poison_accumulate_dmg_amt sk_headcrab_poison_do_poison sk_headcrab_poison_npc_damage sk_headcrab_poison_health skill
+cmd hle_try 1 GetClassname
+cmd hle_try 1 GetMaxHealth
+cmd hle_try 1 SetHealth 100
+wait 1
+cmd hle_hp 1
+cmd echo HM326SLASH
+cmd hle_damage 1 25 4
+wait 2
+cmd hle_hp 1
+wait 2
+cmd hle_hp 1
+wait 2
+cmd hle_hp 1
+wait 4
+cmd hle_hp 1
+wait 10
+cmd hle_hp 1
+cmd hle_try 1 SetHealth 100
+wait 1
+cmd echo HM326POISON
+cmd hle_damage 1 25 131072
+cmd hle_hp 1
+wait 2
+cmd hle_hp 1
+wait 2
+cmd hle_hp 1
+wait 2
+cmd hle_hp 1
+wait 2
+cmd hle_hp 1
+wait 2
+cmd hle_hp 1
+wait 5
+cmd hle_hp 1
+wait 5
+cmd hle_hp 1
+wait 10
+cmd hle_hp 1
+wait 10
+cmd hle_hp 1
+wait 15
+cmd hle_hp 1
+cmd hle_try 1 SetHealth 100
+wait 1
+cmd echo HM326CRAB
+cmd hle_spawnasync pc npc_headcrab_black 650 450 340 180
+wait 4
+cmd hle_try pc SetHealth 100000
+cmd hle_damage 1 25 131072 pc
+cmd hle_hp 1
+wait 2
+cmd hle_hp 1
+wait 4
+cmd hle_hp 1
+wait 4
+cmd hle_hp 1
+wait 10
+cmd hle_hp 1
+wait 15
+cmd hle_hp 1
+cmd ent_fire pc kill
+cmd hle_try 1 SetHealth 100
+wait 1
+cmd echo HM326PARALYZE
+cmd hle_damage 1 25 163840
+cmd hle_hp 1
+wait 2
+cmd hle_hp 1
+wait 4
+cmd hle_hp 1
+wait 10
+cmd hle_hp 1
+wait 15
+cmd hle_hp 1
+cmd echo HM326DONE
+expect 10 HM326DONE
