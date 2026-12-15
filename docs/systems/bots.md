@@ -523,6 +523,71 @@ tries). The run also says how many props the client's game froze and put
 back meanwhile. Measured results are in `docs/research/enemies.md`
 ("Thrown objects (HM-56)").
 
+**`--hits`** (HM-336, P-8 m3; with `--world`, `--map a2_train_yard`)
+measures a client's attacks against the host's same attack, side by side
+in the host's game, rather than against a formula from the addon's own
+convars (RQ-33). It works in the yard strip HM-335 measured in (floor
+about -14 at y 300; `docs/research/enemies.md`, "A client's attacks
+against the host's (P-8 m3)"). The host's player stands at 1700,131,10
+(near the soldier: a far enemy hardly thinks). For each kind of chapters 1
+to 3 (zombie, Combine soldier, headcrab, armored, poison and fast
+headcrabs, manhack; barnacles stay each game's own until m4) the host's
+game makes two with their health padded and every hit's amount kept
+(`hlamp_whold ... neutral`: held at their place every tick and neutral to
+the players, soldiers and stand-ins, so they neither move nor swing; a
+manhack, which a held place doesn't keep (s196), is `free`: padded and
+neutral, not held, 40 above the floor): the host's twin at 1900,300
+facing -x, the client's at 2500,300 facing the client's player, who stands
+at 2800,300. Then:
+1. **shots:** the client's player shoots its twin's puppet three times at
+   each part (`hlamp_wshoot`: head and body for the zombie and the
+   soldier, the middle for the rest), each placed on that part in its game
+   and applied by the host as a client's shot; a shot placed on another
+   part is left out;
+2. **a drum:** the host's game makes two traffic drums (`hlamp_whitprop`,
+   mass 25). At 620 and then 1250 units a second, from 120 units on the +x
+   side and 16 above the twin's middle (`hlamp_wthrowat ... 1 0 16`), the
+   host's game throws one at its twin (the game's own physics; its speed
+   where it struck read by `hlamp_whitfly`) and the client's player the
+   other at its twin's puppet (its game notices the strike, with its
+   speed, and asks the host); each side tries three times when its throw
+   doesn't strike (the host's: the drum came to rest past the twin or
+   short of it, or a free twin took nothing; the client's: the puppet
+   noticed no strike). What each twin took in the 2 s after is summed;
+3. **a frag grenade:** each game makes one 40 units from its twin on the
+   -x side and pulls its pin (`hlamp_whitnade`, `ArmGrenade`); in the
+   client's game it is the client's own grenade. What each twin took in
+   9 s is summed; a twin more than 175 (the blast's reach) from its
+   grenade isn't measured;
+4. **the game's own bullet:** the client's twin goes (the client's game's
+   ragdoll and any puppet left of it are removed there, `ent_fire`: the
+   next kind's shots and drums met them) and the client's player moves to
+   the map's start (1498,-1775,32). A Combine soldier made at 1500,300
+   (held, made to hate the host's twin by name, `hlamp_whate`, and told
+   where it is, `UpdateEnemyMemory`, again every 10 s while nothing came)
+   fires at the host's twin for up to 30 s (60 for a kind with a head;
+   less once it has 3 body hits and, for a kind with a head, 2 head hits).
+   No gun fires without VR and a script's damage is never scaled by part
+   (HM-335), so the soldier's bullet is the host's reference: its most
+   common amount is its gun's on the body, larger ones up to twice that
+   met the head, and the host's value for the pistol's 8 is 8 times each
+   part's amount over the gun's (no bullet that took health from a held
+   twin: 0, said as unseen whether it fired; from a free one: not
+   measured).
+
+One line per kind and attack, `hits: <kind> <attack>: host <n>, client
+<n>: equal|differ|not measured (why); how each was made`. A shot is equal
+within one bullet's rounding (8 over the gun's amount, as the game keeps
+the fraction between hits); a drum or a grenade must match exactly. The
+step fails, listing the lines that aren't equal, while any differs or
+couldn't be measured: HM-335 found gaps (the soldier's head, the armored
+headcrab's shell, the small kinds' drums, every client grenade) that
+HM-337 to HM-339 fix. It takes about 12 minutes in all;
+`--hits-only npc_zombie,npc_manhack` (classes, comma-separated; it turns
+`--hits` on) measures only those kinds. Results, and what varies from run
+to run (drums), are in `docs/research/enemies.md`, "The side-by-side check
+(HM-336)".
+
 **`--shove 1|0|auto`** (HM-62; with `--world`, `--map a2_pistol`) measures
 how much a client's puppets disturb props. It sets the client's puppets'
 collision (`hlamp_wpupsolid`: `1` solid, as played; `0` off; `auto` on only

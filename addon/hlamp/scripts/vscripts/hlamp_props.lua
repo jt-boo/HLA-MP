@@ -1756,8 +1756,12 @@ end, "HLA-MP: our player throws a prop it holds (checks)", 0)
 -- between the puppet's middle and our player, at most dist units from the
 -- puppet and at least 48 from our player (a spot off to the side may have
 -- no floor), and let go at the puppet's middle at that speed, a little
--- upward for the drop. Answers WTHROWN.
-Convars:RegisterCommand("hlamp_wthrowat", function(_, idText, npcText, speedText, distText)
+-- upward for the drop. Answers WTHROWN. HM-336: with dx dy, from that
+-- side of the target (dist units out) instead of our player's, so two
+-- games can throw alike (pair --hits; on the host, at the host's enemy),
+-- and dz units higher (a drum set at a headcrab's middle is half in the
+-- floor).
+Convars:RegisterCommand("hlamp_wthrowat", function(_, idText, npcText, speedText, distText, dxText, dyText, dzText)
     local w = W()
     local id = tonumber(idText) or -1
     local p = w.prop and w.prop[id]
@@ -1788,11 +1792,15 @@ Convars:RegisterCommand("hlamp_wthrowat", function(_, idText, npcText, speedText
     local eye = pl:EyePosition()
     local flat = Vector(eye.x - tgt.x, eye.y - tgt.y, 0)
     local apart = flat:Length()
-    if apart < 1 then
+    if tonumber(dxText) ~= nil and tonumber(dyText) ~= nil then
+        flat = Vector(tonumber(dxText), tonumber(dyText), 0)
+        apart = dist + 48
+    end
+    if apart < 1 or flat:Length() < 1e-3 then
         flat = Vector(1, 0, 0)
     end
     flat = flat:Normalized()
-    from = tgt + flat * math.max(40, math.min(dist, apart - 48))
+    from = tgt + flat * math.max(40, math.min(dist, apart - 48)) + Vector(0, 0, tonumber(dzText) or 0)
     -- Set there frozen; let go a moment later (a moving physics body
     -- doesn't follow SetAbsOrigin at once: the throw went from where it
     -- was).

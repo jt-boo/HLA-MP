@@ -181,6 +181,13 @@ pub struct Options {
     /// Also check thrown objects on enemies (`--thrown`, HM-56; with
     /// `--world`, on `a2_pistol`): see [`Rig::check_thrown`].
     pub thrown: bool,
+    /// Also measure a client's attacks against the host's, side by side
+    /// (`--hits`, HM-336; with `--world`, on `a2_train_yard`): see
+    /// [`Rig::check_hits`].
+    pub hits: bool,
+    /// Only these kinds' classes in `--hits` (`--hits-only`, HM-336);
+    /// empty: every kind of [`HIT_KINDS`].
+    pub hits_only: Vec<String>,
     /// Also check the glass-smasher zombie (`--glass`, HM-69; with
     /// `--world`, on `a2_hideout`): see [`Rig::check_glass`].
     pub glass: bool,
@@ -396,6 +403,8 @@ impl Default for Options {
             manhacks: false,
             grunts: false,
             thrown: false,
+            hits: false,
+            hits_only: Vec::new(),
             glass: false,
             panes: false,
             busy: false,
@@ -887,6 +896,143 @@ const SHOT_DMG: i32 = 8;
 /// that hit it, or this many misses in a row.
 const ROUTE_SHOTS: u32 = 40;
 const ROUTE_MISSES: u32 = 30;
+
+/// HM-336 (`--hits`, P-8 m3): where things are in `a2_train_yard`'s yard
+/// strip (floor about -14 at y 300, HM-335's runs s194 to s202). The twin
+/// the host's attacks hit and the twin the client's attacks hit stand 600
+/// apart (a grenade reaches 175); the soldier whose bullets are the game's
+/// own shot stands 400 in front of the host's twin (s197); the client's
+/// player shoots and throws from 300 beyond its twin.
+const HITS_HOST_TWIN: [f32; 3] = [1900.0, 300.0, -14.0];
+const HITS_CLIENT_TWIN: [f32; 3] = [2500.0, 300.0, -14.0];
+const HITS_GUNNER: [f32; 3] = [1500.0, 300.0, -14.0];
+const HITS_CLIENT_AT: [f32; 3] = [2800.0, 300.0, -14.0];
+/// Enemies are made this far above where they are held (the probes made
+/// them at 8); a manhack is held this far above the floor (s195).
+const HITS_SPAWN_UP: f32 = 22.0;
+const HITS_HOVER: f32 = 40.0;
+/// Each frag grenade lies this far from its twin, on the soldier's side,
+/// 8 above the floor (s195: a zombie 40 off took 55 to 68).
+const HITS_NADE_OFF: f32 = 40.0;
+/// How far a frag grenade's blast reaches (`sk_fraggrenade_radius`, s195).
+const HITS_NADE_REACH: f32 = 175.0;
+/// How long the grenades are given (s194: 6.9 s from the pin).
+const HITS_NADE_WAIT: Duration = Duration::from_secs(9);
+/// The drum's launch speeds, from 120 units off: one where HM-335's
+/// table has the small kinds' 10 against the client's 5, one where it has
+/// their 100 against the client's 500 (the zombie's 500 both).
+const HITS_THROWS: [f32; 2] = [620.0, 1250.0];
+/// The drum is let go this far above the twin's middle (set at a
+/// headcrab's middle it is half in the floor), in both games.
+const HITS_THROW_UP: f32 = 16.0;
+/// Times a throw that didn't strike is made again.
+const HITS_THROW_TRIES: u32 = 3;
+/// The client's shots at each part.
+const HITS_SHOTS: usize = 3;
+/// How long the soldier fires at the host's twin at most (s197: 20 s gave
+/// a zombie 5 head hits, a soldier 2; HM-336's second run, none in 31 s),
+/// and for a kind with a head, waiting for two head hits.
+const HITS_GUNNER_SECS: u64 = 30;
+const HITS_GUNNER_HEAD_SECS: u64 = 60;
+/// HM-336: the kinds of chapters 1 to 3 `--hits` measures: class, name,
+/// and whether a shot at its head is its own attack (HM-335: only the
+/// zombie's and the soldier's heads are scaled; a headcrab and a manhack
+/// are shot at their middle). Barnacles stay each game's own until m4.
+const HIT_KINDS: &[(&str, &str, bool)] = &[
+    ("npc_zombie", "zombie", true),
+    ("npc_combine_s", "Combine soldier", true),
+    ("npc_headcrab", "headcrab", false),
+    ("npc_headcrab_armored", "armored headcrab", false),
+    ("npc_headcrab_black", "poison headcrab", false),
+    ("npc_headcrab_fast", "fast headcrab", false),
+    ("npc_manhack", "manhack", false),
+];
+
+/// HM-336: one side-by-side measure of `--hits`: what the host's attack
+/// took from its twin and what the client's same attack took from the
+/// other, in the host's game.
+#[derive(Clone, Debug, PartialEq)]
+struct HitLine {
+    kind: &'static str,
+    attack: String,
+    /// `None`: it couldn't be made (`why` says why).
+    host: Option<f32>,
+    client: Option<f32>,
+    /// How each side was made and what each read.
+    how: String,
+    why: String,
+    /// How far apart the two may be and still be the same (a shot's
+    /// reference is a mean of the game's own rounded hits).
+    within: f32,
+}
+
+impl HitLine {
+    /// `equal`, `differ`, or `not measured`.
+    fn verdict(&self) -> &'static str {
+        match (self.host, self.client) {
+            (Some(h), Some(c)) if (h - c).abs() <= self.within => "equal",
+            (Some(_), Some(_)) => "differ",
+            _ => "not measured",
+        }
+    }
+
+    fn line(&self) -> String {
+        let num = |v: Option<f32>| match v {
+            Some(x) if (x - x.round()).abs() < 0.05 => format!("{x:.0}"),
+            Some(x) => format!("{x:.1}"),
+            None => "-".to_string(),
+        };
+        let why = if self.why.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", self.why)
+        };
+        format!(
+            "{} {}: host {}, client {}: {}{why}; {}",
+            self.kind,
+            self.attack,
+            num(self.host),
+            num(self.client),
+            self.verdict(),
+            self.how
+        )
+    }
+}
+
+/// HM-336: the game's own scale for a shot, from what a held twin took
+/// from a Combine soldier's bullets (HM-335: no gun fires without VR, and
+/// a script's damage is never scaled by part; a soldier's bullet goes
+/// through the game's shot, scaled by the part it meets). Hits of 3 or
+/// more are its bullets up to twice the most common amount (its gun's,
+/// a body hit; smaller ones are bumps, larger ones its grenades); those
+/// above the most common met a scaled part, the head. Returns what the
+/// pistol's [`SHOT_DMG`] would take on the body and on the head (`None`
+/// where no such bullet came), the gun's amount, and the bullets counted
+/// on the body and the head.
+fn shot_reference(amounts: &[i32]) -> (Option<f32>, Option<f32>, i32, usize, usize) {
+    let mut counts: BTreeMap<i32, usize> = BTreeMap::new();
+    for &a in amounts.iter().filter(|a| (3..=40).contains(*a)) {
+        *counts.entry(a).or_default() += 1;
+    }
+    // The most common; on a tie the smaller (the body is hit most).
+    let Some(base) = counts
+        .iter()
+        .max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0)))
+        .map(|(a, _)| *a)
+    else {
+        return (None, None, 0, 0, 0);
+    };
+    let body = counts.get(&base).copied().unwrap_or(0);
+    let heads: Vec<i32> = amounts
+        .iter()
+        .copied()
+        .filter(|a| *a > base && *a <= 2 * base)
+        .collect();
+    let per = SHOT_DMG as f32 / base as f32;
+    let head =
+        (!heads.is_empty()).then(|| heads.iter().sum::<i32>() as f32 / heads.len() as f32 * per);
+    (Some(SHOT_DMG as f32), head, base, body, heads.len())
+}
 
 /// HM-53: how a run of shots at one enemy went.
 #[derive(Debug)]
@@ -4403,6 +4549,654 @@ impl Rig<'_> {
         Ok(format!("thrown: {}", said.join("; ")))
     }
 
+    /// HM-336: the hits enemy `id`, held by `hlamp_whold`, took in the
+    /// host's game since it had taken `since`: how many in all now, and
+    /// the new ones (amount, the class that dealt it), oldest first (the
+    /// addon keeps the last 40).
+    fn held_hits(
+        &mut self,
+        id: u32,
+        since: u32,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<(u32, Vec<(i32, String)>), Failure> {
+        let t = self.ask(
+            0,
+            &format!("hlamp_wholdinfo {id}"),
+            "WHOLDINFO",
+            Some(id),
+            step,
+            opts.reply,
+        )?;
+        let n: u32 = t.get("n").and_then(|x| x.parse().ok()).unwrap_or(0);
+        let all: Vec<(i32, String)> = t
+            .get("hits")
+            .unwrap_or("-")
+            .split(',')
+            .filter_map(|h| {
+                let (a, b) = h.split_once(':')?;
+                Some((a.parse().ok()?, b.to_string()))
+            })
+            .collect();
+        let k = (n.saturating_sub(since) as usize).min(all.len());
+        Ok((n, all[all.len() - k..].to_vec()))
+    }
+
+    /// HM-336: the id of the newest entity the host's game made under
+    /// `name` (its spawn shared with that name), not yet removed.
+    fn made_named(&self, name: &str) -> Option<u32> {
+        let w = self.players[0].app.world();
+        w.entries()
+            .iter()
+            .filter(|(id, e)| {
+                e.state.spawn.as_ref().is_some_and(|s| s.name == name)
+                    && !w.state_of(**id).has(flags::REMOVED)
+            })
+            .map(|(id, _)| *id)
+            .max()
+    }
+
+    /// HM-336: the host's game makes enemy `class` at `at` facing `yaw`,
+    /// waits until the client's game draws it, and holds it there
+    /// (`hlamp_whold`, padded; `mode` `neutral`: also neutral to the
+    /// players, the soldiers and the stand-ins; `free`: that, not held in
+    /// place; `-`: only held). Returns its id.
+    #[allow(clippy::too_many_arguments)]
+    fn hits_twin(
+        &mut self,
+        class: &str,
+        name: &str,
+        at: [f32; 3],
+        yaw: f32,
+        mode: &str,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<u32, Failure> {
+        let id = self.spawn_enemy_facing(
+            class,
+            name,
+            [at[0], at[1], at[2] + HITS_SPAWN_UP],
+            yaw,
+            step,
+            opts,
+        )?;
+        let t = self.ask(
+            0,
+            &format!("hlamp_whold {id} {} {} {} {}", at[0], at[1], at[2], mode),
+            "WHOLD",
+            Some(id),
+            step,
+            opts.reply,
+        )?;
+        if t.get("ok") != Some("1") {
+            return Err(fail(
+                step,
+                format!("the host's game couldn't hold its {class} {id}: {t:?}"),
+            ));
+        }
+        self.run(step, Duration::from_millis(500))?;
+        Ok(id)
+    }
+
+    /// HM-336: the client's shots at twin `c`'s `aim` (`hlamp_wshoot`, the
+    /// request path of a client's shot), [`HITS_SHOTS`] of them placed on
+    /// that part in the client's game (any part for `center`): what each
+    /// took from the host's twin, and what else happened.
+    fn hits_client_shots(
+        &mut self,
+        c: u32,
+        aim: &str,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<(Vec<i32>, Vec<String>), Failure> {
+        let mut took = Vec::new();
+        let mut notes = Vec::new();
+        let mut tries = 0;
+        while took.len() < HITS_SHOTS && tries < HITS_SHOTS + 10 {
+            tries += 1;
+            let (n0, _) = self.held_hits(c, 0, step, opts)?;
+            if self.shoot(c, aim, step, opts)?.is_none() {
+                notes.push(format!("missed: {}", self.last_miss));
+                self.run(step, Duration::from_millis(300))?;
+                continue;
+            }
+            let until = Instant::now() + opts.reply;
+            let new = loop {
+                self.run(step, Duration::from_millis(100))?;
+                let (n1, new) = self.held_hits(c, n0, step, opts)?;
+                if n1 > n0 || Instant::now() >= until {
+                    break new;
+                }
+            };
+            let placed = self.npc_info(1, c, step, opts)?.lastshot;
+            let part = placed.split(':').next().unwrap_or("-").to_string();
+            if aim != "center" && part != aim {
+                notes.push(format!("a shot at the {aim} was placed on the {part}"));
+                self.run(step, Duration::from_millis(250))?;
+                continue;
+            }
+            if new.is_empty() {
+                notes.push(format!("a shot placed on the {part} took nothing"));
+                took.push(0);
+            } else {
+                took.push(new.iter().map(|h| h.0).sum());
+            }
+            self.run(step, Duration::from_millis(250))?;
+        }
+        Ok((took, notes))
+    }
+
+    /// HM-336: one drum throw at `speed` (`hlamp_wthrowat` from the +x
+    /// side, 120 units off) by game `i` at enemy `target`: the client's at
+    /// its twin's puppet, its game noticing the strike and asking the
+    /// host; the host's at its own twin, the game's own physics. Returns
+    /// what the host's twin took (the sum of its hits in the 2 s after),
+    /// whether it was struck (`None` when the throw missed), and a note.
+    fn hits_throw(
+        &mut self,
+        i: usize,
+        drum: u32,
+        target: u32,
+        speed: f32,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<(Option<i32>, String), Failure> {
+        if i == 1 {
+            let me = self.players[1]
+                .app
+                .slot()
+                .ok_or_else(|| fail(step, "the client has no slot"))?;
+            self.players[1].app.command(&format!("hlamp_wgrab {drum}"));
+            self.until(
+                step,
+                opts.reply,
+                &|r| {
+                    format!(
+                        "the host never gave drum {drum} to the client: {:?}",
+                        r.players[0].app.world().state_of(drum)
+                    )
+                },
+                &|r| r.players[0].app.world().state_of(drum).owner == me,
+            )?;
+            self.run(step, Duration::from_millis(300))?;
+        }
+        let (n0, _) = self.held_hits(target, 0, step, opts)?;
+        let c0 = self.npc_info(1, target, step, opts)?.thrown;
+        if i == 0 {
+            self.players[0]
+                .app
+                .command(&format!("hlamp_whitfly {drum}"));
+        }
+        let t = self.ask(
+            i,
+            &format!("hlamp_wthrowat {drum} {target} {speed:.0} 120 1 0 {HITS_THROW_UP}"),
+            "WTHROWN",
+            Some(drum),
+            step,
+            opts.reply,
+        )?;
+        if t.get("ok") != Some("1") {
+            return Ok((None, format!("not thrown: {:?}", t.get("why"))));
+        }
+        self.run(step, Duration::from_millis(2000))?;
+        let (_, new) = self.held_hits(target, n0, step, opts)?;
+        let sum: i32 = new.iter().map(|h| h.0).sum();
+        let list: Vec<String> = new.iter().map(|h| format!("{} by {}", h.0, h.1)).collect();
+        if i == 1 {
+            let c1 = self.npc_info(1, target, step, opts)?.thrown;
+            if c1.0 == c0.0 {
+                return Ok((None, "the client's puppet noticed no strike".to_string()));
+            }
+            return Ok((
+                Some(sum),
+                format!(
+                    "struck the puppet as {} (speed:damage), the host's twin took {list:?}",
+                    c1.1
+                ),
+            ));
+        }
+        // The host's drum's speed where it struck (or the floor), as the
+        // client's game measures its own.
+        let f = self.ask(0, "hlamp_whitflyinfo", "WHITFLY", None, step, opts.reply)?;
+        let fly = format!(
+            "struck at {} (fastest {})",
+            f.get("struck").unwrap_or("-"),
+            f.get("top").unwrap_or("-")
+        );
+        if new.is_empty() {
+            // Took nothing: struck (a slow drum takes nothing from a
+            // zombie, s42), passed it or fell short; where it lies tells.
+            let lay = self.prop_info(0, drum, step, opts)?.at.map(|a| a.pos);
+            let twin = self.npc_info(0, target, step, opts)?.at.map(|a| a.pos);
+            if let (Some(d), Some(z)) = (lay, twin) {
+                if d[0] < z[0] - 48.0 {
+                    return Ok((
+                        None,
+                        format!(
+                            "the drum passed it (lies at {:.0},{:.0}; {fly})",
+                            d[0], d[1]
+                        ),
+                    ));
+                }
+                if d[0] > z[0] + 48.0 {
+                    return Ok((
+                        None,
+                        format!(
+                            "the drum fell short (lies at {:.0},{:.0}; {fly})",
+                            d[0], d[1]
+                        ),
+                    ));
+                }
+            }
+            return Ok((
+                Some(0),
+                format!("no hit read, the drum stopped by it ({fly})"),
+            ));
+        }
+        Ok((Some(sum), format!("{fly}, took {list:?}")))
+    }
+
+    /// HM-336: once the host's game removed twin `id`, the client's game
+    /// shows its death with a ragdoll (`hlamp_rag_<id>`), which would stand
+    /// in the next kind's way (shots and drums met it): removed in the
+    /// client's game only, once it is there and the puppet is gone (a
+    /// puppet still there then, `hlamp_pup_<id>`, is removed too: the third
+    /// run's shots met a leftover `prop_dynamic`).
+    fn hits_clear(&mut self, id: u32, step: &'static str, opts: &Options) -> Result<(), Failure> {
+        let until = Instant::now() + opts.reply;
+        loop {
+            let c = self.npc_info(1, id, step, opts)?;
+            if (c.rag && !c.pup) || Instant::now() >= until {
+                break;
+            }
+            self.run(step, Duration::from_millis(200))?;
+        }
+        self.players[1].app.command(&format!(
+            "sv_cheats 1;ent_fire hlamp_rag_{id} kill;ent_fire hlamp_pup_{id} kill"
+        ));
+        self.run(step, Duration::from_millis(300))
+    }
+
+    /// HM-336 (`--hits`, P-8 m3; with `--world`, on `a2_train_yard`): a
+    /// client's attacks against the host's same attack, side by side in
+    /// the host's game. For each kind of [`HIT_KINDS`] the host's game makes
+    /// two, held still and padded (`hlamp_whold`), one at
+    /// [`HITS_HOST_TWIN`] and one at [`HITS_CLIENT_TWIN`], and reads what
+    /// each hit took:
+    /// 1. shots: the client's player shoots its twin's puppet (head and
+    ///    body for a kind with a head, its middle for the rest); the host's
+    ///    reference is the game's own bullet, a Combine soldier's at the
+    ///    host's twin (step 4), scaled to the pistol's 8;
+    /// 2. a drum: the client's player throws one at its twin's puppet
+    ///    ([`HITS_THROWS`]), the host's game throws another at its twin at
+    ///    the same speed from the same side;
+    /// 3. a frag grenade: each game makes one [`HITS_NADE_OFF`] from its
+    ///    twin and pulls its pin (`hlamp_whitnade`; in the client's game it
+    ///    is the client's own grenade);
+    /// 4. the client's twin goes, and a soldier made at [`HITS_GUNNER`]
+    ///    (made to hate the host's twin by name) fires at the host's twin
+    ///    for up to [`HITS_GUNNER_SECS`] s.
+    ///
+    /// One line per kind and attack: host, client, equal or not
+    /// ([`HitLine`]). Fails, listing them, when any differs or couldn't be
+    /// measured (HM-335 expects gaps until HM-337 to HM-339).
+    fn check_hits(&mut self, opts: &Options) -> Result<String, Failure> {
+        let step = "hits";
+        if opts.map != "a2_train_yard" {
+            return Err(fail(step, "the hits check runs on a2_train_yard"));
+        }
+        self.until(
+            step,
+            opts.reply,
+            &|_| "the world is not ready in both games".to_string(),
+            &|r| {
+                r.players.iter().all(|p| p.app.world_stats().ready)
+                    && r.players[1].app.world().is_listed()
+            },
+        )?;
+        self.run(step, Duration::from_millis(1500))?;
+        // The host's player near the soldier (an enemy far from it hardly
+        // thinks, HM-96), out of the grenades' reach; both players kept
+        // alive through blasts that may reach them.
+        self.players[0].app.command(&format!(
+            "{} {:.2} {:.2} {:.2}",
+            opts.setpos,
+            GRUNT_HOST[0],
+            GRUNT_HOST[1],
+            GRUNT_HOST[2] + LIFT
+        ));
+        self.players[0]
+            .app
+            .command("sv_cheats 1;hlamp_wsethealth 1000");
+        self.players[1].app.command("hlamp_wsethealth 1000");
+        let mut lines: Vec<HitLine> = Vec::new();
+        for (k, &(class, kind, head)) in HIT_KINDS.iter().enumerate() {
+            if !opts.hits_only.is_empty() && !opts.hits_only.iter().any(|c| c == class) {
+                continue;
+            }
+            let up = if class == "npc_manhack" {
+                HITS_HOVER
+            } else {
+                0.0
+            };
+            let at = |p: [f32; 3]| [p[0], p[1], p[2] + up];
+            let hname = format!("check_hits_h{k}");
+            let cname = format!("check_hits_c{k}");
+            self.put_client(
+                step,
+                [
+                    HITS_CLIENT_AT[0],
+                    HITS_CLIENT_AT[1],
+                    HITS_CLIENT_AT[2] + LIFT,
+                ],
+                opts,
+            )?;
+            // A manhack isn't kept by a held place (s196; HM-336: held,
+            // both twins were 630 to 780 from their grenades): only padded.
+            let mode = if class == "npc_manhack" {
+                "free"
+            } else {
+                "neutral"
+            };
+            let h = self.hits_twin(class, &hname, at(HITS_HOST_TWIN), 180.0, mode, step, opts)?;
+            let c = self.hits_twin(class, &cname, at(HITS_CLIENT_TWIN), 0.0, mode, step, opts)?;
+            let mut said: Vec<String> = Vec::new();
+
+            // 1. The client's shots.
+            let aims: &[(&str, &str)] = if head {
+                &[("head", "pistol, head"), ("chest", "pistol, body")]
+            } else {
+                &[("center", "pistol")]
+            };
+            let mut client_shots: Vec<(String, Option<f32>, String)> = Vec::new();
+            for &(aim, attack) in aims {
+                let (took, notes) = self.hits_client_shots(c, aim, step, opts)?;
+                let mean =
+                    (!took.is_empty()).then(|| took.iter().sum::<i32>() as f32 / took.len() as f32);
+                let mut how = format!("the client's {} shot(s) took {took:?}", took.len());
+                if !notes.is_empty() {
+                    how.push_str(&format!(" ({})", notes.join("; ")));
+                }
+                client_shots.push((attack.to_string(), mean, how));
+            }
+
+            // 2. A drum each, at each speed.
+            let dc = format!("check_hits_dc{k}");
+            let dh = format!("check_hits_dh{k}");
+            self.players[0].app.command(&format!(
+                "hlamp_whitprop {} {} {} {dc}",
+                HITS_CLIENT_AT[0] - 60.0,
+                HITS_CLIENT_AT[1] + 60.0,
+                HITS_CLIENT_AT[2] + 20.0
+            ));
+            self.players[0].app.command(&format!(
+                "hlamp_whitprop {} {} {} {dh}",
+                HITS_HOST_TWIN[0] + 200.0,
+                HITS_HOST_TWIN[1] + 60.0,
+                HITS_HOST_TWIN[2] + 20.0
+            ));
+            self.until(
+                step,
+                opts.reply,
+                &|_| "the host's game never shared its two drums".to_string(),
+                &|r| r.made_named(&dc).is_some() && r.made_named(&dh).is_some(),
+            )?;
+            let drum_c = self.made_named(&dc).expect("found");
+            let drum_h = self.made_named(&dh).expect("found");
+            let until = Instant::now() + opts.reply;
+            while !self.prop_info(1, drum_c, step, opts)?.valid {
+                if Instant::now() >= until {
+                    return Err(fail(
+                        step,
+                        format!("the client's game never made the host's drum {drum_c}"),
+                    ));
+                }
+                self.run(step, Duration::from_millis(200))?;
+            }
+            for speed in HITS_THROWS {
+                let mut host = (None, String::new());
+                let mut client = (None, String::new());
+                let mut notes = Vec::new();
+                for _ in 0..HITS_THROW_TRIES {
+                    host = self.hits_throw(0, drum_h, h, speed, step, opts)?;
+                    // A free twin (a manhack) may not be there at all.
+                    if mode == "free" && host.0 == Some(0) {
+                        host.0 = None;
+                    }
+                    if host.0.is_some() {
+                        break;
+                    }
+                    notes.push(format!("host: {}", host.1));
+                }
+                for _ in 0..HITS_THROW_TRIES {
+                    client = self.hits_throw(1, drum_c, c, speed, step, opts)?;
+                    if client.0.is_some() {
+                        break;
+                    }
+                    notes.push(format!("client: {}", client.1));
+                    self.run(step, Duration::from_millis(500))?;
+                }
+                let mut why = String::new();
+                if host.0.is_none() {
+                    why = format!(
+                        "the host's drum never struck its twin in {HITS_THROW_TRIES} throws"
+                    );
+                } else if client.0.is_none() {
+                    why = format!(
+                        "the client's drum never struck its twin's puppet in {HITS_THROW_TRIES} throws"
+                    );
+                }
+                lines.push(HitLine {
+                    kind,
+                    attack: format!("drum at {speed:.0}"),
+                    host: host.0.map(|x| x as f32),
+                    client: client.0.map(|x| x as f32),
+                    how: format!(
+                        "host: {}; client: {}{}",
+                        host.1,
+                        client.1,
+                        if notes.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" (before: {})", notes.join("; "))
+                        }
+                    ),
+                    why,
+                    within: 0.0,
+                });
+            }
+            for d in [&dc, &dh] {
+                self.players[0].app.command(&format!("ent_fire {d} kill"));
+            }
+
+            // 3. A grenade each.
+            let (hn0, _) = self.held_hits(h, 0, step, opts)?;
+            let (cn0, _) = self.held_hits(c, 0, step, opts)?;
+            for (i, p) in [(0, HITS_HOST_TWIN), (1, HITS_CLIENT_TWIN)] {
+                let t = self.ask(
+                    i,
+                    &format!(
+                        "hlamp_whitnade {} {} {}",
+                        p[0] - HITS_NADE_OFF,
+                        p[1],
+                        p[2] + 8.0
+                    ),
+                    "WHITNADE",
+                    None,
+                    step,
+                    opts.reply,
+                )?;
+                if t.get("ok") != Some("1") {
+                    return Err(fail(
+                        step,
+                        format!(
+                            "the {} couldn't make and arm a grenade: {t:?}",
+                            self.players[i].label
+                        ),
+                    ));
+                }
+            }
+            // Where each twin was from its grenade (a free manhack drifts).
+            let mut off = Vec::new();
+            for (id, p) in [(h, HITS_HOST_TWIN), (c, HITS_CLIENT_TWIN)] {
+                let a = self.npc_info(0, id, step, opts)?.at.map(|t| t.pos);
+                off.push(a.map_or(f32::INFINITY, |a| {
+                    let g = [p[0] - HITS_NADE_OFF, p[1], p[2] + 8.0];
+                    ((a[0] - g[0]).powi(2) + (a[1] - g[1]).powi(2) + (a[2] - g[2]).powi(2)).sqrt()
+                }));
+            }
+            let (hb_d, cb_d) = (off[0], off[1]);
+            self.run(step, HITS_NADE_WAIT)?;
+            let (_, hb) = self.held_hits(h, hn0, step, opts)?;
+            let (_, cb) = self.held_hits(c, cn0, step, opts)?;
+            let blast = |v: &[(i32, String)]| v.iter().map(|x| x.0).sum::<i32>();
+            lines.push(HitLine {
+                kind,
+                attack: "frag grenade".to_string(),
+                host: (hb_d <= HITS_NADE_REACH).then(|| blast(&hb) as f32),
+                client: (cb_d <= HITS_NADE_REACH).then(|| blast(&cb) as f32),
+                how: format!(
+                    "laid {HITS_NADE_OFF:.0} units off (the twins' origins {:.0} and {:.0} from them), armed by each game (ArmGrenade); the host's twin took {:?}, the client's {:?}",
+                    hb_d,
+                    cb_d,
+                    hb.iter().map(|x| format!("{} by {}", x.0, x.1)).collect::<Vec<_>>(),
+                    cb.iter().map(|x| format!("{} by {}", x.0, x.1)).collect::<Vec<_>>()
+                ),
+                why: if hb_d > HITS_NADE_REACH || cb_d > HITS_NADE_REACH {
+                    format!(
+                        "a twin was past a grenade's reach ({HITS_NADE_REACH:.0}) from its grenade"
+                    )
+                } else {
+                    String::new()
+                },
+                within: 0.0,
+            });
+
+            // 4. The game's own bullets at the host's twin.
+            self.players[0]
+                .app
+                .command(&format!("ent_fire {cname} kill"));
+            self.hits_clear(c, step, opts)?;
+            self.put_client(
+                step,
+                [GRUNT_AWAY[0], GRUNT_AWAY[1], GRUNT_AWAY[2] + LIFT],
+                opts,
+            )?;
+            let gname = format!("check_hits_g{k}");
+            let (gn0, _) = self.held_hits(h, 0, step, opts)?;
+            let _gunner =
+                self.hits_twin("npc_combine_s", &gname, HITS_GUNNER, 0.0, "-", step, opts)?;
+            // Made to hate it by name and told where it is (as the maps'
+            // enemy finders do; HM-336's third run: a soldier made to hate
+            // another fired nothing in 61 s), again every 10 s while no
+            // bullet came.
+            let tell =
+                format!("hlamp_whate {gname} {hname};ent_fire {gname} UpdateEnemyMemory {hname}");
+            self.players[0].app.command(&tell);
+            let t0 = Instant::now();
+            let mut told = 1u32;
+            let mut bullets: Vec<(i32, String)> = Vec::new();
+            let secs = if head {
+                HITS_GUNNER_HEAD_SECS
+            } else {
+                HITS_GUNNER_SECS
+            };
+            while t0.elapsed() < Duration::from_secs(secs) {
+                self.run(step, Duration::from_millis(1000))?;
+                if bullets.is_empty() && t0.elapsed() > Duration::from_secs(10 * told as u64) {
+                    self.players[0].app.command(&tell);
+                    told += 1;
+                }
+                let (_, new) = self.held_hits(h, gn0, step, opts)?;
+                bullets = new;
+                let amounts: Vec<i32> = bullets.iter().map(|x| x.0).collect();
+                let (_, hd, _, body, heads) = shot_reference(&amounts);
+                if body >= 3 && (!head || hd.is_some() && heads >= 2) {
+                    break;
+                }
+            }
+            let fired_s = t0.elapsed().as_secs_f32();
+            self.players[0]
+                .app
+                .command(&format!("ent_fire {gname} kill"));
+            self.players[0]
+                .app
+                .command(&format!("ent_fire {hname} kill"));
+            self.hits_clear(h, step, opts)?;
+            let amounts: Vec<i32> = bullets.iter().map(|x| x.0).collect();
+            let (rb, rh, base, body, heads) = shot_reference(&amounts);
+            let from = format!(
+                "the soldier's hits on the host's twin in {fired_s:.0} s: {amounts:?} (its gun's {base}: {body} on the body, {heads} on the head)"
+            );
+            for (attack, client, how) in client_shots {
+                let is_head = attack.ends_with("head");
+                let (host, why) = match (is_head, rb, rh) {
+                    (true, _, Some(v)) => (Some(v), String::new()),
+                    (true, _, None) => (
+                        None,
+                        format!("no bullet of the soldier's met its head in {fired_s:.0} s"),
+                    ),
+                    (false, Some(v), _) => (Some(v), String::new()),
+                    (false, None, _) if mode == "free" => (
+                        None,
+                        format!(
+                            "no bullet of the soldier's took health in {fired_s:.0} s, and the twin isn't held (it flies)"
+                        ),
+                    ),
+                    (false, None, _) => (
+                        Some(0.0),
+                        format!(
+                            "no bullet of the soldier's took health in {fired_s:.0} s; whether it fired at it isn't seen"
+                        ),
+                    ),
+                };
+                lines.push(HitLine {
+                    kind,
+                    attack,
+                    host,
+                    client,
+                    how: format!("{how}; {from}"),
+                    why,
+                    // One bullet's rounding; 7, a soldier's gun, when none came.
+                    within: SHOT_DMG as f32 / if base > 0 { base as f32 } else { 7.0 },
+                });
+            }
+            for l in lines.iter().filter(|l| l.kind == kind) {
+                said.push(l.line());
+            }
+            for s in &said {
+                self.say(&format!("hits: {s}"));
+            }
+            self.run(step, Duration::from_millis(1000))?;
+        }
+        self.put_client(
+            step,
+            [GRUNT_AWAY[0], GRUNT_AWAY[1], GRUNT_AWAY[2] + LIFT],
+            opts,
+        )?;
+        let off: Vec<String> = lines
+            .iter()
+            .filter(|l| l.verdict() != "equal")
+            .map(|l| l.line())
+            .collect();
+        let equal = lines.len() - off.len();
+        if !off.is_empty() {
+            return Err(fail(
+                step,
+                format!(
+                    "{} of {} attacks differ or couldn't be measured (the lines above have all {}): {}",
+                    off.len(),
+                    lines.len(),
+                    lines.len(),
+                    off.join(" | ")
+                ),
+            ));
+        }
+        Ok(format!(
+            "hits: all {equal} attacks take the same from the host's twin and the client's"
+        ))
+    }
+
     /// HM-62 (`--shove MODE`): how much a zombie's puppet, moved by setting
     /// its place, disturbs props in the client's game. The client's
     /// puppets' collision is set to `mode` (`hlamp_wpupsolid`: 1 solid, 0
@@ -5208,7 +6002,8 @@ impl Rig<'_> {
         )?;
         let ent = t.get("ent").unwrap_or("-").to_string();
         self.last_miss = format!(
-            "{ent} at {} (from {} to {}, puppet at {})",
+            "{ent} {} at {} (from {} to {}, puppet at {})",
+            t.get("name").unwrap_or("-"),
             t.get("at").unwrap_or("-"),
             t.get("from").unwrap_or("-"),
             t.get("to").unwrap_or("-"),
@@ -5420,8 +6215,21 @@ impl Rig<'_> {
         step: &'static str,
         opts: &Options,
     ) -> Result<u32, Failure> {
+        self.spawn_enemy_facing(class, name, at, 0.0, step, opts)
+    }
+
+    /// As [`Rig::spawn_enemy_at`], facing `yaw` (HM-336).
+    fn spawn_enemy_facing(
+        &mut self,
+        class: &str,
+        name: &str,
+        at: [f32; 3],
+        yaw: f32,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<u32, Failure> {
         self.players[0].app.command(&format!(
-            "hlamp_wnpcspawn {class} {} {} {} 0 {name}",
+            "hlamp_wnpcspawn {class} {} {} {} {yaw} {name}",
             at[0], at[1], at[2]
         ));
         let find = |r: &Rig| {
@@ -12836,6 +13644,18 @@ fn steps<'a>(
             None => t,
         });
     }
+    if opts.hits {
+        if !opts.world {
+            return Err(fail("hits", "the hits check needs --world"));
+        }
+        let t = rig.check_hits(opts)?;
+        rig.say(&t);
+        rig.no_stuck("hits")?;
+        world = Some(match world {
+            Some(w) => format!("{w}; {t}"),
+            None => t,
+        });
+    }
     if opts.resin {
         if !opts.world {
             return Err(fail("resin", "the resin check needs --world"));
@@ -13041,6 +13861,58 @@ mod tests {
         // The spot it is shot from is off the pipe, on the floor.
         assert!(CRAB_PIPE_SHOOT_Y < 1758.0);
         assert!(!behind_pipe(&[2425.0, CRAB_PIPE_SHOOT_Y, CRAB_CLIENT[2]]));
+    }
+
+    #[test]
+    fn a_soldiers_bullets_give_the_games_scale_for_the_pistol() {
+        // HM-335 s197: a zombie took 7 a bullet and 12 or 13 at the head
+        // (7 x 1.75); its grenade (55) and a bump (1) aren't bullets.
+        let (body, head, base, nb, nh) = shot_reference(&[7, 7, 12, 7, 55, 13, 1, 7, 12, 12]);
+        assert_eq!((body, base, nb, nh), (Some(8.0), 7, 4, 4));
+        let head = head.expect("head hits");
+        assert!((head - 14.0).abs() < 0.2, "{head}");
+        // s199: a soldier, 10 or 11 at the head (7 x 1.5): 12.
+        let (_, head, ..) = shot_reference(&[7, 10, 7, 11, 7]);
+        assert!((head.expect("head") - 12.0).abs() < 0.01);
+        // A headcrab: 7 only, no head.
+        assert_eq!(shot_reference(&[7, 7, 7]), (Some(8.0), None, 7, 3, 0));
+        // The armored headcrab's shell: no bullet took anything.
+        assert_eq!(shot_reference(&[]), (None, None, 0, 0, 0));
+        assert_eq!(shot_reference(&[64, 1]), (None, None, 0, 0, 0));
+    }
+
+    #[test]
+    fn a_hits_line_says_equal_differ_or_not_measured() {
+        let mut l = HitLine {
+            kind: "zombie",
+            attack: "pistol, head".to_string(),
+            host: Some(14.0),
+            client: Some(14.0),
+            how: "how".to_string(),
+            why: String::new(),
+            within: 8.0 / 7.0,
+        };
+        assert_eq!(l.verdict(), "equal");
+        assert_eq!(
+            l.line(),
+            "zombie pistol, head: host 14, client 14: equal; how"
+        );
+        l.host = Some(13.1);
+        assert_eq!(l.verdict(), "equal");
+        l.host = Some(12.0);
+        l.client = Some(8.0);
+        assert_eq!(l.verdict(), "differ");
+        l.host = None;
+        l.why = "no head hit".to_string();
+        assert_eq!(
+            l.line(),
+            "zombie pistol, head: host -, client 8: not measured (no head hit); how"
+        );
+        // A drum or a grenade must match exactly.
+        l.within = 0.0;
+        l.host = Some(10.0);
+        l.client = Some(5.0);
+        assert_eq!(l.verdict(), "differ");
     }
 
     #[test]

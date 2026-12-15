@@ -2801,8 +2801,11 @@ end
             pcall(function() hit:TakeDamage(info) end)
             DestroyDamageInfo(info)
         end
+        -- HM-336: the name of what it met, so a miss can be told apart.
+        local okN, hitName = pcall(function() return hit:GetName() end)
         answer(what, what == "puppet", { { "from", vec3(from) }, { "to", vec3(target) },
-            { "at", vec3(tr.pos) }, { "org", vec3(n.puppet:GetAbsOrigin()) } })
+            { "at", vec3(tr.pos) }, { "org", vec3(n.puppet:GetAbsOrigin()) },
+            { "name", (okN and hitName ~= nil and hitName ~= "") and hitName or "-" } })
     end, "HLA-MP: shoot an enemy's puppet as a gun would (checks)", 0)
 end)()
 

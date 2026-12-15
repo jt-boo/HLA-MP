@@ -338,6 +338,12 @@ local function think()
             emit("ERROR", { { "where", "standin" }, { "what", errS } })
         end
     end
+    if S.hitsThink ~= nil then
+        local okH, errH = pcall(S.hitsThink, now)
+        if not okH then
+            emit("ERROR", { { "where", "hits" }, { "what", errH } })
+        end
+    end
     return 0
 end
 

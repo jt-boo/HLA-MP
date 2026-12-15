@@ -3113,3 +3113,59 @@ blast didn't fit: in s195 a zombie 80 from the grenade took 44 and another
   headset.
 - **Not measured here:** a hand throw's speed, and any real VR shot or
   grenade (the gate, with a headset).
+
+### The side-by-side check (HM-336)
+
+`hlamp-bot pair --world --hits --map a2_train_yard` (docs/systems/bots.md,
+"`--hits`") builds HM-335's measure into a check: two of each kind held in
+the yard strip, one taking the client's shot, drum and grenade through the
+real request path, the other the host's own (a soldier's bullet for a
+shot, the host's game's drum and armed grenade). Six quiet runs on
+2026-12-15 while it was built; the last, on the final code:
+
+| Kind | Pistol, head | Pistol, body | Drum at 620 | Drum at 1250 | Frag grenade |
+| --- | --- | --- | --- | --- | --- |
+| Zombie | 14.3 / 14 equal | 8 / 8 equal | 5 / 0 | 100 / 500 | 60 / 0 |
+| Combine soldier | 12.2 / 8 | 8 / 8 equal | 100 / 0 | 100 / 500 | 62 / 0 |
+| Headcrab | | 8 / 8 equal | 10 / 0 | 100 / 100 equal | 64 / 0 |
+| Armored headcrab | | 0 / 8 | 5 / 0 | 100 / 100 equal | 65 / 0 |
+| Poison headcrab | | 8 / 8 equal | 10 / 0 | 100 / 100 equal | 63 / 0 |
+| Fast headcrab | | 8 / 8 equal | 10 / 0 | 500 / 100 | 65 / 0 |
+| Manhack | | not measured / 8 | not measured / 0 | not measured / 500 | not measured |
+
+Host / client, what each took in the host's game; "equal" where they are
+the same (a shot within one bullet's rounding).
+
+- **Shots match HM-335's table.** The zombie's head (the soldier's bullets
+  read 12 and 13, 14.3 for the pistol) and every body shot are equal; the
+  soldier's head is 4 short (10 and 11, 12.2 for the pistol, against the
+  client's 8: RQ-33); the armored headcrab took no bullet in 31 s (a
+  client's 8 hurts it). Head hits are rare (2 in 16 to 31 bullets), so
+  a kind with a head is fired at for up to 60 s (run 2's 31 s gave the
+  zombie none). In run 3 a soldier made to hate another soldier fired
+  nothing in 61 s, so the check now also tells it where its target is
+  (`UpdateEnemyMemory`, as the maps do).
+- **Every client grenade takes nothing** (58 to 66 from the host's at 40
+  units), as HM-335 found.
+- **Drums vary from run to run.** The host's drum's speed where it struck
+  (`hlamp_whitfly`) and the client's (its game's own note) are given with
+  each line. Over runs 3 to 6, at 1250 a zombie took 500 from the host's
+  drum twice (struck at 1179 and 1171) and 100 twice (1198, 1183), and the
+  fast headcrab 500 at 853 once and 100 at 1097 another time; at 620 the
+  small kinds took 5 or 10 from the host's drum (struck at 470 to 596)
+  where the client's table gives 0 under 600, and the soldier took 100 in
+  three of four runs (struck at 421 to 599) and 0 in the other. So the game's physics
+  damage isn't a function of speed alone (where it strikes and how it
+  turns count), and the client's speed table can't match it throw by
+  throw; HM-338 has to choose what "the same" means for a throw. The
+  client's own strike speeds were sometimes far above the throw (5301,
+  5443 for a 1250 throw): its follower read a jump as speed.
+- **A manhack can't be held** (s196): held by its place every tick, both
+  twins were 630 to 780 from their grenades within seconds. Free (padded,
+  not held), the host's twin flies off (900 away), so none of its host
+  values are measured. HM-341 is to find a way.
+- **Ragdolls in the way.** When the host's game removes a twin, the
+  client's game shows its death with a ragdoll (`hlamp_rag_<id>`), which
+  stood in the next kind's way: shots met it and drums never reached the
+  headcrabs. The check removes it, and any puppet left, in the client's
+  game.

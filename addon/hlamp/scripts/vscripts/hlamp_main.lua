@@ -109,4 +109,7 @@ S.include("hlamp_items")
 -- The whole-world track recorder for checks, off until asked (P-7, HM-261).
 S.include("hlamp_wtrack")
 
+-- Side-by-side hits for checks, idle until used (P-8 m3, HM-336).
+S.include("hlamp_hits")
+
 S.emit("HELLO", { { "version", HLAMP_VERSION }, { "map", S.mapName() } })

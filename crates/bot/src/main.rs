@@ -115,6 +115,16 @@ problem. Both games are closed and the addon taken out afterwards.
                    zombie's puppet, slowly then fast; the host's zombie
                    loses what one game deals at the speed it struck, once
                    per throw, and the fast one kills it in both games
+  --hits           a client's attacks against the host's (HM-336; with
+                   --world, on a2_train_yard): for each kind of chapters
+                   1 to 3, two held still in the host's game; one takes
+                   the client's shots, drum and grenade, the other the
+                   host's same attack (a soldier's bullets for a shot);
+                   one line per kind and attack, host and client, equal
+                   or not; fails while any differs
+  --hits-only C,...  --hits for these classes only (npc_zombie,
+                   npc_combine_s, npc_headcrab, npc_headcrab_armored,
+                   npc_headcrab_black, npc_headcrab_fast, npc_manhack)
   --glass          the glass-smasher zombie (HM-69; with --world, on
                    a2_hideout): its scripted action begun in the host's
                    game plays on the client's puppet, and the window it
@@ -905,9 +915,10 @@ fn parse_pair_args(argv: &[String], chapter: bool) -> Result<PairArgs, String> {
             let mut value = |name: &str| it.next().ok_or(format!("{name} needs a value"));
             match arg.as_str() {
                 "--moves" | "--map" | "--world" | "--doors" | "--props" | "--enemies"
-                | "--crabs" | "--manhacks" | "--grunts" | "--thrown" | "--glass" | "--panes"
-                | "--busy" | "--tied" | "--shove" | "--shots" | "--levels" | "--late"
-                | "--puzzles" | "--desync" | "--resin" | "--weapons" | "--slow-client"
+                | "--crabs" | "--manhacks" | "--grunts" | "--thrown" | "--hits" | "--glass"
+                | "--panes" | "--busy" | "--tied" | "--shove" | "--shots" | "--levels"
+                | "--late" | "--puzzles" | "--desync" | "--resin" | "--weapons"
+                | "--slow-client"
                     if chapter =>
                 {
                     return Err(format!("{arg} is for hlamp-bot pair, not chapter"))
@@ -933,6 +944,15 @@ fn parse_pair_args(argv: &[String], chapter: bool) -> Result<PairArgs, String> {
                 "--manhacks" => opts.manhacks = true,
                 "--grunts" => opts.grunts = true,
                 "--thrown" => opts.thrown = true,
+                "--hits" => opts.hits = true,
+                "--hits-only" => {
+                    opts.hits = true;
+                    opts.hits_only = value("--hits-only")?
+                        .split(',')
+                        .map(|c| c.trim().to_string())
+                        .filter(|c| !c.is_empty())
+                        .collect();
+                }
                 "--glass" => opts.glass = true,
                 "--panes" => opts.panes = true,
                 "--busy" => opts.busy = true,
