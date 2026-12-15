@@ -94,6 +94,9 @@ S.include("hlamp_props")
 -- Enemies, what they carry and grenades (HM-32, HM-113).
 S.include("hlamp_npcs")
 
+-- Stand-ins for other players in the host's game (P-8, HM-319).
+S.include("hlamp_standins")
+
 -- Story cues and the world's look each tick (HM-51).
 S.include("hlamp_story")
 

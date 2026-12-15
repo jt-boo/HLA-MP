@@ -45,6 +45,7 @@ addon/hlamp/scripts/vscripts/hlamp_repair.lua     a module of it: the desync rep
 addon/hlamp/scripts/vscripts/hlamp_cause.lua      a module of it: who caused it (the player or the world)
 addon/hlamp/scripts/vscripts/hlamp_props.lua      a module of it: physics props
 addon/hlamp/scripts/vscripts/hlamp_npcs.lua       a module of it: enemies, what they carry and grenades
+addon/hlamp/scripts/vscripts/hlamp_standins.lua   a module of it: the host's stand-ins for other players (P-8)
 addon/hlamp/scripts/vscripts/hlamp_story.lua      a module of it: story cues and the world's look each tick
 addon/hlamp/scripts/vscripts/hlamp_levels.lua     a module of it: level changes, checkpoints and respawn
 addon/hlamp/scripts/vscripts/hlamp_items.lua      a module of it: resin and weapons found in the world
@@ -92,6 +93,7 @@ and line), and the rest of the addon keeps running without it.
 | `hlamp_mechanisms.lua` | Puzzles (HM-33): holo hacking plugs, the Combine console, the wire puzzle's paths, wheels and handles, and Combine fences (HM-92), each one state the host owns; and the per-entity commands that followed them: `hlamp_wset` (the host's state replayed), `hlamp_wmove`, `hlamp_wspawn` (with `spawnAs` and a copy's template wiring, HM-116, HM-117), `hlamp_wdo`, `hlamp_whook` and `hlamp_winfo`. `hlamp_puzzles.lua` is a research probe, not this. |
 | `hlamp_repair.lua` | The desync repair (HM-40): each shared entity's look in this game (`hlamp_wobs`, `WOBS`), `hlamp_wrevive` and `hlamp_wkill`, which put back what differs from the host's world, and `hlamp_wdesync`, which changes an entity behind the sync's back for the checks. |
 | `hlamp_npcs.lua` | Enemies (HM-32): the host's AI, a client's puppets and copies, kinds (`KINDS`), looks and clothing, what they carry and drop (HM-35, HM-77, HM-113), barnacles, pieces, ranged shots and grenades (HM-96, HM-113), scripted animations (HM-55), shots (HM-53) and thrown objects (HM-56) on enemies, with `hlamp_wnpc`, `hlamp_wss`, `hlamp_wscript`, `hlamp_wshoot`, `hlamp_wnpcthrow`, `hlamp_wlook`, `hlamp_wsethealth`, `hlamp_whurt`, `hlamp_whit`, `hlamp_wdamage`, `hlamp_wnpcinfo`, `hlamp_wnpcspawn` and `hlamp_whealth`. `hlamp_enemies.lua` is a research probe, not this. |
+| `hlamp_standins.lua` | Stand-ins for other players in the host's game (P-8, HM-319): one awake `npc_vr_citizen_male` named `hlamp_sin_<slot>` for every other player in the map, made with `SpawnEntityFromTableAsynchronous` at the player's feet and put back there every tick (`S.sinThink`, run by the think), not solid (`DisableCollision`), padded to 100,000 health, not drawn (`rendermode 10` on it and its children, set again every second), neutral to the enemies and the host's player (one `ai_relationship` each, disposition 4; never `SetRelationship`), made again when the map removes it (a trigger's `Kill`) and removed when the player leaves or the game stops being the host. It prints `STANDIN` lines and answers `hlamp_sininfo` (see below). Never shared: `hlamp_world.lua` lists nothing named `hlamp*`, `hlamp_npcs.lua` skips `hlamp_sin_*`, and `hlamp_wtrack.lua` leaves it and what is parented to it out. No enemy hates it yet. |
 | `hlamp_story.lua` | Story cues (HM-51), with `hlamp_wcue` and `hlamp_wact`, and the shared world's look each tick (`pollWorld`, `scanWorld`, `worldThink`, run by the think as `S.worldThink`). The cue data is `hlamp_storycues.lua`. |
 | `hlamp_levels.lua` | Level changes, checkpoints and respawn (HM-34), with `hlamp_spot`, `hlamp_tp`, `hlamp_follow`, `hlamp_mapcmd`, `hlamp_respawn` and `levelThink` (run by the think as `S.levelThink`). |
 | `hlamp_items.lua` | Resin (HM-43) and weapons found in the world (HM-91), with `hlamp_resin_add`, `hlamp_resinq`, `hlamp_wresin`, `hlamp_wtake`, `hlamp_wvanish` and `hlamp_wweapons`. |
@@ -248,6 +250,11 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 TRKSAMPLE seq=<n> t0=<time> t1=<time> n=<entities> changed=<lines> frames=<n>` | A sample is done: when it began and ended, how many entities it read and how many changed. |
 | `HLAMP 3 TRKSTOP t=<time> label=<label> samples=<n> lines=<n> bytes=<n> frames=<n> secs=<s> frame=<n> why=<asked\|restart\|off>` | The recording ended (`off`: it wasn't on). |
 | `HLAMP 3 TRKSTATE on=<0\|1>` | Answer to `hlamp_wtrack` and `hlamp_wtrack full`. |
+| `HLAMP 3 STANDIN what=<made\|remade> slot=<n> name=<name> at=<x,y,z> feet=<x,y,z> hp=<n> painted=<n> rels=<n>` | The host: the stand-in for slot `n`'s player was made (`remade`: again, after the map removed it); `painted` counts the entities set to `rendermode 10` (it and its children, 6 for a citizen), `rels` its `ai_relationship`s. |
+| `HLAMP 3 STANDIN what=kept slot=<n> at=<x,y,z> feet=<x,y,z> off=<units> drift=<units> hp=<n>` | The host, every 5 s per stand-in: where it stands, how far from the player's feet, and the most it ever moved along the floor by itself between two ticks (its own AI; 0 so far). |
+| `HLAMP 3 STANDIN what=<gone\|drift\|removed\|failed> slot=<n> ...` | `gone`: the map removed it (made again a second later); `drift`: it moved more than 4 units along the floor by itself (`d`, `from`, `to`; at most once a second); `removed`: the player left or the game stopped being the host (`why`); `failed`: the game didn't make it (tried again a second later). |
+| `HLAMP 3 STANDINFO slot=<n> name=<name> at=... feet=... off=... hp=... drift=... kids=<n> classes=<class,...> made=<n>` | Answer to `hlamp_sininfo`, one per stand-in (`pending=1` while the game is still making it). |
+| `HLAMP 3 SININFO role=<host\|client\|-> named=<n>` | Answer to `hlamp_sininfo`, last: how many entities named `hlamp_sin_*` this game has (0 in a client's). |
 
 ### Console commands
 
@@ -298,6 +305,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_wplace <prop> <x> <y> <z>` | For checks (`hlamp-bot pair --shove`; on the host, whose game owns the props): sets a prop there upright and still, motion back on a tenth of a second later, as nobody; the move is shared like any other. `<prop>` may be an id, a name or `@x,y,z` (the shared prop nearest that point), as for `hlamp_wpush`. Answers `WPLACED`. |
 | `hlamp_wpupsolid 1\|0\|auto` | Client, for checks: the host's enemies' puppets' collision. `1` solid (the default: shots meet their hitboxes, and they can shove props); `0` off (`DisableCollision`: props and shots pass through); `auto` off, and on only while our player is within 150 units of the puppet or a hand (without hands, the eyes) points within 48 units of its middle. Answers `WPUPSOLID`. |
 | `hlamp_wnpcinfo <id>`, `hlamp_whealth` | Print `WNPCINFO`, `WHEALTH`. For checks. |
+| `hlamp_sininfo` | Checks: prints a `STANDINFO` line per stand-in for another player (the host's), then `SININFO`. |
 | `hlamp_wnpcspawn <class> <x> <y> <z> <yaw> <name>` | Makes an enemy in this game as a map's maker would (checks, on the host). |
 | `hlamp_wnpcthrow <id> [slot]` | Checks, on the host: the host's enemy `id` throws a grenade now (its graph's `b_throw_grenade`, as the addon's own throws at an avatar): at that slot's avatar, aimed once let go, or without a slot wherever its own AI throws it. Answers `WNPCTHROW`. |
 | `hlamp_wsethealth <hp>` | Checks: sets our player's health. Answers `WHEALTHSET`. |
@@ -853,7 +861,11 @@ nothing. It only calls an entity's `Get*` methods; it never changes one.
   templates and the like (`TRK_SKIP`), but `skybox_reference` and anything
   that had a parent when first seen. Our own avatars (`hlamp_head_*`,
   `hlamp_left_*`, `hlamp_right_*`, `hlamp_tag_*`) aren't world and are
-  left out. A client's puppets (`hlamp_pup_*`) and hidden copies are
+  left out, and so are the host's stand-ins for other players
+  (`hlamp_sin_*`, HM-319) and everything parented to one (its clothes and
+  `TeleportBuffer`): they take no number in the keys, so the entities of
+  the same class and name after them keep the keys the client's game gives
+  them. A client's puppets (`hlamp_pup_*`) and hidden copies are
   recorded: the compare matches them. About a third of a map: 695 entities
   in the host's `a1_intro_world`, 729 in the client's.
 - **What a line says** (`TRK`): game time, the entity's index, origin and

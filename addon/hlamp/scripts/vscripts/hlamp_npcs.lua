@@ -808,8 +808,8 @@ end
 -- the host's health and hidden, and a puppet draws it.
 local function newNpc(w, id, e)
     local kind = kindOf(w.classOf[id])
-    if kind == nil then
-        return
+    if kind == nil or (S.isSinName ~= nil and S.isSinName(e:GetName())) then
+        return -- HM-319: a stand-in for another player is never shared
     end
     if kind.scene then
         -- HM-120: its idle is what its own entity plays now.
@@ -1174,6 +1174,9 @@ S.holderOf = function(e)
             return nil
         end
         local okP, pc = pcall(function() return par:GetClassname() end)
+        if S.isSinName ~= nil and S.isSinName(par:GetName()) then
+            return nil -- HM-319: a stand-in holds nothing of the world's
+        end
         if okP and S.kindOf(pc) ~= nil and not S.kindOf(pc).scene then
             return par
         end

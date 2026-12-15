@@ -182,6 +182,18 @@ it writes every state the host has into its game (`hlamp_wset`,
   after another player's avatar when that avatar is the nearest player; a
   hit on it goes to that player's game only (`hlamp_whurt`), which owns its
   player's health.
+- **Stand-ins for other players** (P-8, HM-319; `hlamp_standins.lua`): the
+  host's game keeps one awake `npc_vr_citizen_male`, named
+  `hlamp_sin_<slot>`, at the feet of every other player in the map (a
+  client's player or a bot), so its enemies' own AI can see that player
+  (later rounds of P-8 m2 make them hate it). It is put on the player's
+  feet every tick, not solid, padded to 100,000 health, not drawn
+  (`rendermode 10` on it and its five children: four clothes and a
+  `TeleportBuffer`), neutral to the enemies and the host's player
+  (`ai_relationship`s, never `SetRelationship`), made again when the map
+  removes it and removed when the player leaves. It lives in the host's
+  game only: nothing named `hlamp*` is shared, the enemy sharing skips it,
+  and the whole-world recorder leaves it and its children out.
 
 ### Story cues
 

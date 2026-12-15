@@ -332,6 +332,12 @@ local function think()
             emit("ERROR", { { "where", "resin" }, { "what", errR } })
         end
     end
+    if S.sinThink ~= nil then
+        local okS, errS = pcall(S.sinThink, now)
+        if not okS then
+            emit("ERROR", { { "where", "standin" }, { "what", errS } })
+        end
+    end
     return 0
 end
 

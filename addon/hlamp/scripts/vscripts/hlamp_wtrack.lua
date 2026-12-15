@@ -136,6 +136,16 @@ local function trkInfoOf(e)
     local n = trkClean(trkGet(e, "GetName"))
     local bare = string.gsub(n, "_hlampcue$", "")
     local cn = c .. "/" .. bare
+    -- HM-319: a stand-in for another player (hlamp_sin_*, the host's alone)
+    -- and what is parented to it (its clothes, a TeleportBuffer) are our
+    -- drawing of that player, as the avatars are: left out, and given no
+    -- number, so the entities of the same class and name after it keep the
+    -- keys the client's game gives them.
+    if S.isSin ~= nil and S.isSin(e) then
+        info = { key = cn .. "/sin", inc = false, c = c, n = n, born = Time(), w0 = not S.trkWalked, bo = "-" }
+        S.trkInfo[e] = info
+        return info
+    end
     local k = (S.trkCount[cn] or 0) + 1
     S.trkCount[cn] = k
     local par = trkGet(e, "GetMoveParent")
