@@ -1,0 +1,28 @@
+# HM-309 (s153): does the strider's gun hurt a player without VR. In
+# a4_c17_parking_garage, god mode off, the player put in the freight
+# elevator above the strider; the map's own relay that wakes it
+# (logic_relay_strider_first_seen: breathing, ForcePlayerAsEnemy, the
+# "recovered, shooting at player" scene) fired; player_hurt events and the
+# player's health read for 15 s.
+map a4_c17_parking_garage
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd setpos 0 -100 350
+wait 1
+cmd hle_class player
+cmd hle_listen player_hurt entity_hurt
+cmd hle_hook strider OnFoundEnemy OnLostEnemy OnMinigunEnabledLOS OnMinigunDisabled
+cmd hle_fire logic_relay_strider_first_seen Trigger
+wait 5
+cmd hle_graph strider b_breathing b_minigun_firing bLookAt
+cmd hle_class player
+wait 5
+cmd hle_graph strider b_breathing b_minigun_firing bLookAt
+cmd hle_class player
+wait 5
+cmd hle_class player
+cmd hle_info strider
+wait 1

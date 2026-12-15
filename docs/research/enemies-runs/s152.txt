@@ -1,0 +1,39 @@
+# HM-309 (s152): what hurts the strider. In a4_c17_parking_garage the
+# map's own shortcut to the last fight (cheat_code_heli_fight_relay) puts
+# the strider at the arena's heli spot; its health and outputs are read,
+# then truck-gun bombs (item_hlvr_grenade_bomb, the gun's projectile)
+# are spawned at the gun's muzzle (each was gone within 1 s, before it
+# could be thrown), then at the strider itself, one at a time, its health
+# and outputs read after each; then the gun's own fire relay is used once.
+map a4_c17_parking_garage
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_hook strider OnDamaged OnAttackedByPlayerNoDamage OnThreeQuarterHealth OnHalfHealth OnQuarterHealth OnDeath
+cmd setpos 1480 300 1000
+cmd hle_fire cheat_code_heli_fight_relay Trigger
+wait 4
+cmd hle_info strider
+cmd hle_graph strider b_minigun_firing bLookAt b_enable_procedural_hit_node b_big_flinch
+cmd hle_spawnabs b1 item_hlvr_grenade_bomb 1392 395 1000 0
+wait 1
+cmd hle_info b1
+cmd hle_listen entity_hurt npc_hurt
+cmd hle_spawnabs b2 item_hlvr_grenade_bomb 1262 508 1385 0
+wait 3
+cmd hle_info strider
+cmd hle_spawnabs b3 item_hlvr_grenade_bomb 1262 508 1385 0
+wait 3
+cmd hle_info strider
+cmd hle_spawnabs b4 item_hlvr_grenade_bomb 1262 508 1445 0
+wait 3
+cmd hle_info strider
+cmd hle_class item_hlvr_grenade_bomb
+cmd hle_fire relay_shoot_gun Trigger
+wait 4
+cmd hle_info strider
+wait 1

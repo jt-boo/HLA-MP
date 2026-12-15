@@ -1,0 +1,51 @@
+# HM-309 (s151): the strider's numbers no skill file sets, one by one, at
+# difficulty 2 (Normal); then in a4_c17_parking_garage the map's strider,
+# armour piece and logic_navigation at load: model, health, outputs and the
+# strider's graph parameters the map sets; damage of five types on the
+# strider (from the player), its health and outputs read after each; the
+# armour piece hurt; then the strider killed with a blast and what is left
+# near it listed.
+map a4_c17_parking_garage
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd skill
+cmd hle_cvar sk_strider_health sk_strider_num_missiles1 sk_strider_num_missiles2 sk_strider_num_missiles3 npc_strider_bomb_dmg npc_strider_height_adj npc_strider_shake_ropes_magnitude npc_strider_shake_ropes_radius strider_ar2_altfire_dmg strider_distributed_fire strider_feet_not_dangerous strider_free_knowledge strider_immolate
+cmd hle_cvar strider_free_pass_after_escorts_dead strider_free_pass_cover_dist strider_free_pass_duration strider_free_pass_move_tolerance strider_free_pass_refill_rate strider_free_pass_start_time strider_free_pass_tolerance_after_escorts_dead
+cmd hle_cvar strider_los_grace_period strider_los_hide_period strider_minigun_windup_delay strider_missile_suppress_dist strider_missile_suppress_time strider_pct_height_no_crouch_move strider_peek_eye_dist strider_peek_eye_dist_z strider_peek_time strider_peek_time_after_damage strider_always_use_procedural_height
+cmd hle_cvar sk_npc_dmg_strider sk_plr_dmg_strider sk_npc_dmg_ar2 sk_plr_dmg_ar2
+cmd hle_class npc_strider
+cmd hle_class combine_attached_armor_prop
+cmd hle_class logic_navigation
+cmd hle_info strider
+cmd hle_info combine_armor
+cmd hle_outputs strider
+cmd hle_hook strider OnDamaged OnAttackedByPlayerNoDamage OnThreeQuarterHealth OnHalfHealth OnQuarterHealth OnDeath OnMinigunEnabledLOS OnMinigunDisabled
+cmd hle_graph strider b_breathing b_minigun_firing bLookAt b_enable_procedural_hit_node b_big_flinch b_explosive_flinch
+cmd hle_damage strider 10 2
+wait 1
+cmd hle_damage strider 10 128
+wait 1
+cmd hle_damage strider 10 1
+wait 1
+cmd hle_damage strider 10 1024
+wait 1
+cmd hle_damage strider 10 64
+wait 1
+cmd hle_info strider
+cmd hle_damage strider 100 64
+wait 2
+cmd hle_info strider
+cmd hle_damage combine_armor 100 2
+wait 1
+cmd hle_info combine_armor
+cmd hle_damage strider 10000 64
+wait 5
+cmd hle_info strider
+cmd hle_class npc_strider
+cmd hle_near -25 -445 362 400
+wait 1

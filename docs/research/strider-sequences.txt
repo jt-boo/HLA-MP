@@ -1,0 +1,259 @@
+# The strider (npc_strider): sequence names and its animgraph's parameters
+# (HM-309)
+#
+# Read on 2026-12-14 from the game's pak01 with tools/modelseqs.py:
+#   python tools/modelseqs.py models/creatures/strider/combine_strider.vmdl
+#   python tools/modelseqs.py --graph animgraphs/combine_strider.vanmgrph
+# (the model as a quiet game reported it, probe s151). The Combine armour
+# piece (combine_attached_armor_prop, model
+# models/characters/combine_soldier_heavy/combine_hand_shield.vmdl, s151)
+# has no sequences: modelseqs.py lists nothing for it.
+# A puppet (prop_dynamic with the model) can play only names its model has.
+# 'loop' marks a looping sequence; the activity follows when it has one.
+# The 30 strider_parking_garage_* sequences are the garage fight's scripted
+# moves (the map's scripted_sequence entities play them).
+
+## Model: models/creatures/strider/combine_strider.vmdl
+attachment kneeL
+attachment kneeR
+attachment kneeB
+attachment BigGun
+attachment MiniGunBase
+attachment MiniGunEnd
+attachment buster_target
+attachment MiniGun
+attachment elevator
+attachment light_l
+attachment light_r
+attachment light_front_l
+attachment light_front_r
+attachment back_foot
+attachment left_foot
+attachment right_foot
+attachment head
+attachment vehicle_driver_eyes
+attachment vehicle_driver_exit
+attachment Workers
+attachment payload
+attachment lighting_origin
+attachment body_center
+attachment BigGun_midpoint
+attachment steam_fx
+attachment eyes_biggun
+attachment eyes
+attachment eyes_head
+attachment kneeL
+attachment kneeR
+attachment kneeB
+attachment BigGun
+attachment MiniGunBase
+attachment MiniGunEnd
+attachment buster_target
+attachment MiniGun
+attachment elevator
+attachment light_l
+attachment light_r
+attachment light_front_l
+attachment light_front_r
+attachment back_foot
+attachment left_foot
+attachment right_foot
+attachment head
+attachment vehicle_driver_eyes
+attachment vehicle_driver_exit
+attachment Workers
+attachment payload
+attachment lighting_origin
+attachment body_center
+attachment BigGun_midpoint
+attachment steam_fx
+attachment eyes_biggun
+attachment eyes
+attachment eyes_head
+seq strider_anim_fastwalke loop 
+seq strider_anim_fastwalkn loop 
+seq strider_anim_fastwalkne loop 
+seq strider_anim_fastwalknw loop 
+seq strider_anim_fastwalks loop 
+seq strider_anim_fastwalkse loop 
+seq strider_anim_fastwalksw loop 
+seq strider_anim_fastwalkw loop 
+seq strider_anim_lowwalk01 loop 
+seq strider_anim_lowwalke loop 
+seq strider_anim_lowwalkn loop 
+seq strider_anim_lowwalkne loop 
+seq strider_anim_lowwalknw loop 
+seq strider_anim_lowwalks loop 
+seq strider_anim_lowwalkse loop 
+seq strider_anim_lowwalksw loop 
+seq strider_anim_lowwalkw loop 
+seq strider_anim_run01 loop 
+seq strider_anim_walk_e loop 
+seq strider_anim_walk_n loop ACT_WALK
+seq strider_anim_walk_ne loop 
+seq strider_anim_walk_nw loop 
+seq strider_anim_walk_s loop 
+seq strider_anim_walk_se loop 
+seq strider_anim_walk_sw loop 
+seq strider_anim_walk_w loop 
+seq strider_anim_choreo_enabled_walk_out_short_distance loop 
+seq strider_anim_hopleft45 - ACT_TURN_LEFT
+seq strider_anim_hopleft90 - 
+seq strider_anim_hopright45 - ACT_TURN_RIGHT
+seq strider_anim_hopright90 - 
+seq strider_anim_idle_high loop ACT_IDLE
+seq strider_anim_idle_high_twitch_looking loop ACT_IDLE
+seq strider_anim_idle_low_enter_fast loop 
+seq strider_anim_idle_low loop 
+seq strider_anim_idle_high_twitch_shuffle - 
+seq strider_anim_idle_low_enter - ACT_CROUCH
+seq strider_anim_idle_low_exit - ACT_STAND
+seq strider_anim_choreo_enabled_low_idle - 
+seq strider_anim_surprise_getup - 
+seq strider_anim_surprise_getup_wait loop 
+seq strider_anim_bigstomp_lt - ACT_STRIDER_STOMPL
+seq strider_anim_flick_left - ACT_STRIDER_FLICKL
+seq strider_anim_stomp - ACT_STRIDER_STOMPL
+seq strider_anim_flick_right - ACT_STRIDER_FLICKR
+seq strider_anim_lookleft01 - ACT_STRIDER_GESTURE_LOOKR
+seq strider_anim_lookrt01 - ACT_STRIDER_GESTURE_LOOKR
+seq strider_anim_lookleft01_delta - ACT_STRIDER_GESTURE_LOOKR
+seq strider_anim_lookrt01_delta - ACT_STRIDER_GESTURE_LOOKR
+seq strider_anim_breathing loop 
+seq strider_anim_ragdoll - ACT_DIERAGDOLL
+seq strider_anim_dodgeleft - ACT_STRIDER_DODGEL
+seq strider_anim_dodgert - ACT_STRIDER_DODGER
+seq strider_anim_lt_leg_hit - ACT_STRIDER_STOMPL
+seq strider_anim_rt_leg_hit - ACT_STRIDER_STOMPR
+seq strider_anim_flinchbig - ACT_GESTURE_BIG_FLINCH
+seq strider_anim_flinchup - ACT_GESTURE_SMALL_FLINCH
+seq strider_anim_flinchbig_delta - ACT_GESTURE_BIG_FLINCH
+seq strider_anim_flinchdown_delta - ACT_GESTURE_SMALL_FLINCH
+seq strider_anim_flinchup_delta - ACT_GESTURE_SMALL_FLINCH
+seq strider_anim_flinchup_02 - ACT_GESTURE_SMALL_FLINCH
+seq strider_anim_flinch_explosion_ref loop ACT_STRIDER_GESTURE_DEATH
+seq strider_anim_death01 - ACT_STRIDER_GESTURE_DEATH
+seq strider_anim_choreo_enabled_walk_out - 
+seq strider_anim_choreo_construction_drag_in_payload - 
+seq strider_anim_choreo_construction_drag_in_payload_pre_idle loop 
+seq strider_anim_choreo_construction_remove_obstacle - 
+seq strider_anim_choreo_construction_drop_payload_exit - 
+seq strider_anim_choreo_construction_drop_payload - 
+seq strider_anim_choreo_construction_climb_up_building - 
+seq strider_anim_choreo_construction_drop_payload_post_idle - 
+seq strider_anim_choreo_fight_entrance - 
+seq strider_anim_choreo_fight_entrance_pre_idle loop 
+seq strider_anim_choreo_fight_death - 
+seq strider_anim_choreo_fight_death_post_idle loop 
+seq strider_anim_choreo_fight_rock_crack - 
+seq strider_elevator_collapsed_recover_exit_parkade - 
+seq strider_elevator_collapsed_recover_exit_parkade_pre_idle loop 
+seq strider_elevator_pinned_idle_antlion_scavaging loop 
+seq strider_elevator_trapped_in_shaft_push_up_slowly - 
+seq strider_elevator_pinned_collapse_to_idle_pre_idle loop 
+seq strider_elevator_pinned_collapse_to_idle - 
+seq strider_elevator_pinned_idle_twitch_01 loop 
+seq strider_elevator_pinned_idle loop ACT_SCRIPTED_SEQ_PRE_IDLE_A
+seq strider_elevator_trapped_in_shaft_recover_from_antlions - 
+seq strider_elevator_trapped_in_shaft_idle loop 
+seq strider_elevator_escape_shaft_and_collapse - 
+seq strider_elevator_collapsed_idle_not_firing loop 
+seq strider_elevator_collapsed_idle loop 
+seq strider_elevator_collapsed_idle_twitch_02 - 
+seq strider_elevator_collapsed_idle_twitch_01 - 
+seq strider_choreo_street_welding_rise_up_step_away_post_idle - 
+seq strider_choreo_street_welding_rise_up_step_away - 
+seq strider_choreo_street_welding_idle_low loop 
+seq strider_choreo_street_welding_enter - 
+seq strider_choreo_street_welding_enter_pre_idle loop 
+seq strider_choreo_street_welding_exit_turn_climb_over_building - 
+seq strider_choreo_vista_wirework_pre_idle loop 
+seq strider_choreo_vista_wirework_entrance - 
+seq strider_choreo_street_welding_walk_past - 
+seq strider_choreo_street_welding_walk_in_pause - 
+seq strider_choreo_street_welding_walk_in - 
+seq strider_choreo_street_welding_walk_preidle loop 
+seq strider_choreo_street_welding_walk_out loop 
+seq strider_choreo_street_welding_walk_by_preidle - 
+seq strider_choreo_street_welding_exit - 
+seq strider_choreo_street_welding_idle_high loop 
+seq strider_anim_choreo_disabled loop 
+seq strider_anim_choreo_disabled_exit_to_low_idle - 
+seq strider_anim_choreo_enabled_turn_and_firing - 
+seq strider_anim_choreo_construction_payload_pickup - 
+seq strider_anim_choreo_construction_payload_exit - 
+seq strider_anim_choreo_construction_payload_enter - 
+seq strider_anim_choreo_construction_payload_enter_preidle loop 
+seq strider_parking_garage_collapsed_idle loop ACT_SCRIPTED_SEQ_PRE_IDLE_A
+seq strider_parking_garage_recover - 
+seq strider_parking_garage_recovered_shooting_at_player loop 
+seq strider_parking_garage_chase - 
+seq strider_parking_garage_chase_post_idle loop 
+seq strider_parking_garage_chase_move_to_far_side - 
+seq strider_parking_garage_chase_move_to_far_side_post_idle loop 
+seq strider_parking_garage_chase_move_to_near_side_post_idle loop 
+seq strider_parking_garage_chase_move_to_near_side - 
+seq strider_parking_garage_chase_move_to_near_side_localspace loop 
+seq strider_parking_garage_bash_bathroom - 
+seq strider_parking_garage_bash_bathroom_exit - 
+seq strider_parking_garage_bash_bathroom_post_idle loop 
+seq strider_parking_garage_chase_transition_to_arena - 
+seq strider_parking_garage_chase_transition_to_arena_post_idle loop 
+seq strider_parking_garage_recover_from_pit - 
+seq strider_parking_garage_recover_from_pit_post_idle loop 
+seq strider_parking_garage_arena_target_upperdeck - 
+seq strider_parking_garage_arena_target_upperdeck_post_idle loop 
+seq strider_parking_garage_arena_upperdeck_cover_crack - 
+seq strider_parking_garage_arena_upperdeck_cover_post_idle loop 
+seq strider_parking_garage_arena_heli_entered - 
+seq strider_parking_garage_arena_heli_entered_post_idle loop 
+seq strider_parking_garage_arena_heli_kill_player_enter - 
+seq strider_parking_garage_arena_heli_kill_player_execute - 
+seq strider_parking_garage_arena_heli_kill_player_execute_post_idle loop 
+seq strider_parking_garage_arena_heli_hurt_by_mini_gun - 
+seq strider_parking_garage_arena_heli_hurt_by_mini_gun_ref loop 
+seq strider_anim_flinchdown - ACT_GESTURE_SMALL_FLINCH
+seq strider_anim_flinch_explosion - ACT_STRIDER_GESTURE_DEATH
+seq strider_anim_flinchdown_right - ACT_GESTURE_SMALL_FLINCH
+seq strider_anim_flinchdown_left - ACT_GESTURE_SMALL_FLINCH
+seq strider_anim_death01_short - ACT_STRIDER_GESTURE_DEATH
+seq strider_anim_minigun_firing loop 
+seq strider_anim_flinchup_03 - ACT_GESTURE_SMALL_FLINCH
+seq strider_anim_flinchdown_back - ACT_GESTURE_SMALL_FLINCH
+seq strider_parking_garage_arena_heli_strider_death - 
+seq strider_parking_garage_arena_heli_strider_death_post_idle loop 
+seq strider_anim_lowshootmatrix - 
+seq strider_anim_minigun9aim - 
+seq strider_anim_shootmatrix - 
+seq gesture_shoot loop 
+seq strider_anim_shoot01 loop ACT_STRIDER_AIMRA1
+seq strider_anim_shoot_chopped loop ACT_STRIDER_AIMRA1
+seq strider_anim_death_pose_collapsed loop 
+seq strider_anim_death_pose_dangling_down loop 
+seq strider_anim_refpose loop 
+seq strider_anim_deploy01 - ACT_STRIDER_DEPLOY
+seq strider_anim_sleep01 - ACT_STRIDER_SLEEP
+seq strider_anim_carried - ACT_STRIDER_CARRIED
+seq strider_evac_01 - 
+seq strider_terminate - 
+seq strider_terminate_idle loop 
+graph animgraphs/combine_strider.vanmgrph
+
+## Animgraph: animgraphs/combine_strider.vanmgrph (parameters)
+b_Hit_Trigger
+b_animate_death
+b_big_flinch
+b_breathing
+b_enable_procedural_hit_node
+b_explosive_flinch
+b_idle
+b_minigun_firing
+b_turn_left
+b_turn_right
+b_walk
+e_Hit_DamageType
+e_noninterrupt_flinch_location
+f_Hit_Strength
+i_Hit_Bone
+v_Hit_Direction
+v_Hit_Offset

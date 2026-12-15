@@ -778,6 +778,11 @@ game files.
     lower-left pair's and the first soldier's hang none.
   - Unused: `soldier_training_1_sched_1`, `_2` and a nav blocker aim at
     `soldier_training_1_*`, which no soldier is called.
+  - **Later maps (HM-309):** the vault makes two soldiers unkillable on
+    their way in, shields most from friendly fire and crushing, and lowers
+    their health; the vault and the water tower add `SetMinAdvanceRange`
+    and `SetForceAim`. Under chapters 7 to 11, "The vault's and the water
+    tower's Combine soldiers".
 - **How it dies:** a ragdoll; it drops its carried grenade unarmed, or
   armed if it dies mid-throw (it then explodes), and the items its
   manager hung on it (HM-96, HM-113). `OnDeath` to counters, sounds and the
@@ -7324,10 +7329,15 @@ enemies.
 - `npc_headcrab_black` `startburrowed=true` (a4_c17_parking_garage): a
   poison headcrab that starts underground. Below (HM-307, as its ticket
   asked); HM-308 adds what the burrowed antlions share with it.
-- `npc_strider` (a4_c17_parking_garage): placeholder; HM-309.
+- `npc_strider` (a4_c17_parking_garage): the strider of the garage
+  fight. Below (HM-309).
 - `combine_attached_armor_prop` (a4_c17_parking_garage): the Combine
-  armour piece. Placeholder; HM-309.
-- `logic_navigation` (a4_c17_parking_garage): placeholder; HM-309.
+  armour piece, here a shield on the truck gun. Below (HM-309).
+- `logic_navigation` (a4_c17_parking_garage): below (HM-309); it does
+  nothing in this map.
+- The vault's and the water tower's Combine soldiers (`npc_combine_s`,
+  earlier kinds): what these maps do with them that is new. Below
+  (HM-309).
 
 #### Jeff's sources (HM-307)
 
@@ -8173,6 +8183,341 @@ in VR.
   answer matters only if a map made it hate the player.
 - **Sequence names:** 15, in [antlion-turret-sequences.txt](antlion-turret-sequences.txt)
   (no animgraph: activities and pose sequences).
+
+#### The strider's sources (HM-309)
+
+The strider is in one map, `a4_c17_parking_garage` (chapter 10), and
+there it is the one enemy of the campaign whose every move is a
+scripted scene. It isn't chapter 1's strider: that one is an
+`npc_furniture` actor (chapters 1 to 3, "Scripted actors"; HM-120,
+HM-279), and this is the class `npc_strider`, with its own AI. The
+sources, as for the antlions:
+
+- **Map data:** the garage's lumps, templates included, read with
+  `tools/entlump.py` and the inventory's reader on 2026-12-14, keys it
+  doesn't name hashed from the words in the game's DLLs (as HM-307 and
+  HM-308 did). The fight is one prefab (Hammer ids `187:*`, 116 entities).
+  Spawn flags by Half-Life 2's names. Cited as "map data".
+- **Skill files:** `skill_hlvr.cfg` sets `sk_strider_health` 8000; Half-Life
+  2's `skill.cfg` sets 350 and the missile counts. No skill file names its
+  gun's damage.
+- **Cvars:** read one by one in a quiet no-VR game at difficulty 2
+  (Normal), probe `s151` in `docs/research/enemies-runs/`. Cited as "cvar,
+  s151".
+- **server.dll names:** `CNPC_Strider`, `CStriderMinigun`,
+  `CAttachedArmorProp`, `CLogicNavigation`, the strider's schedules, tasks,
+  conditions, animation events, inputs and sounds, and the truck gun's
+  `TruckGun.ProjectileExplo_HitStrider`. They say what it can do, never
+  how much.
+- **Probes:** `s151` (the cvars; the strider, the armour piece and
+  `logic_navigation` at load; five damage types on the strider; the armour
+  piece hurt), `s152` (the map's shortcut to the last fight, then truck-gun
+  bombs spawned at the gun and at the strider) and `s153` (the strider woken
+  by its own relay with a player in the elevator above it, god mode off),
+  all on 2026-12-14, cheats on, through `hlamp_enemies.lua` (enemies.md,
+  "Re-running").
+- **Models:** `tools/modelseqs.py` on the strider's model and animgraph:
+  all in [strider-sequences.txt](strider-sequences.txt).
+- **What was already known:** [campaign.md](campaign.md), chapter 10 (the
+  garage holds the strider and 14 soldiers) and its enemy table (the
+  strider is not shared: "no"); under chapters 7 to 11 here, the truck gun
+  (`prop_animinteractable` `model=combine_truck_gun01_interactable`), its
+  bomb (`item_hlvr_grenade_bomb`), the cannon's kill volume (`trigger_hurt`
+  `damagetype=1024`) and the UFO beam's debris (Debris groups).
+
+**What a quiet game can't show.** A player without VR is ignored by
+enemies (enemies.md, s6), and only the truck gun's bomb hurts the strider,
+which only a hand on the gun fires at it. So no run here hurt it, saw its
+gun fire, or played the fight through: how many hits it takes, what its
+gun does to a player and how it dies are measured below only as far as the
+data goes, and the rest is in the person-only checks.
+
+#### `npc_strider`
+
+- **First in:** `a4_c17_parking_garage` (chapter 10), once: `strider`
+  (map data). Model `models/creatures/strider/combine_strider.vmdl`,
+  animgraph `animgraphs/combine_strider.vanmgrph` (s151, model).
+- **Kind:** one. Spawn flag `0x200` (Half-Life 2's "fade corpse"), light
+  group `strider_lights`, `strider_feet_not_dangerous` false (map data).
+- **State:** place and pose: which of the map's 12 scripted scenes it is
+  in, and where in it (all its moves here are scenes, below); its
+  animgraph parameters, which the map sets by name: `b_breathing`,
+  `b_minigun_firing`, `bLookAt`, `b_enable_procedural_hit_node` (hits
+  move its body), `b_big_flinch`, `b_explosive_flinch`, and by the graph's
+  list also `b_animate_death`, `b_walk`, `b_turn_left`/`_right` and the
+  hit parameters (`f_Hit_Strength`, `v_Hit_Direction`, `i_Hit_Bone`,
+  model); what it looks at and aims its gun at; health (8000, s151);
+  alive or dead; whether the player collides with it.
+- **Changed by:** map logic, almost all of it: 12 `scripted_sequence`s
+  chained by `m_isznextscript`, the triggers and relays that start and
+  cancel them, and inputs straight to it: `SetAnimGraphParameter` 14,
+  `ForceLookAtTarget` (`!player`), `EnableLookAt`, `DisableLookAt`,
+  `DisableRandomLookAts`, `SetMinigunTarget` (`!player`),
+  `ForcePlayerAsEnemy` (map data). Its own AI only between and under the
+  scenes (looking, flinching). Damage: the truck gun's bomb (below).
+- **Senses:** sight, from the `eyes`, `eyes_head` and `eyes_biggun`
+  attachments (model). By the cvar names (s151): what it knows of an
+  enemy it can't see lasts 0.5 s (`strider_free_knowledge`); it keeps
+  line of sight 1 s after losing it (`strider_los_grace_period`) and
+  waits 4 s for a hidden target (`strider_los_hide_period`); it peeks
+  for 0.75 s (`strider_peek_time`, 4 s after damage). Its "free pass"
+  (Half-Life 2's grace for a player in cover) starts after 3 s and
+  lasts 2 s (`strider_free_pass_start_time`, `_duration`), within 120
+  units of cover (`_cover_dist`). No sight range is in the data; here the
+  map tells it whom to see (`ForcePlayerAsEnemy`), so range barely
+  matters. Measurable only with a target it fights on its own (it never
+  did in a quiet game, s153).
+- **Targets:** "the player": at map spawn `SetMinigunTarget !player`;
+  when it wakes, `ForcePlayerAsEnemy`; whenever a scene's fifth script
+  event fires, `ForceLookAtTarget !player` (map data). It is Combine, so
+  it hates players by default; no relationship entity names it (map
+  data).
+- **Movement and behaviour:** it never walks on its own here. Every move
+  is a scene (`scripted_sequence`, map data; the names in
+  [strider-sequences.txt](strider-sequences.txt)), in this order:
+  1. **Under the elevator** (`ss_first_view_of_strider_under_elevator`,
+     moved into place at map spawn): collapsed under a tarp
+     (`strider_tarp`), not breathing.
+  2. **It wakes** (`logic_relay_strider_first_seen`, 3.5 s after the
+     elevator call, `relay_call_elevator`): recovers and shoots up at the
+     player in the shaft (`..._recover`, `..._recovered_shooting_at_player`).
+  3. **It pins the elevator** (`logic_relay_Elevator_pinning_strider_moved_up`,
+     3 s after `relay_elevator_raise`): the chase begins (`..._chase`).
+  4. **It follows the player round the garage** on three `trigger_once`s:
+     far side, near side, and through the bathroom wall
+     (`ss_strider_bathroom_bash`: the wall's animation, a couch blown up,
+     effects); `trigger_strider_turns_to_face_player_on_pillar` ends the
+     bash.
+  5. **The two-hand lift** (`twohander`, a `prop_animinteractable`) done:
+     it climbs out towards the arena
+     (`ss_strider_collapsed_recover_exit`), its cannon brings the bridge
+     down (below), and 5 s later the apartment's soldiers come.
+  6. **The arena:** the player's one-way drop
+     (`trigger_player_one_way_drop_into_arena`) has it climb from the pit
+     and look for the player; a trigger has it aim at the upper deck; a
+     trigger by the rock has it kick the cover away
+     (`ss_strider_arena_cover_crack`).
+  7. **The truck gun:** walking onto the truck
+     (`trigger_player_entered_heli_activate_strider`) starts the gun fight
+     (`ss_strider_arena_heli_entered`, hits move its body from here).
+  8. **A quarter health:** the kill scene (below), then death.
+
+  Four of the scenes teleport it to their start (`m_fmoveto` 4); the
+  rest begin where the last ended. **Crouch and stand:** the AI has them
+  (`SCHED_STRIDER_CROUCH`, `_STAND`, `COND_STRIDER_SHOULD_CROUCH`,
+  server.dll; `strider_pct_height_no_crouch_move` 90,
+  `npc_strider_height_adj` 0, cvar s151; `idle_high` and `idle_low`
+  sequences, model), but here every height comes from the scenes'
+  animations. `cheat_code_relay` and `cheat_code_heli_fight_relay` jump
+  to scene 5 or 7 (s152 used the second: the strider stood at the heli
+  spot, 1262 508 1385, 4 s later).
+- **Attacks:**
+  - **Its gun** (the minigun, `CStriderMinigun`): the scenes turn it on
+    and off (script events 3 and 4 → `b_minigun_firing`), aimed at
+    `!player`. Its damage per bullet isn't in the data: no skill value
+    (`sk_npc_dmg_strider` doesn't exist, s151); the wind-up is 1 s
+    (`strider_minigun_windup_delay`, cvar s151). In s153 (woken, a
+    player above it, god mode off) it never fired: `b_minigun_firing`
+    stayed false and `OnMinigunDisabled` fired twice; the player lost 2
+    health once with no attacker (world, `attacker=0`), not shown to be
+    the strider. Measurable only with the scenes run through in VR.
+  - **Its cannon** (the warp cannon): scripted here, three times (map
+    data):
+    - the bridge: scene 5's eighth event fires `relay_collapse_bridge`:
+      the bridge prefab collapses, the ion-blast wall effect and sound
+      play, and it turns on `trigger_player_hurt_by_warp_cannon` for
+      0.5 s, which the map doesn't have: the blast hurts nobody;
+    - the kill shot at a quarter health: 200 energy damage to a player
+      in the truck spot (`trigger_player_killed_by_strider`; its entry,
+      `trigger_hurt` `damagetype=1024`);
+    - `relay_strider_cannon_explosion` (scene 5's seventh event) is
+      another name the map doesn't have.
+    By the cvar names, `strider_ar2_altfire_dmg` 25 and
+    `strider_immolate` 0 belong to Half-Life 2's cannon; nothing here
+    shows them used.
+  - **Stomp and flick:** the AI has them (`SCHED_STRIDER_STOMPL`/`R`,
+    `_FLICKL`/`R`, `AE_STRIDER_STOMPHITL`, server.dll; `strider_anim_stomp`,
+    `_flick_left`, `_bigstomp_lt`, model), but no scene here uses them.
+    The nearest is the **kick**: scene 6's rock crack fires
+    `rock_break_relay`, which turns on `hurt_strider_kick_fire` 2 s
+    later: 10 burn damage (type 8), capped at 20, in the fire it leaves
+    (map data). It also turns off `block_player` and `block_bullets`,
+    two more names the map doesn't have.
+- **Health and damage taken:** 8000 (`sk_strider_health`,
+  skill_hlvr.cfg; s151 `GetHealth` 8000/8000). In s151 damage from the
+  player did nothing to it: bullet, club, crush and energy left it at
+  8000 (bullet, crush and energy fired `OnAttackedByPlayerNoDamage`),
+  and blast damage of 10, 100 and 10000 fired `OnDamaged` and
+  `OnDamagedByPlayer` but left it at 8000. **Only the truck gun's bomb
+  hurts it:** by the names, `TruckGun.ProjectileExplo_HitStrider` (the
+  bomb's sound on a hit) and `npc_strider_bomb_dmg` 1200 (cvar s151).
+  At 1200 a bomb, 7 bombs bring it from 8000 to nothing (8000 / 1200 is
+  6.7); Half-Life 2's own rule (a hit takes the health divided by
+  `sk_strider_num_missiles`, 7 at Normal, cvar s151) also gives 7. The
+  count isn't proved: bombs spawned in s152 hurt nothing (at the muzzle
+  each was gone within 1 s, before it could be thrown; at the strider
+  two were gone within 3 s with no hurt event, and one fell about 1,550 units
+  into the pit), and the gun's own relay fired by hand missed. How many
+  bombs the fight takes is a person-only check. **The health marks:** at
+  three quarters and a half it fires `logic_relay_strider_hurt_by_minigun`,
+  which the map doesn't have (nothing happens; the model's
+  `..._arena_heli_hurt_by_mini_gun` sequence is never asked for); at a
+  quarter, the kill scene.
+- **Wasted shots:** 8 s after the elevator reaches the bottom
+  (`elev_path_2`'s `OnPass`) `relay_strider_attackedbyplayernodamage`
+  turns on; each shot that does nothing
+  (`OnAttackedByPlayerNoDamage`) adds 1 to `counter_stop_wasting_ammo`,
+  and at 4 Alyx says `strider_shot_at` (map data). The first damage says
+  `gun_first_hit` (map data).
+- **How the fight ends:** at a quarter health
+  (`OnQuarterHealth`, once) `logic_relay_strider_heli_kill_player` starts
+  `ss_strider_arena_heli_kill_player` (big flinch, then
+  `..._heli_kill_player_enter` and `_execute`): its eighth event turns on
+  the 200-damage volume at the truck and spawns the cannon blast. The
+  player has that long to finish it. Its death (`OnDeath`, map data):
+  the music, a save 0.25 s later (`@autosave`), the "fell in the pit"
+  effects at 3.7 s, Alyx's `strider_dies` at 8 s, and at 20 s
+  `relay_ufo_beam_surge`, which starts the tractor beam's debris (Debris
+  groups, under "Things a player touches").
+- **How it dies and what it drops:** the model has
+  `strider_parking_garage_arena_heli_strider_death` and its post-idle,
+  and the graph `b_animate_death`, so the fall is by its names an
+  animation, not a ragdoll; no run killed it (10000 blast left it at
+  8000, s151). It drops nothing. How it falls is a person-only check.
+- **Unused targets:** eight output targets in the fight's prefab name
+  entities the map doesn't have (`logic_relay_strider_hurt_by_minigun`,
+  `logic_relay_strider_hurt_by_explosive`, `relay_strider_cannon_explosion`,
+  `trigger_player_hurt_by_warp_cannon`, `button_strider_escapes_elevator_shaft`,
+  `block_player`, `block_bullets`, `tessst`; map data). They do nothing in
+  any game, so they need nothing.
+- **Alone:** no. Every scene is started by a trigger, a relay or a
+  player's hands (the elevator, the two-hand lift, the gun), all map logic
+  the host runs (map data), and its health changes only by a bomb from a
+  gun one player fires. Two games given the same inputs would run the
+  same scenes, but their inputs are one player's. Not shared today
+  (campaign.md's table: "no").
+- **Need:** Shared, host decides: which scene it is in and where, its
+  animgraph parameters, its look and gun target, its health, the health
+  marks and its death. A client's bomb hitting it is Shared, a player
+  causes it (the gun and its bomb's entries). The kill volume is per
+  player (its entry).
+- **Question (new):** two players and the strider's fire: the map aims
+  its gun, its look and its enemy at `!player`, one player. Should it
+  shoot at whichever player the map's scene faces, at the nearer, or
+  split its fire, and should a player hiding (its "free pass") count for
+  both? Chapters 1 to 3's Questions 1 (which player an enemy goes for)
+  and 2 (relationships aimed at `!player`) ask the general case; this is
+  the case of an enemy whose aim the map, not its AI, sets.
+- **Question (new):** who decides it is beaten: its health is the host's,
+  and only the truck gun hurts it, which one player holds (the gun's
+  Question 22 asks about two hands). Should a client's bomb count as the
+  host's (a request the host checks), and should the kill scene at a
+  quarter health wait for whoever holds the gun?
+- **Question:** the scenes follow one player round the garage on
+  `trigger_once`s (the drop into the arena is one way): chapters 4 to 6's
+  Question 7 (map logic that follows the last player through a trigger)
+  and chapters 1 to 3's Question 12 (a trigger that shuts the way back)
+  cover a second player left behind.
+- **Question:** the "stop wasting ammo" line counts shots that do
+  nothing: whose shots count is chapters 1 to 3's Question 43 (Alyx's
+  own lines).
+- **Sequence names:** 167, with the 30 of the garage's scenes and the
+  animgraph's 17 parameters, in [strider-sequences.txt](strider-sequences.txt).
+
+#### `combine_attached_armor_prop`
+
+- **First in:** `a4_c17_parking_garage` (chapter 10), once:
+  `combine_armor` (map data). It isn't new in play: it is the class the
+  charger makes when it raises its shield (chapters 4 to 6, `npc_combine_s`
+  `model=combine_soldier_heavy`, s94); this is the one map placement of it.
+  Model `models/characters/combine_soldier_heavy/combine_hand_shield.vmdl`
+  (s151), no sequences (modelseqs.py lists none).
+- **What it is attached to:** `combine_gun_mechanical`, the truck gun's
+  moving part, at its `shield` attachment (`parentname`,
+  `parentattachmentname`), with `subtleeffects` true (map data). The gun
+  part follows `combine_gun_interact`, which `aim_gun` turns toward the
+  hand on the gun, so the shield turns with the gun in front of the player
+  at it, against the strider's fire. An `info_target`
+  (`target_gun_shield_01`) sits at the same spot, and nothing names it.
+  In single-controller mode the gun's pump is removed and the gun part
+  re-parented to `aim_gun`; the shield stays on the gun part (map data).
+- **State:** place and angle (from the gun); there or gone. Health shows
+  0 of 1 (s151 `GetHealth`).
+- **Changed by:** the gun's aim (its parent). Nothing in the map names
+  it (map data: no output targets `combine_armor`). In s151, 100 bullet
+  damage left it at 0 of 1 and in place.
+- **What removes it:** nothing here: no input reaches it and damage
+  didn't (s151). It stays all fight.
+- **What changes when it's gone:** never gone here. By its place, it
+  stops the strider's bullets reaching the player at the gun; whether it
+  does, and what the "subtle effects" are (by its name, the shield's
+  hit effects), are person-only checks.
+- **Alone:** yes, given the gun's aim: it is a child of the gun and
+  changes only with it.
+- **Need:** Shared through its parent (the gun's aim: Shared, a player
+  causes it); nothing of its own to send.
+- **Question:** a shield that covers the player at the gun: with two
+  players, it covers whoever stands behind it in each game, since each
+  game's strider bullets stop at its own copy; it needs a decision only if
+  the strider's fire isn't shared (the strider's first question above).
+
+#### `logic_navigation`
+
+- **First in:** `a4_c17_parking_garage` (chapter 10), once, nameless, in
+  the instance `18918_4826` (one of the garage's soldier groups, whose
+  soldier is `18918_4826_combine_soldier_spawned`, a charger) (map data;
+  s151 found it at load).
+- **What it does:** in Half-Life 2 it sets a navigation property on the
+  entity it targets: `navprop` `Ignore` makes NPCs path through it as if
+  it weren't there, while on (`CLogicNavigation`, `NAV_IGNORE`,
+  server.dll). This one starts on (spawn flag `0x1`), but its `target` is
+  the editor's unfilled help text, `18918_4826_Name of the entity to set
+  navigation properties on.`, which no entity is called, and it has no
+  name, so no input can turn it on or off (map data). It does nothing.
+- **What it turns on or off:** nothing, so nothing in the strider's or
+  the soldiers' movement depends on it.
+- **State:** on (and nothing to act on).
+- **Changed by:** nothing.
+- **Alone:** yes: it does nothing in any game.
+- **Need:** nothing to replicate (it could stand in "Nothing to
+  replicate"; it is kept here because the inventory counts it among the
+  AI's entities).
+
+#### The vault's and the water tower's Combine soldiers (HM-309)
+
+The vault's soldiers (`a5_vault`, 23: 20 grunts, a charger and 2
+suppressors, campaign.md chapter 11) and the water tower's (`a4_c17_water_tower`,
+14 of four kinds) are the grunt family's kinds (chapters 1 to 3's
+`npc_combine_s`; chapters 4 to 6's captain, charger and suppressor). What
+these maps do with them that the earlier maps don't (map data, with the
+damage filters' keys hashed from the DLLs' words):
+
+- **Unkillable on the way in (vault):** `soldier_group2_01` and `_02`
+  spawn with `damagefilter` `filter_nodamage`, a
+  `filter_activator_name` that passes only an entity called `null`, which
+  doesn't exist: no damage reaches them while they run to their
+  positions (scripted sequences, `SetForceWalkRun 2`). A `trigger_once`,
+  or the first group's three deaths (`soldier_group1_alldead_counter`),
+  cancels their run and swaps their filter to the vault's usual one.
+- **No friendly fire, no crushing (vault):** 17 of the 23 start with
+  `filter_no_accidentaldamage`, a `filter_multi` (both must pass) of "not
+  crush damage" (`filter_no_physicsdamage`, damage type 1, negated) and "not
+  from a Combine soldier" (`filter_no_soldierdamage`, class `npc_combine_s`,
+  negated): falling debris and other soldiers' shots don't hurt them; a
+  player's do.
+- **Lower health (vault):** `OverrideHealth` 30 (4), 40 (8) and 50 (1)
+  from the templates as they spawn, against a grunt's 70.
+- **New inputs:** `SetMinAdvanceRange` (vault 15, values 50 to 300;
+  water tower 1, 60), `SetForceAim` (vault 3, one of them `!player`;
+  water tower 4) and `ClearForcedLookAtTarget` (vault 3, water tower 2).
+  By their names, how far a soldier keeps from its enemy as it advances,
+  and an aim forced on a target. 5 vault soldiers have spawn flag `0x80`
+  (wait for script).
+- **Need:** as their entries (Shared, host decides); the filters and
+  health are the host's, and a client's shot reaching them is a request
+  the host's filter checks (a client's player passes "not a soldier").
+- **Question:** `SetForceAim !player` aims a soldier at one player:
+  chapters 1 to 3's Question 2.
 
 ### Things a player touches (HM-305)
 
