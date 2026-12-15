@@ -1990,6 +1990,26 @@ Convars:RegisterCommand("hle_sinrel", function(_, subject, target, disp, rank)
     sinRel(subject, target, tonumber(disp) or 4, tonumber(rank) or 99)
 end, "HM-297: one ai_relationship, applied", 0)
 
+-- hle_relhook <name>: HM-320: does the game call a script hook named
+-- Input<input> in an entity's scope when the entity gets that input? Sets
+-- InputApplyRelationship and InputRevertRelationship on every entity of
+-- that name (each prints HLERELHOOK and lets the input through).
+Convars:RegisterCommand("hle_relhook", function(_, name)
+    local n = 0
+    for _, e in ipairs(Entities:FindAllByName(name or "") or {}) do
+        local scope = e:GetOrCreatePrivateScriptScope()
+        for _, inp in ipairs({ "ApplyRelationship", "RevertRelationship" }) do
+            scope["Input" .. inp] = function()
+                emit("HLERELHOOK", "t=" .. f2(Time()) .. " name=" .. tostring(name) .. " i=" .. e:GetEntityIndex()
+                    .. " input=" .. inp)
+                return true
+            end
+        end
+        n = n + 1
+    end
+    emit("HLERELHOOKSET", "name=" .. tostring(name) .. " n=" .. n)
+end, "HM-320: report an entity's relationship inputs through script hooks", 0)
+
 Convars:RegisterCommand("hle_sinpath", function(_, name, speed, ...)
     local s = SIN.list[name]
     if s == nil then

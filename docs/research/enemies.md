@@ -2449,3 +2449,58 @@ dispositions and ranks are among the keys it can't name):
   and why no zombie moved there; `logic_npc_counter_aabb` with a stand-in in
   its box; whether a dropped prop rests on a stand-in for a moment; the
   hit of 28; a manhack's choice (it notices none by sight, HM-300).
+
+### The enemies' hate, built (HM-320, P-8 m2)
+
+HM-320 built the "Hated" and "!player" lines of the recipe in
+`hlamp_standins.lua` (`docs/projects/P-8.md`). Probes s154 to s156 (one
+quiet game, `entdump --script`) and two quiet pair runs, s157 and s158
+(`hlamp-bot chapter --route docs/research/enemies-runs/s157.route --bots 0
+--quiet`, with `HLAMP_PAIR_CONSOLE` set to a folder outside the repo for the
+two games' consoles), all in `a2_train_yard`'s yard strip, on 2026-12-14.
+In the pair runs the host's player stood 1,200 units away with `notarget`
+and the scripted chase was off (`hlamp_sinchase 0`), so only the enemies'
+own AI went for the client's stand-in (`hlamp_sin_1`); the research probe,
+loaded in the host's game, read each hit with its attacker (`HLESINHIT`).
+
+**What was built.** Once per map, while the game hosts: one
+`ai_relationship` per kind (`npc_zombie`, the four headcrabs,
+`npc_combine_s`, `npc_manhack`; never `npc_barnacle`), target the pattern
+`hlamp_sin_*`, disposition 1, rank 0, applied once; then a copy of each of
+the map's relationships at `!player` (the table `SIN.MIRROR`, taken from
+the map data with `tools/entlump.py`, which now names `subject`,
+`disposition`, `rank` and `reciprocal`: 39 in the campaign, 8 in chapters 1
+to 3, 4 of them `a2_train_yard`'s fights and 4 pigeons) aimed at
+`hlamp_sin_*` under the map's own name.
+
+| What | Result | Run |
+| --- | --- | --- |
+| A pattern target (`hlamp_sin_*`) | Works: the zombie took the stand-in named `hlamp_sin_7` by the pattern. | s154 |
+| An enemy made after the hate | Attacked without the hate applied again: z1, made 2 s after it, swiped the stand-in 8 times (20 each). The research note that the hate "must be applied again for enemies made later" (HM-297, HM-299) isn't so: the game applies an active relationship to new subjects. | s154, s155 |
+| A stand-in made after the hate | Attacked at once: the zombie killed a new `hlamp_sin_7` 2 s after it was made, before the probe padded its health (a zombie doesn't hate a citizen by itself, s102). So nothing applies the hate again when the host makes a stand-in again, and a hate applied again would undo a map's relationship applied since. | s155 |
+| Can the addon see an input? | No: script hooks `InputApplyRelationship` and `InputRevertRelationship` (`hle_relhook`) were never called. Hence copies under the map's names, which the map's inputs reach by name. | s156 |
+| A zombie made near the client | 10 swipes of 20, attacker `npc_zombie:z1` (s157, final code; 8 in the first run). | s157 |
+| A soldier made 500 units away | 33 bullets of 7 and one hit of 65 (its grenade), attacker `npc_combine_s:s1`, then a grenade's 66 (`item_hlvr_grenade_frag`) in the next step. | s157 |
+| A headcrab made 80 units away | One leap, 10, attacker `npc_headcrab:h1` (two in the first run). | s157 |
+| Two stand-ins at rank 0 | z2, the client's stand-in 200 away and a probe stand-in (`hlamp_sin_9`) 500: 9 swipes on the client's, none on the other. z3 from the other side (`hlamp_sin_9` 200, the client's 500): 8 swipes on `hlamp_sin_9`, none on the client's. The nearer one, either way. | s157 |
+| The map's own template | `tunnel_interior_template` ForceSpawn: both its zombies went for the client's stand-in, 28 and 27 swipes of 20 between them in the two runs. | s157 |
+| The map's like, then its revert | `relay_soldier_vs_zombies`: the two soldiers like `!player` while their raging zombie lives. With the client's player between them, 150 units off, in the open: no hit in 20 s, nor while the train left. When the zombie died, the copy reverted, but to what it held before the map applied it, not the hate: the soldiers stood with rifles lowered for 40 s. Applying the hate again by hand made them fire at once (s158, third run). Now the host hears the zombie's death (`entity_killed`; an `OnDeath` redirected to a script never ran here) and applies the hate again to those soldiers alone: 310 hits of 7 in the 40 s after (s158), 15 in s157. | s157, s158 |
+| Crashes, the compare | None in any run (three probes, s157 twice, s158 four times). The compare's differences named no `hlamp_sin_*` entity and no relationship, and the client's game had none. | s154 to s158 |
+
+**What reverts a map's relationship at `!player`** (map data): 5
+connections in the whole campaign, 4 in `a2_train_yard` (the zombie's
+`OnDeath`, the two zombies' `OnDamagedByPlayer`, a relay's `OnTrigger`),
+which the host watches (`SIN.REVERT`), and one in
+`a3_c17_processing_plant` fired by an unnamed `trigger_once`, which it
+can't find: a client's stand-in stays neutral to those zombies after the
+host's player is no longer.
+
+**Not measured:** the rank the game gives the host's player (a player
+without VR is ignored by enemies, so the two can't be compared in a quiet
+run; 0 is the maps' own rank for `!player` and the game's default);
+`a2_train_yard`'s other three relationships at `!player` (the bridges and
+the second battle) one by one; whether the hate and a copy reach a new
+enemy in a fixed order where both apply by themselves (a relationship that
+starts active with no input to apply it: `relationship_bridge_lower_left_zombie_like_player`);
+manhacks and the other headcrabs with the built code (m1 measured them with
+the same relationship by hand).

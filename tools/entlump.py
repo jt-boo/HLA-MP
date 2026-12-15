@@ -99,6 +99,7 @@ m_bdisablenpccollisions m_iszpreidle onplayerdeath m_bprioritizebusy actor busys
 visibleonly type allowteleport seeentity seeentitytimeout sightmethod safezone hinttype
 hintactivity nodefov hintgroup ignorefacing minimumstate maximumstate generictype scenefile
 target1 target2 target3 target4 schedule forcestate goalent interruptability
+subject disposition rank reciprocal
 """.split()
 HASHES = {murmur2(k.encode()): k for k in KEYS}
 

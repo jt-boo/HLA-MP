@@ -19,7 +19,11 @@
 -- It is never shared: hlamp_world.lua lists nothing named hlamp*, and
 -- hlamp_npcs.lua skips hlamp_sin_* (no WNPC for it). P-7's recorder
 -- (hlamp_wtrack.lua) leaves it and everything parented to it out.
--- No enemy hates it yet (HM-320).
+-- Hated (HM-320): one ai_relationship per enemy kind (SIN.HATERS, subject
+-- the class, target hlamp_sin_*, disposition 1) at the host's player's rank
+-- (SIN.RANK), and a copy aimed at the stand-ins of each of the map's
+-- relationships at !player (SIN.MIRROR), under the map's name so the map's
+-- own inputs apply and revert it. STANDREL lines say what was made.
 --
 -- STANDIN lines: what=made|kept|gone|remade|removed slot=N, with where it
 -- stands and how far it is from the player's feet. `kept` every KEPT_EVERY
@@ -42,6 +46,106 @@ local SIN = {
     NEUTRAL = { "player", "npc_zombie", "npc_zombie_blind", "npc_headcrab", "npc_headcrab_fast",
         "npc_headcrab_black", "npc_headcrab_armored", "npc_combine_s", "npc_manhack",
         "npc_barnacle", "npc_antlion", "npc_strider", "npc_combine_gunship" },
+    -- Hated by these (HM-320): every enemy kind of chapters 1 to 3 that takes
+    -- a stand-in (docs/projects/P-8.md). Never npc_barnacle: one told to eats
+    -- the stand-in (s125, s126).
+    HATERS = { "npc_zombie", "npc_headcrab", "npc_headcrab_fast", "npc_headcrab_black",
+        "npc_headcrab_armored", "npc_combine_s", "npc_manhack" },
+    -- The rank of the hate: the host's player's (0, the maps' own rank for
+    -- !player). A higher one beats distance (s143), so every enemy would
+    -- prefer a client to the host.
+    RANK = 0,
+    -- The maps' ai_relationships aimed at !player, by map (tools/entlump.py:
+    -- name, subject, disposition, rank, starts active). For each the host
+    -- makes a copy aimed at the stand-ins, under the same name, so the map's
+    -- own ApplyRelationship and RevertRelationship reach both (the game
+    -- calls no script hook on an input, s156). An unnamed one (false) gets
+    -- a name of ours; nothing can send it an input.
+    MIRROR = {
+        a1_intro_world = {
+            { "51_pigeon_roof_1_relationship", "51_pigeon_roof_1", 3, 0, 0 },
+            { "51_pigeon_roof_2_relationship", "51_pigeon_roof_2", 3, 0, 0 },
+            { "51_pigeon_rooftop_relationship", "51_pigeon_rooftop", 3, 0, 0 },
+            { "pigeon_alley_relationship", "pigeon_alley", 3, 0, 0 },
+        },
+        a2_train_yard = {
+            { "relationship_second_zombies_like_player", "second_combine_zombie_*", 4, 0, 0 },
+            { "relationship_bridge_lower_left_zombie_like_player", "bridge_lower_left_zombie_1", 4, 0, 1 },
+            { "relationship_soldier_vs_zombies_player", "soldier_vs_zombie_combine_*", 3, 0, 1 },
+            { "relationship_bridge_zombie_lower_right_1_likes_player", "bridge_zombie_lower_right_1", 3, 0, 0 },
+        },
+        a3_c17_processing_plant = {
+            { "1517_197_supp_intro_combine_ai_relation_player", "1517_197_supp_intro_combine_npc_1", 4, 0, 1 },
+            { "1517_197_supp_intro_zombie_ai_relationship_to_player", "1517_197_supp_intro_zombie_npc_*", 4, 0, 0 },
+        },
+        a3_distillery = {
+            { "cheeky_headcrab_relationship", "cheeky_headcrab", 3, 0, 0 },
+        },
+        a3_hotel_interior_rooftop = {
+            { "blackcrabarea_crabs_relationship", "blackcrabarea_nestcrab*", 4, 0, 0 },
+            { "ledgecrows_like_player_relationship", "ledgecrows_crow*", 3, 0, 0 },
+        },
+        a3_hotel_street = {
+            { "167_18945_bridge_squad_set_player_relationship", "npc_combine_s", 1, 60, 0 },
+        },
+        a3_hotel_street_commentary = {
+            { "a2_06_move_npc_relationship_1", "a2_06_move_npc_1", 4, 0, 0 },
+        },
+        a3_station_street = {
+            { "wander_zombie_relationship", "wander_zombie_npc_*", 4, 0, 1 },
+            { "monitor_relationship", "monitor_npc_*", 4, 0, 0 },
+            { "relationship_zombie_grenade_solution_room", "zombie_grenade_solution_room", 3, 0, 1 },
+        },
+        a4_c17_parking_garage = {
+            { "enemyfinder_strider_exam_soldiers", "combine_soldier_spawned_b", 1, 10, 0 },
+        },
+        a4_c17_tanker_yard = {
+            { "combine_gantry_01_relationship_01", "combine_gantry_01", 3, 0, 0 },
+            { "rumpel_01_relationship_01", "combine_rumpel_hall_01", 3, 0, 0 },
+            { "rumpel_02_relationship_01", "combine_rumpel_hall_02", 3, 0, 0 },
+            { "roof_antlions_like_player_relationship", "@rooftop_antlion", 3, 0, 0 },
+            { "19_5801_intro_relationship", "19_5801_npc_antlion_portal", 1, 0, 0 },
+            { "19_5821_intro_relationship", "19_5821_npc_antlion_portal", 1, 0, 0 },
+            { "19_5822_intro_relationship", "19_5822_npc_antlion_portal", 1, 0, 0 },
+            { "antlion_tanker_spitter_01_player_relationship", "antlion_tanker_spitter_01", 1, 1, 0 },
+            { "antlion_tanker_spitter_02_player_relationship", "antlion_tanker_spitter_02", 1, 0, 0 },
+            { "antlion_tanker_spitter_03_player_relationship", "antlion_tanker_spitter_03", 1, 0, 0 },
+        },
+        a4_c17_water_tower = {
+            { "11571_976_relationship_turret_player", "11571_976_combine_turret", 3, 0, 1 },
+            { "11571_976_relationship_antlion_player", "11571_976_antlion_actor", 3, 0, 1 },
+            { "11571_977_relationship_turret_player", "11571_977_combine_turret", 3, 0, 1 },
+            { "11571_977_relationship_antlion_player", "11571_977_antlion_actor", 3, 0, 1 },
+        },
+        a4_c17_zoo = {
+            { "combine_hate_player_relation", "npc_combine_s", 1, 20, 0 },
+            { "ragdoll_zombie_exhibit_b_01_likes_player", "ragdoll_zombie_exhibit_b_01", 3, 0, 0 },
+            { false, "14_2827_combine_turret", 3, 0, 1 },
+            { "14_7844_relationship_turret_player", "14_7844_combine_turret", 3, 0, 1 },
+            { "14_7844_relationship_antlion_player", "14_7844_antlion_actor", 3, 0, 1 },
+        },
+        a5_vault = {
+            { "soldiers_relationship", "npc_combine_s", 4, 0, 1 },
+        },
+    },
+    -- What makes the map revert those (map data: the outputs that send
+    -- RevertRelationship to them): mirror name, the entity that fires it,
+    -- its output. A copy reverts to what it held before the map applied
+    -- it, which needn't be the hate (HM-320's pair run: two soldiers that
+    -- liked the player never shot a stand-in after their zombie died), so
+    -- when one of these fires the host applies the hate again to that
+    -- relationship's subjects alone. a3_c17_processing_plant's one revert
+    -- is fired by an unnamed trigger_once, which the host can't find.
+    REVERT = {
+        a2_train_yard = {
+            { "relationship_soldier_vs_zombies_player", "soldier_vs_zombie_enemy_1", "OnDeath" },
+            { "relationship_second_zombies_like_player", "second_combine_zombie_1", "OnDamagedByPlayer" },
+            { "relationship_second_zombies_like_player", "second_combine_zombie_2", "OnDamagedByPlayer" },
+            { "relationship_bridge_zombie_lower_right_1_likes_player", "relay_bridge_combine_lower_right_1_retreat",
+                "OnTrigger" },
+        },
+    },
+    REVERT_LOOK = 1,    -- seconds between looks for the entities that revert
 }
 S.sin = S.sin or {}    -- slot -> {e, name, pending, rels, made, nextKept, nextPaint, goneAt}
 
@@ -141,6 +245,135 @@ local function neutral(slot, s)
     end
 end
 
+-- One ai_relationship aimed at every stand-in (target hlamp_sin_*).
+local function sinRel(name, subject, disp, rank, active)
+    local ok, r = pcall(SpawnEntityFromTableSynchronous, "ai_relationship", {
+        targetname = name, subject = subject, target = S.SIN_PREFIX .. "*",
+        disposition = tostring(disp), rank = tostring(rank),
+        StartActive = active and "1" or "0", Reciprocal = "0" })
+    if not ok or not valid(r) then
+        return nil
+    end
+    pcall(function() r:GetOrCreatePrivateScriptScope().hlampSinRel = true end)
+    if active then
+        pcall(DoEntFireByInstanceHandle, r, "ApplyRelationship", "", 0, nil, nil)
+    end
+    return r
+end
+
+-- The enemies' hate for the stand-ins and the copies of the map's
+-- relationships at !player (HM-320), made once per map while this game
+-- hosts, before any stand-in. Applied once: an active ai_relationship
+-- reaches enemies and stand-ins made after it by itself (s154: a zombie
+-- made later attacked; s155: a stand-in made again was attacked at once),
+-- so nothing applies them again, which would undo a map's relationship
+-- the map applied since. The hate is made first and the copies after,
+-- so that where both reach a new enemy by themselves the map's word may
+-- come last (not measured; the maps' templates apply theirs again).
+local function hated()
+    local map = S.mapName()
+    local h = S.sinHate
+    if h ~= nil and h.map == map then
+        return
+    end
+    h = { map = map, list = {}, hate = 0, mirror = 0 }
+    S.sinHate = h
+    for i, class in ipairs(SIN.HATERS) do
+        local r = sinRel("hlamp_sinrel_hate_" .. tostring(i), class, 1, SIN.RANK, true)
+        if r ~= nil then
+            table.insert(h.list, r)
+            h.hate = h.hate + 1
+        end
+    end
+    h.back, h.hooks, h.deaths, h.nextLook = {}, {}, {}, 0
+    local reverted = {}
+    for _, v in ipairs(SIN.REVERT[map] or {}) do
+        reverted[v[1]] = true
+    end
+    for i, m in ipairs(SIN.MIRROR[map] or {}) do
+        local r = sinRel(m[1] or ("hlamp_sinrel_mirror_" .. tostring(i)), m[2], m[3], m[4], m[5] == 1)
+        if r ~= nil then
+            table.insert(h.list, r)
+            h.mirror = h.mirror + 1
+        end
+        if m[1] and reverted[m[1]] and h.back[m[1]] == nil then
+            -- The hate again for this relationship's subjects, applied when
+            -- the map reverts it (revertLook).
+            local b = sinRel("hlamp_sinrel_back_" .. tostring(i), m[2], 1, SIN.RANK, false)
+            if b ~= nil then
+                table.insert(h.list, b)
+                h.back[m[1]] = b
+            end
+        end
+    end
+    emit("STANDREL", { { "what", "made" }, { "map", map }, { "hate", h.hate }, { "rank", SIN.RANK },
+        { "mirror", h.mirror }, { "of", #(SIN.MIRROR[map] or {}) } })
+end
+
+-- Every REVERT_LOOK seconds: hooks the output of each entity that makes
+-- the map revert one of its relationships at !player (they come and go
+-- with templates), to apply the hate to its subjects just after.
+local function revertLook(now)
+    local h = S.sinHate
+    if h == nil or now < h.nextLook then
+        return
+    end
+    h.nextLook = now + SIN.REVERT_LOOK
+    if not S.sinKillHeard then
+        -- An NPC's OnDeath redirected to a script never ran in HM-320's
+        -- pair run, though the map's own revert did; the entity_killed
+        -- event (s7, s22) is heard instead.
+        S.sinKillHeard = true
+        pcall(ListenToGameEvent, "entity_killed", function(data)
+            local hh = S.sinHate
+            local f = hh ~= nil and data ~= nil and hh.deaths[data.entindex_killed] or nil
+            if f ~= nil then
+                hh.deaths[data.entindex_killed] = nil
+                f()
+            end
+        end, nil)
+    end
+    for k, v in ipairs(SIN.REVERT[h.map] or {}) do
+        local back = h.back[v[1]]
+        local ok, list = pcall(Entities.FindAllByName, Entities, v[2])
+        for _, e in ipairs((ok and back ~= nil and list) or {}) do
+            local idx = e:GetEntityIndex()
+            local key = tostring(k) .. ":" .. tostring(idx)
+            if h.hooks[key] ~= e then
+                h.hooks[key] = e
+                local function fire()
+                    if valid(back) then
+                        -- after the map's own RevertRelationship (delay 0.01)
+                        pcall(DoEntFireByInstanceHandle, back, "ApplyRelationship", "", 0.1, nil, nil)
+                    end
+                    emit("STANDREL", { { "what", "reverted" }, { "name", v[1] }, { "by", v[2] }, { "out", v[3] } })
+                end
+                if v[3] == "OnDeath" then
+                    h.deaths[idx] = fire
+                else
+                    local fname = "HLAMP_SINREV" .. tostring(k)
+                    e:GetOrCreatePrivateScriptScope()[fname] = fire
+                    pcall(function() e:RedirectOutput(v[3], fname, e) end)
+                end
+            end
+        end
+    end
+end
+
+local function unhated()
+    local h = S.sinHate
+    if h == nil then
+        return
+    end
+    S.sinHate = nil
+    for _, r in ipairs(h.list) do
+        if valid(r) then
+            UTIL_Remove(r)
+        end
+    end
+    emit("STANDREL", { { "what", "removed" }, { "map", h.map } })
+end
+
 local function made(slot, s, e, why)
     s.pending = false
     if not valid(e) then
@@ -223,6 +456,20 @@ local function sweep()
             end
         end
     end
+    -- HM-320's relationships: the copies carry the map's names, so they are
+    -- found by the mark sinRel leaves in their scope.
+    local ok, list = pcall(Entities.FindAllByClassname, Entities, "ai_relationship")
+    if ok and list ~= nil then
+        for _, e in ipairs(list) do
+            local okS, mine = pcall(function()
+                local sc = e:GetPrivateScriptScope()
+                return sc ~= nil and sc.hlampSinRel
+            end)
+            if valid(e) and okS and mine then
+                UTIL_Remove(e)
+            end
+        end
+    end
 end
 
 -- Every tick (hlamp_players.lua's think).
@@ -239,8 +486,11 @@ S.sinThink = function(now)
         end
     end
     if not host then
+        unhated()
         return
     end
+    hated()
+    revertLook(now)
     for slot, _ in pairs(S.slots) do
         local s = S.sin[slot]
         if s == nil then
@@ -301,6 +551,14 @@ S.sinThink = function(now)
     end
 end
 
+-- hlamp_sinchase 0|1 (checks, HM-320): 0 stops the scripted chase
+-- (hlamp_npcs.lua) on this game, so only the enemies' own AI goes after
+-- the stand-ins; 1 (the default) brings it back. Answers SINCHASE.
+Convars:RegisterCommand("hlamp_sinchase", function(_, on)
+    S.sinNoChase = (on == "0")
+    emit("SINCHASE", { { "on", S.sinNoChase and 0 or 1 } })
+end, "HLA-MP: the scripted chase on or off (checks)", 0)
+
 -- hlamp_sininfo (checks): one STANDINFO line per stand-in (where it is, the
 -- player's feet, health, its children's render modes), then SININFO with
 -- how many entities named hlamp_sin_* this game has.
@@ -330,5 +588,7 @@ Convars:RegisterCommand("hlamp_sininfo", function()
     end
     local ok, list = pcall(Entities.FindAllByName, Entities, S.SIN_PREFIX .. "*")
     local w = S.world
-    emit("SININFO", { { "role", w ~= nil and w.role or "-" }, { "named", (ok and list ~= nil) and #list or 0 } })
+    local h = S.sinHate
+    emit("SININFO", { { "role", w ~= nil and w.role or "-" }, { "named", (ok and list ~= nil) and #list or 0 },
+        { "hate", h ~= nil and h.hate or 0 }, { "mirror", h ~= nil and h.mirror or 0 } })
 end, "HLA-MP: the stand-ins for other players (checks)", 0)

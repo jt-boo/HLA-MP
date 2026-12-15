@@ -1,0 +1,22 @@
+# HM-320 (s156): can the addon see the map apply or revert an
+# ai_relationship? A script hook InputApplyRelationship and
+# InputRevertRelationship set on one (hle_relhook), then each input sent to
+# it by ent_fire, as map logic would. HLERELHOOK lines if the game calls
+# them.
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd notarget
+cmd setpos 1000 -300 0
+cmd hle_sinrel npc_zombie hlamp_sin_* 1 0
+wait 1
+cmd hle_relhook hle_sinrel1
+wait 1
+cmd ent_fire hle_sinrel1 RevertRelationship
+wait 1
+cmd ent_fire hle_sinrel1 ApplyRelationship
+wait 2
+cmd echo HM320DONE
+expect 10 HM320DONE

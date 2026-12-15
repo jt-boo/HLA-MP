@@ -1533,6 +1533,9 @@ local function chaseLook(w, now)
             if best ~= nil and mine ~= nil and (mine - at):Length() <= bestD then
                 best = nil -- our own player is nearer: the game's own AI decides
             end
+            if S.sinNoChase then
+                best = nil -- HM-320 checks: hlamp_sinchase 0, the AI alone
+            end
             if best == nil then
                 stopChase(n)
             else

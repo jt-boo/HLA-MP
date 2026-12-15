@@ -68,7 +68,10 @@ and every entity lump in it (`.vents_c`: the map's own and its templates')
 is taken out, LZ4 blocks unpacked (`lz4_block`) and the binary KV3 inside
 read (`KV3`). Each entity's key values are stored under MurmurHash2 hashes
 of their names (`murmur2`, seed `0x31415926`), so the reader names only the
-keys in its `KEYS` list (`HASHES`); the rest are left out. A tool that needs
+keys in its `KEYS` list (`HASHES`); the rest are left out (HM-320 added
+an `ai_relationship`'s `subject`, `disposition`, `rank` and `reciprocal`,
+from which `hlamp_standins.lua`'s table of the maps' relationships at
+`!player` was taken). A tool that needs
 another key adds its hash to `entlump.HASHES` at import (as `randomlogic.py`
 and `campaign.py` do). Output connections come out as source output, target,
 input, parameter, delay and times. `lump_entities` gives each entity as

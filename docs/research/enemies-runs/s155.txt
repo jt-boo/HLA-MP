@@ -1,0 +1,50 @@
+# HM-320 (s155): s154 again, but the stand-in made again where the first
+# stood (60 units from the zombie, which stays where it fought), to tell
+# "the relationship doesn't reach a stand-in made after it" from "the zombie
+# didn't see it". Then the same ai_relationship (hle_sinrel5) applied again
+# by ent_fire, with a script hook InputApplyRelationship set on it first:
+# does the hook run (can the addon see when the map applies a
+# relationship), and does the zombie then attack the new stand-in?
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd setpos 1000 -300 0
+cmd hle_spawnasync hlamp_sin_7 npc_vr_citizen_male 2250 260 8 180 rendermode 10
+wait 6
+cmd hle_standin hlamp_sin_7 100000 1
+cmd hle_sinneutral hlamp_sin_7 npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinpath hlamp_sin_7 0 2250 260 2
+cmd hle_sinrel npc_zombie hlamp_sin_* 1 0
+wait 2
+cmd hle_spawnasync z1 npc_zombie 2000 300 8 0
+wait 3
+cmd echo HM320LATEZOMBIE
+wait 20
+cmd hle_sinsum hlamp_sin_7
+cmd hle_info z1
+cmd ent_fire hlamp_sin_7 kill
+wait 2
+cmd echo HM320KILLED
+cmd hle_spawnasync hlamp_sin_7 npc_vr_citizen_male 2250 260 8 180 rendermode 10
+wait 6
+cmd hle_standin hlamp_sin_7 100000 1
+cmd hle_sinneutral hlamp_sin_7 npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinpath hlamp_sin_7 0 2250 260 2
+cmd echo HM320REMADE
+wait 20
+cmd hle_sinsum hlamp_sin_7
+cmd hle_info z1
+cmd script local r = Entities:FindByName(nil, "hle_sinrel5"); print("HM320REL " .. tostring(r)); if r then local s = r:GetOrCreatePrivateScriptScope(); s.InputApplyRelationship = function() print("HM320HOOK apply") return true end end
+cmd ent_fire hle_sinrel5 ApplyRelationship
+cmd echo HM320AGAIN
+wait 20
+cmd hle_sinsum hlamp_sin_7
+cmd hle_info z1
+cmd echo HM320DONE
+expect 10 HM320DONE

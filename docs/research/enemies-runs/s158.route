@@ -1,0 +1,31 @@
+# HM-320 (s158): the soldiers like the player while their zombie lives; the
+# client's player stands between the two soldiers, in the open.
+map a2_train_yard
+
+step setup
+host 1000 -300 0
+client 1980 40 0
+cmd host sv_cheats 1
+cmd host notarget
+cmd host god
+cmd host hlamp_sinchase 0
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host hle_events
+cmd host hle_standin hlamp_sin_1 100000
+cmd host echo HM320SETUP
+
+step the soldiers like the player while the zombie lives
+fire host relay_soldier_vs_zombies Trigger
+wait 20
+cmd host hle_sinsum hlamp_sin_1
+cmd host echo HM320LIKE
+fire host relay_move_train Trigger
+wait 20
+cmd host hle_sinsum hlamp_sin_1
+cmd host echo HM320KILLED
+wait 20
+cmd host hle_sinsum hlamp_sin_1
+cmd host hlamp_sininfo
+cmd host echo HM320AFTER
+

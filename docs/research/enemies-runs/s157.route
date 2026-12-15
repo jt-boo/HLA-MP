@@ -1,0 +1,84 @@
+# HM-320 (s157): the enemies hate the stand-in, in a quiet pair run. The scripted
+# chase off on the host (hlamp_sinchase 0), the host's player far away with
+# notarget; the research probe in the host's game reads the stand-in's hits
+# with the attacker (HLESINHIT).
+map a2_train_yard
+
+step setup
+host 1000 -300 0
+client 2200 260 0
+cmd host sv_cheats 1
+cmd host notarget
+cmd host god
+cmd host hlamp_sinchase 0
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host hle_events
+cmd host hle_standin hlamp_sin_1 100000
+cmd host hlamp_sininfo
+cmd host echo HM320SETUP
+
+step a zombie made near the client
+cmd host hle_spawnasync z1 npc_zombie 2000 300 8 0
+wait 25
+cmd host hle_sinsum hlamp_sin_1
+cmd host ent_fire z1 kill
+cmd host echo HM320ZOMBIE
+
+step a soldier made near the client
+cmd host hle_spawnasync s1 npc_combine_s 1700 300 8 0
+wait 25
+cmd host hle_sinsum hlamp_sin_1
+cmd host ent_fire s1 kill
+cmd host echo HM320SOLDIER
+
+step a headcrab made near the client
+cmd host hle_spawnasync h1 npc_headcrab 2120 280 8 0
+wait 20
+cmd host hle_sinsum hlamp_sin_1
+cmd host ent_fire h1 kill
+cmd host echo HM320CRAB
+
+step two stand-ins, the client's nearer
+cmd host hle_spawnasync hlamp_sin_9 npc_vr_citizen_male 2500 340 8 180 rendermode 10
+wait 4
+cmd host hle_standin hlamp_sin_9 100000 1
+cmd host hle_sinneutral hlamp_sin_9 npc_zombie npc_headcrab npc_combine_s player
+cmd host hle_sinpath hlamp_sin_9 0 2500 340 2
+cmd host hle_spawnasync z2 npc_zombie 2000 300 8 0
+wait 20
+cmd host hle_sinsum hlamp_sin_1
+cmd host hle_sinsum hlamp_sin_9
+cmd host ent_fire z2 kill
+cmd host echo HM320PICKA
+
+step two stand-ins, the other nearer
+cmd host hle_spawnasync z3 npc_zombie 2700 300 8 180
+wait 20
+cmd host hle_sinsum hlamp_sin_1
+cmd host hle_sinsum hlamp_sin_9
+cmd host ent_fire z3 kill
+cmd host ent_fire hlamp_sin_9 kill
+cmd host echo HM320PICKB
+
+step the map's own template makes zombies
+client -660 -560 0
+cmd host ent_fire tunnel_interior_template ForceSpawn
+wait 25
+cmd host hle_sinsum hlamp_sin_1
+cmd host hlamp_sininfo
+cmd host echo HM320TEMPLATE
+
+step the soldiers like the player while the zombie lives
+client 1984 620 110
+fire host relay_soldier_vs_zombies Trigger
+wait 3
+cmd host hle_sinsum hlamp_sin_1
+fire host relay_move_train Trigger
+wait 30
+cmd host hle_sinsum hlamp_sin_1
+cmd host echo HM320LIKE
+wait 15
+cmd host hle_sinsum hlamp_sin_1
+cmd host hlamp_sininfo
+cmd host echo HM320AFTER

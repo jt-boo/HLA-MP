@@ -1,0 +1,50 @@
+# HM-320 (s154): does one class ai_relationship aimed at the name pattern
+# hlamp_sin_* (disposition 1, rank 0), applied once before any zombie
+# exists, reach a zombie made after it, and a stand-in made again after it
+# (same name, new entity), without being applied again? In a2_train_yard's
+# yard strip (s105, s143's layout). Phase 1: stand-in hlamp_sin_7 held at
+# 2250,260; the hate applied; then z1 made at 2000,300 facing it. Phase 2:
+# the stand-in killed and a new hlamp_sin_7 made at 2400,340; nothing
+# applied again. Hits read as HLESINHIT.
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_events
+cmd setpos 1000 -300 0
+cmd hle_spawnasync hlamp_sin_7 npc_vr_citizen_male 2250 260 8 180 rendermode 10
+wait 6
+cmd hle_standin hlamp_sin_7 100000 1
+cmd hle_sinneutral hlamp_sin_7 npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinpath hlamp_sin_7 0 2250 260 2
+cmd hle_sinrel npc_zombie hlamp_sin_* 1 0
+cmd echo HM320APPLIED
+wait 2
+cmd hle_spawnasync z1 npc_zombie 2000 300 8 0
+wait 3
+cmd hle_sinpick 4 hlamp_sin_7 z1
+cmd echo HM320LATEZOMBIE
+wait 25
+cmd hle_sinsum hlamp_sin_7
+cmd hle_info z1
+cmd hle_sinpick 0 -
+cmd ent_fire hlamp_sin_7 kill
+wait 2
+cmd echo HM320KILLED
+cmd hle_spawnasync hlamp_sin_7 npc_vr_citizen_male 2400 340 8 180 rendermode 10
+wait 6
+cmd hle_standin hlamp_sin_7 100000 1
+cmd hle_sinneutral hlamp_sin_7 npc_zombie npc_headcrab npc_combine_s player
+cmd hle_sinpath hlamp_sin_7 0 2400 340 2
+cmd hle_sinpick 4 hlamp_sin_7 z1
+cmd echo HM320REMADE
+wait 25
+cmd hle_sinsum hlamp_sin_7
+cmd hle_info z1
+cmd hle_sinpick 0 -
+cmd echo HM320DONE
+expect 10 HM320DONE

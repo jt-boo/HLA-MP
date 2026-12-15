@@ -185,8 +185,18 @@ it writes every state the host has into its game (`hlamp_wset`,
 - **Stand-ins for other players** (P-8, HM-319; `hlamp_standins.lua`): the
   host's game keeps one awake `npc_vr_citizen_male`, named
   `hlamp_sin_<slot>`, at the feet of every other player in the map (a
-  client's player or a bot), so its enemies' own AI can see that player
-  (later rounds of P-8 m2 make them hate it). It is put on the player's
+  client's player or a bot), so its enemies' own AI can see that player.
+  The enemies hate it (HM-320): one `ai_relationship` per enemy kind that
+  takes a stand-in (zombie, the four headcrabs, soldier, manhack; never the
+  barnacle), target `hlamp_sin_*`, disposition 1, at rank 0 as for the
+  host's player, made once per map and applied once (the game applies an
+  active relationship to enemies and stand-ins made after it). Each of the
+  map's relationships at `!player` has a copy aimed at the stand-ins under
+  the same name, so the map's own inputs apply and revert both: where the
+  map spares the host's player (`a2_train_yard`'s fights), it spares the
+  other players too. A reverted copy goes back to what it held before, so
+  the host watches what makes the map revert one (a death, a relay) and
+  applies the hate again to its subjects. It is put on the player's
   feet every tick, not solid, padded to 100,000 health, not drawn
   (`rendermode 10` on it and its five children: four clothes and a
   `TeleportBuffer`), neutral to the enemies and the host's player
