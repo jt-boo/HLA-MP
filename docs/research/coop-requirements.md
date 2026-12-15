@@ -9887,7 +9887,107 @@ turned off.
 
 ### Chapter 10 (HM-313, HM-314)
 
-To be written.
+Each one-off scripted event in `a4_c17_water_tower` (HM-313), one line
+each: what starts it and its Need. The wiring, the entities in each event
+(all 116 the inventory's `SCRIPTED` lines name for this map) and the
+evidence for *Alone* are in [campaign.md](campaign.md), "Chapter 10",
+"What co-op needs here (HM-313: the water tower)"; each class is covered
+by its entry above (the antlions, their makers and the floor turrets are
+HM-308's; the soldiers HM-309's; the console, the desk levers, the hoist
+control and the hanging pipe have their own entries). **Built** is left
+for HM-316. A question number is chapters 1 to 3's unless it says
+otherwise. What kills the player here: the enemies (5 antlions, two of
+them spitters; 5 zombies; a headcrab; 4 barnacles; 14 Combine soldiers;
+8 manhacks; their entries), grenades, falls, a `trigger_hurt` under the
+starting pit and `pit_hurt` in the substation building (once). The other
+fail states are blocks: the chasm's two hanging blockers and its player
+clip, `antlion_clip` until the spitters die, two padlocked doors,
+`fence_blocker`, the broken vent's clip, the platform door behind the
+console, and three Combine fences that never go down (nothing fires their
+relays). Many outputs here name entities the map doesn't have (the
+zombie fence and seat prefabs, `zombie_sublevel_01`, the fungus death
+counters, three Combine templates, two schedules, `topside_combat_save_counter`,
+`worldent`, the vault's `vault_nova`): they do nothing in either game. Two
+topside counters never fill (6 of 9 and 3 of 4 soldiers feed them), so
+their save and Alyx's `water_tower_post_combat` never come; the bucket
+spitters' makers are never turned on and their templates are empty.
+
+**`a4_c17_water_tower`**
+
+- Start: from `a4_c17_tanker_yard`, relative to `landmark_antlions_3`;
+  three `info_player_start`s (one flagged, with the equip kit). The level
+  change Shared, host decides. The way back starts off and nothing turns
+  it on.
+- Through the map: Alyx's radio lines Per player (Question 43); hints Per
+  player (Question 44); the music Each game alone; the 60 breakable
+  boards Shared, a player causes it (their pick is random: chapter.md,
+  the host's game picks); the vans' parts and the trucks' windows Shared,
+  a player causes it (hits counted); the horns Shared, a player causes it;
+  out-of-ammo clips random as before (Question 51); test relays: nothing
+  fires them.
+- The pit's turrets and antlion actors: a place; a tipped turret ends its
+  show; a place removes them. Shared, host decides; a tipped turret
+  Shared, a player causes it (Question 19).
+- The sub level's bodies and zombies: places and hits. Shared, host
+  decides; bodies Question 20; the wake-ups aim at `!player` (Question 2).
+- The play-dead zombies, the spores and the cough: a cough, a gunshot, a
+  hit or a place wakes them; a place walks them off and removes them.
+  Shared, host decides; the cough Per player; the gunshot listener hears
+  the host's player only; chapter 8's new question (a client's cough).
+- The sub level's lockers, doors and items: a shot padlock, hit grates,
+  the locker's hack, the crafting station. Shared, a player causes it
+  (Questions 26, 29, 30); the doors Shared, host decides.
+- The crowbar line: a place or two deaths. Per player (Question 43).
+- The chasm's cranes, the hanging pipe and the desk levers: a player's
+  hands on two levers, the hoist control and the pipe; places freeze and
+  free the hanging things. The controls Shared, a player causes it
+  (Questions 22, 48); the cranes and blockers Shared, host decides (tied
+  props); the box's forced drop aims at `!player` (Question 2).
+- The chasm's spitters: the first blocker lifted; two makers and mound
+  sequences; their deaths save and drop `antlion_clip`. Shared, host
+  decides (Questions 1, 2).
+- The topside entrance (the captain and the grunt): a place; scripted
+  entrances looking at `!player`. Shared, host decides (Question 2).
+- The antlion and Combine fight: a player opening a door; a fixed grenade
+  kill. Shared, host decides (Question 42).
+- The topside Combine: places, deaths, a shot padlock. Shared, host
+  decides (Questions 1, 2); the padlock Shared, a player causes it.
+  **Question (new):** `trigger_combine_go_defensive` turns every soldier
+  defensive while a player is in it, and back when any player steps out:
+  should it hold while any player is still inside?
+- The water tower's foot: a place; bodies, a tied syringe, the silo's
+  hanging barricade, the achievement. The syringe Shared, a player causes
+  it (Question 26); the barricade Shared, host decides; the achievement
+  Per player.
+- The water tower's climb (manhacks, the falling step, the suppressor,
+  the grunt and the captain): places. Shared, host decides (Questions 1,
+  39); the step Shared, host decides (a tied prop).
+- The substation building: places and a soldier's health bring the
+  soldiers and manhacks; `pit_hurt`. Shared, host decides.
+- The tractor beam console and docking: a player's hands on the console
+  and its levers; timers. As its entry: each lever Shared, a player
+  causes it; the vault, gangway, door and lights Shared, host decides;
+  chapters 4 to 6's Question 5 (the door shuts behind whoever started
+  it); Question 22; the hand trigger the host's player's only (Question
+  2). The look at the falling vault never fires.
+- The vault's crash: the fourth lever; fixed timers. Shared, host decides
+  (a big moving thing both see in step); the sounds Each game alone once
+  started; the fade Per player, by the host's cue (Question 11); the
+  teleport into the level change moves only the host's player (Question
+  9).
+- End: the crash's teleport 31 s after the fourth lever puts the host's
+  player in `changelevel_antlions_to_strider` (to `a4_c17_parking_garage`,
+  `landmark_antlions_to_strider`), which takes everyone. Shared, host
+  decides.
+- Checks only a person can make here (for HM-316's list): with a VR
+  headset, work the chasm's hoist control and desk levers as a client and
+  see whether the cranes, the pipe and the blockers move the same in both
+  games; tip a pit turret as a client; walk into the spores as a client
+  and see whether the play-dead zombies get up; pull the console's levers
+  as a client; watch the vault's crash from both players and see that
+  both arrive in the parking garage together.
+
+`a4_c17_parking_garage`: to be written (HM-314).
 
 ### Chapter 11 (HM-315)
 

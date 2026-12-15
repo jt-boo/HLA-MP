@@ -5754,6 +5754,466 @@ parking garage. The vault's tractor-beam console, weapon stripping
 (`point_hlvr_strip_player`), a Combine's armor piece, 90 hand poses in the
 water tower.
 
+### What co-op needs here (HM-313: the water tower)
+
+`a4_c17_water_tower`'s one-off scripted events, in about the order a player
+meets them (the pit from the tanker yard with its turrets, the sub level
+with its play-dead zombies and spores, the chasm with its three cranes
+and spitters, the topside yard's Combine, the water tower's climb with its
+manhacks and suppressor, the substation building, then the control room's
+tractor beam console and the vault's crash), in the same shape as chapter
+9's part (*Starts*, *Alone*, *Need*; the Need values of
+[coop-requirements.md](coop-requirements.md), "What each Need means").
+Every one-off scripted entity that `tools/inventory.py --chapters 10` names
+for this map (its `SCRIPTED` lines, 116 names) is listed under its event.
+Found with `tools/entlump.py` (the wiring, templates included),
+`tools/randomlogic.py` (what is random), `tools/storycues.py` (lines,
+music, scenes and movers) and `tools/campaign.py` (starts, level changes,
+saves). No route runs this map yet, so *Alone* rests on the wiring and on
+[chapter.md](chapter.md) ("Random map logic", "Damage and constraint
+breaks"). Each class is covered in general by its entry in
+coop-requirements.md (chapters 1 to 3's, 4 to 6's or 7 to 11's: the
+antlions, their makers and the floor turrets are HM-308's; the soldiers'
+new inputs HM-309's; the console, the desk levers, the hoist control and
+the hanging pipe have their own entries); the short list there ("Chapter
+10") points back here. "Nothing fires it" means no output in the map's
+wiring, templates included, names it; "names nothing" means an output (or
+a sequence's actor) aims at a name no entity in the map has, so it does
+nothing; "commented out" means the map's makers wrote `//` before an
+output. Design questions are marked **Question:**; a number is one in
+"Design questions for chapters 1 to 3" unless it says chapters 4 to 6's,
+and a new one is left for HM-316 to number. *Built* is left for HM-316.
+
+**The same all through the map.** Alyx's radio lines
+(`@player_radio_speak` `SpeakConcept`: `crowbar`, `last_upgrade_station`,
+`alyx_entering_tower_confirmation`, `see_control_room`,
+`radio_vault_security`, `controls_dead_ahead`, the console's lines below;
+`water_tower_see_generator` is fired by `relay_radio_grav_generator`,
+which nothing fires; `water_tower_post_combat` waits on a counter that
+never fills, below; `alyx_immediate_response_to_overwatch_alert` is
+commented out): the voice-line rules, Question 43. The music
+(`snd_music_puzzle` on and off by two triggers by the chasm, the
+console's `@snd_music_vault_*`) and the sound boxes
+(`snd_elevation_addin`, `snd_xen_pit_addin_opvar`, the skylight toggles):
+Each game alone. The hints: `hint_jump_delay` (two triggers by the
+chasm's drops) and `hint_mantle_delay` (one), each showing its hint 4 s
+later and ended when the player steps out; `hint_stand_delay` and
+`hint_crouch_delay`: nothing fires them. Per player, Question 44. The
+breakable boards (60 nailed boards in ten boarded-up openings:
+`2679_3283`, `2679_3280`, `2679_3129`, `2679_3690`, `2679_6516`,
+`11570_1361`, `11570_1570`, `11571_2190` and `11571_2294`, six boards each,
+and the six `2679_6790` to `2679_6795`; each with its
+`*_relay_removed_board`: `2679_3283_5_relay_removed_board`,
+`2679_3283_6_relay_removed_board`, `2679_3283_8_relay_removed_board`,
+`2679_3283_9_relay_removed_board`, `2679_3283_10_relay_removed_board`,
+`2679_3283_11_relay_removed_board`, `2679_3280_5_relay_removed_board`,
+`2679_3280_6_relay_removed_board`, `2679_3280_8_relay_removed_board`,
+`2679_3280_9_relay_removed_board`, `2679_3280_10_relay_removed_board`,
+`2679_3280_11_relay_removed_board`, `2679_3129_5_relay_removed_board`,
+`2679_3129_6_relay_removed_board`, `2679_3129_8_relay_removed_board`,
+`2679_3129_9_relay_removed_board`, `2679_3129_10_relay_removed_board`,
+`2679_3129_11_relay_removed_board`, `2679_3690_5_relay_removed_board`,
+`2679_3690_6_relay_removed_board`, `2679_3690_8_relay_removed_board`,
+`2679_3690_9_relay_removed_board`, `2679_3690_10_relay_removed_board`,
+`2679_3690_11_relay_removed_board`, `2679_6516_5_relay_removed_board`,
+`2679_6516_6_relay_removed_board`, `2679_6516_8_relay_removed_board`,
+`2679_6516_9_relay_removed_board`, `2679_6516_10_relay_removed_board`,
+`2679_6516_11_relay_removed_board`, `2679_6790_relay_removed_board`,
+`2679_6791_relay_removed_board`, `2679_6792_relay_removed_board`,
+`2679_6793_relay_removed_board`, `2679_6794_relay_removed_board`,
+`2679_6795_relay_removed_board`, `11570_1361_5_relay_removed_board`,
+`11570_1361_6_relay_removed_board`, `11570_1361_8_relay_removed_board`,
+`11570_1361_9_relay_removed_board`, `11570_1361_10_relay_removed_board`,
+`11570_1361_11_relay_removed_board`, `11570_1570_5_relay_removed_board`,
+`11570_1570_6_relay_removed_board`, `11570_1570_8_relay_removed_board`,
+`11570_1570_9_relay_removed_board`, `11570_1570_10_relay_removed_board`,
+`11570_1570_11_relay_removed_board`, `11571_2190_5_relay_removed_board`,
+`11571_2190_6_relay_removed_board`, `11571_2190_8_relay_removed_board`,
+`11571_2190_9_relay_removed_board`, `11571_2190_10_relay_removed_board`,
+`11571_2190_11_relay_removed_board`, `11571_2294_5_relay_removed_board`,
+`11571_2294_6_relay_removed_board`, `11571_2294_8_relay_removed_board`,
+`11571_2294_9_relay_removed_board`, `11571_2294_10_relay_removed_board`,
+`11571_2294_11_relay_removed_board`; as in `a2_pistol`, each opening's
+`*_teleport_clip` goes when a board of it breaks): a hit makes the
+board's `*_relay_break_or_fall` pick at random, so the boards are random
+map logic; chapter.md's rule (only the host's game picks; a client's hit
+is reported and the host fires it) covers them. The vans on the topside
+(`11571_320`, `11571_1324`: `11571_320_van_left_front_tyre`,
+`11571_320_van_left_rear_tyre`, `11571_320_van_right_rear_tyre`,
+`11571_320_van_right_front_tyre`, `11571_320_van_headlight_right`,
+`11571_320_van_headlight_left`, `11571_320_van_front_grille`,
+`11571_320_van_hood`, `11571_1324_van_left_front_tyre`,
+`11571_1324_van_left_rear_tyre`, `11571_1324_van_right_rear_tyre`,
+`11571_1324_van_right_front_tyre`, `11571_1324_van_headlight_right`,
+`11571_1324_van_headlight_left`, `11571_1324_van_front_grille`,
+`11571_1324_van_hood`, with their counters, cases and branches): no
+randomness, but each part's state counts the hits it took; the two trucks
+(`11571_1601`, `11571_9310`) break a window's glass on its first hit
+(`SetBodyGroup`), and their doors and the phone booth's door
+(`11571_1401_phonebooth_door`) open by hand poses. *Alone:* no (a hit in
+one game only). *Need:* Shared, a player causes it (as chapter.md's
+damage rule). The horns (a flat-palm hand pose on each van and truck
+plays its horn while held): Shared, a player causes it (`prop_handpose`'s
+entry). The ammo for an empty gun (`out_of_ammo_spawner`, an
+`env_entity_maker` making `out_of_ammo_clip`, whose pickup turns the
+triggers back on): `trigger_out_of_ammo_spitter_chasm` with
+`out_of_ammo_spitter_chasm_case` (4 places) and `trigger_out_of_ammo`
+with `out_of_ammo_case` (6 places on the topside), each picking at random;
+the two `trigger_out_of_ammo_substation`s call
+`out_of_ammo_substation_case`, which names nothing (its four places are
+unused), and nothing fires `out_of_ammo_chasm_crane_case` (the clip's
+call to `trigger_out_of_ammo_chasm_crane` names nothing): as the
+out-of-ammo triggers before (chapter.md; Question 51). Nine
+`trigger_resource_analyzer`s: as their entry. The `context_trigger`s
+(`playerat` building, pipes, shack, truck, van, toilet, trash) send
+`AddContext` to `worldent`, which names nothing. Test relays: nothing
+fires `relay_debug_substation_building` (it teleports `!player` with
+`debug_teleport_player_substation_building`) or
+`@debug_swap_destruction_buildings_reset`: nothing to replicate.
+
+**How it starts.** `a4_c17_tanker_yard`'s level change keeps the player
+where they stood, relative to `landmark_antlions_3` (3748 6048 16), in
+the pit below the tanker yard's door. Three `info_player_start`s: 3791
+5793 0 (flagged, with the `info_hlvr_equip_player` above it) and two
+unflagged ones in the sub level (2808 5899 -71) and at the water tower's
+foot (2848 5744 319), by their places for the makers' tests. At load the
+`logic_auto`s start the hoist control's cable particles
+(`lift_button_box_cable`, `hanging_button_rope_2`), test
+`2679_3633_start_open_branch` (false, so the Combine locker stays shut
+and its light off) and set the tractor beam's particle
+(`fx_grav_beam`) to its first stage. The way back
+(`changelevel_to_antlions_2_from_3`, to `a4_c17_tanker_yard`) starts off
+and nothing turns it on: the way back is shut from load. **Fail states:**
+the enemies (5 antlions: the two spitters from the chasm's makers, the
+two turret actors and the topside antlion; 5 zombies; a headcrab; 4
+barnacles; 14 Combine soldiers of four kinds; 8 manhacks; their entries),
+the soldiers' grenades, falls, and two `trigger_hurt`s: one deep under
+the pit at the start (3424 6048 -576, with a `phys_ragdollmagnet`), and
+`pit_hurt` in the substation building (2136 5576 536), which turns itself
+off once it has hurt a player. **Blocks:** the two hanging wood blockers
+in the chasm until the cranes lift them, `playerclip_chasm_nearside`
+while the second hangs in place, `antlion_clip` until the two spitters
+die, the padlocked doors (`2679_3558_locked_door`, `11571_2337_padlock_door`)
+until their padlocks are shot, `fence_blocker` at the water tower's
+foot until a player walks up to it, `clip_broken_vent` in the substation
+building until a trigger past it, the platform door behind the player
+once the console starts, and three Combine fences (`11570_1076`,
+`11570_1100`, `11571_1331`, each a `func_combine_barrier`) that are on
+from load: nothing fires their `*_cfence_relay_disable` or `_enable`, so
+they never go down. It ends at `changelevel_antlions_to_strider` (-204
+4924 -152, to `a4_c17_parking_garage`, landmark
+`landmark_antlions_to_strider`, on from load), which no one can walk to:
+31 s after the vault's crash `teleport_player_end_level` puts `!player`
+inside it (below). Its `OnChangeLevel` plays the end sound.
+
+- **The pit's turrets and antlion actors.** The `trigger_once` at 3748
+  5976 56, a few steps from the start, makes `template_pit_antlion_combine`
+  (`antlion_pit_ragdoll`, a body, its motion on by the trigger at 3600 6174
+  64) and fires `11571_976_logic_relay_begin_antlion_attack_turret` and,
+  3 s later, `11571_977_logic_relay_begin_antlion_attack_turret`: each
+  turns on its floor turret (`11571_976_combine_turret`,
+  `11571_977_combine_turret`) and its maker, whose antlion actor
+  (`11571_976_antlion_actor`, `11571_977_antlion_actor`) unburrows at its
+  spawn destination for the turret to shoot (the turret hates its
+  `*_bullseye_for_antlion`). Tipping a turret
+  self-destructs it, sends the actor away and stops its maker. The
+  `trigger_once` at 3148 6048 192, further in, removes both turrets and
+  actors (`KillHierarchy` 1.75 and 2.8 s later) and shows the `vault` (the
+  vault in the sky, a `prop_dynamic` that triggers hide and show as the
+  player goes in and out). The trigger at 3748 5872 56 plays a gunfire
+  sound. The
+  zombie fence's `PushOpenFence` (from `intro_zombie_door` and the gate
+  beside it) and `ActivateSpawn` (the trigger at 3424 6160) go to
+  `prefab_zombie_fence_headbash`, which names nothing. *Starts:* a
+  player's place; a player's hands (a tipped turret). *Alone:* no (AI,
+  makers). *Need:* Shared, host decides (`npc_turret_floor`'s and
+  `npc_antlion`'s entries); a tipped turret Shared, a player causes it
+  (Question 19).
+- **The sub level's bodies and zombies.** Triggers make the sub level's
+  templates as the player goes down: `template_undergound_spawns_01` (two
+  zombie bodies, `prop_ragdoll`), `template_undergound_spawns_02`
+  (a body and `ragdoll_zombie_underground_07`, a zombie lying as a
+  ragdoll that gets up when a player hurts it, at the trigger at 2207 5542
+  -161 or when the chasm crane comes free), `template_underground_spawner_03`
+  (`ragdoll_zombie_underground_05` behind a box, told where the player
+  is), `template_undergound_spawns_04` (`ragdoll_zombie_underground_06`,
+  up at the trigger at 2351 6687 31) and `template_ventcrab` (a headcrab
+  in a vent, at 2976 5640 -52). `zombie_sublevel_01`, woken by the
+  trigger at 2848 6116 160, names nothing. *Starts:* a player's place;
+  a hit. *Alone:* no (AI; the ragdolls fall by physics). *Need:* Shared,
+  host decides (`npc_zombie`'s entry); the bodies as chapters 1 to 3's
+  Question 20; the `StopTemporaryRagdollAndSetEnemy(!player)` calls aim
+  at the host's player (Question 2).
+- **The play-dead zombies, the spores and the cough.** The trigger at
+  2972 6048 192 makes `template_undergound_spawns_03`
+  (`playdead_zombie_underground_01` and `_02`, lying as dead), turns on
+  `platform_pit_gunshot_listen` (two `logic_gameevent_listener`s, a
+  gunshot by their name) and hides the `vault`. They get up on
+  `@relay_player_coughed_zombies_attack` (0.75 s after a cough, once):
+  the player's cough (`logic_playerproxy` `OnPlayerCoughed`; the two
+  `cough_volume`s by the spore fungus make `!player` cough, and
+  `@timer_cough` keeps them coughing while inside), a gunshot, a hit on
+  either (`OnDamaged`), or the triggers at 2850 5554 103 and 2800 5678 112.
+  The relay also wakes `prefab_zombie_seat_01`, which names nothing, and
+  turns the gunshot listener off; a player's hit wakes the one hit. Past
+  them, the trigger at 2442 5568 -41 starts
+  `playdead_zombie_underground_death_script` (two `aiscripted_schedule`s
+  that walk each zombie to its `*_death_target`) and removes both 7 s
+  later, awake or not. The five fungus count their deaths to
+  `11323_death_count` and `11323_40_death_count`, which name nothing, so
+  killing the fungus never turns the cough volumes off;
+  `xen_cougher_trigger_1` has no outputs. *Starts:* a player's cough, a
+  gunshot, a hit, places. *Alone:* no (whose cough and shot; AI). *Need:*
+  Shared, host decides; the cough Per player (`xen_foliage`
+  `model=xen_v2_fungus`'s entry); the gunshot listener hears the host's
+  player only (`logic_gameevent_listener`'s entry); a client's cough
+  waking the host's zombies is chapter 8's new question (its storage
+  zombies).
+- **The sub level's lockers, doors and items.** `2679_3558_locked_door`
+  opens when its padlock (`2679_3558_padlocked_door_padlock`, with a
+  damage-type filter) breaks: `2679_3558_locked_door_relay_break_lock`
+  frees the hasp, unlocks the door, takes its latch off and pushes it
+  open. Two vent grates (`2679_6664`, `2679_6665`, the class unreadable in
+  the dump) fall out with a push when hit. The Combine locker
+  (`2679_3633_combine_locker`, a `prop_dynamic`) opens on a sphere-trace
+  hack (`2679_3633_locker_hack_plug`), lights up and makes
+  `platform_pit_locker_items_template_1`. `2679_3562_locker_door_angle_relay`
+  (which would swing a locker door on its hinge's motor): nothing fires
+  it. Item templates come from triggers and a door's first opening
+  (`platform_pit_items_template_1` to `_4`). The crafting station
+  (`2679_3692_crafting_station`, its point-search hack) and Alyx's
+  `last_upgrade_station` line by it. *Starts:* a player's shot or hands.
+  *Alone:* no. *Need:* Shared, a player causes it (the padlock, the
+  grates and the hack: chapter.md's damage rule, Questions 26, 29, 30);
+  the doors Shared, host decides.
+- **The crowbar line.** `relay_crowbar_conversation` plays Alyx's
+  `crowbar` 1.5 s after the trigger at 2798 5880 -304, or when
+  `counter_backup_crowbar_convo` reaches 3 (the trigger at 2432 6260 12
+  and the two spitters' deaths). *Starts:* a place or deaths. *Alone:*
+  no. *Need:* Per player (Question 43); the counter Shared, host decides.
+- **The chasm's cranes, the hanging pipe and the desk levers.** Three
+  `func_tracktrain`s carry the chasm's hanging things on their
+  `path_track`s, each held by an `info_constraint_anchor` parented to the
+  mover. `mover_crane_1` lifts `hanging_wood_blocker` (a `func_physbox`
+  with its chains and pipes parented): one `desk_lever`
+  (`prop_animinteractable`, springing back) sends it forward, back or
+  stop. `mover_crane_2` lifts `hanging_wood_blocker_2`: the other lever
+  fires `relay_chasm_crane_up`, `_down` or `_stop` (second copies of
+  these, which would also break the walkway's crust, start off and
+  nothing turns them on; their `relay_chasm_walkway_crust_break` names
+  nothing). `mover_crane_3` carries the hanging pipe's hook and is moved
+  by the hoist control (`lift_button_box`, `interactas=crane_control`):
+  held, its two buttons unlock and their hand poses turn on; pushed in,
+  `lift_button_logic_up` or `_down` runs the crane, let out,
+  `lift_button_logic_stop` stops it. The trigger at 2724 5880 -20 frees
+  the box and `hidden_board` (a board behind it, also freed by the box's
+  first pickup) and asks `accessibility` for single-controller mode (then
+  the box stays put and its buttons unlocked). Carrying the box out of
+  `lift_button_box_trigger_release` makes `!player` drop it. While
+  `hanging_pipe` hangs inside its trigger (and two
+  `func_clip_interaction_layer`s do the same), crane 2 is stuck
+  (`relay_chasm_crane_stuck`); moved out, it is free
+  (`relay_chasm_crane_free`: its path's alternate branch, and
+  `ragdoll_zombie_underground_07` wakes). While `hanging_wood_blocker_2`
+  hangs in its trigger, `playerclip_chasm_nearside` is on. Once
+  `hanging_wood_blocker` leaves its trigger, `trigger_spawn_platform_spitters`
+  and `trigger_autosave_before_chasm_combat` turn on (the save also turns
+  the gunshot listener off). At the top, the trigger at 2432 6716 360
+  turns the hanging things' motion on once
+  (`relay_enable_hanging_objs_motion`, then off), and the one at 2432 6772
+  360 kills every `npc_antlion` and turns their motion off
+  (`relay_disable_hanging_objs_motion`). *Starts:* a player's hands (the
+  levers, the box and its buttons, the pipe); places. *Alone:* no (the
+  hands; the movers and relays are host-only logic; the pipe and the
+  blockers swing on constraints). *Need:* the levers, the box and the
+  pipe Shared, a player causes it (their entries; Questions 22, 48); the
+  cranes and the blockers Shared, host decides (tied props, [Shared
+  world](../systems/shared-world.md), "Physics props"); the box's
+  `ForceDropPhysObjects` aims at the host's player (Question 2).
+- **The chasm's spitters.** `trigger_spawn_platform_spitters` fires
+  `relay_spawn_first_spitters` 1 s later: antlions hate zombies
+  (`relationship_antlion_zombie`), and for 8 s hate
+  `bullseye_chasm_spit_boards` (a bullseye on the boards, which removes
+  itself 1 s after it is targeted); 0.7 s in, `2679_2130_npc_maker_B` and
+  `2679_2147_npc_maker_B` each make one antlion worker (a spitter,
+  `2679_2130_npc_antlion_portal`, `2679_2147_npc_antlion_portal`), faded
+  in and played out of the termite mound by `2679_2130_ss_antlion_portal`
+  and `2679_2147_ss_antlion_portal`. A player's hit fires their
+  `*_logic_relay_ceiling_cling_and_drop_02`, which have no outputs. Both
+  deaths fill `counter_antlions_bucket_area`: a save and `antlion_clip`
+  off. The three `bucket_spitter_maker`s (each starting
+  `bucket_spitter_ss`, an `aiscripted_schedule`, on what it makes) start
+  off, nothing turns them on and their templates are empty: the bucket
+  spitters never come. *Starts:* the first crane's blocker lifted (a
+  player's hands). *Alone:* no (makers, AI). *Need:* Shared, host decides
+  (`npc_antlion`'s entry); Questions 1, 2.
+- **The topside entrance: the captain and the grunt.** The trigger at
+  2704 6528 384 plays Overwatch's line 2 s later and fires
+  `11571_471_logic_relay_grunt_spawn` and, 1 s later,
+  `11571_470_logic_relay_captain_spawn`: each template makes its soldier,
+  who runs a scripted entrance (`11571_470_scripted_entrance_captain_s`,
+  `11571_471_scripted_entrance_grunt_s`: walking, aiming and firing on
+  the sequence's events, looking at `!player`). The triggers at 3640 6364
+  352 and 3144 6536 380 cancel them. Their deaths add to
+  `topside_combat_save_counter`, which names nothing. *Starts:* a place.
+  *Alone:* no. *Need:* Shared, host decides (the soldiers' entry, HM-309);
+  the look at `!player` Question 2; the line Each game alone.
+- **The antlion and Combine fight.** The door `door_named_for_audio_ent_02`
+  on its first opening makes `template_antlion_topside_01`:
+  `antlion_topside_01` and `cs_topside_antlion_suppressor_01` (a grunt)
+  hate each other; `schedule_cs_topside_antlion_suppressor_01` sends him
+  at the antlion, `antlion_grenade` is armed for 3 s, and the antlion's
+  health is set to 0 3 s in (fully vulnerable): the grenade kills it.
+  `ss_combine_s_kills_antlion_from_tower`'s actor names nothing, so it
+  never plays, and `template_tower_antlion_combine` (from the trigger at
+  2544 6716 360, which also makes `template_spawn_antlion_ragdolls`, five
+  antlion bodies, and shows the `vault`) names nothing. *Starts:* a
+  player's hand (the door). *Alone:* no (AI, the grenade). *Need:* Shared,
+  host decides (Question 42).
+- **The topside Combine.** The trigger at 3407 6510 384 makes
+  `template_cs_topside_02` (`cs_topside_03`, a heavy soldier;
+  `cs_topside_04`, a suppressor; `cs_topside_09`, a grunt sent by
+  `sched_cs_topside_09`; `enemyfinder_topside_yard`; `sched_cs_topside_05`
+  names nothing) and turns on `trigger_combine_go_defensive`: while a
+  player stands in it every `npc_combine_s` takes tactical variant 3,
+  back to 0 when they step out. The trigger at 3184 5568 384 makes
+  `template_cs_topside_03` (`cs_topside_08`, a captain, not allowed to
+  deploy manhacks until `cs_topside_07` or `cs_topside_06` dies;
+  `sched_cs_topside_08` and `sched_cs_topside_06` move them).
+  `relay_apply_topside_relationships` makes them hate antlions and ignore
+  zombies, headcrabs and barnacles. Their deaths feed
+  `counter_save_after_topside_combat` (max 9, but only 6 soldiers add to
+  it) and `counter_topside_combat_02` (max 4, 3 add to it): neither fills,
+  so their save, `counter_save_after_topside_combat_2`, the removal of
+  the enemy finder and Alyx's `water_tower_post_combat` never happen.
+  Ammo templates (`template_topside_ammo_02` to `_06`; `_01` is empty)
+  come from places. The padlocked gate (`11571_2337_padlock_door`): a hit
+  on its padlock fires `11571_2337_relay_break_lock` (unlock, a push, the
+  padlock and hasp broken; `11571_2337_relay_open_door` starts off, so
+  its `OpenAwayFrom` never runs, and `11571_2337_door_block_nav` names
+  nothing). *Starts:* places; deaths; a shot. *Alone:* no. *Need:* Shared,
+  host decides (the soldiers' entries; Questions 1, 2); the padlock
+  Shared, a player causes it. **Question (new):** `trigger_combine_go_defensive`
+  turns every soldier defensive on any player's `OnStartTouch` and back
+  on any player's `OnEndTouch`: with two players, one leaving turns them
+  back while the other is still inside. Should it hold while any player
+  is in?
+- **The water tower's foot.** The trigger at 2752 5740 384 saves
+  (`SaveDangerous`), makes `template_water_tower_bodies` (six zombie
+  bodies, one with `zombie_syringe_01`, a health syringe tied to it that
+  comes loose when pulled or picked up) and `template_topside_ammo_05`,
+  and drops `fence_blocker`. Alyx's `alyx_entering_tower_confirmation` at
+  2850 6052 392. The trigger at 2848 5888 368 fires `achievement_reach_silo`
+  1.5 s later and frees the silo's hanging barricade
+  (`11571_2622_hanging_wood_blocker_2`, a `func_physbox`; the trigger at
+  2468 5440 848 freezes it, the one at 2658 5440 848 frees it again; its
+  rope's parent `11571_2622_mover_crane_2` names nothing). *Starts:* a
+  place. *Alone:* no. *Need:* the bodies as Question 20; the syringe
+  Shared, a player causes it (Question 26); the barricade Shared, host
+  decides (a tied prop); the achievement Per player.
+- **The water tower's climb: manhacks, the falling step and the
+  suppressor.** The trigger at 2848 5956 368 makes
+  `template_manhacks_water_tower_1` (three manhacks on
+  `path_water_tower_manhacks_1` to `_6`), turns on `water_tower_enemy_finder`
+  and plays the manhacks' announce sound; the trigger at 2832 6192 552
+  makes `template_manhacks_water_tower_3` (one more). Each path corner's
+  `OnPass` starts `schedule_water_tower_manhacks_2`, which names nothing.
+  The trigger at 2761 5943 684 drops `falling_step` (a `func_physbox`; its
+  `phys_ballsocket` breaks 1 s later, with a sound). Either trigger at
+  2968 6003 568 or 2795 5950 592 fires `relay_spawn_silo_suppressor`:
+  `template_combine_water_tower_1` makes `combine_s_water_tower_1` (a
+  suppressor), who walks into place by `ss_water_tower_suppressor` (which
+  blocks `blocker_water_tower_01`'s nav); his death removes the enemy
+  finder and saves 1 s later. The manhack templates also start
+  `ss_water_tower_suppressor` as they spawn. The trigger at 3010 6048 720
+  blocks `blocker_water_tower_03` and makes
+  `template_combine_s_water_tower_2` (a grunt); the one at 2640 6184 852
+  unblocks it and calls `template_combine_s_water_tower_3`, which names
+  nothing; the one at 2850 5840 852 turns the enemy finder off. At the
+  top, the trigger at 2812 6252 849 makes `template_cs_water_tower_01`
+  (`combine_s_water_tower_4`, a captain sent by
+  `schedule_combine_s_water_tower_4`, and two manhacks on
+  `path_water_tower_bridge_manhacks_1` to `_4`; its
+  `sched_cs_water_tower_01` names nothing). *Starts:* places. *Alone:* no
+  (AI; the step falls by physics). *Need:* Shared, host decides
+  (`npc_manhack`'s and the soldiers' entries; Questions 1, 39); the step
+  Shared, host decides (a tied prop).
+- **The substation building.** Alyx's `see_control_room` (the trigger at
+  2752 5784 866) and `radio_vault_security` (at 2192 5696 848). The
+  trigger at 2752 5792 852 makes `template_spawn_zombie_ragdolls_substation_building`
+  (five bodies); the trigger at 2580 5440 840 saves (`SaveDangerous`); the
+  one at 2460 5440 840 makes `template_cs_building_interior_01`
+  (`cs_building_interior_01`, a grunt, two manhacks and
+  `enemyfinder_large_building_hall`); at half health he brings
+  `template_cs_building_interior_02` (`cs_building_interior_02`, a heavy
+  soldier, `SetMinAdvanceRange` 60), whose death removes the finder.
+  `template_cs_building_interior_03` (a door's first opening) and `_04`
+  (the trigger at 2460 5760 984) name nothing;
+  `relay_building_interior_attack` starts off and nothing fires it. The
+  trigger at 2204 5357 845 opens the broken vent (`clip_broken_vent` and
+  `invalid_spot_broken_vent` off). `pit_hurt` hurts a player who falls in
+  its pit, once. *Starts:* places; a soldier's health. *Alone:* no.
+  *Need:* Shared, host decides; the lines Per player.
+- **The tractor beam console and docking.** `controls_dead_ahead` as the
+  player reaches the control room. Starting the console
+  (`tractor_beam_console` `OnConsoleStarted`, a player's hand) fires
+  `relay_engage_docking_mode`: the `vault` plays
+  `water_tower_vault_mover_anim`, `platform_gangway` extends,
+  `platform_door` shuts behind the player (`platoform_door_clip` on), the
+  unlocked levers are clamped 1 s later, the gantry's lights come on,
+  `vis_box_grav_station` and `grav_station_view_blocker` turn on, the
+  docking music and Eli's and Alyx's `approach_controls_eli_alyx_convo`.
+  The gangway's `OnAnimationDone` fires `relay_deploy_switch_array`: Alyx's
+  line 1 s in, `DeployAllLevers` at 9.5 s, her reaction at 12 s, and at
+  17 s the next step allowed, `trigger_player_hand_switches_01` on (by
+  its name, a hand near the levers: `bad_lever_alyx_maybe`) and
+  `timer_grav_station_nags` on (Russell's `russell_lever_nag` each time it
+  fires). The first three levers are wrong (Russell's and Alyx's lines,
+  the second's and third's music; each resets the nag timer and allows
+  the next step 2.5 to 5.5 s later). `trigger_look_vault_falls` (Alyx's
+  `vault_falls_no_look`) starts off, and the only call to turn a look on
+  is commented out and names another trigger: it never fires. *Starts:*
+  a player's hands (the console and its levers); timers. *Alone:* no.
+  *Need:* as `hlvr_vault_tractor_beam_console`'s entry: each lever Shared,
+  a player causes it; the vault, gangway, door and lights Shared, host
+  decides; the lines Per player (Question 43); the door shutting behind
+  whoever started it chapters 4 to 6's Question 5; two players at the
+  levers Question 22; the hand trigger the host's player's hand only
+  (Question 2).
+- **The vault's crash.** The fourth lever fires
+  `relay_engage_overdrive_mode` (the beam's particle to its third stage,
+  the control room's light red, the overdrive music; its
+  `temp_substation_playerclip` names nothing, `light_grav_station_mesh`
+  gets an empty input) and `relay_vault_crash`: the `vault` plays
+  `vault_crasher`; the gangway is destroyed (`gangway_destroy`, removed
+  8.3 s in, its lights off at 8 s); the nova and explosion particles;
+  `@swap_destruction_buildings` swaps `building_01d_static` for
+  `building_01d_dynamic` (an `hl_vr_texture_based_animatable`, started 10
+  s in) and shows `fx_building_flapper` (`crash`, 15.5 to 17 s);
+  `@snd_logic_relay_main` plays 16 timed crash sounds (0 to 16.5 s);
+  Alyx's and Russell's `alyx_overload_react1` and `russell_overload_react1`
+  (1 and 6 s); `fade_out` at 19.25 s; and at 31 s
+  `teleport_player_end_level` moves `!player` into
+  `changelevel_antlions_to_strider`. `vault_nova` and
+  `fx_vault_crash_explosion` name nothing; the calls to
+  `trigger_look_vault_crash`, `teleport_vault_crash` and Alyx's
+  `alyx_overload_react2` are commented out. *Starts:* a player's hands
+  (the fourth lever). *Alone:* yes once started (fixed timers and
+  animations, nothing random), but started in the host's game only.
+  *Need:* Shared, host decides (the vault, the gangway and the buildings:
+  a big moving thing both should see in step, as chapter 9's dropships);
+  the sounds Each game alone once started; the fade Per player, started by
+  the host's cue (`env_fade`'s entry); the teleport moves only the host's
+  player (`point_teleport`'s entry, Questions 9, 11), whose level change
+  then takes everyone (`trigger_changelevel`'s entry).
+- **End:** `changelevel_antlions_to_strider` to `a4_c17_parking_garage`
+  (landmark `landmark_antlions_to_strider`), on from load but reached
+  only by the vault crash's teleport; what must be true first is the
+  console's fourth lever (and so the docking and the levers before it).
+  *Starts:* the crash's 31 s timer. *Need:* Shared, host decides; a
+  client's player anywhere in the map is taken along by the host's level
+  change (the levels page's rules).
+
 ## Chapter 11: Point Extraction
 
 `a5_vault`, `a5_ending`. Level change to `a5_ending` (`changelevel_trigger`,
