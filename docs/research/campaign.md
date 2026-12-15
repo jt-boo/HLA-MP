@@ -5311,7 +5311,8 @@ load), past that door; its `OnChangeLevel` plays the end sound.
 - **The building eater.** `25_7984_ss_eat`, a sequence on the skyline
   whose actor `25_7984_building_eater` names nothing; the load moves it to
   its start and nothing fires `25_7984_logic_relay_eat` or
-  `25_7984_logic_relay_reset`, so it never plays. Nothing to replicate.
+  `25_7984_logic_relay_reset`, so it never plays. *Starts:* nothing (the
+  load only places it). *Alone:* yes. *Need:* nothing to replicate.
 - **The antlion alley.** `trigger_first_antlion_wave` (6062 3266) fires
   `antlion_alley_start`: makers `3_1079`, `3_1241`, `3_1273` (antlions
   climbing over the Combine wall and barricades:
