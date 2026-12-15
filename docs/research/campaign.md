@@ -5070,6 +5070,678 @@ trace hacks, an instant plug (a switch box), the crafting station.
 **Enemies:** antlions (59 placed, 50 template makers), 7 grunts, a captain,
 a suppressor, 4 zombies, 6 barnacles. 75 scenes, 99 hand poses.
 
+### What co-op needs here (HM-312)
+
+`a4_c17_tanker_yard`'s one-off scripted events, in about the order a player
+meets them (the alley from the zoo and its Combine gate, the falling cables
+and the vault, the antlion alley, the garage and its barnacles, the
+eavesdropping, the scientist's building with its scenes, Combine, scanner
+and brick wall, the courtyard and the lab, the waste dump with its spitter,
+barrel crew, winch, trip-mine room, power unit and toilet elevator, then
+the tanker yard's arena and its wire puzzle door), in the same shape as
+chapter 8's part (*Starts*, *Alone*, *Need*; the Need values of
+[coop-requirements.md](coop-requirements.md), "What each Need means").
+Every one-off scripted entity that `tools/inventory.py --chapters 9` names
+for this map (its `SCRIPTED` lines, 281 names) is listed under its event.
+Found with `tools/entlump.py` (the wiring, templates included),
+`tools/randomlogic.py` (what is random), `tools/storycues.py` (lines,
+music, scenes and movers) and `tools/campaign.py` (starts, level changes,
+saves). No route runs this map yet, so *Alone* rests on the wiring and on
+[chapter.md](chapter.md) ("Random map logic", "Damage and constraint
+breaks"). Each class is covered in general by its entry in
+coop-requirements.md (chapters 1 to 3's, 4 to 6's or 7 to 11's: the
+antlions, their makers, spawn destinations, sequences and spitters are
+`npc_antlion`'s and `info_npc_spawn_destination`'s entries, HM-308; the
+winch and the elevator's slide are the `combine_barrel_arm_winch` and
+`citizen_switch_slide` entries; the trip-mine room's blast is
+`trigger_hurt` `damagetype=64`'s); the short list there ("Chapter 9")
+points back here. "Nothing fires it" means no output in the map's wiring,
+templates included, names it; "names nothing" means an output (or a
+sequence's actor) aims at a name no entity in the map has, so it does
+nothing; "commented out" means the map's makers wrote `//`, `\\` or `_`
+before an output or a name. Design questions are marked **Question:**; a
+number is one in "Design questions for chapters 1 to 3" unless it says
+chapters 4 to 6's, and a new one is left for HM-316 to number. *Built* is
+left for HM-316.
+
+**The same all through the map.** Alyx's radio lines
+(`@player_radio_speak` `SpeakConcept`: `combine_wall_closing_radio_reaction`,
+`substation_collapse_radio_reaction1` to `3`, `radio_wheres_gordon_been`,
+`antlion_experiment`, `alyx_crowbar`, `alyx_gordon_concern`,
+`radio_saving_humanity`, `alyx_russ_come_fight`; `manhole_vista_3` is
+commented out): the voice-line rules, Question 43; their events are below.
+The scenes' `SilencePlayer` calls go to `@player_speak_radio`, which names
+nothing (the map's speaker is `@player_radio_speak`), so no scene here
+silences Alyx. The music (the alley's `@snd_music_antlion_alley_*` with
+`antlion_counter`, the arena's `snd_music_arena_combat*` with
+`snd_music_arena_combat_antlion_counter`, two `logic_npc_counter_aabb`s
+that set the close-combat mix by how near an antlion is,
+`@snd_music_vault_catch`, `@snd_rumpel_music`, and the arena intro
+trigger's two calls to `Xsnd_music_*`, which name nothing): Each game
+alone. The hints: `2683_hint_mantle_delay` (five `hint_mantle_trigger`s)
+and `2683_hint_jump_delay` (`hint_jump_trigger`, and
+`hint_jump_rumple_chasm_trigger` once the brick wall is down), each
+showing its hint 4 s later; `2683_hint_stand_delay` and
+`2683_hint_crouch_delay`: nothing fires them. Per player, Question 44. The
+visibility boxes (`@vis_box_intro_alley`, `@vis_box_waste_dump_01` and
+`_02`, `@vis_box_tanker_yard`, `vis_box_scientist_room`), switched by
+player triggers as the player moves between areas: they only hide what the
+player can't see. **Question (new):** should a client's game switch its
+own visibility boxes by its own player's place (the triggers are host-only
+logic, so today they follow the host's player, and a client's player in
+another area could see holes)? The flashlight: off and on by
+`trigger_flashlight_on` and `_off` (`player_proxy_waste_pit`
+`SetFlashlightEnable`) at the garage's dark corridor, and off again
+before the scientist's room: Per player (Question 31). The breakable
+boards (19 nailed boards: `3_8731_514` to `517`, `616`, `617`, `6192` to
+`6199`, `19_7533` to `7536`, `19_7557`; each with its
+`*_relay_removed_board`: `3_8731_514_relay_removed_board`,
+`3_8731_515_relay_removed_board`, `3_8731_516_relay_removed_board`,
+`3_8731_517_relay_removed_board`, `3_8731_616_relay_removed_board`,
+`3_8731_617_relay_removed_board`, `3_8731_6192_relay_removed_board`,
+`3_8731_6193_relay_removed_board`, `3_8731_6194_relay_removed_board`,
+`3_8731_6195_relay_removed_board`, `3_8731_6196_relay_removed_board`,
+`3_8731_6197_relay_removed_board`, `3_8731_6198_relay_removed_board`,
+`3_8731_6199_relay_removed_board`, `19_7533_relay_removed_board`,
+`19_7534_relay_removed_board`, `19_7535_relay_removed_board`,
+`19_7536_relay_removed_board`, `19_7557_relay_removed_board`; as in
+`a2_pistol`): a hit makes the board's
+`*_relay_break_or_fall` pick at random, so the boards are random map
+logic; chapter.md's rule (only the host's game picks; a client's hit is
+reported and the host fires it) covers them. The cars and the van in the
+alley and the arena (`3_5576`, `3_7101`, `1489_1611`, `3_9146`: headlights,
+grilles, bonnets, tyres and windows that bounce and break on hits,
+`3_5576_car_headlight_left`, `3_5576_car_front_grille`,
+`3_5576_car_headlight_right`, `3_5576_car_bonnet`,
+`3_5576_133_car_sedan_01_tire`, `3_7101_car_front_grille`,
+`3_7101_car_headlight_left`, `3_7101_car_headlight_right`,
+`3_7101_car_bonnet`, `3_7101_car_front_grille_frame`,
+`3_7101_256_car_hatchback_b01_tire` to `3_7101_259_car_hatchback_b01_tire`
+(`3_7101_257_car_hatchback_b01_tire`, `3_7101_258_car_hatchback_b01_tire`),
+`3_9146_van_left_front_tyre`, `3_9146_van_left_rear_tyre`,
+`3_9146_van_right_rear_tyre`, `3_9146_van_right_front_tyre`,
+`3_9146_van_headlight_right`, `3_9146_van_headlight_left`,
+`3_9146_van_front_grille`, `3_9146_van_hood`, `1489_1611_car_front_grille`,
+`1489_1611_car_headlight_left`, `1489_1611_car_headlight_right`,
+`1489_1611_car_bonnet`, `1489_1611_car_front_grille_frame`,
+`1489_1611_256_car_hatchback_b01_tire` to
+`1489_1611_259_car_hatchback_b01_tire` (`1489_1611_257_car_hatchback_b01_tire`,
+`1489_1611_258_car_hatchback_b01_tire`), with their counters, cases and
+branches): no randomness, but each part's state counts the hits it took.
+*Alone:* no (a hit in one game only). *Need:* Shared, a player causes it
+(as chapter.md's damage rule: a client's hit on a prop with outputs is the
+host's to run). The ammo for an empty gun (`trigger_out_of_ammo_spitter_building`
+with `out_of_ammo_case_spitter_building`, which picks at random and makes a
+clip with `out_of_ammo_spawner`, an `env_entity_maker`;
+`out_of_ammo_case_waste_pit` and `out_of_ammo_case_pre_tanker_yard`:
+nothing fires them, and the clip's call to
+`trigger_out_of_ammo_waste_pit` names nothing): as the out-of-ammo triggers
+before (chapter.md; Question 51). Test relays: nothing fires
+`@relay_debug_rumpel_building`, `@relay_debug_spawn_combine`,
+`@relay_debug_spawn_scanner` (its `logic_auto` call is commented out),
+`@relay_debug_cancel_rumpel_choreo` (fired only by the other two) or
+`@debug_relay_destroy_bloater` (they teleport `!player` with
+`debug_teleport_player_rumpel_building` and `_rumpel_room`, kill the
+alley's antlions with `trigger_debug_kill_antlions`, cancel the scientist's
+scenes and blow up the toilet's bloater with `debug_bloater_killer`):
+nothing to replicate. An editor note (`info_notepad`) holds an output to
+`relay_cable_cut`, which names nothing (the relay is `@relay_cable_cut`)
+and which a note can't fire.
+
+**How it starts.** `a4_c17_zoo`'s level change keeps the player where they
+stood, relative to `@landmark_alley1` (7331 2495 -59), in the alley. Two
+`info_player_start`s: 7160 2493 -85 (flagged, with `3_7907_player_equip`
+above it) and an unflagged one at the tanker yard's door (4791 5907 224),
+by its place for the makers' tests. At load the `logic_auto`s open the
+gate's switch box (`3_8223_mesh_combine_switch_box`), set the lab's antlion
+juicers (`3_8731_856_dead_antlion` dead, `3_8731_856_pumping_antlion_02` on
+its other loop), open locker `19_7105` (its plug starts hacked) and leave
+`3_8731_888` shut, light the power unit (`19_6993`), make the waste dump's
+upgrade-station blocker solid (`blocker_upgrade_station_door`, which names
+nothing), make the tanker yard's backtrack blocker not solid, set the wire
+puzzle's lights off, make the grenade tube not solid (`fb_grenade_tube`),
+put the scientist in place and make him unhurtable
+(`damage_filter_invincible_scientist`), and move the building eater's
+sequence to its start (`25_7984_ss_eat`, below). One more `logic_auto`
+tests `b_rumpel_combine_01_enroute_to_ss` on a loaded save. The way back
+(the `trigger_changelevel` to `a4_c17_zoo` at 7697 2753 -11, landmark
+`@landmark_alley1`) is on from load; a second `trigger_changelevel` at 7202
+2496 -11 (its map key this map itself) starts off and nothing turns it on.
+**Fail states:** antlions (59 placed and 50 makers, the four spitters among
+them), 4 zombies, 6 barnacles, the Combine (7 grunts, the suppressor and
+the captain, below), a Xen bloater, the explosive barrels and gas can of
+the trip-mine room, three `trigger_hurt`s in the scientist's building (6156
+4098 440 and 616, 6076 3890 616, players only through `@filter_player`:
+the drops of the crawlspace and the lift shaft), the trip-mine room's
+blast (`tripwire_room_hurt`), and the two hurts under and around the toilet
+elevator (below). **Blocks:** the Combine gate (`intro_gate_01` and `_02`
+with `gate_clip`) until the switch box is hacked and its button pressed;
+the alley's nav blocker (for NPCs only); the brick wall in the scientist's
+building until the captain's grenade breaks it; the waste pit until the
+barrel arm is swung over; the Combine door to the crafting station until
+the power unit has a battery or a heart; the tanker yard's backtrack
+blocker once the arena starts; and the door out of the tanker yard until
+the wire puzzle is solved. It ends at `changelevel_to_antlions_3` (2275
+6544 96, to `a4_c17_water_tower`, landmark `landmark_antlions_3`, on from
+load), past that door; its `OnChangeLevel` plays the end sound.
+
+- **The alley gate and the gantry soldier.** A `trigger_once` (6882 2616
+  316) fires `relay_gantry_combine_button_press`: `template_enemy_combine_gantry`
+  makes `combine_gantry_01` (a grunt, gagged, hating the player through
+  `combine_gantry_01_relationship_01`, with `item_manager_combine_gantry_01`),
+  who walks to the gate's button (`combine_gantry_01_push_button_ss`,
+  aiming at `!player`, speaking twice). 4.2 s into it `relay_gate_close`
+  shuts `intro_gate_01` and `intro_gate_02` (`gate_clip` on, the gate's
+  lights red, Alyx's `combine_wall_closing_radio_reaction`), and 4.6 s in
+  `relay_close_button_case` shuts the switch box. A trigger by the gate
+  (`trigger_gate_anim_speedup`) shuts it 2.5 times faster and starts the
+  fight at once (`relay_gantry_combine_early_combat`); so does a gunshot
+  (`gantry_combine_gunshot_listen_early_combat`) or a hit on him. Two more
+  gunshot listeners (`gantry_combine_gunshot_listen`) test
+  `@b_alyx_gantry_talking` and cut Alyx's line short. Its call to the
+  patrol relay goes to `relay_gantry_combine_patrol`, which names nothing:
+  that relay is named `\\relay_gantry_combine_patrol`, commented out, and
+  nothing fires it. *Starts:* a place; a shot or a hit. *Alone:* no (the
+  soldier's AI). *Need:* Shared, host decides (`npc_combine_s`'s entry);
+  the gate Shared, host decides; the gunshot listeners hear the host's
+  player only (`logic_gameevent_listener`'s entry); Questions 1, 2.
+- **The switch box.** `3_8223_switch_box_hack_plug` (a holo hack, puzzle
+  type 5, the instant plug in the box) opens `3_8223_mesh_combine_switch_box`
+  and its cover (`3_8223_prop_button_cover`) and, 1.6 s later, enables the
+  pointing hand pose; posing a hand on it presses `3_8223_prop_button` and
+  fires `relay_gate_open` (the gate opens, `gate_clip` off, a save, the
+  gate finder is removed, `trigger_gate_autosave` on, the alley's intro
+  music). Its five indicator lights (`3_8223_indicator_light1` to `5`)
+  name nothing. *Starts:* a player's hands (the hack, the hand pose).
+  *Alone:* no. *Need:* Shared, a player causes it (the hacking plug's and
+  `prop_handpose`'s entries; Questions 23, 29); the gate Shared, host
+  decides.
+- **The falling cables and the vault.** When the gantry soldier dies,
+  `trigger_cables_fall` (a look at `look_target_cables_fall`) and
+  `trigger_substation_pigeons` turn on; a look, or the `trigger_once` at
+  6451 2886 436 (1 s later), fires `relay_cables_fall` and
+  `@relay_cable_cut`. The cable (`cable_a`) is cut and falls, 10 s later
+  the Combine vault in the sky (`vault`) moves off
+  (`tanker_yard_vault_mover_anim`, its skin and SOS lights; its calls to
+  `temp_brush_sos_lights` and `lights_vault_sos` name nothing), Alyx's
+  `substation_collapse_radio_reaction1` plays, 16 s in
+  `relay_tractor_beam_on` starts the vault's beam (`fx_vault_beam`, two more
+  lines), the cables hit the ground at 21 s, and at 22 s
+  `relay_rustle_up_antlions` wakes the antlions (below).
+  `@snd_vault_crash_relay` plays the crash. The pigeons
+  (`relay_substation_pigeons`, `point_template_substaiton_pigeons`) fly
+  off the substation. *Starts:* a death, then a look or a place. *Alone:*
+  yes once started (timed relays, the vault's animation), but who looks
+  is the host's player's (trigger_look's entry). *Need:* Shared, host
+  decides (Question 13: a scene the first player starts); the vault and
+  cable are big moving props both must see in step; the lines Per player
+  (Question 43); the pigeons as chapter 1's birds (Question 8).
+- **The background antlions.** `relay_rustle_up_antlions` spawns
+  `3_5693_spawn_antlions` (a termite mound in the distance: two antlions
+  that burrow and unburrow in a loop through `3_5693_trigger_antlion_01`,
+  `3_5693_trigger_antlion_02` and `3_5693_trigger_antlion_03`, a walker on `3_5693_ss_antlion_termite_mound_walking`
+  and a hovering one on `3_5693_ss_antlion_termite_mound_buzzing`; shooting
+  one makes it ragdoll or burrow and go), fires
+  `relay_rustle_up_side_antlions` (makers `3_7659` and `3_7660` for 15 s,
+  then `relay_despawn_side_antlions`), and enables the twelve walker
+  makers `3_7649` to `3_7674` (each an endless maker whose antlion digs
+  out, walks a path and is removed at its end:
+  `3_7649_ss_antlion_crafted_walk_path_a`,
+  `3_7650_ss_antlion_crafted_walk_path_b`,
+  `3_7651_ss_antlion_crafted_walk_path_c`,
+  `3_7652_ss_antlion_crafted_walk_path_c`,
+  `3_7653_ss_antlion_crafted_walk_path_b`,
+  `3_7654_ss_antlion_crafted_walk_path_a`,
+  `3_7659_ss_antlion_crafted_walk_path_a`,
+  `3_7660_ss_antlion_crafted_walk_path_b`,
+  `3_7663_ss_antlion_crafted_walk_path_a`,
+  `3_7664_ss_antlion_crafted_walk_path_b`,
+  `3_7665_ss_antlion_crafted_walk_path_c`,
+  `3_7672_ss_antlion_crafted_walk_path_a`,
+  `3_7673_ss_antlion_crafted_walk_path_b`,
+  `3_7674_ss_antlion_crafted_walk_path_c`). `relay_despawn_intro_alley_antlions`
+  (when the alley's Combine arrive, below) disables them and removes the
+  mound's antlions (`3_5693_logic_relay_antlion_destroy`). The mound's
+  third antlion (`3_5693_antlion_termite_mound_03`) and the skylight
+  relay's eight sequences (`3_5693_ss_antlion_01` to `08`) name nothing,
+  and nothing fires `3_5693_logic_relay_skylights`. *Starts:* the cable's
+  relay; a place. *Alone:* no (made by makers; the walkers' paths are
+  fixed, but when each maker spawns is the host's). *Need:* Shared, host
+  decides (`npc_antlion`'s entry, "Background walkers").
+- **The building eater.** `25_7984_ss_eat`, a sequence on the skyline
+  whose actor `25_7984_building_eater` names nothing; the load moves it to
+  its start and nothing fires `25_7984_logic_relay_eat` or
+  `25_7984_logic_relay_reset`, so it never plays. Nothing to replicate.
+- **The antlion alley.** `trigger_first_antlion_wave` (6062 3266) fires
+  `antlion_alley_start`: makers `3_1079`, `3_1241`, `3_1273` (antlions
+  climbing over the Combine wall and barricades:
+  `3_1079_ss_antlion_portal`, `3_1241_ss_antlion_portal`,
+  `3_1273_ss_antlion_portal`) and `3_5713` (out of a termite mound,
+  `3_5713_ss_antlion_portal`), and turns on `enemyfinder_intro_alley`. Its
+  `*_portal` calls name nothing (as HM-308 found). The three climbers'
+  deaths count on `antlion_alley_wave2_counter`; at 3 it enables
+  `trigger_wave_2`, which fires `antlion_alley_wave2` (a save; makers
+  `3_446`, `3_5763`, `3_5764` with `3_446_ss_antlion_portal`,
+  `3_5763_ss_antlion_portal`, `3_5764_ss_antlion_portal`).
+  `@antlion_death_counter` counts the mound antlions (plus 3 from the
+  wave counter); at 7 it stops the alley's music and opens
+  `alley_nav_blocker`. A trigger at 5341 3687 saves; its calls to an upper
+  street maker are commented out (`_OnTrigger`) and name nothing.
+  `trigger_burrow` (on from the trigger at 5198 3900) makes any antlion in
+  it burrow. *Starts:* places; deaths. *Alone:* no (makers, AI). *Need:*
+  Shared, host decides (HM-308's entry); a client's kill counts on the
+  host's counters (Question 2).
+- **The alley's Combine.** `trigger_spawn_alley_combine` (5940 3266)
+  spawns `template_combine_alley` (`combine_intro_alley_01`, a grunt, and
+  `combine_intro_alley_02`, the suppressor, with their item managers; the
+  suppressor runs `schedule_combine_intro_alley_02`) set to hate the
+  antlions, and despawns the alley's background antlions. A grunt's death
+  makes an enemy finder (`template_enemy_finder_alley_combine`); both
+  deaths (`counter_combine_intro_alley_deaths`, 2) enable the second
+  eavesdrop trigger (below). The trigger at 5198 3900 also kills the
+  gantry soldier if he still lives, and the side antlions' makers.
+  *Starts:* a place. *Alone:* no. *Need:* Shared, host decides
+  (`npc_combine_s`'s entries; chapters 4 to 6's Question 4 for the
+  suppressor); Questions 1, 2.
+- **The garage: barnacles and the cone zombie.** `garage_trigger_setup`
+  makes the garage's barnacles (`garage_barnacle_template`); a trigger at
+  5956 3988 416 fires `garage_relay` (a teleport-invalid area on,
+  `template_zombie_cone` and its ammo, a save, and the zombie's template,
+  `point_template`, which makes `3_8731_1076_npc_zombie_spawning_a`, a
+  zombie slapping a traffic cone on its idle). Two triggers (5637 4425,
+  5571 4561), or a hit on it, start its exit
+  (`3_8731_1076_logic_relay_spawning_zombie`,
+  `3_8731_1076_zombie_spawn_sequence`). `relay_zombie_slapping_cone_damaged`
+  (a hit on the cone or the zombie, or taking `alley_item_1`) frees the
+  cone, makes the zombie's targets and finder. Hands in the trigger at
+  5732 4520 (`@filter_hands`), a broken board there, or taking
+  `alley_item_1` fire `relay_barnacle_tongue_drop`: the three
+  `garage_exterior_barnacle_*` drop their tongues over 0.45 s. The three
+  barnacles and the zombie count on `alley_gang_death_counter`; at 4 it
+  enables `@roof_b_look_trigger` (below); its call to
+  `primary_barnacle_dead` names nothing. *Starts:* places; a player's
+  hands; a pickup; hits. *Alone:* no. *Need:* Shared, host decides
+  (Question 41 for the barnacles); the hands trigger is the host's
+  player's (Question 2-like: whose hands count; chapters 1 to 3's Question
+  5's kind).
+- **The eavesdropping.** `eavesdrop_start_trigger` (a look at
+  `eavesdrop_look_target`, or its time out), a `trigger_once` at 5944 4332,
+  or `eavesdrop_start_trigger_b` (once both alley Combine are dead, a look,
+  2.25 s later) fires `eavesdrop_start_relay`: the alley Combine are
+  removed, `@snd_rumpel_music` starts and the radio scene `eavesdrop_start_1`
+  plays (`eavesdrop_suit_1.vcd`). 2.5 s after it ends
+  `eavesdrop_contractor_pt_1` (enabled by the trigger at 5724 4170, or
+  fired early by `trigger_start_contractor_pt_1_early`) starts
+  `vcd_eavesdrop_contractor_1`; 9 s after that one ends,
+  `eavesdrop_pt2_after_pt1_relay` fires `eavesdrop_pt2_relay`
+  (`vcd_eavesdrop_contractor_2`), unless the player left the building
+  (`trigger_player_left_rumpel_building` kills it). A trigger at 6196 4184
+  and `trigger_contractor_eavesdrop_3` test whether each part finished
+  (`b_eavesdrop_contractor_1_finished`, `_2_finished`), waiting with
+  `timer_wait_for_eavesdrop_1` and `timer_wait_for_eavesdrop_2` until it
+  has, then play the next (`eavesdrop_pt3_relay`,
+  `vcd_eavesdrop_contractor_3`). *Starts:* a look or a place; the scenes'
+  ends. *Alone:* no (who looks and walks is the host's player). *Need:*
+  Shared, host decides; the radio voices heard by both (Question 13;
+  Question 43 for whose radio).
+- **The window scientist and the footsteps.** The trigger at 5724 4170 (or
+  the second eavesdrop look) fires `relay_window_walk`:
+  `pt_window_scientist` makes `scientist_window_walk`, who walks past the
+  window (`ss_scientist_window_walk`) and is removed 4 s in; the footsteps
+  overhead switch from `3_8731_6290_relay_footstep_sequence_01`,
+  `3_8731_6290_relay_footstep_sequence_02` and
+  `3_8731_6290_relay_footstep_sequence_03`
+  (started by the trigger at 5524 4120, a loop of sounds every 12, 14 and
+  8 s) to `3_8731_1226_relay_footstep_sequence_01`,
+  `3_8731_1226_relay_footstep_sequence_02` and
+  `3_8731_1226_relay_footstep_sequence_03`, which run
+  until the scientist's scene starts. *Starts:* a place or a look.
+  *Alone:* yes once started (fixed timers), but started by the host's
+  player. *Need:* the scientist Shared, host decides; the footsteps Each
+  game alone if both games start them together, otherwise Shared, host
+  decides (they are sounds only).
+- **The crawlspace and the scientist's scene.** In the scientist's building
+  a trigger (6248 4212) turns the flashlight off and enables
+  `scientist_start_look_trigger`; a look at `look_target_rumpel_scene_start`
+  (or its time out) fires `relay_start_rumpel_choreo`: the player can't
+  attack (`player_proxy_waste_pit` `SetCanAttackDisable`), the contractor
+  scenes are cancelled and removed, the teleport magnet and the shaft's
+  invalid area go, the light look trigger turns on, the two status lights
+  (`3_8731_950_3611_*`, `3_8731_950_4370_*`, with their timers
+  `3_8731_950_3611_timer_blink`, `3_8731_950_3611_timer_blink_red`,
+  `3_8731_950_4370_timer_blink`, `3_8731_950_4370_timer_blink_red`) blink
+  blue, and `relay_rumpel_choreo_start` starts the scientist's scene
+  (`eavesdrop_scientist`, `scientist_main.vcd`), his shadow play
+  (`scientist`, a `generic_actor`, on `ss_scientist_shadowplay`, removed at
+  its end) and the advisor's screens (`advisor_screens_turnOn`:
+  `spawner_screen`, `advisor_screen1`, `advisor_screen2`, `advisor_screen3`,
+  `advisor_screen4`, `advisor_screen5` and `advisor_screen6` lit). When it
+  ends, or 42 s in, `relay_rumpel_choreo_pt2` plays `eavesdrop_mystery`
+  (`radio_about_gordon.vcd`) 2.5 s later, turns the screens off 5 s in
+  (`advisor_screens_turnOff`: the movie removed, `advisor_screen1` to
+  `advisor_screen7` close), the lights steady, and 45 s in (or at the
+  scene's first cue) spawns the grunt and lets the player attack again.
+  `rumpel_light_look_trigger` sets the lights steady blue when looked at.
+  The two `3_8731_950_440_cfence_*` relays (a Combine fence, a
+  `func_combine_barrier`): nothing fires them; the fence stays as placed.
+  *Starts:* a place, then a look; the scene's end or a timer. *Alone:*
+  yes once started (timed), but who looks is the host's player.
+  *Need:* Shared, host decides (Question 13); "can't attack" goes to
+  `!player`-like `logic_playerproxy`: Per player, but set by host logic,
+  so a client's player can shoot during the scene (Question 9's kind).
+  **Question (new):** while the scientist's scene runs the map stops the
+  player from attacking; should every player be stopped, and should a
+  client's shot that hits the scientist or a screen do anything?
+- **The grunt's patrol, the scanner and the captain.**
+  `relay_spawn_rumpel_combine_01` spawns `pt_combine_rumpel_hall_01`
+  (`combine_rumpel_hall_01`, a grunt, gagged, with `resupply_rumpel_01_items`),
+  enables `radio_eavesdrop_exit_trigger` and 11 s later fires
+  `relay_patrol_starts` (also from `trigger_patrol_starts`, or on a loaded
+  save through `b_rumpel_combine_01_enroute_to_ss`): he walks in
+  (`ss_combine_rumpel_hall_01_patrol`, aiming at `!player`). Filtered
+  triggers on his path block the hall's nav (`trigger_rat_crawl`), make
+  the scanner (`trigger_scanner_spawn`: `spawner_scanner` makes `scanner`,
+  an `npc_furniture` with one health that flies in on `ss_scanner_enter`,
+  looking at `!player`, and is removed at its end; its sounds
+  `snd_scanner_*` name nothing) and, at the end
+  (`trigger_patrol_end`), `relay_rumpel_combine_01_attacks` 6.5 s later:
+  he investigates (`ss_combine_rumpel_hall_01_investigate`) and then,
+  through `ai_schedule_combine_rumpel_01` and `timer_news_bullseye` (every
+  4 to 7 s, `logic_case_new_bullseye` `PickRandomShuffle`, one of eight
+  bullseyes in the brick wall; `relay_kill_bullseyes` clears them), shoots
+  at the wall; 12.5 s in, `relay_spawn_rumpel_combine_02` throws a grenade
+  through the tube (`pt_rumpel_hall_grenade_01`, armed for 8 s, pushed by
+  `grenade_push`; players in `trigger_filter_grenade_damage` get
+  `damage_filter_grenade`) and spawns the captain
+  (`pt_combine_rumpel_hall_02`: `combine_rumpel_hall_02`, `combine_captain`,
+  running `ai_schedule_combine_rumpel_02`, set against the wall's
+  bullseyes until a filtered trigger on his path joins him to the squad). The grenade's blast
+  breaks the brick wall (`3_8731_950_487_relay_break_brick_wall`: the fake
+  wall removed, debris made), opens the way out of the crawlspace (it
+  enables `trigger_player_exited_crawlspace`, and a player leaving through
+  it stops the bullseyes and the gunshot listener), and enables the jump
+  hint. A hit on the grunt or the scanner, or a gunshot
+  (`rumpel_combine_gunshot_listen`), starts the fight early
+  (`relay_start_combat_early`, `relay_scanner_damaged`). Both deaths
+  (`@math_counter_rumpel_combine_deaths`, 2) fire `@relay_eavesdrop_exit`
+  9 s later (Alyx's `radio_wheres_gordon_been`, a save).
+  `rumpel_hall_grenade_01`'s blast is a fail state. *Starts:* the scene's
+  end or a timer; places on the soldier's path; a shot, a hit; deaths.
+  *Alone:* no (AI, and the bullseye pick is random: chapter.md's rule, the
+  host's game picks). *Need:* Shared, host decides; the scanner and the
+  wall Shared, host decides; the grenade-damage filter Per player but set
+  by host triggers (`!activator`, so the player who walks in);
+  Questions 1, 2, 42. **Question (new):** the bullseye timer makes the
+  soldiers shoot the brick wall at random spots until a grenade breaks
+  it; should a client's player be able to break the wall's way out first
+  (today only the grenade does)?
+- **The lift shaft out.** In the building's lift shaft, triggers at 5930
+  3892 596 and 524 move the teleport magnet down the shaft
+  (`scientist_elevator_shaft_tele_magnet_01` to `_03`) and turn off the
+  shaft's invalid areas; the first enables `radio_eavesdrop_exit_trigger`,
+  which fires `@relay_eavesdrop_exit` 2.25 s later. Its call to start
+  `eavesdrop_exit` (`radio_saving_humanity.vcd`) is commented out (`//Start`),
+  so that scene never plays here. *Starts:* a place. *Alone:* no (host
+  triggers). *Need:* the magnets Per player, but moved by the host's
+  player (chapters 4 to 6's Question 7: map logic that follows one player
+  through a trigger).
+- **The roof antlions.** `roof_look_trigger` (a look at `roof_look_target`
+  from the courtyard), `@roof_b_look_trigger` (after the garage's four
+  deaths) or a `trigger_once` at 5718 4862 fire `roof_antlion_spawn_relay`:
+  two bullseyes (`pt_roof_antlion_bullseye`) the roof antlions hate for
+  15 s (they like the player for that time), and
+  `19_4764_point_template_scripted_antlion_entrance` makes
+  `@rooftop_antlion`, which climbs into a window
+  (`19_4764_logic_relay_ceiling_cling_and_drop_02` starts
+  `19_4764_ss_antlion_portal` and, 13 s later,
+  `19_4764_ss_antlion_portal_looping_and_exti`, at whose end it is
+  removed; a hit by the player skips to the exit). The bullseye's death
+  breaks three boards (`19_7533`, `19_7534`, `19_7536`). *Starts:* a look,
+  a death count or a place. *Alone:* no. *Need:* Shared, host decides
+  (Question 13 for the look).
+- **The antlion lab.** Five `npc_furniture` juicers
+  (`3_8731_856_pumping_antlion`, two; `3_8731_856_dead_antlion`, two;
+  `3_8731_856_pumping_antlion_02`) loop at load; three look triggers
+  (`3_8731_856_trigger_look_at_antlions_01`, `_02`,
+  `19_7493_trigger_look_at_antlions_03`) play Alyx's `antlion_experiment`
+  once. *Starts:* load; a look. *Alone:* yes (loops at load). *Need:* the
+  juicers Each game alone; the line Per player (Question 43).
+- **The lockers.** `3_8731_888_locker_hack_plug` (a sphere-trace hack)
+  opens `3_8731_888_combine_locker` and makes its items
+  (`waste_locker_template_1`); `19_7105_combine_locker` starts open (its
+  plug starts hacked and is disabled at load). *Starts:* a player's hands.
+  *Alone:* no. *Need:* Shared, a player causes it (the hacking plug's
+  entry, Question 29); the items as pickups (Question 26).
+- **The courtyard and the walkway zombie.** A `trigger_once` (5508 4876)
+  enables makers `19_5821` and `19_5822` (antlions over the window:
+  `19_5821_ss_antlion_portal`, `19_5822_ss_antlion_portal`) and the
+  walkway zombie's wake relay; 19_5822's death fires
+  `relay_window_antlions_second_wave` 2 s later (maker `19_5801`,
+  `19_5801_ss_antlion_portal`), unless a trigger at 5140 5384 has
+  disabled it; their `*_logic_relay_burrow_away` calls name nothing. A
+  trigger (5636 4764) saves and makes `zombie_waste_dumping_pit`, a zombie
+  lying on the walkway; `relay_wakeup_walkway_zombie` (a trigger at 5118
+  5024, or the player hit by antlion spit, `player_proxy_waste_pit`
+  `OnPlayerHitBySpit`) gets it up after `!player`. The four deaths
+  (`counter_waste_dump_deaths`) start Alyx's concern timer 4 s later.
+  *Starts:* places; spit on the player; deaths. *Alone:* no. *Need:*
+  Shared, host decides; `OnPlayerHitBySpit` is the host's player's
+  (`logic_playerproxy`; Question 2). Its call to `pit_crane_weight` names
+  nothing.
+- **The canal spitter.** `canal_trigger` (5632 5272 48) makes
+  `spitting_burrowed_antlion` (`npcmaker_antlion_canal_spitter`, which
+  unburrows at one of two `lower_canal_spitter_spawn_destination`s); its
+  death fires `relay_spawn_second_spitter` (the maker makes one more 2.75
+  s later). *Starts:* a place; a death. *Alone:* no. *Need:* Shared, host
+  decides (HM-308's spitter kind).
+- **The barrel crew.** `19_6766_trigger_once_start` (5100 5058), or a
+  player starting to heal at the health station at 4880 4957
+  (`OnHealingPlayerStart`, 1.25 s later), fires
+  `19_6766_logic_relay_combine_spawn`: `19_6766_template_combine` makes
+  two grunts carrying a barrel (`19_6766_combine_soldier_spawned` and
+  `_b_spawned`) on `19_6766_scripted_entrance_combine_s` and
+  `19_6766_scripted_entrance_b_combine_s` with their scene
+  (`19_6766_vcd_combine_clean_up`, `combine_waste_crew.vcd`), patrol-blind.
+  A shot at either (`19_6766_trigger_exit_scripts_front_shot`,
+  `19_6766_trigger_exit_scripts_back_shot`), a gunshot
+  (`19_6766_barrel_combine_gunshot_listen`), the back one hearing combat or
+  seeing the player, or a trigger at 5292 4994, fires
+  `19_6766_trigger_exit_scripts`: they drop the barrel and turn to fight
+  (`19_6766_scripted_exit_combine_s`, `19_6766_scripted_exit_b_combine_s`,
+  their aim and fire relays). A trigger at 5024 5476 removes them if they
+  are still there. *Starts:* a place; a player healing; shots. *Alone:*
+  no. *Need:* Shared, host decides (Questions 1, 2). **Question (new):**
+  the barrel crew also comes when a player starts healing at one health
+  station; should a client's player healing there bring them (today only
+  the host's station use fires it)?
+- **The barrel arm bridge.** `bridge_crank` swings `driven_bridge` over
+  the waste pit; A makes `drawbridge_brush` solid, B locks it and starts
+  `timer_alyx_gordon_concern` (Alyx's `alyx_gordon_concern`, until the
+  trigger at 5348 5652 removes it). A trigger at 5024 5476 starts
+  `timer_alyx_give_gordon_a_gun` 1.75 s later (Alyx's `alyx_crowbar`, until
+  the trigger at 5331 5888 removes it) and removes the courtyard's antlions
+  and the barrel crew. *Starts:* a player's hand; places. *Alone:* no.
+  *Need:* as the `combine_barrel_arm_winch` entry; the lines Per player
+  (Question 43).
+- **The trip-mine room.** `tripwire_room_trigger_setup` makes
+  `tripwire_room_template` (two explosive drums and a gas can by trip
+  mines). Shooting the hatch above (`hatch_breakable`, 1 health) drops it
+  (`hatch_explosion`) and gives players under it the blast filter
+  (`trigger_filter_blast_damage`). When a drum or the can breaks,
+  `trip_main_backup_1` and `_4` explode and `tripwire_room_relay` turns
+  `tripwire_room_hurt` on for 0.5 s, makes the stairs and their two
+  zombies (`stairs_template`), lets the hall's boxes move, makes the
+  battery (`waste_ammo_building_template_2`) and saves. A trigger at 5340
+  5572 wakes the two stairs zombies after `!activator` and makes the vial and
+  its barnacle (`waste_vial_template_1`). *Starts:* a shot or a mine; places. *Alone:* no (who sets it
+  off; the blast's physics). *Need:* as `trigger_hurt` `damagetype=64`'s
+  entry; the trip mines as chapters 4 to 6's Question 12; Question 46
+  (death).
+- **The power unit and the crafting station door.** `19_6993_trigger_open_power_unit`
+  opens the unit when a player is near (`19_6993_powerunit_anim_open`,
+  hologram 2.5 s later through `19_6993_powerunit_relay_start_hologram_delay`);
+  the battery from the trip-mine room (through a `trigger_lerp_object`,
+  `19_6993_powerunit_relay_battery_inserted`) or a reviver's heart
+  (`19_6993_powerunit_relay_reviver_inserted`; taking it out,
+  `19_6993_powerunit_relay_reviver_removed`) fires
+  `19_6996_combine_door_open_relay`: the Combine door (`19_6996_door_prop`)
+  opens. `19_6996_combine_door_close_relay`,
+  `19_6996_combine_door_close_stuck_relay` and
+  `19_6996_combine_door_open_stuck_relay`: nothing fires them. *Starts:* a
+  player's hands (the battery or heart); a place. *Alone:* no. *Need:* as
+  chapter 8's power door: Shared, a player causes it
+  (`item_hlvr_prop_battery` and the power unit's entries; chapters 4 to
+  6's Question 8 for the heart); the door Shared, host decides.
+- **The crafting station.** `19_5192_crafting_station` with
+  `19_5192_crafting_hacking_plug`, behind that door. *Starts:* a player's
+  hands. *Alone:* no. *Need:* as `prop_hlvr_crafting_station`'s entry;
+  Question 30.
+- **The toilet elevator.** `plug_console_starter_lever` (a
+  `citizen_switch_slide`) runs `@elevator_train`, a portable toilet on a
+  `func_tracktrain` between the walkway (`elevator_path_1`, z 208) and the
+  canal (`elevator_path_2`, z 4): C starts it back along its path and enables `elev_trigger_player_inside`, whose
+  touch parents the activator to the car (`SetAnchorParent`), starts it,
+  plays Alyx's `radio_saving_humanity` once, and turns on
+  `elev_hurt_player_exterior_underneath` and, while it travels,
+  `elev_hurt_player_detach_during_ride` (both players only, through
+  `@filter_elevator_hurt`); B starts it forward (Xen splashes,
+  `pt_xen_splash_effects`, and a dangerous save, once). Branches
+  (`branch_elevator_is_locked`, `branch_elevator_at_top`,
+  `branch_elevator_at_bottom_01` and `_02`, `b_elevator_is_traveling`)
+  track where it is. The `!player.EnableTeleport` calls are commented out
+  in this map, so teleport isn't turned off (the `citizen_switch_slide`
+  entry says it is). Its calls to `elevator_toggle_collision`,
+  `elev_hurt_player_exterior` and `snd_logic_bump_reverse` name nothing.
+  In the toilet, `19_6248_159_bloater_bathroom_1` (a Xen bloater): when it
+  bursts, the door blows open (`portaloo_door_explosion`), and
+  `relay_portaloo_door` (also from the door touching
+  `elev_trigger_portaloo_door`) breaks `portaloo_hc_constraint` and pushes
+  the dead headcrab (`portaloo_hc`) out for 6 s; its call to
+  `door_chair_constraint_a` names nothing. *Starts:* a player's hand; a
+  player stepping in; a burst. *Alone:* no. *Need:* as the
+  `citizen_switch_slide` entry: the car Shared, host decides, the slide
+  Shared, a player causes it; the hurts are fail states for any player
+  left under or off the car (chapters 4 to 6's Question 5; Question 10);
+  the bloater as its entry (chapters 4 to 6's Question 13).
+- **The tanker yard arena.** A `trigger_once` (5216 5910) saves
+  (`tanker_autosave`) and enables twelve wall-walker makers (`1489_3623`
+  to `1489_3640`: `1489_3639_ss_antlion_crafted_walk_path_b`,
+  `1489_3623_ss_antlion_crafted_walk_path_a`,
+  `1489_3640_ss_antlion_crafted_walk_path_c`,
+  `1489_3635_ss_antlion_crafted_walk_path_c`,
+  `1489_3627_ss_antlion_crafted_walk_path_a`,
+  `1489_3634_ss_antlion_crafted_walk_path_b`,
+  `1489_3631_ss_antlion_crafted_walk_path_b`,
+  `1489_3632_ss_antlion_crafted_walk_path_c`,
+  `1489_3633_ss_antlion_crafted_walk_path_a`,
+  `1489_3636_ss_antlion_crafted_walk_path_a`,
+  `1489_3637_ss_antlion_crafted_walk_path_c`,
+  `1489_3638_ss_antlion_crafted_walk_path_b`). A `trigger_once` at 5176
+  6424 fires `relay_antlions_spawn_tanker_01`: the backtrack blocker goes
+  solid, an antlion enemy finder, the first Combine soldier
+  (`template_combine_depot_01`), makers `1489_2449` and `1489_2450`
+  (`1489_2449_ss_antlion_portal`, `1489_2450_ss_antlion_portal`), and the
+  three spitters unburrow 2 and 4 s later (`antlion_tanker_spitter_01_spawn_relay`,
+  `antlion_tanker_spitter_02_spawn_relay`,
+  `antlion_tanker_spitter_03_spawn_relay`, the third on the first two
+  portal antlions' deaths). Each spitter runs a schedule
+  (`antlion_tanker_spitter_01_sched`, `antlion_tanker_spitter_02_sched`,
+  `antlion_tanker_spitter_03_sched`, and on finding the player all three
+  start `antlion_tanker_spitter_01_sched2`;
+  `antlion_tanker_spitter_02_sched2` and
+  `antlion_tanker_spitter_03_sched2`: nothing fires them) and spits at a bullseye on a mover that slides back and
+  forth every 3 s (`antlion_tanker_spitter_01_bullseye_move`,
+  `antlion_tanker_spitter_02_bullseye_move`,
+  `antlion_tanker_spitter_03_bullseye_move`) until a player reaches its
+  area (`trigger_side_antlions`, the trigger at 3792 6488), which frees it
+  to hunt the player. The waves: `counter_antlion_tanker_wave_1` (the
+  first two portal antlions) brings `1489_2452` and `1489_2462`
+  (`1489_2452_ss_antlion_portal`, `1489_2462_ss_antlion_portal`);
+  `counter_antlion_tanker_wave_2` brings `1489_2469` and `1489_2476`
+  (`1489_2469_ss_antlion_portal`, `1489_2476_ss_antlion_portal`);
+  `counter_antlion_tanker_wave_3_spawn_condition` (3: the spitters, those
+  two and the trigger at 3792 6488) brings the second combat music and
+  `1489_2477`, `1489_2478` (`1489_2477_ss_antlion_portal`,
+  `1489_2478_ss_antlion_portal`); `1489_2477`'s death brings `1489_2630`
+  (`1489_2630_ss_antlion_portal`). `trigger_side_antlions` brings
+  `1489_1684` (`1489_1684_ss_antlion_portal`), whose death brings the
+  flying `1489_1685` (`1489_1685_ss_flying_from_right`); the trigger at
+  3792 6488 brings `1489_2458` (`1489_2458_ss_antlion_portal`, down from
+  the bridge); a trigger at 5696 6240 removes the waste dump's zombies,
+  shuts `door_named_for_audio_ent_01` and brings `1489_1607`
+  (`1489_1607_ss_antlion_portal`, over a wall). All `*_portal` calls name
+  nothing. `counter_antlion_tanker_all_deaths` (12, or 14 once the side
+  trigger fires) ends it: `relay_disable_antlion_wall_crawlers` stops the
+  wall walkers (also from `disabled_antlion_infestation_walks` at the
+  door), Alyx's `alyx_russ_come_fight`, the music stops and the side
+  trigger is disabled. Three calls name nothing:
+  `counter_antlion_tanker_all_deaths_sans_side`, `template_spitter_01`
+  (commented out) and `template_spitter_03`'s schedule target
+  (`antlion_spitter_03`; nothing fires `template_spitter_03`, so
+  `schedule_spitter_03` never runs). `intro_schedule`'s actor
+  `intro_antlion_worker` names nothing and nothing fires it. *Starts:*
+  places; deaths. *Alone:* no (makers, AI, counters). *Need:* Shared, host
+  decides (HM-308's entries); a client's kill counts on the host's
+  counters (Question 2); Question 1 for the spitters' hunt.
+- **The depot Combine.** `template_combine_depot_01` makes `combine_depot_01`
+  (a grunt, neutral to antlions and manhacks through
+  `relationship_combine_neutral_antlion` and
+  `relationship_manhack_neutral_antlion`) who walks in from the depot
+  (`depot_01_enter_relay`, `combine_depot_01_enter_sched` and its trigger)
+  and falls back (`depot_01_fallback_relay`, `combine_depot_01_fallback_sched`)
+  as a player crosses a trigger at 3860 6488 and back; a trigger at 3248
+  6488 sends him out (`combine_depot_01_exit_relay`,
+  `combine_depot_01_exit_sched`, a kill trigger at the depot). His death
+  (2 s) or `trigger_side_antlions` spawns `combine_depot_02`
+  (`combine_depot_02_spawn_relay`; `depot_02_enter_relay`,
+  `combine_depot_02_enter_sched`, `depot_02_fallback_relay`,
+  `combine_depot_02_fallback_sched`); his death's
+  `combine_depot_03_spawn_relay` and the first's
+  `counter_combine_tanker_wave_2` name nothing. *Starts:* the arena relay;
+  a player's place; deaths. *Alone:* no. *Need:* Shared, host decides;
+  which player's place moves them (chapters 4 to 6's Question 7);
+  Questions 1, 2.
+- **The dropships.** The trigger at 5428 6423 makes
+  `template_tankeryard_dropship` (`tankeryard_dropship`, a `generic_actor`,
+  `ss_tankeryard_dropship`) and 13 s later `template_tankeryard_dropship_2`
+  (`tankeryard_dropship_2`, `ss_tankeryard_dropship_2`); each flies past
+  and is removed at its end. *Starts:* a place. *Alone:* yes once started
+  (a fixed sequence). *Need:* Shared, host decides (a big moving thing both
+  should see in step; chapter 1's gunships, the whole-world compare).
+- **The wire puzzle door.** `1489_4074_port_demux` (an
+  `info_hlvr_toner_port`) feeds three locks: powering each path's end
+  (`1489_4074_path_demux_3_0`, `_3_3`, `_3_6`) fires
+  `1489_4074_logic_open_lock_0`, `1489_4074_logic_open_lock_1` or
+  `1489_4074_logic_open_lock_2` (the lock opens, its light goes steady
+  blue, its branch is set); losing power fires
+  `1489_4074_logic_close_lock_0`, `1489_4074_logic_close_lock_1` or
+  `1489_4074_logic_close_lock_2` (the lock shuts, its light blinks red,
+  and its timer, `1489_4074_timer_demux_0`, `1489_4074_timer_demux_1` or
+  `1489_4074_timer_demux_2`, sets
+  the branch false when it fires). With all three branches true
+  (`1489_4074_listener_demux_door`), `1489_4074_relay_puzzle_solved` opens
+  the tanker yard's door (`1489_4074_combine_tankeryard_door`, its locks,
+  `1489_4074_tankeryarddoor_collision` slides open 1.25 s later), hides the
+  port, and fires the achievement (`1489_4074_tanker_yard_completion_achievement`).
+  The lights' blink timers (`1489_4074_84_timer_blink`,
+  `1489_4074_84_timer_blink_red`, `1489_4074_92_timer_blink`,
+  `1489_4074_92_timer_blink_red`, `1489_4074_95_timer_blink`,
+  `1489_4074_95_timer_blink_red`) are set off at load and by these relays.
+  `1489_4074_\\timer_door_test` is named with `\\` (commented out): the
+  relay's call to it names nothing. The arena music stops when the first
+  path is powered. *Starts:* a player's hands (the wire). *Alone:* no.
+  *Need:* Shared, a player causes it (the toner entries; Questions 28,
+  29); the door Shared, host decides; the achievement Per player.
+- **The tanker yard's items and the end.** Triggers and the door's
+  `OnOpen` make the item templates (`tanker_yard_items_template_1` and
+  `_2`, `tanker_yard_arena_items_template_1`, `_2`, `_4` to `_6`,
+  `tanker_yard_loo_items_template_1`; `_3` nothing fires): pickups as
+  before (Question 26). `@snd_music_arena_combat_stop_trigger` at the door
+  stops the music. **End:** past the opened door, `changelevel_to_antlions_3`
+  to `a4_c17_water_tower` (landmark `landmark_antlions_3`, on from load);
+  what must be true first is only the wire puzzle (the door).
+  *Starts:* a place. *Need:* Shared, host decides; Question 12.
+
 ## Chapter 10: Breaking and Entering
 
 `a4_c17_water_tower`, `a4_c17_parking_garage`. Level changes stand

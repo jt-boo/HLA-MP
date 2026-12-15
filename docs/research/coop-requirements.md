@@ -9762,7 +9762,128 @@ zombie): they do nothing in either game.
 
 ### Chapter 9 (HM-312)
 
-To be written.
+Each one-off scripted event in `a4_c17_tanker_yard`, one line each: what
+starts it and its Need. The wiring, the entities in each event (all 281 the
+inventory's `SCRIPTED` lines name for this map) and the evidence for
+*Alone* are in [campaign.md](campaign.md), "Chapter 9", "What co-op needs
+here"; each class is covered by its entry above (the antlions, their makers,
+destinations, sequences and spitters are HM-308's; the winch, the
+elevator's slide and the trip-mine room's blast have their own entries).
+**Built** is left for HM-316. A question number is chapters 1 to 3's unless
+it says otherwise. What kills the player here: the enemies (59 antlions
+placed and 50 makers, four of them spitters, 4 zombies, 6 barnacles, 7
+grunts, the suppressor and the captain, a Xen bloater; their entries), the
+captain's grenade, the trip-mine room's drums, gas can, mines and its
+0.5 s blast, three `trigger_hurt`s on the drops in the scientist's
+building, and two on the toilet elevator (under it, and leaving it while it
+moves). The other fail states are blocks: the Combine gate, the brick wall,
+the waste pit before the bridge, the Combine door to the crafting station,
+the tanker yard's backtrack blocker and the wire puzzle door. Many outputs
+here name entities the map doesn't have (the antlion portals, the skylight
+antlions, the scenes' `@player_speak_radio`, the vault's SOS lights, a third
+depot soldier): they do nothing in either game. One correction to the
+`citizen_switch_slide` entry: in this map the elevator's
+`!player.EnableTeleport` calls are commented out, so teleport is never
+turned off.
+
+**`a4_c17_tanker_yard`**
+
+- Start: from `a4_c17_zoo`, relative to `@landmark_alley1`; two
+  `info_player_start`s (one flagged, with the equip kit). The level change
+  Shared, host decides. The way back to the zoo is on from load.
+- Through the map: Alyx's radio lines Per player (Question 43); no scene
+  silences her (its target names nothing); hints Per player (Question
+  44); the music Each game alone; the flashlight Per player (Question 31);
+  the 19 breakable boards Shared, a player causes it (their pick is
+  random: chapter.md, the host's game picks); the
+  cars' and the van's parts Shared, a player causes it (hits counted);
+  out-of-ammo clips random as before (Question 51); test relays: nothing
+  fires them. **Question (new):** should a client's game switch its own
+  visibility boxes by its own player's place?
+- The gate and the gantry soldier: a place; he presses the button and the
+  gate shuts; a shot, a hit or the gate trigger starts the fight. Shared,
+  host decides; Questions 1, 2.
+- The switch box: the instant hack, then a hand pose on the button opens
+  the gate. Shared, a player causes it (Questions 23, 29); the gate Shared,
+  host decides.
+- The falling cables and the vault: the soldier's death, then a look or a
+  place; timed relays move the vault and wake the antlions. Shared, host
+  decides (Question 13); the lines Per player.
+- The background antlions (the distant mound, the walkers): the cable's
+  relay; makers. Shared, host decides. The building eater's sequence has
+  no actor and never plays.
+- The antlion alley: places, then deaths on counters bring the second
+  wave and end it. Shared, host decides; a client's kill counts on the
+  host's counters (Question 2).
+- The alley's Combine (a grunt and the suppressor): a place. Shared, host
+  decides (chapters 4 to 6's Question 4).
+- The garage's barnacles and cone zombie: places, hits, a pickup, hands in
+  a trigger. Shared, host decides (Question 41).
+- The eavesdropping (four radio scenes): looks, places and the scenes'
+  ends. Shared, host decides (Question 13).
+- The window scientist and the footsteps: a place or a look. Shared, host
+  decides; the footsteps' sounds Each game alone once started.
+- The scientist's scene and the advisor's screens: a place, then a look;
+  the player can't attack until it ends. Shared, host decides (Question
+  13). **Question (new):** should every player be stopped from attacking
+  during the scene, and may a client's shot hit the scientist or the
+  screens?
+- The grunt's patrol, the scanner, the captain and the brick wall: the
+  scene's end or a timer; the soldier's path; a random bullseye every 4 to
+  7 s; the captain's grenade breaks the wall. Shared, host decides (random
+  logic: the host picks); Questions 1, 2, 42. **Question (new):** may a
+  client's player break the wall's way out before the grenade does?
+- The lift shaft out: places move the teleport magnet down; Alyx's line.
+  The magnets Per player, moved by the host's player (chapters 4 to 6's
+  Question 7).
+- The roof antlions: a look, a death count or a place. Shared, host
+  decides.
+- The antlion lab: the juicers loop from load, Each game alone; looks play
+  Alyx's line, Per player.
+- The lockers: one hack opens a locker and makes its items. Shared, a
+  player causes it (Questions 26, 29); the other starts open.
+- The courtyard, the window antlions and the walkway zombie: places, spit
+  on the player, deaths. Shared, host decides; the spit's
+  `OnPlayerHitBySpit` is the host's player's (Question 2).
+- The canal spitter: a place; its death brings a second. Shared, host
+  decides.
+- The barrel crew: a place, or a player starting to heal at one health
+  station; shots or a sighting turn them to fight. Shared, host decides
+  (Questions 1, 2). **Question (new):** should a client's player healing
+  at that station bring the barrel crew?
+- The barrel arm bridge: a player's hand on the winch; Alyx's concern and
+  crowbar lines on timers. As the winch's entry; the lines Per player.
+- The trip-mine room: shooting a drum, the can or a mine; the hatch's
+  safe spot; the stairs and zombies after. As `trigger_hurt`
+  `damagetype=64`'s entry; chapters 4 to 6's Question 12; Question 46.
+- The power unit and the crafting station door: a battery or a heart in
+  the unit. Shared, a player causes it (chapters 4 to 6's Question 8); the
+  door Shared, host decides.
+- The crafting station: a player's hands. As its entry; Question 30.
+- The toilet elevator: the slide, a player stepping in, the bloater
+  bursting in the toilet. As the slide's entry: the car Shared, host
+  decides; its two hurts kill a player under it or off it (chapters 4 to
+  6's Question 5; Question 10); the bloater chapters 4 to 6's Question 13.
+- The tanker yard arena: places and death counters bring the waves, the
+  spitters, the wall walkers and the flying antlion, and end them. Shared,
+  host decides; a client's kill counts on the host's counters (Questions
+  1, 2).
+- The depot Combine: the arena relay, then a player's place moves them in
+  and back. Shared, host decides (chapters 4 to 6's Question 7).
+- The dropships: a place; a fixed fly-by. Shared, host decides.
+- The wire puzzle door: three locks powered at once open the door; the
+  achievement. Shared, a player causes it (Questions 28, 29); the door
+  Shared, host decides; the achievement Per player.
+- End: past the door, the level change to `a4_c17_water_tower`
+  (`landmark_antlions_3`), on from load; only the wire puzzle must be
+  done first. Shared, host decides; Question 12.
+- Checks only a person can make here (for HM-316's list): with a VR
+  headset, watch the vault move off after the cables fall and see whether
+  both players see it at the same place; sit through the scientist's scene
+  and try to shoot; ride the toilet elevator with the bloater still in it;
+  solve the wire puzzle and see the door open for both; heal at the
+  waste dump's health station before the barrel crew comes and see if
+  they appear.
 
 ### Chapter 10 (HM-313, HM-314)
 
