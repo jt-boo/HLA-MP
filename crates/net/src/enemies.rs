@@ -148,6 +148,15 @@ pub fn is_enemy(class: &str) -> bool {
     ENEMIES.iter().any(|p| class.starts_with(p))
 }
 
+/// Whether `class` is a scene kind (HM-120: `npc_furniture`,
+/// `generic_actor`): its puppet plays the host's sequences and a client's
+/// copy is moved with the puppet, never bone merged onto it (merging one
+/// closed the game, probe s83). HM-330: a2_pistol's pipe headcrab is one
+/// (`npc_headcrab_pipe_spawn_prop`, an `npc_furniture`).
+pub fn is_scene(class: &str) -> bool {
+    class.starts_with("npc_furniture") || class.starts_with("generic_actor")
+}
+
 /// A code from the network, as a client shows it: unknown codes (a newer
 /// host) are idle.
 pub fn shown_anim(code: u16) -> u16 {
@@ -488,6 +497,10 @@ mod tests {
         assert!(is_enemy("npc_vr_citizen_male"));
         assert!(is_enemy("npc_vr_citizen_female"));
         assert!(is_enemy("npc_furniture"));
+        assert!(is_scene("npc_furniture"));
+        assert!(is_scene("generic_actor"));
+        assert!(!is_scene("npc_headcrab"));
+        assert!(!is_scene("npc_zombie"));
         assert!(is_enemy("generic_actor"));
         assert!(!is_enemy("npc_barnacle"));
         assert!(!is_enemy("npc_bullseye"));

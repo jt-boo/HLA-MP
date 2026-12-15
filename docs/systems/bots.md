@@ -256,7 +256,11 @@ it has (`hlamp_wnpcinfo`, `hlamp_whealth`):
 
 1. Every living enemy of the host's game is drawn in the client's by a
    puppet within 4 units of it, its copy alive with health padded above
-   100000.
+   100000 and bone merged onto the puppet (HM-53). HM-330: a scene kind
+   (`npc_furniture`, `generic_actor`) is the exception: its copy must not
+   be merged (HM-120). a2_pistol's headcrab in the pipe is drawn by one
+   (`npc_headcrab_pipe_spawn_prop`, an `npc_furniture`), which failed this
+   check in every run until it was told apart.
    HM-52: and each puppet must look exactly like the host's enemy: the look
    read back from both games (`hlamp_wnpcinfo`'s `look`: material group,
    mesh group mask, scale, colour, clothing models) must be equal, and the

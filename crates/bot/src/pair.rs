@@ -2383,7 +2383,18 @@ impl Rig<'_> {
             .filter(|l| hlamp_net::enemies::is_enemy(&l.class))
             .map(|l| l.id)
             .collect();
+        // HM-330: scene kinds (npc_furniture, generic_actor) keep their
+        // copy unmerged by design (HM-120); a2_pistol's pipe headcrab is one.
+        let scenes: Vec<u32> = self.players[0]
+            .app
+            .world()
+            .list()
+            .iter()
+            .filter(|l| hlamp_net::enemies::is_scene(&l.class))
+            .map(|l| l.id)
+            .collect();
         let mut drawn = 0;
+        let mut unmerged = 0;
         let mut worst = 0.0f32;
         for id in &enemies {
             let h = self.npc_info(0, *id, step, opts)?;
@@ -2413,8 +2424,19 @@ impl Rig<'_> {
                 ));
             }
             // HM-53: the copy is bone merged onto the puppet, which takes
-            // the shots.
-            if !c.merged {
+            // the shots. A scene kind's copy is moved with the puppet
+            // instead (HM-120, HM-330).
+            if scenes.contains(id) {
+                if c.merged {
+                    return Err(fail(
+                        step,
+                        format!(
+                            "enemy {id}: a scene kind's copy is bone merged onto its puppet, which closed the game in probe s83 ({c:?})"
+                        ),
+                    ));
+                }
+                unmerged += 1;
+            } else if !c.merged {
                 return Err(fail(
                     step,
                     format!(
@@ -2432,7 +2454,7 @@ impl Rig<'_> {
             ));
         }
         said.push(format!(
-            "all {drawn} enemies of the host's game drawn by puppets in the client's (within {worst:.2} units, copies asleep with their health padded and bone merged onto the puppets)"
+            "all {drawn} enemies of the host's game drawn by puppets in the client's (within {worst:.2} units, copies asleep with their health padded and bone merged onto the puppets, but {unmerged} scene kind(s) moved with theirs)"
         ));
 
         // 1b. (HM-52) Each puppet looks like the host's enemy: the same body
