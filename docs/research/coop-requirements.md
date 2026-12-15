@@ -15,6 +15,48 @@ changes and routes) stays in [campaign.md](campaign.md), and the findings of
 [enemies.md](enemies.md) and [puzzles-and-physics.md](puzzles-and-physics.md)
 are cited here, not repeated.
 
+## The whole campaign in short (HM-316)
+
+All three batches are written and marked: every entry, variant and
+one-off event from `a1_intro_world` to `a5_ending` has its *Need* and its
+*Built* line, and the inventory's check finds nothing missing for
+chapters 1 to 3, 4 to 6 or 7 to 11. Entries count once for each value
+their *Need* names, so those numbers overlap.
+
+| | Chapters 1 to 3 | Chapters 4 to 6 | Chapters 7 to 11 | Whole campaign |
+|---|---|---|---|---|
+| Entries | 120 | 52 | 52 | 224 |
+| One-off events | 93 | 121 | 146 | 360 |
+| Shared (host decides / a player causes it) | 86 (62 / 30) | 44 (23 / 28) | 44 (28 / 34) | 174 (113 / 92) |
+| Each game alone | 17 | 5 | 4 | 26 |
+| Per player (at least a part) | 48 | 20 | 11 | 79 |
+| Needs a decision | 13 | 1 | 3 | 17 |
+| Entries built / partly / not built | 62 / 40 / 18 | 25 / 19 / 8 | 21 / 23 / 8 | 108 / 82 / 34 |
+| Events built / partly / not built | 54 / 34 / 5 | 31 / 86 / 4 | 34 / 99 / 13 | 119 / 219 / 22 |
+| New design questions | 51 | 14 | 28 | 93 |
+| Checks only a person can make | 54 | 57 | 31 | 142 |
+
+Chapters 1 to 3 also have 8 notes on characters and animals, all partly
+built, and chapters 7 to 11's 19 debris lines are counted with their one
+entry. Each later batch names the earlier questions it raises again by
+number instead of repeating them (chapters 4 to 6: 26 of chapters 1 to
+3's; chapters 7 to 11: 32 of chapters 1 to 3's and 9 of chapters 4 to
+6's). None of them is answered yet.
+
+Where each batch's lists are:
+
+- Chapters 1 to 3: [Design questions for chapters 1 to 3](#design-questions-for-chapters-1-to-3)
+  and [Checks only a person can make](#checks-only-a-person-can-make).
+- Chapters 4 to 6: [Design questions for chapters 4 to 6](#design-questions-for-chapters-4-to-6)
+  and [Checks only a person can make (chapters 4 to 6)](#checks-only-a-person-can-make-chapters-4-to-6).
+- Chapters 7 to 11: [Design questions for chapters 7 to 11](#design-questions-for-chapters-7-to-11)
+  and [Checks only a person can make (chapters 7 to 11)](#checks-only-a-person-can-make-chapters-7-to-11).
+
+The most common gap across the campaign is the same in every batch: map
+logic and inputs aimed at "the player" reach only the host's player, and
+classes nothing shares yet (hand poses, particles, shakes, brushes,
+teleports) change in one game only.
+
 ## How to check it is complete
 
 "Every class" is a finite list that a tool checks. `tools/inventory.py`
@@ -7260,6 +7302,37 @@ classes with a model or kind first seen here (`--variants --chapters 7-11
 --new`, see "How to check it is complete"). Everything else in these maps
 already has its entry under chapters 1 to 3 or 4 to 6.
 
+**In short (HM-316).** 52 entries for the 23 new classes, the 44
+variants (the 19 debris groups share one entry, with a line each) and
+the player's own systems, and 146 one-off events in the seven maps.
+
+- **Needs.** An entry counts once for each value its *Need* names, so the
+  numbers overlap: 44 entries need something shared (28 host decides, 34
+  a player causes it), 4 name each game alone, 11 per player for at
+  least a part, 3 need a decision (Jeff, his wander areas and the
+  background antlion walkers) and 1 needs nothing (`logic_navigation`).
+- **Built today.** Entries: 21 built, 23 partly built, 8 not built; the
+  debris groups' 19 lines: 2 built, 17 partly built. Events: 34 built, 99
+  partly built, 13 not built.
+- **What is most often missing:** enemies with no puppet kind (the
+  antlions, the floor turrets and the strider each run their own AI in
+  every game, and Jeff is drawn as an ordinary zombie), a client's noises
+  and coughs never reaching the host's Jeff, classes nothing shares yet
+  (the tractor beam console, welded props, the hearing flowers and spore
+  fungus, the energy nodes, the weapon strip, the exposure flashes, hand
+  poses), movers whose moves aren't sent (the `func_tracktrain`
+  elevators, the vault's energy train), and inputs aimed at the player
+  that reach only the host's player (the gloves' energy, the strips,
+  health set by the map, the ending's teleports).
+- **Read, not run.** No chapter route reaches chapters 7 to 11 yet, so
+  every *Built* line here comes from the code and the tables generated
+  for these maps (`RANDOM_LOGIC` and `MAP_KEYS` in hlamp_world.lua,
+  hlamp_storycues.lua) and `tools/campaign.py`'s `UNSHARED` and `UNTRIED`
+  lines, not from a run.
+- **Gathered at the end:** 28 new design questions, 32 of chapters 1 to
+  3's and 9 of chapters 4 to 6's raised again, and 31 checks only a
+  person in VR can make.
+
 This section adds to the earlier batches' entries and never rewrites them:
 a class used here the way its entry already says needs nothing new; one
 used in a new way gets a variant entry here, or a line under its old entry
@@ -7576,6 +7649,17 @@ a cough, a dropped bottle) needs a person in VR.
   causes it: it must reach the host's noise system as if made there.
   His kill of a player is Per player, decided by the host. How two
   players' noises combine Needs a decision (below).
+- **Built:** partly built: `npc_` is in `SHARED` (hlamp_world.lua), so a
+  client's game keeps a sleeping copy and only the host's Jeff thinks
+  (HM-32), and his makers and template are the host's (`env_entity_maker`
+  and `point_template` in `CLIENT_REMOVE`), so his remakes reach a client
+  as spawns. But he is drawn as an ordinary zombie: the `npc_zombie` kind
+  takes him by prefix only (`KINDS` in hlamp_npcs.lua; tools/campaign.py
+  prints him as `UNTRIED`), whose 7 animations his model lacks, and the
+  addon would send him after the nearest avatar and play a 10-damage
+  swipe, not his scripted kill. Not built: a client's noises, coughs and
+  touches never reach the host's noise system (nothing sends them), and
+  his kill of a client's player.
 - **Question (new):** two players making two noises at once: Jeff goes
   where the game's noise system sends him (by the cvars, the loudest
   over the last 3 s). Should a client's noises count exactly as the
@@ -7629,6 +7713,14 @@ a cough, a dropped bottle) needs a person in VR.
 - **Need:** Shared, host decides: the host's game sends each reaction
   (or `HeardNoise` and the noise's place) so every player sees the same
   flowers open; cheap, since they don't move.
+- **Built:** not built: `xen_` is not in `SHARED` (hlamp_world.lua) and
+  nothing sends `HeardNoise`, so each game's flowers follow its own Jeff,
+  and a client's Jeff is a sleeping copy that hears nothing (HM-32). The
+  templates that make them are the host's (`point_template` in
+  `CLIENT_REMOVE`), and a class nothing shares isn't sent as a spawn
+  (`hlamp_wspawn` sends listed classes only), so whether a client's game
+  has the flowers at all depends on whether its templates spawned them
+  before it joined the shared world: not tried.
 - **Question:** none new: they follow whatever Jeff hears (the questions
   above).
 
@@ -7655,6 +7747,12 @@ a cough, a dropped bottle) needs a person in VR.
   place; a client's player standing in one counts for nothing.
 - **Need:** Shared, host decides (on or off). **Which player:** Needs a
   decision.
+- **Built:** partly built: it is listed (`trigger_` in `SHARED`,
+  hlamp_world.lua) and only the host's Jeff reads it, so the host's map
+  logic decides; a trigger's on or off isn't sent (only fences and wire
+  paths carry `WF_ON`, hlamp_mechanisms.lua), and only the host's player
+  counts in it (a client's touch requests are for `trigger_once`,
+  `trigger_multiple` and `trigger_look`, `TOUCH` in hlamp_world.lua).
 - **Question (new):** the two players stand in two different wander
   areas: which area does Jeff wander in, the host's player's, the
   nearest player's, or the area of the player he last heard?
@@ -7678,6 +7776,9 @@ a cough, a dropped bottle) needs a person in VR.
 - **Alone:** no: it moves only noises made in the host's game.
 - **Need:** Shared, host decides (on or off); it must count a client's
   player in it once a client's noises reach the host (Question above).
+- **Built:** partly built: as the wander area: listed and read only by the
+  host's Jeff, on or off not sent, and no client's noise reaches the host
+  for it to move (Jeff's entry).
 - **Question (new):** a player hiding in a safe spot while the other
   stays out: should the safe spot hide only the player in it, as it
   would alone? (It does if the host's noise system knows where each
@@ -7709,6 +7810,12 @@ a cough, a dropped bottle) needs a person in VR.
   host-only logic.
 - **Need:** as the poison headcrab: Shared, host decides, with burrowed
   or not as part of its state.
+- **Built:** partly built: as `npc_headcrab_black`'s entry (HM-94,
+  `KINDS`); the spawn is the host's template's, sent to a client as a
+  spawn (`point_template` in `CLIENT_REMOVE`, HM-32). Burrowed or not
+  isn't a state the addon sends; the poison headcrab has no burrow
+  animation for a puppet to play anyway (above). Not tried (no chapter
+  route reaches chapters 7 to 11).
 - **Question:** the trigger is the first player to walk in: chapters 1
   to 3's Question 13 (a scene the first player to arrive starts) covers
   it; whom it then attacks is Question 1.
@@ -8038,6 +8145,19 @@ in VR.
   it must count on the host's counters. The spit glob is Shared, host
   decides, its damage on a player Per player. The background walkers Need
   a decision (below).
+- **Built:** partly built: `npc_` is in `SHARED` (hlamp_world.lua), so its
+  health and death are the host's, and only the host's makers make them
+  (`npc_template_maker` in `CLIENT_REMOVE`), a client making the host's
+  spawns (`hlamp_wspawn`, HM-32). Not built: there is no antlion kind in
+  `KINDS` (hlamp_npcs.lua; tools/campaign.py prints `npc_antlion` as
+  `UNSHARED` for the zoo, the tanker yard and the water tower), so a
+  client's copy is awake and runs its own AI, isn't moved by the host's
+  samples and isn't sent after a client's player; burrowing, legs, flips,
+  the spit and the emerge sequences aren't sent; a client's shot lands on
+  its own copy, whose health change goes out as a player's (HM-41), not
+  on a puppet's hitboxes (HM-53). Not tried (no chapter route reaches
+  chapters 7 to 11).
+- **Question (new):** the background walkers (34 makers, one walker
 - **Question (new):** the background walkers (34 makers, one walker
   each, made without end while their stretch is on) are scenery a player
   can shoot. Share them as enemies, so both see the same walker fall, or
@@ -8090,6 +8210,12 @@ in VR.
   games' makers put their antlions in different places.
 - **Need:** Shared, host decides (host-only logic, rule 4): only the
   host's makers pick, and the antlion goes out as the host's.
+- **Built:** built for the pick: a client's makers are removed
+  (`npc_template_maker` in `CLIENT_REMOVE`, hlamp_world.lua), so only the
+  host's game picks a destination and a client makes the host's antlion
+  where it was made (`hlamp_wspawn`, HM-32). What the spawn's outputs do to
+  the antlion after that is the antlion's (not built, above). Not tried
+  (no chapter route reaches chapters 7 to 11).
 - **Question:** none new: no destination tests a player (the criteria
   are "don't care"), unlike the poison headcrab nests of chapters 4 to
   6's Question 3.
@@ -8171,6 +8297,14 @@ in VR.
   tipped, the countdown and the blast. Tipping or holding it is Shared, a
   player causes it: a client's push or grab goes to the host as a
   request, as for chapters 1 to 3's physics props.
+- **Built:** partly built: `npc_` is in `SHARED` (hlamp_world.lua), so its
+  removal (the self-destruct, the stunt man's `Kill`) is the host's. Not
+  built: no turret kind in `KINDS` (hlamp_npcs.lua; tools/campaign.py
+  prints `npc_turret_floor` as `UNSHARED` for the zoo and the water
+  tower), so each game's turret aims, fires and deploys by itself; it
+  isn't a prop the addon moves (`MOVING` is `prop_physics`,
+  `func_physbox` and `item_`), so a tip or a hold stays in that player's
+  game, and the host's `OnTipped` runs only on the host's player's push.
 - **Question (new):** a turret one player holds or knocks over: the
   turret likes "the player" and shoots antlions. Should a turret a client
   holds keep shooting the antlions near either player, and should a
@@ -8401,6 +8535,15 @@ data goes, and the rest is in the person-only checks.
   marks and its death. A client's bomb hitting it is Shared, a player
   causes it (the gun and its bomb's entries). The kill volume is per
   player (its entry).
+- **Built:** partly built: `npc_` is in `SHARED` (hlamp_world.lua), so its
+  health and death are the host's, and the scenes' triggers fire only in
+  the host's game (HM-30). Not built: no strider kind in `KINDS`
+  (hlamp_npcs.lua; tools/campaign.py prints `npc_strider` as `UNSHARED`
+  for the garage): a client's strider isn't a puppet of the host's, so
+  its place, pose, scene, look and gun follow only what its own game's
+  map logic and AI do; its gun's fire on a client's player and the
+  health marks' scenes aren't sent. Not tried (no chapter route reaches
+  chapters 7 to 11).
 - **Question (new):** two players and the strider's fire: the map aims
   its gun, its look and its enemy at `!player`, one player. Should it
   shoot at whichever player the map's scene faces, at the nearer, or
@@ -8456,6 +8599,11 @@ data goes, and the rest is in the person-only checks.
   changes only with it.
 - **Need:** Shared through its parent (the gun's aim: Shared, a player
   causes it); nothing of its own to send.
+- **Built:** built as far as its parent: nothing of its own is sent (not
+  in `SHARED`; tools/campaign.py prints it as `UNSHARED`, which it needs
+  nothing more than), and it follows the gun's aim, built as far as
+  `prop_animinteractable` `model=combine_truck_gun01_interactable`'s
+  entry says.
 - **Question:** a shield that covers the player at the gun: with two
   players, it covers whoever stands behind it in each game, since each
   game's strider bullets stop at its own copy; it needs a decision only if
@@ -8482,6 +8630,8 @@ data goes, and the rest is in the person-only checks.
 - **Need:** nothing to replicate (it could stand in "Nothing to
   replicate"; it is kept here because the inventory counts it among the
   AI's entities).
+- **Built:** built: nothing to send (`logic_` is in `SHARED`, so it is
+  listed and matched, and nothing about it changes).
 
 #### The vault's and the water tower's Combine soldiers (HM-309)
 
@@ -8516,6 +8666,15 @@ damage filters' keys hashed from the DLLs' words):
 - **Need:** as their entries (Shared, host decides); the filters and
   health are the host's, and a client's shot reaching them is a request
   the host's filter checks (a client's player passes "not a soldier").
+- **Built:** partly built: as their kinds (the grunt's, `KINDS` in
+  hlamp_npcs.lua; the captain's, charger's and suppressor's entries):
+  the filters, `OverrideHealth`, `SetMinAdvanceRange` and `SetForceAim`
+  act on the host's soldier, whose health and place every game gets
+  (HM-32), and a client's shot is a request the host applies (HM-53).
+  Whether the host's filter passes a client's hit (applied in the host's
+  game, not by the client's player) isn't tried (no chapter route
+  reaches chapters 7 to 11); `SetForceAim !player` aims at the host's
+  player.
 - **Question:** `SetForceAim !player` aims a soldier at one player:
   chapters 1 to 3's Question 2.
 
@@ -8544,6 +8703,10 @@ entities, so what they do is read from the names in the game's
   path, relays and template that move it are host-only logic (map data).
 - **Need:** Shared, host decides (from the wire puzzle's power, which a
   player causes).
+- **Built:** built (HM-30: `func_door` in `DOORS` and `SHARED`,
+  hlamp_world.lua): its state is the host's; the wire puzzle's power is
+  the host's too (HM-33, `info_hlvr_toner_path`). Not tried (no chapter
+  route reaches chapters 7 to 11).
 
 #### `hlvr_vault_tractor_beam_console`
 
@@ -8569,6 +8732,11 @@ entities, so what they do is read from the names in the game's
   Shared, host decides. The levers are made by the console's code in each
   game, not by the map, so they need the console's own state sent, not a
   map entity's.
+- **Built:** not built: not in `SHARED` (hlamp_world.lua;
+  tools/campaign.py prints it as `UNSHARED` for the water tower), and its
+  levers are made by its code, so nothing lists them: a client's pull
+  moves only its own game's console, and its outputs run in no other
+  game.
 - **Question:** the platform door shuts behind whoever started the
   console: if one player starts it while the other is outside, are they
   left out? Chapters 4 to 6's Question 5 (leave with whoever is inside)
@@ -8590,6 +8758,14 @@ entities, so what they do is read from the names in the game's
 - **Need:** Shared, a player causes it (the shot); its flight and blast
   Shared, host decides (what it hits, as a grenade's blast). Chapters 4 to
   6's Question 13 covers a blast by the other player.
+- **Built:** partly built: `item_` is in `SHARED` and `MOVING` and the
+  maker in `CLIENT_REMOVE` (hlamp_world.lua), so only the host's game
+  makes the bomb and every game sees it fly (HM-31, HM-32); the host's
+  shot follows the gun's pump, a client's pump being a request (the
+  gun's entry). Not built: the gun's aim follows only the host's hand
+  (the gun's entry), and whether a client's copy of the bomb blows up
+  where the host's does isn't tried (no chapter route reaches chapters 7
+  to 11).
 
 #### `phys_keepupright`
 
@@ -8602,6 +8778,7 @@ entities, so what they do is read from the names in the game's
   its own part of the gun level;
   where the gun points is the gun's (`point_aimat`, below).
 - **Need:** Each game alone.
+- **Built:** built: nothing to send.
 
 #### `prop_welded_physics`
 
@@ -8625,6 +8802,10 @@ entities, so what they do is read from the names in the game's
 - **Need:** Shared, host decides (the weld and the pushes); each piece as
   a prop once loose, Shared, a player causes it when held. See "Debris
   groups" below for who runs many at once.
+- **Built:** not built: `prop_welded_physics` is not in `SHARED` (the
+  `prop_physics` prefix doesn't take it, hlamp_world.lua), so the host's
+  relays that blow it apart and turn its weld off and on reach no
+  client's copy, and its pieces' places aren't sent.
 
 #### `item_hlvr_prop_battery` `interactas=cellar_battery`
 
@@ -8642,6 +8823,11 @@ entities, so what they do is read from the names in the game's
   counter are host-only logic (map data).
 - **Need:** Shared, a player causes it. The save is the host's (Question
   47).
+- **Built:** built as `item_hlvr_prop_battery`'s entry: a shared item
+  (`item_` in `SHARED`, HM-31), its slot a trigger in the host's game; the
+  respawns are the host's templates (`point_template` in `CLIENT_REMOVE`)
+  and the save the host's (HM-34). Not tried (no chapter route reaches
+  chapters 7 to 11).
 
 #### `item_hlvr_prop_battery` `interactas=introbattery`
 
@@ -8652,6 +8838,7 @@ entities, so what they do is read from the names in the game's
 - **State, Changed by, Alone, Need:** as `item_hlvr_prop_battery`'s entry.
   Alone: no, carried by one player, and its template and fall triggers
   are host-only logic (map data). Shared, a player causes it.
+- **Built:** built as `interactas=cellar_battery` above. Not tried.
 
 #### `prop_animinteractable` `model=combine_switch_slide`
 
@@ -8669,6 +8856,11 @@ entities, so what they do is read from the names in the game's
   `prop_animinteractable`'s entry; the countdown and
   resets are host-only logic).
 - **Need:** Shared, a player causes it; the countdown Shared, host decides.
+- **Built:** built (HM-33, `prop_animinteractable`'s entry): a client's
+  turn is a request and the host's position reaches every game; the
+  countdown and resets run in the host's game. Two hands on one handle:
+  no ownership yet (HM-240, open). Not tried with this model (no chapter
+  route reaches chapters 7 to 11).
 - **Question:** the console has four handles and a countdown, and two
   players can work them together, one pulling while the other twists.
   Chapters 4 to 6's Question 9 (two handles of one console) and Question
@@ -8690,6 +8882,7 @@ entities, so what they do is read from the names in the game's
   `prop_animinteractable`'s entry; the unlocks and
   stages are host-only logic).
 - **Need:** Shared, a player causes it. As the slide above.
+- **Built:** built, as the slide above. Not tried with this model.
 
 #### `prop_animinteractable` `model=combine_switch_arclever`
 
@@ -8705,6 +8898,8 @@ entities, so what they do is read from the names in the game's
   `prop_animinteractable`'s entry; all its outputs are
   host-only logic).
 - **Need:** Shared, a player causes it; the save the host's (Question 47).
+- **Built:** built, as the slide above; the save is the host's (HM-34).
+  Not tried with this model.
 
 #### `prop_animinteractable` `model=industrial_freezer_door`
 
@@ -8726,6 +8921,10 @@ entities, so what they do is read from the names in the game's
   fling trigger and the break are host-only logic).
 - **Need:** Shared, a player causes it; whether Jeff is shut in Shared,
   host decides.
+- **Built:** partly built: the door is built, as the slide above (HM-33);
+  whether Jeff is shut in is the host's Jeff's, whose state isn't sent
+  beyond his place (`npc_zombie_blind`'s entry). Not tried with this
+  model.
 - **Question (new):** a player shut in the freezer with Jeff: the door
   and its hook can be shut by one player while the other is still inside.
   Should the door wait until no player is inside, or is that the
@@ -8743,6 +8942,8 @@ entities, so what they do is read from the names in the game's
   `prop_animinteractable`'s entry).
 - **Need:** Shared, a player causes it. As the door above; Question 22
   for one player on the door and the other on the hook.
+- **Built:** built, as the slide above (HM-33); two hands: HM-240, open.
+  Not tried with this model.
 
 #### `prop_animinteractable` `model=ladder_larry`
 
@@ -8761,6 +8962,9 @@ entities, so what they do is read from the names in the game's
 - **Need:** Shared, a player causes it. Once down, both players climb it
   (`pull_larry_ladder_volume`); nothing turns the climbing off again, so
   chapters 4 to 6's Question 6 (the shaft ladder) doesn't come up.
+- **Built:** built for the pull, as the slide above (HM-33); the climb
+  volume is each game's own once its relay turns it on, as
+  `trigger_traversal_modifier`'s entry. Not tried with this model.
 
 #### `prop_animinteractable` `model=ladder_sliding`
 
@@ -8775,6 +8979,11 @@ entities, so what they do is read from the names in the game's
   `prop_animinteractable`'s entry).
 - **Need:** Shared, a player causes it; the noise as Jeff's hearing
   (HM-307).
+- **Built:** partly built: the pull, as the slide above (HM-33). The
+  noise reaches Jeff only through the host's game's generator, and a
+  client's pull is replayed there (HM-33's state), so whether the
+  generator fires there isn't tried (no chapter route reaches chapters 7
+  to 11).
 - Whether a client's player can climb the ladder once the host's game
   pulled it down is a person-only check.
 
@@ -8793,6 +9002,8 @@ entities, so what they do is read from the names in the game's
   `prop_animinteractable`'s entry; all its outputs are
   host-only logic).
 - **Need:** Shared, a player causes it.
+- **Built:** built (HM-33, HM-118: the two-handed lift settles where its
+  own outputs say in a client's copy). Not tried with this model.
 - **Question:** one player's lift starts Jeff's first scene; Question 4
   (whose action moves a scene on) covers it.
 
@@ -8811,6 +9022,12 @@ entities, so what they do is read from the names in the game's
   `prop_animinteractable`'s entry; the car and its
   triggers are host-only logic).
 - **Need:** Shared, a player causes it; the car Shared, host decides.
+- **Built:** partly built: the slide, as the slide above (HM-33). The car
+  is a `func_tracktrain`, listed but its moves aren't sent
+  (`func_movelinear`'s entry), and its trigger anchors only the player
+  it touches in that player's game (`trigger_once`'s entry: `!activator`
+  outputs go to that player's game, HM-110); the teleport turned off for
+  `!player` is the host's player's.
 - **Question:** the car leaves when one player steps in; chapters 4 to 6's
   Question 5 (elevators that leave on one press) covers it, and Question 9
   the teleport turned off for "the player" only.
@@ -8828,6 +9045,10 @@ entities, so what they do is read from the names in the game's
   the host's winch).
 - **Need:** Shared, a player causes it; the bridge's swing Shared, host
   decides.
+- **Built:** built for the winch (HM-33: its `Position` output drives
+  `driven_bridge` in every game, as a wheel's drives its door); the
+  bridge brush made solid is a `func_brush`, not shared (its entry). Not
+  tried with this model.
 - Whether the bridge's swing follows a client's winding smoothly in the
   client's game is a person-only check.
 
@@ -8845,6 +9066,10 @@ entities, so what they do is read from the names in the game's
   are host-only logic).
 - **Need:** Shared, a player causes it; the cranes Shared, host decides.
   Question 22.
+- **Built:** partly built: the lever, as the slide above (HM-33); the
+  cranes are `func_movelinear`s whose inputs are story cues (HM-51,
+  `func_movelinear`'s entry). It springs back (HM-118), so a held push is
+  what counts: not tried with this model.
 
 #### `prop_animinteractable` `model=combine_truck_gun01_interactable`
 
@@ -8864,6 +9089,12 @@ entities, so what they do is read from the names in the game's
   logic (map data).
 - **Need:** Shared, a player causes it (the aim and the shot); others see
   where it points.
+- **Built:** partly built: the pump is shared as `prop_animinteractable`
+  (HM-33), so a client's load and fire are requests the host replays.
+  Not built: the aim. `grab_gun` is a `point_grabbable`, which nothing
+  shares (`point_grabbable`'s entry), and the `point_aimat`s follow the
+  hand in their own game, so the host's gun points where the host's hand
+  holds it. Not tried (no chapter route reaches chapters 7 to 11).
 - **Question (new):** the gun turns toward `grab_gun`, which only a hand in
   that game can hold, so in the host's game it follows only the host's
   hand: a client's aim needs a new kind of request (a hand that steers a
@@ -8885,6 +9116,10 @@ entities, so what they do is read from the names in the game's
   host-only logic (map data).
 - **Need:** Shared, a player causes it; the installed wheel as
   `prop_animinteractable`'s entry.
+- **Built:** built: a shared prop (HM-31); the install, kill and
+  respawns are the host's (`math_` in `SHARED`, `point_template` in
+  `CLIENT_REMOVE`), sent as the prop's removal and the wheel's spawn
+  (HM-32, HM-116: the template wiring). Not tried.
 
 #### `prop_physics` `interactas=larry_ladder_crate`
 
@@ -8893,6 +9128,7 @@ entities, so what they do is read from the names in the game's
 - **State, Changed by, Alone, Need:** as `prop_physics`'s entry. Alone:
   no, moved by one player's hands (map data: no wiring, so physics alone
   moves it). Shared, a player causes it.
+- **Built:** built as `prop_physics`'s entry (HM-31).
 
 #### `prop_physics` `interactas=crane_control`
 
@@ -8910,6 +9146,12 @@ entities, so what they do is read from the names in the game's
   host-only logic (map data).
 - **Need:** Shared, a player causes it (the hold and the presses); the
   crane Shared, host decides.
+- **Built:** partly built: the box is a shared prop (HM-31) and the
+  buttons' presses are replayed (`PRESS` in hlamp_world.lua). Not built:
+  a client's pickup fires `OnPhysGunPickup` only in its own game, so the
+  host's buttons stay locked while a client holds the box (the box rides
+  the client's avatar in the host's game, HM-31); the crane as
+  `func_movelinear`'s entry.
 - **Question:** the buttons work only while the box is held: may the
   other player press them while the first holds it? Question 22 (two
   hands on one control) and Question 48 (single-controller mode) cover
@@ -8932,6 +9174,9 @@ entities, so what they do is read from the names in the game's
 - **Need:** Shared, a player causes it (a tied prop, [Shared
   world](../systems/shared-world.md), "Physics props"); the stuck crane
   Shared, host decides.
+- **Built:** built (HM-72, HM-79): a tied prop is never claimed, and a
+  pull is sent as where it settled, which the host's trigger then sees;
+  the crane's relays are the host's. Not tried.
 
 #### `prop_physics` `interactas=falling_door`
 
@@ -8948,6 +9193,10 @@ entities, so what they do is read from the names in the game's
   logic (map data).
 - **Need:** Shared, a player causes it (a tied prop); the fall Shared,
   host decides.
+- **Built:** partly built: the swing as a tied prop (HM-72, HM-79); the
+  fall's kill and the template's fallen door are the host's and sent
+  (HM-32). Not built: the shake (`env_shake`'s entry) and the player
+  blockers if they are brushes (`func_brush`'s entry).
 - **Question:** the fallen door shuts the way back when one player calls
   the elevator; Question 12 (a trigger that shuts the way back) covers it.
 
@@ -8960,6 +9209,8 @@ entities, so what they do is read from the names in the game's
   `prop_physics_override` `carrytype_override=carry_type_1h_constrained`
   (chapters 4 to 6). Alone: no, a tied prop pulled by one player's hand
   (map data: its hinge, no wiring). Shared, a player causes it.
+- **Built:** built (HM-72, HM-79): tied props are never claimed, and a
+  pull is sent as where it settled.
 
 #### `xen_foliage` `model=xen_v2_fungus`
 
@@ -8978,6 +9229,12 @@ entities, so what they do is read from the names in the game's
   cough volume are host-only logic (map data).
 - **Need:** the fungus Shared, a player causes it (the kill); the cough
   Per player (each player who walks in coughs, and Jeff hears them).
+- **Built:** not built: `xen_` is not in `SHARED` (hlamp_world.lua), so
+  a client's kill counts only in its own game and the host's patch
+  counter never hears it. The cough volume is a `trigger_multiple` a
+  client's touch fires in the host's game (HM-30), but its output makes
+  `!player`, the host's player, cough, and no cough reaches the host's
+  Jeff from a client.
 - **Question:** the cough is aimed at `!player`, the host's player only:
   Question 2 covers it (should a client's player cough in the spores, and
   Jeff hear it? HM-307).
@@ -8992,6 +9249,8 @@ entities, so what they do is read from the names in the game's
   ([chapter.md](chapter.md), "Looks, crates and the cardboard cage
   (HM-48)"). Shared, a player causes it (the break); what drops is the
   host's.
+- **Built:** built (HM-48: `MAP_KEYS.crates` gives a client's crate the
+  host's contents; the break as a prop's, HM-31).
 
 #### Debris groups (`a4_c17_parking_garage`, `a5_vault`, `a5_ending`)
 
@@ -9019,6 +9278,16 @@ the group (map data: filters and relays pick them by name, not by
   world](../systems/shared-world.md), "Physics props"). The vault's
   largest group is 168 props made at once, more than the 30-a-second
   budget can keep exact while they all move.
+- **Built:** partly built: `prop_physics` is in `SHARED` and `MOVING`
+  (hlamp_world.lua): the host's templates make them and a client makes
+  the host's spawns (HM-32); the host's relays, `env_physexplosion`s and
+  `trigger_physics` push them in the host's game (their entries), and
+  their moves go out 10 a second, chosen by the budget (`Budget` in
+  crates/net/src/props.rs); a held one is claimed (HM-31); the random
+  pickers are the host's (HM-63, `RANDOM_LOGIC` for the garage and the
+  vault). Not tried: whether a client's game keeps close while a hundred
+  or more move at once (the Question; no chapter route reaches chapters 7
+  to 11).
 - **Question (new):** many props at once: send every prop of a group the
   host pushes, send only those near a player (the rest each game's own
   and allowed to differ), or send only where they come to rest? The
@@ -9034,6 +9303,9 @@ the group (map data: filters and relays pick them by name, not by
   `!self.Kill`); kill triggers count them down. Need: Each game alone is
   enough (scenery that can't be kept), or Shared, host decides: the
   question above.
+  **Built:** partly built, as the group; the pick (`debris_ufo_beam_case`,
+  `debris_ufo_beam_timer`) is the host's (`RANDOM_LOGIC`), and the kill
+  when woken runs in the host's game and is sent as the prop's removal.
 - `prop_physics` `interactas=corridor2_objects` (a5_vault): 40 of the 45
   boards of the second corridor (`corridor2_boards1`, 27, and
   `corridor2_boards2`, 18), motion off and asleep at start.
@@ -9041,6 +9313,7 @@ the group (map data: filters and relays pick them by name, not by
   `corridor2_boards1_relay`: motion on, three rounds of explosions over
   15 s and two point `trigger_physics` pulling them; a pinned zombie
   is let go at 15 s. Need: Shared, host decides.
+  **Built:** partly built, as the group.
 - `prop_physics` `interactas=corridorfight_firstarea_objects_layer`
   (a5_vault): 142 of the 168 props in
   `corridorfight_firstarea_objects_template`, spawned when a player walks
@@ -9049,19 +9322,24 @@ the group (map data: filters and relays pick them by name, not by
   motion on in a zero-g `trigger_physics` (force -15, then 0). The
   props of the corridor fight. Need: Shared, host decides; a held one
   Shared, a player causes it.
+  **Built:** partly built, as the group.
 - `prop_physics` `interactas=debris1a` (a5_vault): 17 of the 18 props of
   one kind in `debris1_models_template`, made by `debris_shoot_in_relay`
   (the long corridor's start) 0.9 s after the second set, woken and shot
   in by `debris1_pushout_trigger`; `longcorridor_energyevent_relay`
   wakes them again and levitates them. Need: Shared, host decides.
+  **Built:** partly built, as the group.
 - `prop_physics` `interactas=debris1b` (a5_vault): 16 of the 19 props of
   the second kind in the same template; as `debris1a`.
+  **Built:** partly built, as the group.
 - `prop_physics` `interactas=debris2a` (a5_vault): 17 of the 18 props of
   one kind in `debris2_models_template`, made first by
   `debris_shoot_in_relay` and pushed in by `debris2_pushout_trigger`; as
   `debris1a`.
+  **Built:** partly built, as the group.
 - `prop_physics` `interactas=debris2b` (a5_vault): 17 of the 20 props of
   the second kind in the same template; as `debris2a`.
+  **Built:** partly built, as the group.
 - `prop_physics` `interactas=firstvista_debris` (a5_vault): 37 of the 70
   props of the first room's view (`firstroom_vista_debris_01` to `_03`,
   three templates), made 6 s after the map loads and again whenever their
@@ -9070,12 +9348,15 @@ the group (map data: filters and relays pick them by name, not by
   Need: Each game alone is enough if no player can reach them, else
   Shared, host decides: whether a player can reach them is a person-only
   check.
+  **Built:** partly built, as the group.
 - `prop_physics` `interactas=stairwell_objects` (a5_vault): 12 of 13
   props, one per template (`stairwell_object_1_template` to `_13`), picked
   at random (`stairwell_object_case` `PickRandomShuffle`, from
   `stairwell_object_timer`, on from the map's load) while fewer than 110
   are out, falling down the stairwell; kill triggers count them down.
   Need: as `ufo_beam_debris`.
+  **Built:** partly built, as `ufo_beam_debris` (`stairwell_object_case`
+  and `_timer` in `RANDOM_LOGIC`).
 - `prop_physics` `interactas=updownapt_evac_objects` (a5_vault): 112
   props of the upside-down apartment (`updownapt_objects_kitchen_top`,
   `_bot`, living room, bedroom, `updownapt_ashtrays` and their breakable
@@ -9084,29 +9365,39 @@ the group (map data: filters and relays pick them by name, not by
   (the `updownapt_evac_trigger*` `trigger_physics` volumes); the exit door
   opens 12.5 s later. Need: Shared, host decides; the room's event is
   HM-314's.
+  **Built:** partly built, as the group.
 - `prop_physics` `interactas=upsidedownapt_evac_objects` (a5_vault): 2
   unnamed props, asleep, no wiring (map data). Need: as `prop_physics`
   (Shared, a player causes it).
+  **Built:** built as `prop_physics`'s entry (HM-31).
 - `prop_physics_override` `interactas=corridor2_objects` (a5_vault): the
   other 5 of the second corridor's boards; as the `prop_physics` ones.
+  **Built:** partly built, as the group.
 - `prop_physics_override` `interactas=corridorfight_firstarea_objects_layer`
   (a5_vault): the other 26 of the corridor fight's props, 3 of them the
   large ones (`corridorfight_firstarea_objects_large`, woken, not
   motion-enabled); as the `prop_physics` ones.
+  **Built:** partly built, as the group.
 - `prop_physics_override` `interactas=debris1a` (a5_vault): the 18th
   prop of `debris1a`; as the `prop_physics` ones.
+  **Built:** partly built, as the group.
 - `prop_physics_override` `interactas=debris1b` (a5_vault): the other 3
   of `debris1b`; as the `prop_physics` ones.
+  **Built:** partly built, as the group.
 - `prop_physics_override` `interactas=debris2a` (a5_vault): the 18th
   prop of `debris2a`; as the `prop_physics` ones.
+  **Built:** partly built, as the group.
 - `prop_physics_override` `interactas=debris2b` (a5_vault): the other 3
   of `debris2b`; as the `prop_physics` ones.
+  **Built:** partly built, as the group.
 - `prop_physics_override` `interactas=firstvista_debris` (a5_vault): the
   other 33 of the first room's view; as the `prop_physics` ones.
+  **Built:** partly built, as the group.
 - `prop_physics_override` `interactas=innervault_ashtray` (a5_ending):
   one ashtray among the 25 props of `gmanvault_physobjects`, the objects
   of the G-Man's inner vault, with no input or output (map data). Need:
   as `prop_physics` (Shared, a player causes it); the room is HM-315's.
+  **Built:** built as `prop_physics`'s entry (HM-31).
 
 ### Map logic and scripted machinery (HM-306)
 
@@ -9153,6 +9444,11 @@ marked by HM-316.
   itself needs nothing sent: the door's place is what must be the same in
   every game, as `func_movelinear`'s entry says (Shared, host decides,
   from the wheel). Two players on the wheel: Question 22.
+- **Built:** built: a wheel's turn is the host's state, replayed in every
+  game with `SetCompletionValue` and the `Position` output that drives
+  what it moves (HM-33, HM-47, hlamp_mechanisms.lua), so each game's
+  remap moves its own door to the same place. Two hands on one wheel:
+  HM-240, open. Not tried (no chapter route reaches chapters 7 to 11).
 
 ### Sound and effects (HM-306)
 
@@ -9187,6 +9483,9 @@ it that way.
   game uses. Chapters 4 to 6's Question 14 (Xen plants reacting to a
   player) covers whether one player's effect on plants must show in the
   other's game.
+- **Built:** partly built: each game's volume counts only its own player
+  (an avatar isn't a player to it), as `trigger_xen_foliage_interaction`'s
+  entry; nothing needs sending.
 - Whether plants bend round the other player's body in each game is a
   person-only check.
 
@@ -9212,6 +9511,8 @@ it that way.
   `trigger_once` and `trigger_look`).
 - **Need:** Per player (the exposure is in the player's own headset), as
   `env_fade`: every player's view flashes when the host's logic fires it.
+- **Built:** not built: not a cue (`CUE_CLASSES` in tools/storycues.py)
+  and not in `SHARED`, so a client's view never flashes.
 - **Question:** the first corridor's flash comes from a look: whose look
   starts it? Chapters 1 to 3's Question 4 (whose action moves a scene on)
   covers it, and Question 11 (a fade only for the players it concerns) the
@@ -9230,6 +9531,7 @@ it that way.
 - **Alone:** yes: nothing ever fires it, in any game (map data).
 - **Need:** Each game alone (nothing to send). If a later map used it for
   real, it would be Per player (text on one player's screen).
+- **Built:** built: nothing to send.
 
 #### `point_vort_energy`
 
@@ -9268,6 +9570,11 @@ it that way.
   checked by the host as any take); the refill and the corridor's
   switching on: Shared, host decides; the energy itself goes to the
   puller's gloves: Per player ("The gravity gloves in the vault ...").
+- **Built:** not built: not in `SHARED` (hlamp_world.lua), so a pull
+  turns the node off in the puller's game only, and the host's refill and
+  the corridor's wave never turn a client's nodes on. Its `*_enable` and
+  `*_disable` relays are listed (`logic_`), but a client's relays fire
+  only from what reaches its game.
 - **Question:** one node, two players: should a node one player drains
   be gone for both (first come, as a clip in chapters 1 to 3's Question
   26), or should every player get energy from it? If gone for both, the
@@ -9321,6 +9628,11 @@ removes `logic_autosave` (hlamp_world.lua's `CLIENT_DISABLE` and
   `logic_autosave`'s entry says. **Which player:** the save should wait
   until Jeff is far from every player, and no player is coughing; today
   it waits for the host's player only.
+- **Built:** partly built: the host's save is the checkpoint (HM-34), and
+  it waits for the host's player only. A client's copy isn't removed
+  (`CLIENT_REMOVE` in hlamp_world.lua names `logic_autosave` only), so a
+  battery taken by a client's player may start a save in the client's
+  game: not tried (no chapter route reaches chapters 7 to 11).
 - **Question (new):** the distillery's saves wait until Jeff is far from
   "the player". With two players, should a save wait until Jeff is far
   from both (it may then not happen for a long time while one player is
@@ -9351,6 +9663,9 @@ removes `logic_autosave` (hlamp_world.lua's `CLIENT_DISABLE` and
     in the plants.
 - **Need:** Each game alone, with the other player's avatar counted in
   every game; nothing needs sending.
+- **Built:** partly built: each game's trigger hears only its own player
+  (an avatar isn't a player to it), as `trigger_xen_foliage_interaction`'s
+  entry.
 - Whether a player hears the other push through the greenhouse plants is
   a person-only check.
 
@@ -9390,6 +9705,14 @@ removes `logic_autosave` (hlamp_world.lua's `CLIENT_DISABLE` and
   player stands: map logic that follows a player through a trigger is
   chapters 4 to 6's Question 7, and a blast by the other player Question
   13.
+- **Built:** partly built: as `trigger_hurt`'s entry, each game hurts its
+  own player, but the host's relay never turns on a client's copy, so a
+  client's player isn't hurt; the drums' break is the host's (HM-72,
+  `MAP_KEYS.damage`). The safe spot's filter is built: its
+  `!activator` outputs are in `MAP_KEYS.triggers` for the tanker yard
+  (hlamp_world.lua), so a client's player standing in it gets the filter
+  in its own game (HM-110), but with no blast there it protects from
+  nothing. Not tried (no chapter route reaches chapters 7 to 11).
 - What a client's player feels of the room's blast (the explosion, the
   shake, whether they are hurt in or out of the safe spot) is a
   person-only check.
@@ -9420,6 +9743,9 @@ removes `logic_autosave` (hlamp_world.lua's `CLIENT_DISABLE` and
     spot when the cannon fires, in their own game.
 - **Need:** Per player (each game hurts its own player); on or off:
   Shared, host decides (from the strider's health, the host's).
+- **Built:** partly built: as `trigger_hurt`'s entry: the strider's
+  health is the host's (its entry), but the host's relay never turns on a
+  client's copy, so the cannon hurts only the host's player.
 - **Question:** the strider aims its kill shot at the player in the spot;
   with two players, at which one, and is a player outside it spared?
   Chapters 1 to 3's Question 1 (which player an enemy goes for) covers
@@ -9469,6 +9795,10 @@ names, and both code entities' names from `server.dll`).
 - **Need:** Per player: every player loses their weapons at the same
   moment, each in their own game; the flung items are each game's own
   looks (they dissolve in 3 to 5 s).
+- **Built:** not built: not in `SHARED` (tools/campaign.py prints it as
+  `UNSHARED` for the garage, the vault and the ending), and what fires it
+  runs in the host's game, so only the host's player is stripped; a
+  client's player keeps their weapons.
 - **Question (new):** whose weapons go: every player's when the host's
   logic fires (wherever they stand), or only a player inside the beam or
   airlock? Linked to Question 33 (equipping), the other way round.
@@ -9500,6 +9830,11 @@ names, and both code entities' names from `server.dll`).
 - **Need:** the energy Per player (every player's gloves); what it does
   to an enemy Shared, a player causes it (as a shot); others must see the
   energy on a player's hands and its beam.
+- **Built:** not built: every input is aimed at `!player` from the host's
+  triggers and scenes, so only the host's player gets the energy; nothing
+  sends it to a client, and what a client's energy does to an enemy
+  happens on its own copy (enemies are puppets there, HM-32) and isn't a
+  request the addon knows.
 - **Question:** does every player get the energy when the host's player
   walks into the trigger? Question 2 (outputs aimed at `!player`) and
   Question 33 (equipping) cover it.
@@ -9538,6 +9873,13 @@ names, and both code entities' names from `server.dll`).
   (`EquipNow`, on every arrival) with the gloves and no weapons;
   `a5_ending`'s `equip_ending` is fired by the last scene. Per player, as
   `info_hlvr_equip_player`'s entry.
+- **Built:** partly built: as chapters 1 to 3's "Health, damage and
+  healing" (fixed hits, RQ-32), "Ammo" and "Resin, crafting stations and
+  weapon upgrades" (built, HM-43); the garage's health at load is each
+  game's own `logic_auto`. Not built: the beam's health, the vault's
+  damage scale and the airlock's refill reach only the host's player
+  (aimed at the player proxy from the host's logic); the kits as
+  `info_hlvr_equip_player`'s entry.
 
 ### Chapter 7 (HM-310)
 
@@ -9546,8 +9888,8 @@ it and its Need. The wiring, the entities in each event (all 284 the
 inventory's `SCRIPTED` lines name for this map) and the evidence for
 *Alone* are in [campaign.md](campaign.md), "Chapter 7", "What co-op needs
 here"; each class is covered by its entry above (chapters 1 to 3's, 4 to
-6's or this batch's; Jeff is `npc_zombie_blind`'s). **Built** is left for
-HM-316. A question number is chapters 1 to 3's unless it says otherwise.
+6's or this batch's; Jeff is `npc_zombie_blind`'s). **Built** (HM-316) ends each
+line. A question number is chapters 1 to 3's unless it says otherwise.
 What kills the player here: Jeff (his reach, or a cough close to him), 5
 headcrabs, 5 barnacles, 2 Xen bloaters (their entries); four door-smash
 `trigger_hurt`s (on 0.25 s when Jeff tears a door off); the compactor's
@@ -9566,6 +9908,9 @@ and the plug.
   `@landmark_processing_to_distillery`; one `info_player_start`; Jeff made
   deaf, held and gagged at 1 s. The level change Shared, host decides;
   Jeff Shared, host decides.
+  **Built:** partly built: the level change is built (HM-34, HM-46,
+  HM-90); Jeff and his holds as `npc_zombie_blind`'s entry (drawn as an
+  ordinary zombie).
 - Through the map: Russell's and Alyx's lines Per player (Question 43);
   hints Per player (Question 44); the Combine fences' sound sets Each game
   alone; the door smashes (Jeff or a blast tears a door off) Shared, host
@@ -9573,37 +9918,79 @@ and the plug.
   respawn volumes as `interactas=cellar_battery`; out-of-ammo clips as
   `trigger_player_out_of_ammo` (a random pick); test relays: nothing fires
   them.
+  **Built:** partly built: the lines are cues (HM-51), hints each game's
+  own, the fences' sounds each game's own; the door smashes follow the
+  host's Jeff and relays (the doors as their entries; the four smash
+  `trigger_hurt`s turn on in the host's game only, `trigger_hurt`'s
+  entry); the cough timer isn't built (`xen_foliage`
+  `model=xen_v2_fungus`'s entry); the batteries as
+  `interactas=cellar_battery`; out of ammo as
+  `trigger_player_out_of_ammo`'s entry (partly).
 - The vista line: a look. Per player.
+  **Built:** built: a client's look is a request (HM-48,
+  `MAP_KEYS.looks`) and the line a cue (HM-51).
 - Larry and the barnacle: a place or a look starts his talk; the
   player's weapon out (`@player_proxy`) picks his next line; a shot kills
   the barnacle and he drops and kicks his ladder down. Shared, host
   decides; Questions 3, 4. **Question (new):** whose weapon counts for
   Larry's check?
+  **Built:** partly built: the places and looks are requests (HM-30,
+  HM-48), Larry is a scene kind (`generic_actor`, HM-120) and his scenes
+  and lines cues (HM-51), the barnacle as its entry; the weapon check
+  reads `@player_proxy`, the host's player, so a client's drawn weapon
+  doesn't count.
 - Larry's ladder and the catwalk: a player pulls the ladder; a place (a
   player on the catwalk) starts the bottle scene; a gunshot switches it;
   Jeff wakes (`relay_bz_showtime`). Shared, host decides; the ladder
   Shared, a player causes it (Question 22); Question 7.
+  **Built:** partly built: the ladder as `prop_animinteractable`
+  `model=ladder_larry` (built), the catwalk's trigger counts any player
+  (HM-30), the scenes are cues (HM-51); the gunshot switch is a
+  `logic_gameevent_listener` that hears only the host's player's shots
+  (its entry); Jeff wakes as his entry.
 - Larry's cough talk, Alyx's replies, the hat lines and the cough nags: a
   place, a look or a cut-short teleport; the player's covered mouth, hat
   (random line within a kind) and cough pick the lines. Shared, host
   decides; the cough Per player. **Question (new):** whose mouth, hat and
   cough count?
+  **Built:** partly built: the triggers and looks count any player
+  (HM-30, HM-48) and the scenes are cues (HM-51); the covered mouth, the
+  hat and the cough are read from the host's player only, so a client's
+  hat and cough pick nothing.
 - The ledge bottle: a door closing or a place. Shared, host decides.
+  **Built:** built: the door and the place are the host's (HM-30) and
+  the bottle a shared prop (HM-31). Not tried.
 - The roll-up door and Jeff's headcrab (`ss_breadbowl`): two hands lift
   it. The door Shared, a player causes it (Question 22); the scene
   Shared, host decides; Question 4.
+  **Built:** partly built: the door as `prop_animinteractable`
+  `model=twohandlift_no_move_singlehand` (built); the scene as
+  `scripted_sequence`'s entry, with Jeff drawn as an ordinary zombie
+  (his entry).
 - The drop to the basement: a place; Jeff remade below if still above; a
   clip shuts the way back. Shared, host decides; Questions 7, 12.
+  **Built:** partly built: the trigger counts any player (HM-30) and
+  Jeff's remake is the host's maker's (his entry); the clip that shuts
+  the way back is a brush nothing shares if it is a `func_brush` (its
+  entry).
 - The freezer and the vertical door: the wheel's turns (each a noise),
   the freezer door and hook shut with Jeff inside lock him in, opening
   either lets him break out. The wheel and door Shared, a player causes
   it (Questions 21, 22); the breakout Shared, host decides; HM-305's
   freezer question.
+  **Built:** partly built: the wheel, door and hook are built
+  (`math_remap`'s and the freezer door's entries); each turn's noise and
+  the lock-in follow the host's Jeff, who hears only the host's game
+  (his entry).
 - The elevator's arrival, the power cut and the wire puzzle: a button
   press calls the car, which jams; the power goes; wires in the paths open
   the doors and send Jeff into the car. The car and doors Shared, host
   decides (`func_tracktrain`); the press and wires Shared, a player causes
   it; the flashlight Per player.
+  **Built:** partly built: the press is replayed (`PRESS`), the wires'
+  paths are the host's (HM-33), the doors the host's (HM-30); the car's
+  moves aren't sent (`func_tracktrain`, `func_movelinear`'s entry); the
+  flashlight is each player's own.
 - The ride with Jeff: the inside button, taken once Jeff is at the back;
   flickers, fades, blasts and timers (random); at 13.3 s a
   `trigger_teleport` moves whoever is in the lower car to the upper one
@@ -9611,34 +9998,66 @@ and the plug.
   teleport Shared, host decides (Questions 9, 10; chapters 4 to 6's
   Question 5); the fades Per player (Question 11); the rest Shared, host
   decides.
+  **Built:** partly built: the button and the timers' random picks are
+  the host's (`PRESS`, `RANDOM_LOGIC` for `a3_distillery`), the fades
+  are cues (HM-51), and the `trigger_teleport` is turned on as a cue,
+  each game moving its own player (its entry); not built: the car's ride
+  (`func_tracktrain`, `func_movelinear`'s entry), so a client's car isn't
+  where the host's is, and the flickers' lights (not shared).
 - The falling planks: a place; Jeff breaks the door after. Shared, host
   decides.
+  **Built:** built: the trigger counts any player (HM-30) and the planks
+  are shared props (HM-31); the door as Jeff's entry. Not tried.
 - The cheeky headcrab: a look or a place; crate blasts, bottles, the
   escapee with a bottle on its head (a second look); Jeff runs to the
   cellar. Shared, host decides; Question 4.
+  **Built:** partly built: looks and places are requests (HM-30, HM-48),
+  the headcrab as its entry (with its scripted pose, HM-55), the bottles
+  and crates shared props (HM-31); the blasts' flashes as
+  `env_explosion`'s entry (not built); Jeff as his entry.
 - The cellar door and the crank: a shot at the padlock; the crank fitted
   and turned raises the gate. Shared, a player causes it (Question 22);
   the gate Shared, host decides.
+  **Built:** built: the padlock's break is the host's (HM-72,
+  `MAP_KEYS.damage`), the crank as `interactas=cellar_crank` and the
+  gate as `math_remap`'s entry. Not tried.
 - The power units: a battery or a reviver's heart in a unit; three
   batteries unlock the console. Shared, a player causes it; chapters 4 to
   6's Question 8.
+  **Built:** partly built: the batteries as `interactas=cellar_battery`
+  (built); a reviver's heart isn't shared (`prop_reviver_heart`,
+  chapters 4 to 6).
 - The compactor: its lever shuts Jeff in; its button squashes him (or runs
   empty); a look at his body makes the player cough. Shared, a player
   causes it; his death Shared, host decides; the crush Per player,
   decided by the host. **Question (new):** should the compactor wait
   until no player is inside?
+  **Built:** partly built: the lever and button are shared (HM-33,
+  `PRESS`) and Jeff's death is the host's remake (his entry); the crush
+  is the host's `trigger_hurt` only (its entry), and the look that makes
+  a player cough reaches the host's player only (`!player`).
 - Larry's goodbye: a place, once Jeff is shut in or squashed. Shared,
   host decides; Question 13.
+  **Built:** built: the trigger counts any player (HM-30) and the scene
+  is a cue (HM-51), with Larry a scene kind (HM-120).
 - Jeff's breakout into the control room: the console's lever, 5 s later.
   Shared, host decides.
+  **Built:** partly built: the lever is shared (HM-33); the breakout as
+  Jeff's entry.
 - The plug console: the lever starts a 26 s countdown whose beeps Jeff and
   the flowers hear; two pull-twist handles and an arc lever open the plug,
   or the console resets. The handles Shared, a player causes it (chapters
   4 to 6's Question 9, Question 22); the countdown and the plug Shared,
   host decides. **Question (new):** keep 26 s with two players?
+  **Built:** built for the handles and the lever (HM-33,
+  `prop_animinteractable` `model=combine_switch_slide` and the others
+  above); the countdown runs in the host's game; its beeps reach Jeff
+  and the flowers in the host's game only (their entries).
 - End: a trigger under the plug closes it behind 9 s later; the level
   change to `a4_c17_zoo` (`landmark_tunnel`) is on from load and reached
   only through the plug. Shared, host decides; Question 12.
+  **Built:** built: the trigger counts any player (HM-30) and the level
+  change is built (HM-34, HM-46, HM-90).
 
 ### Chapter 8 (HM-311)
 
@@ -9647,8 +10066,8 @@ and its Need. The wiring, the entities in each event (all 101 the
 inventory's `SCRIPTED` lines name for this map) and the evidence for
 *Alone* are in [campaign.md](campaign.md), "Chapter 8", "What co-op needs
 here"; each class is covered by its entry above (the antlions, their
-makers and destinations and the floor turrets are HM-308's). **Built** is
-left for HM-316. A question number is chapters 1 to 3's unless it says
+makers and destinations and the floor turrets are HM-308's). **Built** (HM-316)
+ends each line. A question number is chapters 1 to 3's unless it says
 otherwise. What kills the player here: the enemies (antlions, 13 zombies,
 4 headcrabs and a poison headcrab, 8 barnacles, a captain, a charger and
 two grunts, the captain's manhacks, 9 Xen bloaters, 2 grenade plants; their
@@ -9667,90 +10086,176 @@ zombie): they do nothing in either game.
 - Start: from `a3_distillery`, relative to `landmark_tunnel`; three
   `info_player_start`s (one flagged); the flashlight on. The level change
   Shared, host decides.
+  **Built:** built: the level change (HM-34, HM-46, HM-90); the
+  flashlight is each player's own.
 - Through the map: Russell's, Eli's and Alyx's lines Per player (Question
   43); hints Per player (Question 44); the music, the Combine radio's
   random static and the wire sparks (random timers) Each game alone; the
   flashlight Per player (Question 31); the two achievements Per player;
   test relays: nothing fires them.
+  **Built:** partly built: the lines and music are cues (HM-51), hints
+  each game's own, the static and sparks' random timers the host's
+  (`RANDOM_LOGIC` for `a4_c17_zoo`; the sparks are particles, not
+  shared, `info_particle_system`'s entry); achievements each player's
+  own.
 - The vodka bottles: a place; the player's wrist pockets or a carried
   bottle pick Russell's line. Per player. **Question (new):** whose
   pockets count for the line?
+  **Built:** partly built: the trigger counts any player (HM-30) and the
+  line is a cue (HM-51), but the pockets checked are the host's
+  player's.
 - The vet building's power door: a battery (or a heart) in the power unit,
   then the switch; the gate opens and the lights come on. The battery and
   switch Shared, a player causes it (chapters 4 to 6's Question 8); the
   door and lights Shared, host decides.
+  **Built:** partly built: the battery and switch are shared
+  (`interactas=introbattery`, HM-33), the gate the host's (HM-30); the
+  heart isn't shared (`prop_reviver_heart`); the lights as
+  `light_omni`'s entry.
 - The crafting station: a player's hands. As its entry; Question 30.
+  **Built:** built: as `prop_hlvr_crafting_station`'s entry (each
+  player's own, HM-33, HM-43).
 - The stunt man: a place; the turrets switch on, an antlion leaps through
   the gallery glass and is shot. Shared, host decides (`npc_turret_floor`).
+  **Built:** partly built: the trigger counts any player (HM-30); the
+  turrets and the antlion aren't puppets of the host's
+  (`npc_turret_floor`'s and `npc_antlion`'s entries); the glass as
+  `func_breakable`, `func_shatterglass`'s entry.
 - The gallery and the first arena's set-up: places make bodies and the
   feeding zombie. Shared, host decides (Question 20).
+  **Built:** partly built: places count any player (HM-30) and the
+  bodies and the feeding zombie are the host's templates and enemies
+  (HM-32, `npc_zombie`'s entry).
 - The feeding area: a place or a hit starts the zombie's scene; the
   hidden headcrab's schedule. Shared, host decides; Question 2.
+  **Built:** partly built: the zombie's scene and the headcrab's
+  schedule are the host's (HM-55), a client's hit a request (HM-53);
+  `!player` relationships follow the host's player (Question 2).
 - The turret and the antlion actor: a place; tipping a turret ends it.
   Shared, host decides; the tip Shared, a player causes it.
+  **Built:** not built: the turret and the antlion aren't puppets of the
+  host's, and a client's tip stays in its own game (their entries).
 - The first antlion fight: places; the ground burst, three termite mounds
   after a death and a place, background walkers until 5 deaths. Shared,
   host decides; a client's kill counts on the host's counters.
+  **Built:** partly built: places count any player (HM-30), the makers
+  and counters are the host's (`npc_template_maker` in `CLIENT_REMOVE`),
+  and deaths are the host's; the antlions themselves aren't puppets
+  (`npc_antlion`'s entry), so a client fights its own copies.
 - The reptile house: a two-handed lift makes a poison headcrab, a Combine
   zombie and the skylight runners; a look starts a crawler (its maker
   names nothing). The lift Shared, a player causes it (Question 22); the
   rest Shared, host decides.
+  **Built:** partly built: the lift is built
+  (`model=twohandlift_no_move_singlehand`), the headcrab and zombie as
+  their entries (HM-94, HM-32); the look is a request (HM-48); the
+  skylight antlions as `npc_antlion`'s entry.
 - The worker hall's barnacles: a place drops seven tongues over 3 s; the
   hall's lift drops the mannequins. Shared, host decides (Question 41);
   the lift Shared, a player causes it.
+  **Built:** partly built: the trigger counts any player (HM-30) and the
+  barnacles as their entry (each game's own AI); the lift is built
+  (HM-33).
 - The greenhouse's zombies: places and hits wake five zombies and the
   subway-sign zombie; a mask is parented on; the gorilla's glass and line.
   Shared, host decides; Question 2; the line Per player.
+  **Built:** partly built: places and hits as requests (HM-30, HM-53),
+  the zombies as their entry (HM-32), the parented mask as
+  `prop_dynamic`'s entry (a parent set by map logic isn't sent); the
+  glass as `func_breakable`, `func_shatterglass`'s entry; the line is a cue (HM-51).
 - The aquarium headcrab: a look plays the headcrab's jump at the glass
   and Alyx's line. The headcrab Shared, host decides; the line Per
   player. **Question (new):** a scare one player's look starts: for both,
   or for the one who looked?
+  **Built:** partly built: the look is a request (HM-48), the headcrab's
+  jump its scripted pose (HM-55), the line a cue (HM-51).
 - The Combine and the antlions: a place makes the platform's captain and
   grunt and endless fodder antlions; a place, a death, a sighting or a
   blast turns them on the player. Shared, host decides; Questions 1, 2.
+  **Built:** partly built: the captain and grunt as their kinds (HM-96),
+  the fodder as `npc_antlion`'s entry; what turns them on the player
+  follows the host's player (Questions 1, 2).
 - The canal waves: a place starts wave 1, 3 deaths wave 2, 5 deaths a
   save. Shared, host decides.
+  **Built:** partly built: places and counters are the host's (HM-30)
+  and the save the host's (HM-34); the antlions as their entry.
 - The van: hits flinch and break its parts; a hand on the wheel sounds the
   horn. Shared, a player causes it; the parts Shared, host decides.
+  **Built:** partly built: a client's hits are requests where the parts
+  are wired to damage (HM-72, `MAP_KEYS.damage`); the horn and the
+  parts' looks as their classes' entries. Not tried (no chapter route
+  reaches chapters 7 to 11).
 - The health trap: a wire arms two trip mines and wakes a zombie that
   walks into them (after a look or 6 s), another wire opens the door.
   The wire Shared, a player causes it; the mines, door and zombie Shared,
   host decides (chapters 4 to 6's Question 12). **Question (new):** whose
   look sends the zombie walking?
+  **Built:** partly built: the wires' paths are the host's (HM-33), the
+  door the host's (HM-30), the mines the host's
+  (`item_hlvr_weapon_tripmine`, chapters 4 to 6); the zombie as its
+  entry. The look as a request (HM-48).
 - The hidden room: places, a look or a hit wake the caged zombie; a shot
   padlock opens the door. The padlock Shared, a player causes it; the
   rest Shared, host decides.
+  **Built:** built: the padlock's break is the host's (HM-72), the
+  places and look requests (HM-30, HM-48), the zombie as its entry. Not
+  tried.
 - The second arena and Eli's line: places, a crawling antlion's death
   (Eli's line and a save), skylight runners; the booby trap goes off when
   the resin is picked up first. Shared, host decides; the pickups Shared,
   a player causes it. **Question (new):** the booby trap with two players,
   and whom its grenade hurts (Question 42)?
+  **Built:** partly built: places, the counter and the save are the
+  host's (HM-30, HM-34), the line a cue (HM-51); the resin pickup is
+  each player's own (HM-43), so the booby trap fires on the host's
+  pickup only (not tried); the antlions as their entry.
 - The storage building's wire puzzle: wires open ports, sparks (random),
   the floor drain's look and the doors; the cough volumes. The wires
   Shared, a player causes it (Question 29); what they open Shared, host
   decides; the sparks Each game alone; the cough Per player.
+  **Built:** partly built: the wires and what they open are the host's
+  (HM-33, HM-30), the look a request (HM-48); the sparks are particles
+  (`info_particle_system`'s entry); the cough as the fungus entry (not
+  built).
 - The floor drain headcrab: a look, once a wire is powered; it climbs out
   of the pipe. Shared, host decides.
+  **Built:** built: the look is a request (HM-48) and the headcrab and
+  its climb the host's (HM-32, HM-55). Not tried.
 - The vertical door: a wire opens it (headcrabs and the storage zombies'
   trigger after it); unpowered it closes. Shared, host decides
   (`func_door`).
+  **Built:** built: `func_door`'s entry (HM-30) and the wire path
+  (HM-33). Not tried.
 - The storage zombies and the cough: the player's cough (`@player_proxy`
   `OnPlayerCoughed`), a gunshot, places or hits wake them and, once in,
   alert the Combine. Shared, host decides; the cough Per player.
   **Question (new):** should a client's player's cough wake the host's
   zombies and alert the Combine (chapter 7's cough question)?
+  **Built:** partly built: places and hits as requests, the zombies as
+  their entry; the gunshot is a `logic_gameevent_listener` (the host's
+  player's shots only), and `OnPlayerCoughed` is the host's player's
+  (`@player_proxy`): a client's cough and shot wake nothing.
 - The surprise zombie: a place, a hit or its stand's hinge. Shared, host
   decides.
+  **Built:** built: the place and hit are requests (HM-30, HM-53), the
+  hinge a tied prop (HM-72, HM-79). Not tried.
 - The shield panel: wire path 11, then the switch pulled back; the fence
   powers down 4 s later and a save. The switch Shared, a player causes it
   (Question 22); the fence Shared, host decides.
+  **Built:** built: the path and switch are shared (HM-33), the fence
+  the host's (HM-92, `MAP_KEYS.fences`), the save the host's (HM-34).
+  Not tried.
 - The Combine squad: with the shield down and the door open, a place
   makes a charger and a grunt on patrol; a sighting, a hit, a shot or a
   cough sends them at the player. Shared, host decides; Questions 1, 2.
+  **Built:** partly built: the charger and grunt as their kinds (HM-96);
+  a sighting, shot or cough follows the host's player (Questions 1, 2;
+  the cough as above).
 - End: past the fence, the level change to `a4_c17_tanker_yard`
   (`@landmark_alley1`), on from load; nothing else must be true. Shared,
   host decides; Question 12. A second level change (to this map) starts
   off and nothing turns it on.
+  **Built:** built: the level change (HM-34, HM-46, HM-90).
 - Checks only a person can make here (for HM-316's list): with a VR
   headset, carry a distillery bottle in a wrist pocket into the tunnel and
   hear Russell's vodka line; lift the reptile house's two-handed lift and
@@ -9769,7 +10274,7 @@ inventory's `SCRIPTED` lines name for this map) and the evidence for
 here"; each class is covered by its entry above (the antlions, their makers,
 destinations, sequences and spitters are HM-308's; the winch, the
 elevator's slide and the trip-mine room's blast have their own entries).
-**Built** is left for HM-316. A question number is chapters 1 to 3's unless
+**Built** (HM-316) ends each line. A question number is chapters 1 to 3's unless
 it says otherwise. What kills the player here: the enemies (59 antlions
 placed and 50 makers, four of them spitters, 4 zombies, 6 barnacles, 7
 grunts, the suppressor and the captain, a Xen bloater; their entries), the
@@ -9791,6 +10296,7 @@ turned off.
 - Start: from `a4_c17_zoo`, relative to `@landmark_alley1`; two
   `info_player_start`s (one flagged, with the equip kit). The level change
   Shared, host decides. The way back to the zoo is on from load.
+  **Built:** built: the level change (HM-34, HM-46, HM-90).
 - Through the map: Alyx's radio lines Per player (Question 43); no scene
   silences her (its target names nothing); hints Per player (Question
   44); the music Each game alone; the flashlight Per player (Question 31);
@@ -9800,83 +10306,173 @@ turned off.
   out-of-ammo clips random as before (Question 51); test relays: nothing
   fires them. **Question (new):** should a client's game switch its own
   visibility boxes by its own player's place?
+  **Built:** partly built: the lines and music are cues (HM-51), hints
+  and the flashlight each player's own; the boards' break-or-fall picks
+  are the host's (HM-63, `RANDOM_LOGIC` for `a4_c17_tanker_yard`, with
+  the boards' damage as `feed`); the cars' and van's parts as
+  damage-wired props (HM-72); out of ammo as
+  `trigger_player_out_of_ammo`'s entry. The visibility boxes switch by
+  each game's own logic (not shared).
 - The gate and the gantry soldier: a place; he presses the button and the
   gate shuts; a shot, a hit or the gate trigger starts the fight. Shared,
   host decides; Questions 1, 2.
+  **Built:** partly built: the place counts any player (HM-30), the
+  soldier is the grunt's kind (HM-96) and his scripted press the host's
+  (HM-55), the gate the host's (HM-30); what starts the fight follows
+  the host's player where it is a sighting (Question 2).
 - The switch box: the instant hack, then a hand pose on the button opens
   the gate. Shared, a player causes it (Questions 23, 29); the gate Shared,
   host decides.
+  **Built:** partly built: the hack is shared (HM-33); the button's hand
+  pose is a `prop_handpose`, which nothing shares (its entry), so a
+  client's press opens the gate in its own game only.
 - The falling cables and the vault: the soldier's death, then a look or a
   place; timed relays move the vault and wake the antlions. Shared, host
   decides (Question 13); the lines Per player.
+  **Built:** partly built: the soldier's death and the look or place are
+  the host's or requests (HM-32, HM-48, HM-30), the lines cues (HM-51);
+  the vault's and the cables' moves as their movers' entries
+  (`func_movelinear`'s: a `func_tracktrain`'s or `func_rotating`'s moves
+  aren't sent); the antlions as their entry.
 - The background antlions (the distant mound, the walkers): the cable's
   relay; makers. Shared, host decides. The building eater's sequence has
   no actor and never plays.
+  **Built:** not built: the makers are the host's (`CLIENT_REMOVE`), but
+  the walkers aren't puppets (`npc_antlion`'s entry). The building
+  eater's sequence never plays, in any game.
 - The antlion alley: places, then deaths on counters bring the second
   wave and end it. Shared, host decides; a client's kill counts on the
   host's counters (Question 2).
+  **Built:** partly built: places and counters are the host's (HM-30);
+  the antlions as their entry.
 - The alley's Combine (a grunt and the suppressor): a place. Shared, host
   decides (chapters 4 to 6's Question 4).
+  **Built:** partly built: the place counts any player (HM-30); the
+  grunt and the suppressor as their kinds (chapters 4 to 6's entries:
+  the sweep not built).
 - The garage's barnacles and cone zombie: places, hits, a pickup, hands in
   a trigger. Shared, host decides (Question 41).
+  **Built:** partly built: places and hits are requests (HM-30, HM-53),
+  the pickup a shared item (HM-31), the barnacles and zombie as their
+  entries; hands in a trigger count only the host's player's (a hand
+  isn't an avatar the trigger sees: not tried).
 - The eavesdropping (four radio scenes): looks, places and the scenes'
   ends. Shared, host decides (Question 13).
+  **Built:** built: looks and places are requests (HM-30, HM-48) and the
+  radio scenes cues (HM-51). Not tried.
 - The window scientist and the footsteps: a place or a look. Shared, host
   decides; the footsteps' sounds Each game alone once started.
+  **Built:** built: the place or look is a request (HM-30, HM-48), the
+  scientist a scene kind where he is an `npc_furniture` or
+  `generic_actor` (HM-120), the footsteps' sounds cues (HM-51). Not
+  tried.
 - The scientist's scene and the advisor's screens: a place, then a look;
   the player can't attack until it ends. Shared, host decides (Question
   13). **Question (new):** should every player be stopped from attacking
   during the scene, and may a client's shot hit the scientist or the
   screens?
+  **Built:** partly built: the place and look are requests and the scene
+  a cue (HM-30, HM-48, HM-51); the attack block is set on the host's
+  player only (aimed at the player), and the screens as `func_monitor`'s
+  entry (not built where map logic switches them).
 - The grunt's patrol, the scanner, the captain and the brick wall: the
   scene's end or a timer; the soldier's path; a random bullseye every 4 to
   7 s; the captain's grenade breaks the wall. Shared, host decides (random
   logic: the host picks); Questions 1, 2, 42. **Question (new):** may a
   client's player break the wall's way out before the grenade does?
+  **Built:** partly built: the scene's end and the timers are the
+  host's, the random bullseye picks the host's (`RANDOM_LOGIC`), the
+  grunt and captain as their kinds (HM-96, the captain's entry); the
+  wall's break is the host's if it is a damage-wired breakable (HM-72,
+  `MAP_KEYS.damage`): not tried.
 - The lift shaft out: places move the teleport magnet down; Alyx's line.
   The magnets Per player, moved by the host's player (chapters 4 to 6's
   Question 7).
+  **Built:** not built: the magnets are moved by the host's logic and
+  are each game's own (`info_teleport_magnet` in the traversal triggers'
+  entry), so a client's magnets stay where its map started them; Alyx's
+  line is a cue (HM-51).
 - The roof antlions: a look, a death count or a place. Shared, host
   decides.
+  **Built:** partly built: the look, count and place are the host's or
+  requests (HM-30, HM-48); the antlions as their entry.
 - The antlion lab: the juicers loop from load, Each game alone; looks play
   Alyx's line, Per player.
+  **Built:** built: the juicers' loops are each game's own, the looks
+  requests (HM-48) and the line a cue (HM-51). Not tried.
 - The lockers: one hack opens a locker and makes its items. Shared, a
   player causes it (Questions 26, 29); the other starts open.
+  **Built:** built: the hack is shared (HM-33) and the items the host's
+  spawns (HM-32). Not tried.
 - The courtyard, the window antlions and the walkway zombie: places, spit
   on the player, deaths. Shared, host decides; the spit's
   `OnPlayerHitBySpit` is the host's player's (Question 2).
+  **Built:** partly built: places and deaths are the host's (HM-30,
+  HM-32); the antlions and their spit as their entry (not puppets);
+  `OnPlayerHitBySpit` is the host's player's (Question 2); the walkway
+  zombie as its entry.
 - The canal spitter: a place; its death brings a second. Shared, host
   decides.
+  **Built:** partly built: the place counts any player (HM-30); the
+  spitter as `npc_antlion`'s entry.
 - The barrel crew: a place, or a player starting to heal at one health
   station; shots or a sighting turn them to fight. Shared, host decides
   (Questions 1, 2). **Question (new):** should a client's player healing
   at that station bring the barrel crew?
+  **Built:** partly built: the soldiers as their kinds (HM-96); the
+  healing start is the host's player's (the station's output fires in
+  the healing player's game), so a client's healing brings nothing (not
+  tried).
 - The barrel arm bridge: a player's hand on the winch; Alyx's concern and
   crowbar lines on timers. As the winch's entry; the lines Per player.
+  **Built:** built for the winch (`prop_animinteractable`
+  `model=combine_barrel_arm_winch`'s entry); the timers are the host's
+  and the lines cues (HM-51).
 - The trip-mine room: shooting a drum, the can or a mine; the hatch's
   safe spot; the stairs and zombies after. As `trigger_hurt`
   `damagetype=64`'s entry; chapters 4 to 6's Question 12; Question 46.
+  **Built:** partly built: as `trigger_hurt` `damagetype=64`'s entry;
+  the drums, can and mines break as the host's (HM-72), the stairs are
+  the host's template (HM-32).
 - The power unit and the crafting station door: a battery or a heart in
   the unit. Shared, a player causes it (chapters 4 to 6's Question 8); the
   door Shared, host decides.
+  **Built:** partly built: a battery as `item_hlvr_prop_battery`'s entry
+  (built), the door the host's (HM-30); the heart isn't shared
+  (`prop_reviver_heart`'s entry).
 - The crafting station: a player's hands. As its entry; Question 30.
+  **Built:** built: as `prop_hlvr_crafting_station`'s entry.
 - The toilet elevator: the slide, a player stepping in, the bloater
   bursting in the toilet. As the slide's entry: the car Shared, host
   decides; its two hurts kill a player under it or off it (chapters 4 to
   6's Question 5; Question 10); the bloater chapters 4 to 6's Question 13.
+  **Built:** partly built: as `prop_animinteractable`
+  `model=citizen_switch_slide`'s entry: the car's ride isn't sent and
+  its hurts turn on in the host's game only (`trigger_hurt`'s entry);
+  the bloater as `xen_foliage_bloater`'s entry (not built).
 - The tanker yard arena: places and death counters bring the waves, the
   spitters, the wall walkers and the flying antlion, and end them. Shared,
   host decides; a client's kill counts on the host's counters (Questions
   1, 2).
+  **Built:** partly built: places and death counters are the host's
+  (HM-30); the antlions as their entry (not puppets).
 - The depot Combine: the arena relay, then a player's place moves them in
   and back. Shared, host decides (chapters 4 to 6's Question 7).
+  **Built:** partly built: the relay and the place are the host's or
+  requests (HM-30); the soldiers as their kinds (HM-96).
 - The dropships: a place; a fixed fly-by. Shared, host decides.
+  **Built:** partly built: the place counts any player (HM-30); the
+  fly-by as `npc_furniture`'s entry (chapter 1's flybys still don't play
+  right in a client's game, HM-184, open).
 - The wire puzzle door: three locks powered at once open the door; the
   achievement. Shared, a player causes it (Questions 28, 29); the door
   Shared, host decides; the achievement Per player.
+  **Built:** built: three paths' power is the host's (HM-33), the door
+  the host's (HM-30); the achievement is each player's own. Not tried.
 - End: past the door, the level change to `a4_c17_water_tower`
   (`landmark_antlions_3`), on from load; only the wire puzzle must be
   done first. Shared, host decides; Question 12.
+  **Built:** built: the level change (HM-34, HM-46, HM-90).
 - Checks only a person can make here (for HM-316's list): with a VR
   headset, watch the vault move off after the cables fall and see whether
   both players see it at the same place; sit through the scientist's scene
@@ -9894,8 +10490,8 @@ evidence for *Alone* are in [campaign.md](campaign.md), "Chapter 10",
 "What co-op needs here (HM-313: the water tower)"; each class is covered
 by its entry above (the antlions, their makers and the floor turrets are
 HM-308's; the soldiers HM-309's; the console, the desk levers, the hoist
-control and the hanging pipe have their own entries). **Built** is left
-for HM-316. A question number is chapters 1 to 3's unless it says
+control and the hanging pipe have their own entries). **Built** (HM-316) ends
+each line. A question number is chapters 1 to 3's unless it says
 otherwise. What kills the player here: the enemies (5 antlions, two of
 them spitters; 5 zombies; a headcrab; 4 barnacles; 14 Combine soldiers;
 8 manhacks; their entries), grenades, falls, a `trigger_hurt` under the
@@ -9918,6 +10514,7 @@ spitters' makers are never turned on and their templates are empty.
   three `info_player_start`s (one flagged, with the equip kit). The level
   change Shared, host decides. The way back starts off and nothing turns
   it on.
+  **Built:** built: the level change (HM-34, HM-46, HM-90).
 - Through the map: Alyx's radio lines Per player (Question 43); hints Per
   player (Question 44); the music Each game alone; the 60 breakable
   boards Shared, a player causes it (their pick is random: chapter.md,
@@ -9925,60 +10522,119 @@ spitters' makers are never turned on and their templates are empty.
   a player causes it (hits counted); the horns Shared, a player causes it;
   out-of-ammo clips random as before (Question 51); test relays: nothing
   fires them.
+  **Built:** partly built: the lines and music are cues (HM-51), hints
+  each game's own; the boards' picks are the host's (HM-63,
+  `RANDOM_LOGIC` for `a4_c17_water_tower`); the parts and windows as
+  damage-wired props and breakables (HM-72); the horns are cues only if
+  they are sound events (HM-51): not tried; out of ammo as
+  `trigger_player_out_of_ammo`'s entry.
 - The pit's turrets and antlion actors: a place; a tipped turret ends its
   show; a place removes them. Shared, host decides; a tipped turret
   Shared, a player causes it (Question 19).
+  **Built:** not built: places count any player (HM-30), but the turrets
+  and antlions aren't puppets and a client's tip stays in its own game
+  (`npc_turret_floor`'s and `npc_antlion`'s entries).
 - The sub level's bodies and zombies: places and hits. Shared, host
   decides; bodies Question 20; the wake-ups aim at `!player` (Question 2).
+  **Built:** partly built: places and hits are requests (HM-30, HM-53)
+  and the zombies as their entry (HM-32); bodies as `prop_ragdoll`'s
+  entry; `!player` wake-ups follow the host's player.
 - The play-dead zombies, the spores and the cough: a cough, a gunshot, a
   hit or a place wakes them; a place walks them off and removes them.
   Shared, host decides; the cough Per player; the gunshot listener hears
   the host's player only; chapter 8's new question (a client's cough).
+  **Built:** partly built: places and hits as requests, the zombies as
+  their entry; the cough is the host's player's and the gunshot listener
+  hears the host's player only (the fungus entry,
+  `logic_gameevent_listener`'s entry).
 - The sub level's lockers, doors and items: a shot padlock, hit grates,
   the locker's hack, the crafting station. Shared, a player causes it
   (Questions 26, 29, 30); the doors Shared, host decides.
+  **Built:** built: the padlock and grates are the host's breaks
+  (HM-72), the hack shared (HM-33), the items the host's spawns (HM-32),
+  the station each player's own. Not tried.
 - The crowbar line: a place or two deaths. Per player (Question 43).
+  **Built:** built: the place and deaths are the host's (HM-30) and the
+  line a cue (HM-51).
 - The chasm's cranes, the hanging pipe and the desk levers: a player's
   hands on two levers, the hoist control and the pipe; places freeze and
   free the hanging things. The controls Shared, a player causes it
   (Questions 22, 48); the cranes and blockers Shared, host decides (tied
   props); the box's forced drop aims at `!player` (Question 2).
+  **Built:** partly built: the levers, the pipe and the box as their
+  entries (`model=desk_lever`, `interactas=hanging_pipe`,
+  `interactas=crane_control`); the cranes as `func_movelinear`'s entry;
+  the box's forced drop aims at the host's player.
 - The chasm's spitters: the first blocker lifted; two makers and mound
   sequences; their deaths save and drop `antlion_clip`. Shared, host
   decides (Questions 1, 2).
+  **Built:** partly built: the blocker is a tied prop (HM-72, HM-79),
+  the makers the host's, the save the host's (HM-34); the spitters as
+  `npc_antlion`'s entry; `antlion_clip` as the host's spawn (HM-32).
 - The topside entrance (the captain and the grunt): a place; scripted
   entrances looking at `!player`. Shared, host decides (Question 2).
+  **Built:** partly built: the place counts any player (HM-30), the
+  captain and grunt as their kinds with their scripted entrances
+  (HM-55); their look follows the host's player.
 - The antlion and Combine fight: a player opening a door; a fixed grenade
   kill. Shared, host decides (Question 42).
+  **Built:** partly built: the door is the host's (HM-30), the soldiers
+  as their kinds; the grenade kill as "A grunt's grenade"; the antlions
+  as their entry.
 - The topside Combine: places, deaths, a shot padlock. Shared, host
   decides (Questions 1, 2); the padlock Shared, a player causes it.
   **Question (new):** `trigger_combine_go_defensive` turns every soldier
   defensive while a player is in it, and back when any player steps out:
   should it hold while any player is still inside?
+  **Built:** partly built: places and deaths are the host's (HM-30), the
+  padlock the host's break (HM-72), the soldiers as their kinds;
+  `trigger_combine_go_defensive` is a `trigger_multiple` whose touches
+  the host counts, so a client's player in it counts there (HM-30), but
+  its end-touch follows the host's copy (not tried).
 - The water tower's foot: a place; bodies, a tied syringe, the silo's
   hanging barricade, the achievement. The syringe Shared, a player causes
   it (Question 26); the barricade Shared, host decides; the achievement
   Per player.
+  **Built:** partly built: the place counts any player (HM-30), the
+  syringe a tied item (HM-72, HM-79), the barricade the host's; bodies
+  as `prop_ragdoll`'s entry; the achievement each player's own.
 - The water tower's climb (manhacks, the falling step, the suppressor,
   the grunt and the captain): places. Shared, host decides (Questions 1,
   39); the step Shared, host decides (a tied prop).
+  **Built:** partly built: places count any player (HM-30), the
+  manhacks, suppressor, grunt and captain as their kinds (HM-95, HM-96);
+  the step a tied prop (HM-72, HM-79).
 - The substation building: places and a soldier's health bring the
   soldiers and manhacks; `pit_hurt`. Shared, host decides.
+  **Built:** partly built: places and the soldier's health are the
+  host's (HM-30, HM-32), the soldiers and manhacks as their kinds;
+  `pit_hurt` as `trigger_hurt`'s entry.
 - The tractor beam console and docking: a player's hands on the console
   and its levers; timers. As its entry: each lever Shared, a player
   causes it; the vault, gangway, door and lights Shared, host decides;
   chapters 4 to 6's Question 5 (the door shuts behind whoever started
   it); Question 22; the hand trigger the host's player's only (Question
   2). The look at the falling vault never fires.
+  **Built:** not built: the console and its levers aren't shared
+  (`hlvr_vault_tractor_beam_console`'s entry), so a client's pull docks
+  nothing; the vault's and gangway's moves as their movers' entries; the
+  hand trigger is the host's player's.
 - The vault's crash: the fourth lever; fixed timers. Shared, host decides
   (a big moving thing both see in step); the sounds Each game alone once
   started; the fade Per player, by the host's cue (Question 11); the
   teleport into the level change moves only the host's player (Question
   9).
+  **Built:** partly built: the timers are the host's and the sounds and
+  fade cues (HM-51); the vault's fall as its movers' entries (a
+  `func_tracktrain`'s or a `prop_dynamic`'s sequence isn't sent); the
+  teleport moves only the host's player (`point_teleport`'s entry:
+  RQ-31, open).
 - End: the crash's teleport 31 s after the fourth lever puts the host's
   player in `changelevel_antlions_to_strider` (to `a4_c17_parking_garage`,
   `landmark_antlions_to_strider`), which takes everyone. Shared, host
   decides.
+  **Built:** built: the level change takes everyone once the host's
+  player is in it (HM-34, HM-46, HM-90).
 - Checks only a person can make here (for HM-316's list): with a VR
   headset, work the chasm's hoist control and desk levers as a client and
   see whether the cranes, the pipe and the blockers move the same in both
@@ -10021,6 +10677,8 @@ grabbed (correcting the gun's entry above).
   with the equip kit). Health set to 20 at load, Per player (the health
   entry). The level change Shared, host decides. The way back starts off
   and nothing turns it on.
+  **Built:** built: the level change (HM-34, HM-46, HM-90); the health
+  of 20 is each game's own `logic_auto` (the health entry).
 - Through the map: Alyx's radio lines Per player (Question 43); hints Per
   player (Question 44); the music and the Overwatch lines Each game alone;
   the 6 breakable boards Shared, a player causes it (random pick:
@@ -10029,57 +10687,112 @@ grabbed (correcting the gun's entry above).
   causes it; the sparks' and dust's random timers the host's game only,
   Shared, host decides or Each game alone (they change nothing else); test
   relays: nothing fires them.
+  **Built:** partly built: the lines, music and Overwatch lines are cues
+  (HM-51), hints each game's own; the boards' picks and the sparks' and
+  dust's timers are the host's (`RANDOM_LOGIC` for
+  `a4_c17_parking_garage`); the parts as damage-wired props (HM-72); the
+  horns are cues only if they are sound events (HM-51): not tried.
 - The wreck and the way down (falling rubble, the bodies removed): a
   place. Shared, host decides (Question 20).
+  **Built:** partly built: the place counts any player (HM-30), the
+  rubble as shared props (HM-31); bodies removed as `prop_ragdoll`'s
+  entry.
 - The pipe room's soldier: a place, a shot, a blast, a hit. Shared, host
   decides (Question 2).
+  **Built:** partly built: the soldier as the grunt's kind (HM-96);
+  places and hits as requests (HM-30, HM-53); a blast counts only in the
+  host's game.
 - The basement's headcrabs, locker and items: places, the locker's hack.
   The headcrabs Shared, host decides; the locker and items Shared, a
   player causes it (Questions 26, 29).
+  **Built:** built: places count any player (HM-30), the headcrabs as
+  their entries, the hack shared (HM-33), the items the host's spawns
+  (HM-32). Not tried.
 - The soldiers at the downed strider: places, a blast, a grenade, combat;
   their deaths turn on the look at the strider. Shared, host decides
   (Questions 1, 2); the look the host's player's only (Question 2).
+  **Built:** partly built: the soldiers as their kinds (HM-96, HM-113
+  for the grenades); the look at the strider is a request (HM-48) once
+  its trigger is on in the host's game; the strider as its entry.
 - The wire puzzles, the sliding ladder and the winch switch: a player's
   hands. Shared, a player causes it; sparks and lights Shared, host
   decides.
+  **Built:** partly built: the paths are the host's (HM-33), the ladder
+  and switch as `prop_animinteractable`'s entries (built); sparks as
+  `info_particle_system`'s entry, lights as `light_omni`'s.
 - The elevator call (the car down, the cabinet door falls, the strider
   wakes): a player's hand on the button. The car and door Shared, host
   decides (chapters 4 to 6's Question 5; Question 12); the achievement
   Per player.
+  **Built:** partly built: the button is replayed (`PRESS`), the cabinet
+  door as `interactas=falling_door`'s entry; the car's moves aren't sent
+  (`func_movelinear`'s entry); the strider as its entry; the achievement
+  each player's own.
 - The elevator ride (the strider pins it): the button in the car. Shared,
   host decides (chapters 4 to 6's Question 5; Question 10 for a player
   left below); the car's anchor on `!activator` Per player (Question 9).
+  **Built:** not built: the car's ride isn't sent and its anchor on
+  `!activator` reaches the touching player's game only (HM-110), so a
+  client's car isn't known to carry its player; `elevator_hurt` as
+  `trigger_hurt`'s entry.
 - The strider's chase through the garage (twitches, the bathroom wall,
   the pillar): places. Shared, host decides (the strider's entry;
   chapters 4 to 6's Question 7).
+  **Built:** not built: the places count any player (HM-30), but the
+  strider's scenes aren't sent (`npc_strider`'s entry).
 - The garage's soldiers (the investigation with its officer, the car
   park with its suppressor and charger, the apartment's three): places, a
   look, damage, combat, deaths. Shared, host decides (Questions 1, 2).
+  **Built:** partly built: the soldiers as their kinds (HM-96 and the
+  captain's, charger's and suppressor's entries); places, the look and
+  damage as requests (HM-30, HM-48, HM-53).
 - The two-hand lift, the bridge and the strider's exit: a player's hands
   on the lift. The lift Shared, a player causes it (Question 22); the
   rest Shared, host decides.
+  **Built:** partly built: the lift is built
+  (`model=twohandlift_no_move_singlehand`); the bridge as its mover's
+  entry and the strider's exit as `npc_strider`'s entry (not built).
 - The arena (the drop, the upper deck, the rock and the kick's fire):
   places. Shared, host decides; the one-way drop Question 12 and chapters
   4 to 6's Question 7.
+  **Built:** partly built: places count any player (HM-30); the kick's
+  fire and the rock as the strider's entry (not built); the one-way
+  drop's clips as `func_brush`'s entry.
 - The truck gun (the cab, the gun, single-controller mode): a player's
   place and hands. As the gun's entry (Questions 22, 48); the cab Shared,
   host decides. **Question:** the cab opens when any player steps out of
   `trigger_truck_cab`, with the other still inside: as the water tower's
   new question (`trigger_combine_go_defensive`).
+  **Built:** partly built: as `prop_animinteractable`
+  `model=combine_truck_gun01_interactable`'s entry (the pump built, the
+  aim not); the cab's trigger counts touches in the host's game (HM-30),
+  its end-touch the host's copy's (not tried).
 - The strider's end (the kill scene and volume, its death): its health.
   As the strider's entry and its new Questions.
+  **Built:** partly built: its health and death are the host's
+  (`npc_strider`'s entry); the kill scene and volume as their entries
+  (`trigger_hurt` `damagetype=1024`: the host's player only).
 - The beam surge (the debris, its sounds, the path's clips): the
   strider's death, 20 s. As "Debris groups"; the sounds Each game alone
   once started.
+  **Built:** partly built: as "Debris groups"
+  (`interactas=ufo_beam_debris`); the sounds are cues (HM-51).
 - The beam ride (the platform, health 100, the strip, the teleport at
   34 s, the gnome achievement): a player's place. The platform Shared,
   host decides; the anchor, teleport-off, health, strip and look Per
   player (Question 9; the strip's Question); the teleport moves only the
   host's player (Questions 9, 10); the achievement Per player.
+  **Built:** not built: the platform's rise follows the host's player's
+  place, and the anchor, health, strip and teleport reach the host's
+  player only (`point_hlvr_strip_player`'s and the health entry;
+  `point_teleport`'s entry: RQ-31, open); the achievement each player's
+  own.
 - End: the beam's teleport 34 s after a player steps in puts the host's
   player in the unnamed `trigger_changelevel` (to `a5_vault`,
   `landmark_strider_to_vault`), which takes everyone. Shared, host
   decides; first the strider must die.
+  **Built:** built: the level change takes everyone once the host's
+  player is in it (HM-34, HM-46, HM-90).
 - Checks only a person can make here (for HM-316's list): with a VR
   headset, run the wire puzzles, pull the reset switch and press the call
   button as a client; ride the elevator up with both players inside, and
@@ -10099,7 +10812,7 @@ and the evidence for *Alone* are in [campaign.md](campaign.md), "Chapter
 above (the vault's soldiers HM-309's; the debris groups,
 `point_vort_energy`, the gloves' energy, `point_hlvr_strip_player`, the
 health set by the map, `env_tonemap_controller` and `game_text` HM-305's
-and HM-306's). **Built** is left for HM-316. A question number is chapters
+and HM-306's). **Built** (HM-316) ends each line. A question number is chapters
 1 to 3's unless it says otherwise. In these maps the story cues are fades,
 movers, music, scenes, sounds and teleport triggers; particles, lights and
 `point_teleport`s are not, so they run in the host's game only.
@@ -10124,78 +10837,150 @@ them).
   (Question 16); Alyx's opening scene Shared, host decides (Question 43).
   The way back to the garage is on from load beside the start: whether a
   player can reach it is a person-only check.
+  **Built:** partly built: the level change (HM-34, HM-46, HM-90); the
+  kit as `info_hlvr_equip_player`'s entry (partly: the gloves reach only
+  the player in whose game the relay runs; here `equip_player` fires at
+  each game's own spawn), the fade and Alyx's scene are cues (HM-51).
 - Through the map: the music, sound boxes and the vortigaunt blasts
   (`@snd_d20_explo_relay` from three 40 s timers) Each game alone once
   started; the main chamber's storm (particles and lights, with
   `timer_electrical_storm`) Each game alone once started, started and
   stopped by the host; the energy hints Per player (Question 44); picture
   frames, toilets and knobs Shared, a player causes it.
+  **Built:** partly built: the music, sounds and blasts are cues
+  (HM-51); the storm's particles and lights aren't shared
+  (`info_particle_system`'s and `light_omni`'s entries), so a client sees
+  no storm the host's logic starts;
+  hints each game's own; frames, toilets and knobs as shared props
+  (HM-31).
 - The first room's view (debris templates, the random dust, the door
   locked behind): the load and a place. Debris as "Debris groups"; the
   dust random, host's game only, Each game alone would do; the door Shared,
   host decides.
+  **Built:** partly built: as "Debris groups"
+  (`interactas=firstvista_debris`); the dust's picks are the host's
+  (`RANDOM_LOGIC`), its particles not shared; the door the host's
+  (HM-30).
 - The first corridor's flash and boards: a player's look or its time-out.
   The look Shared, a player causes it; the boards Shared, host decides;
   the exposure as `env_tonemap_controller`'s entry.
+  **Built:** partly built: the look is a request (HM-48,
+  `MAP_KEYS.looks`); the boards are `prop_welded_physics` (not built,
+  its entry); the flash isn't built (`env_tonemap_controller`'s entry).
 - The stairwell's falling gravel (random, up to 110) and its health pen:
   the load; stopped by a place. As "Debris groups"; the pen once taken
   Shared, a player causes it (Question 26).
+  **Built:** partly built: as "Debris groups"
+  (`interactas=stairwell_objects`); the pen is a shared item (HM-31).
 - The four teleports and the apartment's exit (`teleport_1_trigger` to
   `teleport_4_trigger`, `updownapt_exit_teleport_trigger`): places turn
   them on. Per player, turned on by the host's cue (`trigger_teleport`'s
   entry); each stays on, so a later player goes through alone (Question
   10).
+  **Built:** built: turned on as cues and each game moves its own player
+  (HM-51, `trigger_teleport`'s entry); a later player going through
+  alone is the open Question.
 - The rooftop (the door, zero-g, the concrete chunks 23 s later): a
   player's hand on the door. The door Shared, a player causes it; the rest
   Shared, host decides.
+  **Built:** partly built: the door as its class's entry (HM-30 or
+  HM-33); the zero-g volume is a `trigger_physics` in the host's game
+  (its entry, built) and the chunks shared props (HM-31); whether a
+  client's player floats is its own game's volume, which only the host's
+  logic turns on (not tried).
 - The sideways lobby (the clown door blown off, Alyx's reaction, falling
   debris, the piano): a player's hand on the door; places. The door's
   break Shared, a player causes it; the debris Shared, host decides; the
   piano chapters 4 to 6's Question 11.
+  **Built:** partly built: the door's break as a damage-wired break
+  (HM-72) and the debris as shared props (HM-31), the reaction a cue
+  (HM-51); the piano isn't shared (`hlvr_piano`'s entry;
+  tools/campaign.py prints it as `UNSHARED` for `a5_vault`).
 - The upside-down kitchen (the cutlery's loop, the chairs, the closet):
   places; a player's hand on the closet. Shared, host decides; the closet
   Shared, a player causes it.
+  **Built:** partly built: the cutlery is `prop_welded_physics` (not
+  built, its entry); the chairs as shared props (HM-31); the closet as
+  its class's entry (a door or a tied prop: built).
 - The second corridor (the boards, the pinned body let go, the kitchen
   shut behind): a look or a place. The look Shared, a player causes it;
   the rest Shared, host decides.
+  **Built:** partly built: the look is a request (HM-48); the boards as
+  "Debris groups" (`interactas=corridor2_objects`); the pinned body's
+  release as `prop_ragdoll`'s entry; the door shut behind the host's
+  (HM-30).
 - The peeled corridor (the soldiers' assembly seen through a gap, the
   fade, the props pulled): a door, a look, places. The grunts Shared, host
   decides; the fade Per player by the host's cue (Question 11).
+  **Built:** partly built: the door's output and the look are the host's
+  or requests (HM-30, HM-48), the grunts as their kind (HM-96) with
+  their scripted walk (HM-55), the fade a cue (HM-51); the flash isn't
+  built (`env_tonemap_controller`'s entry).
 - The upside-down apartment (lights, ashtrays, the random door creak,
   gravity turned over room by room, the exit torn open): places, a timer,
   a player's look. As "Debris groups" (`updownapt_evac_objects`); the
   gravity volumes Shared, host decides; the creak random, host's game
   only.
+  **Built:** partly built: as "Debris groups"
+  (`interactas=updownapt_evac_objects`); the gravity volumes are
+  `trigger_physics` run in the host's game (built); the creak's pick is
+  the host's (`RANDOM_LOGIC`); the lights as `light_omni`'s entry.
 - The Combine catwalk (the apartment's props removed, the first soldiers,
   168 props in zero-g): the first player to arrive. **Question:** as
   Questions 12 and 13, it starts while the other player may still be in
   the apartment.
+  **Built:** partly built: the trigger counts any player (HM-30), the
+  apartment's props' removal is the host's (sent as removals), the
+  soldiers as their kinds, the 168 props as "Debris groups"
+  (`interactas=corridorfight_firstarea_objects_layer`).
 - Lock 1 (two mugs broken by energy; the first soldiers aiming at
   `!player`): places and a player's energy. The soldiers Shared, host
   decides (Questions 1, 2); the mugs Shared, a player causes it.
+  **Built:** not built: the mugs break to the energy, which only the
+  host's player has (the gloves' energy entry); a client's energy acts
+  on its own copies only. The soldiers as their kinds (HM-96), aiming at
+  the host's player.
 - The closet ambush (three from the closet, the charger and suppressor;
   all ten dead opens lock 2 and sends the next five): places, a look,
   deaths. Shared, host decides.
+  **Built:** partly built: places, the look and deaths are the host's or
+  requests (HM-30, HM-48), the soldiers as their kinds and the vault's
+  soldiers' entry.
 - Lock 2 and the long corridor's start (the inner door, the debris shot
   in): a player's energy, a place. The mug Shared, a player causes it; the
   debris as "Debris groups"; the rest Shared, host decides.
+  **Built:** partly built: the mug as lock 1's (not built); the debris
+  as "Debris groups" (`interactas=debris1a` and the others); the doors
+  the host's (HM-30).
 - The long corridor's fight (a count to 120: time, grenades picked up,
   deaths; the suppressor stands aside; groups 3 and 4) and the energy wave
   (a `func_tracktrain` turning on 21 nodes and giving `!player` the energy):
   host-only counters. Shared, host decides; a grenade any player picks up
   should count (Question 4); the energy Per player, today the host's only
   (Question 2).
+  **Built:** partly built: the counters are the host's, the soldiers as
+  their kinds; a grenade a client picks up counts only if its pickup
+  fires in the host's game (not tried); the wave's train isn't sent
+  (`func_movelinear`'s entry), the nodes aren't shared
+  (`point_vort_energy`'s entry), and the energy goes to the host's
+  player only.
 - The end door (its mug opens to energy when no soldier is left): the
   last soldier gone, a player's energy. The mug Shared, a player causes
   it; the door Shared, host decides.
+  **Built:** not built: the mug opens to the energy, which only the
+  host's player has (as lock 1); the door the host's (HM-30).
 - The airlock (the outer door shut behind, the light strips, the strip
   with sound, health refilled): a place. The doors and strips Shared, host
   decides; the strip and health Per player (the strip's Question);
   chapters 4 to 6's Question 5.
+  **Built:** partly built: the doors and strips are the host's (HM-30);
+  the strip and the refill reach only the host's player
+  (`point_hlvr_strip_player`'s and the health entry).
 - End: `changelevel_trigger` (to `a5_ending`, `landmark_vault_ending`),
   on 12 s after the strips open, its box around the airlock. Shared, host
   decides; first the three locks broken, the first fight's soldiers dead,
   none left in the long corridor, and a player in the airlock.
+  **Built:** built: the level change (HM-34, HM-46, HM-90).
 - Checks only a person can make here (for HM-316's list): with a VR
   headset, try to walk into the start's way back; break lock 1's mugs as a
   client; stand in the long corridor as a client when the energy wave
@@ -10219,44 +11004,81 @@ fires.
   void for direct starts); the kit Per player. The inner door opens at
   2 s; the G-Man waits in his cage. The way back is on and holds the
   arrival (the inner door shuts it off).
+  **Built:** partly built: the level change (HM-34, HM-46, HM-90); the
+  kit as `info_hlvr_equip_player`'s entry; the inner door the host's
+  (HM-30).
 - Through the map: the music, sounds and 13 scenes are cues; the fades
   Per player by the host's cue (Question 11); every move of the player is
   a `point_teleport` on `!player`, which moves the host's player only
   (Question 9); the energy and `player_proxy` inputs the host's player's
   only (Per player, Question 2); the ghost speakers Each game alone.
+  **Built:** partly built: the music, sounds, scenes and fades are cues
+  (HM-51); not built: the `point_teleport`s move the host's player only
+  (`point_teleport`'s entry: RQ-31, open; tools/campaign.py prints it as
+  `UNSHARED` for `a5_ending`), and the energy and `player_proxy` inputs
+  reach the host's player only.
 - Into the inner vault (the door shut behind, the achievement, a first
   energy pulse, the candelabras, the cage's random arcs): places. The
   door Shared, host decides (Question 12); the arcs host's game only, Each
   game alone would do; the achievement Per player.
+  **Built:** partly built: the place counts any player (HM-30), the door
+  the host's, the pulse as the gloves' energy entry (host's player
+  only); the arcs' picks are the host's (`RANDOM_LOGIC` for
+  `a5_ending`); the achievement each player's own.
 - The cage (two hand poses on its handles, each counting 1, or 2 in
   single-controller mode; the power-down, the G-Man freed): a place, then
   hands. The handles Shared, a player causes it; the rest Shared, host
   decides. **Question (new):** the counter counts poses, so one player's
   two hands or one hand from each player free him: allowed, and whose
   overload stops (Question 23; Question 48)?
+  **Built:** not built: the handles are `prop_handpose`s, which nothing
+  shares (its entry), so a client's pose counts only in its own game's
+  counter.
 - The G-Man's void (the teleport, Alyx silenced, the HUD off, the G-Men
   and their split selves, the speeches): the cage's timers. The teleport
   Needs a decision (Question 9); the actors Shared, host decides.
+  **Built:** not built: the teleport moves the host's player only
+  (`point_teleport`'s entry); `point_hlvr_player_input_modifier` as its
+  entry (not built); the actors are scene kinds where they are
+  `npc_furniture` or `generic_actor` (HM-120) and the speeches cues
+  (HM-51).
 - The briefcase: a player's grab or 15 s. Shared, a player causes it
   (Question 4); its teleport to the warehouse Question 9.
+  **Built:** partly built: a shared item or prop (HM-31), so a client's
+  grab is seen; whether the grab output that moves the scene on fires in
+  the host's game isn't tried; its teleport is the host's player's only.
 - The warehouse and the Advisor's void (Eli's death rewound; a
   `trigger_teleport` into the void, each game's own for a player standing
   in it): the scene's events. Shared, host decides; the trigger teleport
   Per player by the host's cue (Question 10).
+  **Built:** partly built: the scenes are cues (HM-51) and the
+  `trigger_teleport` is a cue each game applies to its own player
+  (built); the scene's other moves as the void's (not built).
 - Killing the Advisor (`brush_target`, only the energy beam hurts it; the
   overload given back after two misses; the G-Man's door, Gordon, the
   achievement): the host's player's energy. Shared, a player causes it
   (Question 2); the achievement Per player.
+  **Built:** not built: `brush_target` keeps its own filter
+  (`S.OWN_FILTER` in hlamp_world.lua), so only the energy beam hurts it,
+  and only the host's player has the energy; the achievement each
+  player's own.
 - The dossier and the credits (hands hidden, saving prevented, the
   teleport to the credits room, the panels; `@relay_credits_end` or
   `@relay_credits_skip`, from the credits panel itself, then the logo):
   a scene's trigger, the panel. **Question (new):** whose skip moves
   everyone on, and what a client sees of credits shown in a room only the
   host's player is moved to.
+  **Built:** partly built: the scene's trigger and the hands hidden as
+  the input modifier's entry (not built); the teleport to the credits
+  room moves the host's player only; the panels' skip fires in the game
+  of the player who presses it.
 - After the credits (Eli, the dog and the helicopter; Gordon's gloves and
   `equip_ending`; the G-Man on the balcony, a look): the credits' end. The
   teleport Question 9; equipping Per player (Question 33); the look Shared,
   a player causes it.
+  **Built:** partly built: the scene is a cue (HM-51); the teleport and
+  `equip_ending` reach the host's player only (`point_teleport`'s and
+  `info_hlvr_equip_player`'s entries); the look is a request (HM-48).
 - End: the crowbar taken (or `timer_ending`, 10 s) fires
   `relay_end_credits`, and 10 s after it `credits_clientcommand` sends
   `map startup`. Shared, host decides (`point_clientcommand`'s entry: the
@@ -10265,6 +11087,9 @@ fires.
   run, or each player's game on its own? Nothing in the map waits for a
   second player, and every scene's teleport moves the host's player only,
   so whether both must be there is Question 9's decision.
+  **Built:** built: the host's map command takes everyone to the menu
+  (HM-90, `point_clientcommand`'s entry); a client's crowbar as a shared
+  item (HM-31): whether its pickup starts the end isn't tried.
 - Checks only a person can make here (for HM-316's list): with a VR
   headset, pose a hand on a cage handle as a client, and one hand each
   with the host; take the briefcase and the crowbar as a client; see what
@@ -10273,11 +11098,373 @@ fires.
 
 ### Design questions for chapters 7 to 11
 
-To be gathered (HM-316).
+Every **Question:** in this section, gathered and merged where several
+entries or events ask the same thing. New questions are numbered here;
+a question chapters 1 to 3 or 4 to 6 already ask is named by its number
+in that batch's list, below the new ones, not repeated. Each names the
+entries and events it touches and the options seen; none is decided here
+(the user decides). "Today" is what the mod does now, from the *Built*
+lines. None of the earlier batches' questions is answered yet: HM-284
+(chapters 1 to 3) and HM-303 (chapters 4 to 6), which ask the user to
+decide them, were both still waiting in Needs testing with no answer when
+this list was gathered.
+
+**Jeff and what he hears**
+
+1. **Two players' noises at once:** Jeff goes where the game's noise
+   system sends him (by its cvars, the loudest over the last 3 s). Should
+   a client's noises count exactly as the host's, so he may turn from one
+   player to the other, or should he keep to the first player he is after
+   until he loses them? Today only noises made in the host's game reach
+   him. (`npc_zombie_blind`, `xen_hearing_flower`)
+2. **Which noises a client's game sends:** every noise its own player
+   makes (steps, objects, shots, coughs), or only the ones the map or the
+   game marks as noise (generators, coughs, breaking glass), the rest
+   staying silent? (`npc_zombie_blind`)
+3. **A client's player's cough:** should it count in the host's game as
+   the host's player's does: draw Jeff, wake the storage building's and
+   the water tower's play-dead zombies and alert the Combine? And near
+   Jeff, should a cough kill only the player who coughed, with Jeff going
+   to that player's place rather than the host's player's? Today only the
+   host's player coughs (the spores aim at `!player`) and only the host's
+   cough is heard. (`npc_zombie_blind`, `xen_foliage`
+   `model=xen_v2_fungus`; chapter 8's storage zombies, chapter 10's
+   play-dead zombies)
+4. **Which wander area Jeff uses:** the two players stand in two
+   different wander areas: the host's player's (today), the nearest
+   player's, or the area of the player he last heard?
+   (`trigger_blind_zombie_wander_area`)
+5. **A safe spot with one player in it:** should a sound area hide only
+   the player inside it, as it would alone? It can once the host's noise
+   system knows where each noise came from (questions 1 to 3).
+   (`trigger_blind_zombie_sound_area`)
+6. **A player shut in with Jeff:** the freezer's door and hook, and the
+   compactor, can be shut by one player while the other is still inside.
+   Wait until no player is inside, or leave it to the players?
+   (`prop_animinteractable` `model=industrial_freezer_door` and
+   `_hook`; chapter 7's freezer and compactor)
+7. **The distillery's saves:** they wait until Jeff is far from "the
+   player". Wait until he is far from both players (it may then not
+   happen for a long time), or is the host's player enough (today; a load
+   may then put the other player next to Jeff)? The sharpest case of
+   chapters 1 to 3's question 47. (`logic_distance_autosave`)
+
+**Enemies**
+
+8. **The background antlion walkers:** 34 makers, one walker each, made
+   without end while their stretch is on, scenery a player can shoot.
+   Share them as enemies, so both see the same walker fall, or let each
+   game make its own and send only a client's kill of one? Today the
+   host's makers make them and a client's copies aren't puppets.
+   (`npc_antlion`; chapters 8 and 9)
+9. **A spitter's spit landing by the other player:** should the 40-unit
+   glob hurt both, and is its poison (30%, coming back) each player's own?
+   One answer can cover chapters 4 to 6's question 13 and chapters 1 to
+   3's question 42. (`npc_antlion`)
+10. **A floor turret one player holds or knocks over:** should a turret a
+    client holds keep shooting the antlions near either player, and
+    should a client tipping it (which ends the show and blows it up) count
+    as the host's would? Today a tip stays in the tipping player's game.
+    (`npc_turret_floor`; the zoo's and the water tower's pit turrets)
+11. **The strider's fire at two players:** the map aims its gun, look and
+    enemy at `!player`. Shoot at whichever player the scene faces, at the
+    nearer, or split its fire, and should a player hiding (its "free
+    pass") count for both? The truck gun's shield needs a decision only
+    if the fire isn't shared. (`npc_strider`,
+    `combine_attached_armor_prop`)
+12. **Who beats the strider:** only the truck gun's bomb hurts it, and one
+    player holds the gun. Should a client's bomb count as the host's (a
+    request the host checks), and should the kill scene at a quarter
+    health wait for whoever holds the gun? (`npc_strider`,
+    `item_hlvr_grenade_bomb`)
+13. **Aiming the truck gun from a client's game:** the gun turns toward a
+    `point_grabbable` only a hand in that game can hold, so the host's gun
+    follows only the host's hand. Build a new kind of request (a hand that
+    steers a map entity) so a client can aim it, or let only the host's
+    player man the gun? (`prop_animinteractable`
+    `model=combine_truck_gun01_interactable`; chapter 10's truck gun)
+
+**Whose action, look or kit counts**
+
+14. **"The player's" kit in a check:** Larry's weapon check, his cough
+    talk's covered mouth, hat and cough, and Russell's vodka line's wrist
+    pockets all read the host's player (`@player_proxy`, today). Should
+    they read the player nearest the speaker, any player, or each player
+    for their own line? (chapter 7's Larry, chapter 8's vodka bottles)
+15. **A scare or a walk a look starts:** the aquarium headcrab's jump is
+    started by one player's look: play it for both, or only for the one
+    who looked? And whose look sends the health trap's zombie walking?
+    (chapter 8's aquarium and health trap)
+16. **The booby trap:** it goes off when the resin is picked up first:
+    with two players, whose pickup sets it off, and whom does its grenade
+    hurt (chapters 1 to 3's question 42)? (chapter 8's second arena)
+17. **Healing that brings an ambush:** should a client's player starting
+    to heal at the waste dump's station bring the barrel crew, as the
+    host's player does? (chapter 9's barrel crew)
+18. **The scientist's scene:** should every player be stopped from
+    attacking during it (today only the host's player), and may a
+    client's shot hit the scientist or the screens? (chapter 9)
+19. **The brick wall:** may a client's player break the wall's way out
+    before the captain's grenade does? (chapter 9)
+20. **Visibility boxes:** should a client's game switch its own
+    visibility boxes by its own player's place? (chapter 9)
+21. **A volume that holds while any player is inside:**
+    `trigger_combine_go_defensive` turns the soldiers defensive while a
+    player is in it and back when any player steps out; the truck's cab
+    opens when any player steps out of it. Should each hold while any
+    player is still inside? (chapter 10's topside Combine and truck cab)
+22. **The plug console's countdown:** keep 26 s with two players, or give
+    them longer? (chapter 7's plug console;
+    `prop_animinteractable` `model=combine_switch_slide`)
+
+**One thing, two players**
+
+23. **Many props at once:** send every prop of a group the host pushes,
+    send only those near a player (the rest each game's own and allowed to
+    differ), or send only where they come to rest? The garage's beam
+    debris dies when touched, so it could be each game's own; the vault's
+    are thrown at enemies, so they matter. (Debris groups,
+    `prop_welded_physics`)
+24. **An energy node, two players:** should a node one player drains be
+    gone for both (first come, as a clip in chapters 1 to 3's question
+    26), or should every player get energy from it? If gone for both, the
+    banks' refill is shared between two players. (`point_vort_energy`)
+25. **The G-Man's cage:** its counter counts hand poses, so one player's
+    two hands or one hand from each player free him. Allowed, and whose
+    overload stops (chapters 1 to 3's questions 23 and 48)? (chapter 11's
+    cage)
+
+**Moving players, and the end**
+
+26. **The weapon strip:** whose weapons go: every player's when the host's
+    logic fires (wherever they stand), or only a player inside the beam or
+    the airlock? Today only the host's player's. Linked to chapters 1 to
+    3's question 33 (equipping). (`point_hlvr_strip_player`)
+27. **The credits:** whose skip moves everyone on, and what does a client
+    see of credits shown in a room only the host's player is moved to?
+    (chapter 11's dossier and credits)
+28. **The game's end:** should it take every player to the menu and end
+    the co-op run (today the host's map command takes everyone), or each
+    player's game on its own? Whether both must be there is chapters 1 to
+    3's question 9. (chapter 11's end)
+
+**Raised again from chapters 1 to 3** (their numbers there; where they
+come up here):
+
+- **1, which player an enemy goes for:** Jeff, the burrowed poison
+  headcrab, the antlions and spitters, the strider and its kill shot,
+  and every Combine squad (the zoo's platform and storage squad, the
+  tanker yard's gate, patrol, barrel crew and arena, the water tower's
+  spitters and topside soldiers, the garage's soldiers, the vault's lock
+  1 soldiers).
+- **2, relationships and outputs aimed at `!player`:** the antlions'
+  `OnFoundPlayer` and `OnPlayerHitBySpit`, the turret, `SetForceAim
+  !player`, the spores' cough, the gloves' energy and `player_proxy`
+  inputs, the zombies' wake-ups, the looks at the strider and the
+  console's hand trigger.
+- **3, whom an actor looks at:** Larry.
+- **4, whose action moves a scene on:** the roll-up door's lift, Larry's
+  talk, the cheeky headcrab, the vault's first flash, the long corridor's
+  grenade count and the briefcase.
+- **9, a teleport aimed at "the player":** the elevator ride with Jeff,
+  the vault's crash, the garage's elevator and beam, the ending's void,
+  briefcase and credits teleports, and the game's end.
+- **10, a player not in the car when its teleport turns:** the ride with
+  Jeff, the toilet elevator, the garage's elevator and beam, the vault's
+  four teleports and the Advisor's void.
+- **11, a fade with a teleport:** the ride with Jeff, the vault's crash,
+  the peeled corridor, the vault's flashes and the ending's fades.
+- **12, a trigger that shuts the way back:** the drop to the basement,
+  the plug, the levels' ends, the strider's one-way drop, the fallen
+  cabinet door, the vault's doors shut behind and the inner vault's door.
+- **13, a scene the first player to arrive starts:** the burrowed poison
+  headcrab, Larry's goodbye, the falling cables, the eavesdropping, the
+  scientist's scene and the Combine catwalk.
+- **16, a client that loads later:** the vault's kit, teleport and fade at
+  load.
+- **19, two players grab one physics prop:** the pit turrets.
+- **20, bodies the map places:** the zoo's gallery, the water tower's sub
+  level and the garage's wreck.
+- **21, two players push one door:** the freezer's vertical door.
+- **22, two players grab one wheel or lever:** the plug console's
+  handles, the freezer's hook, the desk levers, the hoist control, the
+  truck gun, the tractor beam console, the cellar crank, the roll-up door
+  and Larry's ladder.
+- **23, both players pose a hand on one handle:** the tanker yard's
+  switch box and the G-Man's cage (question 25 above).
+- **26, ammo:** the lockers' and the sub level's items, the syringe, the
+  stairwell's health pen and the energy nodes (question 24 above).
+- **28, two players at one Combine console:** the tanker yard's wire
+  puzzle door.
+- **29, seeing a hack:** the zoo's and the tanker yard's wire puzzles and
+  lockers, the switch box, the water tower's and the garage's lockers.
+- **30, one crafting station:** the zoo's, the tanker yard's and the
+  water tower's.
+- **31, the one flashlight:** the zoo and the tanker yard.
+- **33, equipping:** the weapon strip (question 26 above), the gloves'
+  energy and the ending's kit.
+- **39, a manhack held in one player's hand:** the floor turret (question
+  10 above) and the water tower's manhacks.
+- **41, a barnacle holding a player:** the zoo's worker hall and the
+  tanker yard's garage.
+- **42, a grenade that lands by the other player:** the spit (question 9
+  above), the booby trap (question 16), the captain's grenade at the
+  wall and the antlion fight's grenade kill.
+- **43, Alyx's own lines:** Russell's, Eli's and Alyx's lines in every
+  map, the "stop wasting ammo" count, the crowbar line and the vault's
+  opening scene.
+- **44, a hint the host's logic starts:** every map's hints and the
+  vault's energy hints.
+- **45, seeing each other's health:** the garage's and the vault's
+  health set by the map.
+- **46, death:** Jeff's kill, the trip-mine room's blast and the
+  strider's kill shot.
+- **47, saves:** the cellar battery's save, the arc lever's save and the
+  distillery's distance saves (question 7 above).
+- **48, settings that change shared things:** single-controller mode on
+  the truck gun, the hoist control and the G-Man's cage.
+- **50, difficulty:** the antlions' numbers and the health the map sets.
+- **51, ammo balancing:** the tanker yard's and the water tower's
+  out-of-ammo clips.
+
+**Raised again from chapters 4 to 6** (their numbers there):
+
+- **4, a suppressor removed while it is fought:** the tanker yard's alley.
+- **5, elevators that leave on one press:** the toilet elevator, the ride
+  with Jeff, the tractor beam's platform door, the garage's elevator and
+  the vault's airlock.
+- **7, map logic that follows the last player through a trigger:** the
+  strider's chase and the arena's drop, the trip-mine room's safe spot,
+  the lift shaft's teleport magnets, the depot Combine, and chapter 7's
+  Larry's catwalk and drop to the basement (written "Question 7" there;
+  by its sense, this one).
+- **8, the reviver's heart in a power unit:** the distillery's units, the
+  zoo's vet building and the tanker yard's crafting station door.
+- **9, two handles of one console:** the plug console.
+- **11, the piano:** the vault's sideways lobby.
+- **12, a trip mine's beam:** the zoo's health trap and the tanker yard's
+  trip-mine room.
+- **13, blasts next to the other player:** the spit (question 9 above),
+  the truck gun's bomb, the trip-mine room and the toilet's bloater.
+- **14, Xen plants reacting to a player:** the greenhouse's interaction
+  volume and rustling triggers.
 
 ### Checks only a person can make (chapters 7 to 11)
 
-To be gathered (HM-316).
+Things only a person in VR can see or feel, in plain words, from HM-305 to
+HM-315. Two players: "the host" is the player whose game hosts, "the
+client" is the other. Most are done as the client, since the host's game
+runs the story. None could be measured without VR: a player without a
+headset makes no noise Jeff hears and is attacked by nothing here, and no
+chapter route reaches chapters 7 to 11 yet, so nothing here has been run.
+
+**Jeff and the distillery**
+
+1. Once the roll-up door frees Jeff, walk, drop a bottle, throw
+   something and shoot near him, first as the host, then as the client:
+   which of these make him turn and come, and from how far?
+2. Shoot Jeff: how do the shots look on him, and do the wounds close?
+3. Cough in the spores near Jeff, as the host and then as the client:
+   does he come, and does it kill the player who coughed?
+4. While the host makes noise, watch the hearing flowers as the client:
+   do they open in the client's game? Try to knock or grab one.
+5. Kill a spore fungus: does a shot, a hand or a thrown object do it?
+   How does a cough sound and feel?
+6. As the client, climb the cellar's sliding ladder once the host has
+   pulled it down.
+
+**Antlions and turrets**
+
+7. Shoot an antlion's shell, legs and belly: which shots hurt, which take
+   a leg off, what flips one (a blast, a shotgun shot, a thrown object),
+   and how does it get back up?
+8. Let antlions bite and a spitter spit at you: how often, how much, and
+   what does the spit's poison do? Do it as the client too.
+9. Kill a spitter: does it burst every time, how does it look, and does
+   the burst hurt anyone near it?
+10. Watch the garage's burrowed poison headcrab and the zoo's burrowed
+    antlions come up: what does a player see?
+11. Lift a floor turret with the gloves. As the client, tip one of the
+    pit turrets: does the host's turret tip and end its show?
+
+**The strider and the truck gun**
+
+12. Fight the strider: how many bombs does it take, what does its gun do
+    to a player, and how does it fall?
+13. As the client, aim and fire the truck gun: does the host's gun point
+    where the client aims, and does a bomb fly in both games?
+14. Stand behind the gun's shield: does it stop the strider's bullets,
+    and what do its hit effects look like?
+15. Stand in the heli spot as the client when the strider's kill shot
+    fires: does the cannon's blast show in the client's game, and is the
+    client hurt?
+
+**Things a player works**
+
+16. As the client, pull the tractor beam console's levers: what does the
+    client see of them deploying, and does the vault dock?
+17. As the client, wind the barrel arm's winch: does the bridge swing
+    smoothly in the client's game?
+18. As the client, work the chasm's hoist control (hold the box, press its
+    buttons) and the two desk levers, and pull the hanging pipe: do the
+    cranes, the pipe and the blockers move the same in both games?
+19. In the vault's first room, can a player reach the floating debris?
+
+**Effects**
+
+20. Walk through the zoo's greenhouse plants: do they bend round the other
+    player's body, and does each player hear the other push through?
+21. Watch the vault's white flashes (the first corridor, the peeled
+    corridor's door) as the host and as the client: how does each look?
+22. Pull vortigaunt energy from a node: how does the pull look to the
+    other player (the beam, the node going dark)?
+23. Use the gloves' energy: how do the pull and the beam feel, and does
+    the other player see them?
+
+**Hurts, strips and health**
+
+24. As the client, stand in the trip-mine room when the drums blow, once
+    in the open and once under the hatch: what does the client see, feel
+    and take?
+25. Watch the weapon strips (the garage's beam, the vault's airlock, the
+    ending's three): how do they look and sound, what does the other
+    player see, and what happens to anything held in the hands?
+
+**Map by map** (the chapters' own lists)
+
+26. Chapter 8: carry a distillery bottle in a wrist pocket into the
+    tunnel and hear Russell's vodka line; lift the reptile house's
+    two-handed lift and see the poison headcrab and the skylight runners
+    appear; look at the aquarium's headcrab and see it jump at the glass;
+    arm the health trap's wire and watch whether the zombie walks into the
+    mines; stand in the storage building's spores until you cough, and
+    see the zombies (and, once they are in, the Combine) come for you.
+27. Chapter 9: watch the vault move off after the cables fall, and see
+    whether both players see it at the same place; sit through the
+    scientist's scene and try to shoot; ride the toilet elevator with the
+    bloater still in it; solve the wire puzzle and see the door open for
+    both; heal at the waste dump's health station before the barrel crew
+    comes and see whether they appear.
+28. Chapter 10, the water tower: as the client, walk into the spores and
+    see whether the play-dead zombies get up; watch the vault's crash
+    from both players and see that both arrive in the parking garage
+    together.
+29. Chapter 10, the parking garage: as the client, run the wire puzzles,
+    pull the reset switch and press the call button; ride the elevator up
+    with both players inside, and with only the client inside; lift the
+    two-hand lift as the client; drop into the arena as the host with the
+    client still above; step out of the truck's cab with the other player
+    inside; step into the beam as the client and see whether the platform
+    rises, both players are stripped and both arrive in `a5_vault`
+    together.
+30. Chapter 11, the vault: try to walk into the start's way back; break
+    lock 1's mugs as the client; stand in the long corridor as the client
+    when the energy wave passes; go through each teleport as the client
+    after the host; step into the airlock with only one player inside.
+31. Chapter 11, the ending: pose a hand on a cage handle as the client,
+    and one hand each with the host; take the briefcase and the crowbar as
+    the client; see what the client sees and hears from the void to the
+    menu, and whether both games reach the menu.
 
 ## Nothing to replicate
 
