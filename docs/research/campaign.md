@@ -6214,6 +6214,570 @@ inside it (below). Its `OnChangeLevel` plays the end sound.
   client's player anywhere in the map is taken along by the host's level
   change (the levels page's rules).
 
+### What co-op needs here (HM-314: the parking garage)
+
+`a4_c17_parking_garage`'s one-off scripted events, in about the order a
+player meets them (the wreck after the vault's crash, the flooded
+basement with its pipe-room soldier and black headcrabs, the soldiers
+looking over the downed strider, the wire puzzle and the elevator winch,
+the elevator ride and the strider waking, the chase through the garage,
+the garage's Combine, the two-hand lift and the bridge, the arena and the
+truck gun, then the vault's beam), in the same shape as the water
+tower's part above (*Starts*, *Alone*, *Need*; the Need values of
+[coop-requirements.md](coop-requirements.md), "What each Need means").
+Every one-off scripted entity that `tools/inventory.py --chapters 10`
+names for this map (its `SCRIPTED` lines, 270 names) is listed under its
+event. Found with `tools/entlump.py` (the wiring, templates included),
+`tools/randomlogic.py` (what is random), `tools/storycues.py` (lines,
+music, scenes and movers) and `tools/campaign.py` (starts, level changes,
+saves); the hurt volumes' damage was read from the map's keys
+(`damage`, `damagetype`, `damagecap`). No route runs this map yet, so
+*Alone* rests on the wiring and on [chapter.md](chapter.md) ("Random map
+logic", "Damage and constraint breaks"). Each class is covered in general
+by its entry in coop-requirements.md: the strider (`npc_strider`, with
+its 12 scenes, its gun, its cannon and how the fight ends), the truck gun
+(`prop_animinteractable` `model=combine_truck_gun01_interactable`), the
+shield on it (`combine_attached_armor_prop`), the falling cabinet door
+(`prop_physics` `interactas=falling_door`), the kill volume (`trigger_hurt`
+`damagetype=1024`), the beam's debris ("Debris groups"), the weapon strip
+(`point_hlvr_strip_player`) and the health set at load ("Health, ammo,
+resin and upgrades") are HM-305's, HM-306's and HM-309's; this part
+gives the map's own wiring and points back to them. The short list in
+coop-requirements.md ("Chapter 10") points back here. "Nothing fires
+it", "names nothing" and "commented out" mean what they mean in the
+water tower's part. Design questions are marked **Question:**; a number is
+one in "Design questions for chapters 1 to 3" unless it says chapters 4
+to 6's. *Built* is left for HM-316.
+
+**The same all through the map.** Alyx's radio lines (`@player_radio_speak`
+`SpeakConcept`: `after_explosion` 2 s after load, `deactivated_strider`,
+`russell_affirmation`, `strider_is_alive`, `gun_first_hit`,
+`strider_shot_at`, `see_mounted_gun`, `arrive_at_gun`, `strider_dies`,
+`see_tractor_beam`, `russell_goodbye`, `eli_warning`, each under its event
+below): the voice-line rules, Question 43. Two Overwatch announcements
+(`snd_overwatch_07_10013` and `_10014`, 6 and 16 s after load, a
+`logic_auto` each game runs) and the music (`@snd_music_garage_*`,
+`@snd_music_parking_battle1` to `3`, `@snd_music_arena_0` to `5`, the beam's
+`@snd_music_gravity_beam_*`, `snd_music_vault_reveal` at the trigger at 115
+-47 993, `snd_music_garage_approach` stopped at the trigger at -312 798 98,
+each under its event) and the sound boxes (the car alarms'
+`snd_opvar_set_obb`s, `snd_transformer_box`, `snd_endgame_thrill`): Each
+game alone. `snd_music_vault_warp_timer` (on from load, first fired 5 s in,
+then every 40 to 90 s at random) plays the vault's warp sound: a random
+timer, so the host's game only (chapter.md's rule); Each game alone would do
+(a sound). The hints: `hint_jump_delay` (the trigger at -932 -312 905, a few
+steps from the start) shows its hint 4 s later, ended when the player steps
+out; `hint_mantle_delay`, `hint_stand_delay` and `hint_crouch_delay`:
+nothing fires them. Per player, Question 44. The breakable boards (six
+nailed boards in one boarded-up opening by the toner office, 18918_3178_5 to
+_11, with `18918_3178_5_relay_removed_board`,
+`18918_3178_6_relay_removed_board`, `18918_3178_8_relay_removed_board`,
+`18918_3178_9_relay_removed_board`, `18918_3178_10_relay_removed_board`,
+`18918_3178_11_relay_removed_board`; as in the water tower,
+`18918_3178_teleport_clip` goes when a board breaks): a hit makes the
+board's `*_relay_break_or_fall` pick at random, chapter.md's rule (only the
+host's game picks; a client's hit is reported and the host fires it). The
+cars and the van (`14675_236_car_headlight_left`,
+`14675_236_car_front_grille`, `14675_236_car_headlight_right`,
+`14675_236_car_bonnet`, `14675_2642_car_headlight_left`,
+`14675_2642_car_front_grille`, `14675_2642_car_headlight_right`,
+`14675_2642_car_bonnet`, `14675_2642_139_car_sedan_a03_tire`,
+`14675_2642_138_car_sedan_a03_tire`, `18918_5093_car_headlight_left`,
+`18918_5093_car_headlight_right`, `18918_1131_van_left_front_tyre`,
+`18918_1131_van_left_rear_tyre`, `18918_1131_van_right_rear_tyre`,
+`18918_1131_van_right_front_tyre`, `18918_1131_van_headlight_right`,
+`18918_1131_van_headlight_left`, `18918_1131_van_front_grille`,
+`18918_1131_van_hood`, `18918_1137_car_headlight_left`,
+`18918_1137_car_front_grille`, `18918_1137_car_headlight_right`,
+`18918_1137_car_bonnet`, `18918_1137_137_car_sedan_a03_tire`,
+`18918_1137_139_car_sedan_a03_tire`, `18918_1137_140_car_sedan_a03_tire`,
+`18918_1137_138_car_sedan_a03_tire`, `18918_1139_car_front_grille`,
+`18918_1139_car_headlight_left`, `18918_1139_car_headlight_right`,
+`18918_1139_car_bonnet`, `18918_1139_car_front_grille_frame`,
+`18918_1139_256_car_hatchback_b01_tire`,
+`18918_1139_257_car_hatchback_b01_tire`,
+`18918_1139_258_car_hatchback_b01_tire`,
+`18918_1139_259_car_hatchback_b01_tire`, `18918_1140_car_headlight_left`,
+`18918_1140_car_front_grille`, `18918_1140_car_headlight_right`,
+`18918_1140_car_bonnet`, `18918_1140_132_car_sedan_01_tire`,
+`18918_1140_133_car_sedan_01_tire`, `18918_1140_134_car_sedan_01_tire`,
+`18918_1140_135_car_sedan_01_tire`, `18918_1142_car_headlight_left`,
+`18918_1142_car_front_grille`, `18918_1142_car_headlight_right`,
+`18918_1142_car_bonnet`, `18918_1142_132_car_sedan_01_tire`,
+`18918_1142_133_car_sedan_01_tire`, `18918_1142_134_car_sedan_01_tire`,
+`18918_1142_135_car_sedan_01_tire`, `18918_1150_car_front_grille`,
+`18918_1150_car_headlight_left`, `18918_1150_car_headlight_right`,
+`18918_1150_car_bonnet`, `18918_1150_car_front_grille_frame`,
+`18918_1150_256_car_hatchback_b01_tire`,
+`18918_1150_257_car_hatchback_b01_tire`,
+`18918_1150_258_car_hatchback_b01_tire`,
+`18918_1150_259_car_hatchback_b01_tire`, `18918_1912_car_headlight_left`,
+`18918_1912_car_front_grille`, `18918_1912_car_headlight_right`,
+`18918_1912_car_bonnet`, `18918_1912_132_car_sedan_01_tire`,
+`18918_1912_133_car_sedan_01_tire`, `18918_1912_134_car_sedan_01_tire`,
+`18918_1912_135_car_sedan_01_tire`, `18915_2892_car_sedan_01_tire`,
+`18915_2893_car_sedan_01_tire`, `18915_1154_car_front_grille`,
+`18915_1154_car_headlight_left`, `18915_1154_car_headlight_right`,
+`18915_1154_car_bonnet`, `18915_1154_car_front_grille_frame`,
+`18915_1154_256_car_hatchback_b01_tire`,
+`18915_1154_257_car_hatchback_b01_tire`,
+`18915_1154_258_car_hatchback_b01_tire`,
+`18915_1154_259_car_hatchback_b01_tire`, `18915_2842_car_headlight_left`,
+`18915_2842_car_front_grille`, `18915_2842_car_headlight_right`,
+`18915_2842_car_bonnet`, `18915_2842_140_car_sedan_a03_tire`, with their
+counters, cases and branches): no randomness, but each part's state counts
+the hits it took (headlights, grilles and bonnets break in steps; a tyre
+goes flat once hit, by its `*_tire_anim_logic` branch); `18918_5093`'s
+headlight counters and tyre branches name nothing, so its headlights only
+bounce. *Alone:* no (a hit in one game only). *Need:* Shared, a player
+causes it (chapter.md's damage rule). The horns (11 flat-palm hand poses,
+one on each car and the van, play its horn while held): Shared, a player
+causes it (`prop_handpose`'s entry). Sparks:
+`14675_1406_timer_electrical_sparks` and four `timer_electrical_sparks` (on
+from load, every 1 to 8 s at random) start spark particles by the arena and
+the truck; `timer_sparks_call_button` (every 1 to 4 s, by the elevator's
+call button, on at the trigger at -66 736 27, off when the winch runs)
+sparks the button: random timers, the host's game only (chapter.md); Shared,
+host decides, or Each game alone if a spark's timing doesn't matter (it
+changes nothing else), as chapter 3's `timer_outlet`. The dust: 75 timers
+(`19130_5_timer_dust`, `19130_6_timer_dust`, `19130_7_timer_dust`,
+`19130_8_timer_dust`, `19130_9_timer_dust`, `19130_10_timer_dust`,
+`19130_11_timer_dust`, `19130_12_timer_dust`, `19130_13_timer_dust`,
+`19130_14_timer_dust`, `19130_15_timer_dust`, `19130_16_timer_dust`,
+`19130_17_timer_dust`, `19130_18_timer_dust`, `19130_19_timer_dust`,
+`19130_20_timer_dust`, `19130_21_timer_dust`, `19130_22_timer_dust`,
+`19130_30_timer_dust`, `19130_31_timer_dust`, `19130_32_timer_dust`,
+`19130_33_timer_dust`, `19130_34_timer_dust`, `19130_35_timer_dust`,
+`19130_36_timer_dust`, `19130_37_timer_dust`, `19130_38_timer_dust`,
+`19130_39_timer_dust`, `19130_40_timer_dust`, `19130_41_timer_dust`,
+`19130_42_timer_dust`, `19130_44_timer_dust`, `19130_45_timer_dust`,
+`19130_46_timer_dust`, `19130_48_timer_dust`, `19130_49_timer_dust`,
+`19130_50_timer_dust`, `19130_51_timer_dust`, `19130_54_timer_dust`,
+`19130_55_timer_dust`, `19130_56_timer_dust`, `19130_57_timer_dust`,
+`19130_58_timer_dust`, `19130_59_timer_dust`, `19130_60_timer_dust`,
+`19130_61_timer_dust`, `19130_62_timer_dust`, `19130_63_timer_dust`,
+`19130_64_timer_dust`, `19130_65_timer_dust`, `19130_66_timer_dust`,
+`19130_67_timer_dust`, `19130_68_timer_dust`, `19130_69_timer_dust`,
+`19130_70_timer_dust`, `19130_71_timer_dust`, `19130_72_timer_dust`,
+`19130_73_timer_dust`, `19130_74_timer_dust`, `19130_75_timer_dust`,
+`19130_76_timer_dust`, `19130_82_timer_dust`, `19130_83_timer_dust`,
+`19130_84_timer_dust`, `19130_85_timer_dust`, `19130_86_timer_dust`,
+`19130_87_timer_dust`, `19130_88_timer_dust`, `19130_90_timer_dust`,
+`19130_91_timer_dust`, `19130_92_timer_dust`, `19130_93_timer_dust`,
+`19130_94_timer_dust`, `19130_95_timer_dust`, `19130_96_timer_dust`), every
+5 to 12 s at random, each picking one of six puffs of dust and sounds at
+random (`19130_*_case_dust` `PickRandom`); all start off. 5 to 22 (18
+timers): nothing turns them on. The trigger at -432 712 254 turns on 30 to
+51 (20), the trigger at 0 -44 600 swaps them for 54 to 96 (37), and the
+trigger at 464 -136 1130 turns those off: as the sparks (random logic; dust
+that changes nothing else). Three `item_healthcharger`s and nine
+`trigger_resource_analyzer`s: as their entries. Health set to 20 at load:
+Per player (the health entry). Test and dead relays: nothing fires
+`cheat_code_relay` or `cheat_code_heli_fight_relay` (they jump the strider
+to its fifth or seventh scene), `beam_test` (it kills `manhack_06`, which
+names nothing, and the elevator's beam blockers),
+`relay_disable_beam_blockers` (starts off) or
+`relay_rubble_collapse_intro_02` (its `rubble_mesh_02` names nothing);
+`trigger_winch_collapse` and the falling-debris trigger at 32 106 8 filter
+for `mover_winch` and `falling_debris_strider_alert`, which the map doesn't
+have, so they never fire: nothing to replicate.
+
+**How it starts.** `a4_c17_water_tower`'s level change (its crash teleport
+puts the player in `changelevel_antlions_to_strider`) keeps the player where
+they stood, relative to `landmark_antlions_to_strider` (-958 -842 906), in
+the wreck at the garage's top. Two `info_player_start`s: -958 -842 906
+(flagged, with the `info_hlvr_equip_player` `equip` above it) and 469 300
+1009 (unflagged, by the arena, for the makers' tests). At load the
+`logic_auto`s start `intro_settling_rubble`'s motion, set the player's
+health to 20 (`player_proxy_intro`), play Alyx's `after_explosion` 2 s in,
+put the strider in its first scene under the elevator
+(`ss_first_view_of_strider_under_elevator` `MoveToPosition`, `b_breathing`
+false, `SetMinigunTarget !player`), test `18915_1985_start_open_branch`
+(false: the basement locker stays shut, its light off), turn the falling
+cabinet door's two triggers on 2 s in, ask the accessibility settings for
+single-controller mode 1 s in (below), turn on the truck's player collision
+(`truck_mesh`), and start the vault warp sound's timer. The fade-in
+(`fadein`) and the teleport on arrival (`teleporter`, which names nothing)
+are commented out. The way back (`changelevel_antlions_to_strider`, at 768
+-1856 962, to `a4_c17_water_tower`) starts off and nothing turns it on: the
+way back is shut from load. **Fail states:** the enemies (14 Combine
+soldiers: 3 captains, 8 grunts, 2 suppressors and a charger; the strider; a
+headcrab and a black headcrab; their entries), the soldiers' grenades, the
+strider's gun, its kick's fire and its kill shot (below), falls, and the
+hurt volumes: `trigger_player_killed_by_strider` (200 energy damage, off
+until the kill scene), the arena pit's at 1312 384 448 (100 fall damage,
+type 32), `elevator_hurt` (1000 crush damage, riding with the elevator car,
+removed when the car rises), and 23 fires (10 burn damage a hit, type 8, at
+most 20): 22 on from load, round the wreck at the start, the basement, the
+garage and the arena, and `hurt_strider_kick_fire` at the arena's rock, off
+until the strider's kick (below). **Blocks:** the elevator's call button
+(locked until the winch runs), the boarded opening's teleport clip until a
+board breaks, the fallen cabinet door's blockers once the elevator is
+called, the elevator's clips while it moves, the one-way drop into the
+arena, `player_clip_enter_apc_area` once a player reaches the truck (the
+trigger at 1470 406 922), the beam's clips during the ride, and two
+`trigger_traversal_no_teleport`s (`teleport_block_strider_alert` under the
+elevator shaft, one under the cabinet door). It ends at an unnamed
+`trigger_changelevel` (1471 -1920 1024, to `a5_vault`, landmark
+`landmark_strider_to_vault`, on from load), which no one can walk to: 34 s
+after a player steps into the vault's beam, `@teleport_beam` puts `!player`
+inside it (below). Its `OnChangeLevel` plays the end sound.
+
+- **The wreck and the way down.** The trigger at -894 -210 904 drops
+  `intro_falling_rubble` (motion on, woken, a fall and an impact sound).
+  The trigger at -1370 -37 600 turns on `prefab_eli_screen`, which names
+  nothing. The trigger at -1220 24 400 (a save) removes the crash's
+  bodies (`relay_ragdoll_cleanup_intro`: `ragdoll_antlion_intro_garage`,
+  `ragdoll_combine_intro_garage` and `_1`, `_01` to `_04`,
+  `ragdoll_strider_intro`, `ragdoll_magnet_01` off; `combine_radio_idles`
+  removed), sends `KillCombine` to `combine_spawn_pit_dazed`, which names
+  nothing, and makes the pipe room's soldier (next). *Starts:* a player's
+  place. *Alone:* no (one player's triggers; the rubble falls by
+  physics). *Need:* Shared, host decides; the bodies as Question 20 (here
+  they are removed, so only their removal is shared).
+- **The pipe room's soldier.** `18915_1155_template_combine_pipe_room`
+  makes `18915_1155_combine_soldier_spawned` (with its item manager) and
+  puts it in place for
+  `18915_1155_scripted_entrance_combine_s` (its start schedule,
+  `18915_1155_ai_start_state`, names nothing). The trigger at -1168 76 328
+  starts the entrance (`soldier_entrance_02`, looking at `!player`) and
+  its scene, `18915_1155_vcd_combine_post_explosion`
+  (`combine_after_explosion.vcd`). `18915_1155_logic_relay_combine_exit`
+  breaks it off: the too-close trigger
+  (`18915_1155_trigger_once_too_close`), the trigger at -688 347 276, a
+  gunshot (`trigger_detect_bullet_fire`) or blast
+  (`trigger_detect_explosion`) by the pipes, the soldier hurt by a player
+  or hearing combat. It cancels the entrance, plays
+  `18915_1155_vcd_combine_post_explosion_interrupted` and turns on two
+  triggers: `18915_1155_trigger_once_behind` (cancels the entrance) and
+  `18915_1155_trigger_once_west` (starts
+  `18915_1155_scripted_exit_combine_s`). Nothing fires
+  `18915_1155_scripted_exit_b_combine_s` or
+  `18915_1155_logic_relay_combine_aiming_disable`. *Starts:* a player's
+  place, shot, blast or hit. *Alone:* no (AI; the gunshot volume hears
+  the host's player). *Need:* Shared, host decides (Question 2: the look
+  at `!player`); the scene's lines as the soldier's (Each game alone once
+  started, as chapters 4 to 6's soldier scenes).
+- **The basement's headcrabs, locker and items.** The trigger at -736 80
+  328 makes `template_spawn_black_headcrabs_01`
+  (`headcrab_black_underground_01` unburrows; `_02` and `_03`, and
+  `cs_intro_underground_01`'s wake-up, name nothing). The locker
+  (`18915_1985_combine_locker`, a `prop_dynamic`) opens on a sphere-trace
+  hack (`18915_1985_locker_hack_plug`), lights up and makes
+  `intro_locker_item_template_1` (a frag grenade and an SMG clip). The
+  trigger at -320 -483 47 makes `template_toner_office_headcrab`
+  (`headcrab_toner_office`, told where `!player` is). The building's item
+  templates (`building_core_template_1`, `_2`,
+  `building_core_items_template_3`, `_4`) come from triggers.
+  `relay_collapsing_debris_01` (the trigger at 16 810 387) creaks, then
+  1 s later makes `template_ragdoll_zombie_01` and plays a collapse
+  sound; its `debris_props_01` names nothing, and so do
+  `template_ammo_zombie_01` and `_02` (the trigger at -324 724 541).
+  *Starts:* places; a player's hands (the hack); a hit. *Alone:* no.
+  *Need:* the headcrabs Shared, host decides (`npc_headcrab_black`'s
+  entry; Question 2 for the `!player` memory); the locker Shared, a player
+  causes it (Question 29); the items Shared, a player causes it (Question
+  26).
+- **The soldiers at the downed strider.** The trigger at -144 768 56 (a
+  save) makes `template_strider_combine_s` (`combine_soldier_spawned` with
+  a flashlight, and `combine_soldier_spawned_b`), each put in place. The
+  trigger at -66 736 27 fires `logic_relay_start_sequence` 0.1 s later:
+  `scripted_entrance_combine_s` and `scripted_entrance_combine_s_2` (both
+  looking at `!player`, blind to patrols for 20 s; the flashlight's spot
+  on, both removed 19.75 s in), their scene `vcd_combine_strider`
+  (`combine_downed_strider.vcd`), and the grenade watch
+  (`trigger_detect_grenades_exam_combine` on; `listener_exam_combine_grenades`
+  names nothing). `logic_relay_combine_exit` breaks it off: the trigger at
+  -18 68 57 (which also removes the spot), a blast
+  (`trigger_detect_explosion` at -84 216 94), a grenade thrown in (1 s
+  later) or `combine_soldier_spawned_b` hearing combat. It starts
+  `scripted_exit_combine_s` and `scripted_exit_b_combine_s` and
+  `vcd_combine_strider_interrupted`; `logic_relay_turn_off_exit_logic_relay`
+  (from the second entrance) removes the exit relay 28.7 s after it
+  starts. The aim relays come from script events
+  (`logic_relay_combine_aiming_enable`, `_enable_b`); nothing fires
+  `logic_relay_combine_aiming_disable`. When both die
+  (`counter_combine_death`), `@trigger_see_strider` turns on 2 s later: a
+  look at the strider (or its time running out) plays
+  `deactivated_strider`. *Starts:* a player's place, a blast, a grenade,
+  combat. *Alone:* no. *Need:* Shared, host decides (Questions 1, 2); the
+  look the host's player's only (`trigger_look`'s entry, Question 2).
+- **The wire puzzle and the winch.** Three wire puzzles in a row
+  (`info_hlvr_toner_*`'s entry): `toner_port` (by the electrical
+  cabinet) powers `toner_path_2`, which turns on `toner_port_2`, sparks
+  (`relay_toner_sparks_2`) and lights `stake_b_1`; `toner_port_2`'s
+  `toner_path_5` turns on `toner_port_3`, its stakes and status lights
+  green and sparks (`relay_toner_sparks_1`); `toner_port_3`'s
+  `toner_path_8` marks it done and turns on `relay_activate_elev_winch`.
+  The sliding ladder (`toner_sliding_ladder`, `model=ladder_sliding`'s
+  entry) pulled down turns on its hand poses and its climb
+  (`18035_sliding_ladder`). Pulling the reset switch (`door_reset`, a
+  `prop_animinteractable` `model=frankenswitch`) to A then fires
+  `relay_activate_elev_winch`: the call button unlocked
+  (`18918_5275_button_branch` false, its light green), the winch's
+  sounds, the shaft's light, a save, Russell's `russell_affirmation` 2 s
+  in, the call button's sparks off and the winch's sparks
+  (`relay_winch_sparks`); the switch locks. Before that, pressing the call
+  button (`18918_5275_button_center_pusher`, a `func_physical_button`)
+  plays its locked animation and `relay_call_elevator_fail`, which has no
+  outputs. The spark relays make and remove their `*_pt_spark_effect`
+  templates and play their sounds on fixed delays. *Starts:* a player's
+  hands (the multitool, the ladder, the switch, the button). *Alone:* no.
+  *Need:* Shared, a player causes it (the puzzles, the ladder, the switch
+  and the button); the sparks and lights Shared, host decides (or Each
+  game alone: fixed effects started by shared logic); the line Per player
+  (Question 43).
+- **The elevator call: the strider wakes.** The unlocked button fires
+  `relay_call_elevator`: the car (`@elev_base_ent`, a `func_tracktrain`)
+  comes down 2 s later from `elev_path_1` to `elev_path_2`, the cabinet
+  door falls (`relay_close_falling_cabinet_door`, its entry: the way back
+  shut; four `point_aimat`s, two on the door (`falling_door_aimat`,
+  `falling_door_aimat_2_1`) and two above it (`falling_door_aimat_2`,
+  `falling_door_aimat_2_2`), carry the ropes' hooks so the ropes follow
+  the door as it swings), a save, the garage music 2 s in, `strider_is_alive` 4 s in, the
+  achievement `achievement_strider_wakes_up` 6 s in, and at 3.5 s
+  `logic_relay_strider_first_seen`: the strider breathes, its tarp
+  (`strider_tarp`) moves, the player stops colliding with it
+  (`player_vs_strider_pair`), `proxy_strider_mesh` goes, it takes the
+  player as its enemy and its first scene starts (it recovers and shoots up
+  at the player). At the bottom (`elev_path_2` `OnPass`) the car stops,
+  its doors (`elev_door_top`, `elev_door_bottom`, `@prop_elev_door`,
+  which names nothing) open and its clips go; 8 s later the wasted-shots
+  count starts (`relay_strider_attackedbyplayernodamage`, the strider's
+  entry). `elevator_hurt` rides under the car. *Starts:* a player's hand
+  (the button). *Alone:* no. *Need:* the car Shared, host decides
+  (chapters 4 to 6's Question 5, elevators that leave on one press); the
+  door Shared, host decides (Question 12); the strider as its entry; the
+  achievement Per player.
+- **The elevator ride: the strider pins it.** The button in the car
+  (`18918_5316_button_center_pusher`, its branch false from the start)
+  fires `relay_elevator_raise`: the doors shut, the car's clips and
+  bullet blocker on (the clip and the blocker name nothing), the cable
+  and `elevator_hurt` removed, the car rises 2 s later to `elev_path_3`,
+  and at 3 s `logic_relay_Elevator_pinning_strider_moved_up`: the strider's
+  pinning scene (`ss_Elevator_pinning_strider_moved_up`), its tarp removed
+  5 s later (`button_strider_escapes_elevator_shaft` names nothing). At
+  the top the car stops and opens, with its music.
+  `trigger_parent_player_to_elevator` (on the car) anchors
+  `!activator` to the car while it touches. `relay_cleanup_lower_area`
+  (the trigger at 0 -136 600) turns off the basement's work light and
+  generator, which name nothing. *Starts:* a player's hand (the button).
+  *Alone:* no. *Need:* the car Shared, host decides (chapters 4 to 6's
+  Question 5; a player left below is Question 10); the anchor Per player
+  (each game anchors its own player; the trigger sees the host's player
+  only, Question 9); the strider as its entry.
+- **The strider's chase through the garage.** Triggers move the
+  strider's scenes on: the trigger at -13 -19 548
+  (`logic_relay_strider_collapsed_twitch_01`, its scene
+  `ss_strider_collapsed_twitch_01`), the trigger at -13 269 456
+  (`logic_relay_strider_collapsed_twitch_02`,
+  `ss_strider_collapsed_twitch_02`), the trigger at -281 657 561
+  (`logic_relay_strider_bathroom_bash`, `ss_strider_bathroom_bash` and the
+  smash music), and `trigger_strider_turns_to_face_player_on_pillar`
+  (`logic_relay_strider_bathroom_bash_exit`, `ss_strider_bathroom_bash_exit`);
+  `trigger_strider_swaps_local_space_bullshit` moves the next scene into
+  place. The bash's eighth event breaks the wall
+  (`bathroom_bash_wall` `a4_set_b_anim`, `spawn_vfx_emitters_bathroom_bash`,
+  `vfx_bathroom_bash`) and swaps its collision
+  (`relay_post_strider_bash_collision_swap`: `post_strider_bash_collision`
+  on; `couch_explosion` and `pre_strider_bash_collision` name nothing).
+  Every scene's script events turn its gun and look on and off
+  (`relay_enable_strider_lookat`, which aims its look at `!player`,
+  `relay_disable_strider_lookat`, `relay_enable_strider_minigun_firing`,
+  `relay_disable_strider_minigun_firing`); the bash's exit turns on
+  `logic_relay_strider_hurt_by_explosive_farside` (a flinch), which
+  nothing then fires. Music triggers along the way
+  (`snd_music_garage_run1_trigger`, `snd_music_garage_wall_trigger`, the
+  trigger at 325 -41 773). *Starts:* a player's place. *Alone:* no.
+  *Need:* Shared, host decides (the strider's entry and its Questions;
+  chapters 4 to 6's Question 7 for a player behind).
+- **The garage's soldiers.** Three groups, each in its scripted
+  entrance looking at `!player`, with aim and fire relays from their
+  script events (`*_logic_relay_combine_aiming_*`, `*_firing_*`):
+  - *The investigation.* The trigger at -60 529 591 makes
+    `18918_1978_template_spawn_investigate_soldiers`
+    (`18918_1978_combine_soldier_spawned`, `_c` and an enemy finder); the
+    trigger at 75 529 591 fires `18918_1978_logic_relay_start_sequence`
+    (`18918_1978_scripted_entrance_combine_s` and its scene
+    `18918_1978_vcd_combine_damage`). `18918_1978_logic_relay_combine_exit`
+    breaks it off (damage, combat heard, the too-close triggers
+    `18918_1978_trigger_once_too_close` and `_too_close_2`,
+    `18918_1978_trigger_once_exit_all`):
+    `18918_1978_scripted_exit_combine_s` and
+    `18918_1978_vcd_combine_damage_interrupted`; 1.75 s later
+    `18918_1978_logic_relay_start_sequence_c`
+    (`18918_1978_scripted_entrance_combine_c_s`; its exit
+    `18918_1978_logic_relay_combine_exit_c`,
+    `18918_1978_scripted_exit_combine_c_s`, also when `_c` walks into
+    its run path). When two are dead, or at `_too_close_2`,
+    `18918_1978_relay_spawn_investigate_officer` makes the officer
+    (`18918_1978_combine_soldier_spawned_b`), who starts
+    `18918_1978_logic_relay_start_sequence_b`
+    (`18918_1978_scripted_entrance_combine_b_s`, music); his exits
+    (`18918_1978_scripted_exit_combine_b_s`,
+    `18918_1978_scripted_exit_combine_b_short_s`) wait on triggers
+    filtered to him, turned on when he is hurt while his scene allows it
+    or by `18918_1978_trigger_once_exit_all`.
+    All three dead: the music's end and 3 to the car park's count.
+  - *The car park.* `trigger_parking_garage_combine_01` (424 -96 776)
+    makes `template_combine_carpark_01` (two soldiers) and the
+    suppressor (`18918_5270_logic_relay_combine_spawn`: its entrance
+    `18918_5270_scripted_entrance_combine_s`; hurt, it leaves by
+    `18918_5270_trigger_exit_scripts` and
+    `18918_5270_scripted_exit_combine_s`; at half health it falls back to
+    a sentry node; its two relationships and its bullseye name nothing).
+    A look at the charger's spot (`trigger_parking_garage_combine`, or its
+    time running out) fires `relay_trigger_parking_garage_combine_trigger`:
+    `template_combine_carpark_02` (one soldier) and 3 s later the charger
+    (`18918_4826_logic_relay_combine_spawn`, also from
+    `18918_4826_trigger_once_start`: `18918_4826_scripted_entrance_combine_s`;
+    hurt, `18918_4826_trigger_exit_scripts` and
+    `18918_4826_scripted_exit_combine_s`). At 8 deaths
+    (`counter_combine_killed_01`: these five and the investigation's 3)
+    the battle music stops, the enemy finder goes and
+    `relay_strider_blast_collapse` fires (also from the trigger at -188
+    -208 776); it turns on `trigger_send_strider_to_arena`, which names
+    nothing.
+  - *The apartment.* 5 s after the bridge falls (below),
+    `relay_start_apartment_combat`: a dangerous save, the ragdoll magnet
+    over the gap on, and 4 s later `relay_spawn_combine_group_01` makes
+    three soldiers a second apart (`18918_4974`, `_4975`, `_4976`
+    `_logic_relay_combine_spawn`), each popping up in its own entrance
+    (`18918_4974_scripted_entrance_combine_s`,
+    `18918_4975_scripted_entrance_combine_s`,
+    `18918_4976_scripted_entrance_combine_s`); their deaths count to
+    `counter_spawn_squad_02`, which names nothing.
+    `relay_cleanup_apartment_combine` (the trigger at 684 35 959) removes
+    them (its six `apartment_soldier_*` name nothing).
+  *Starts:* places, a look, damage, combat, deaths. *Alone:* no. *Need:*
+  Shared, host decides (Questions 1, 2; the soldiers' entries); the look
+  the host's player's only (Question 2).
+- **The two-hand lift, the bridge and the strider's exit.** Lifting the
+  `twohander` (a `prop_animinteractable` `model=twohandlift`) to A starts
+  the arena music and fires
+  `logic_relay_strider_elevator_collapsed_recover_exit_parkade`: the
+  strider climbs out (`ss_strider_collapsed_recover_exit`). Its eighth
+  event fires `relay_collapse_bridge`: `prefab_bridge`'s
+  `Trigger_bridge_collapse` (no entity of that name in the dump), the
+  bridge's effects (`spawn_vfx_emitters_bridge_collapse`), the cannon's
+  sound and the ion-blast wall (`ion_blast_wall`, its effect), and 5 s
+  later the apartment's soldiers (above);
+  `trigger_player_hurt_by_warp_cannon` names nothing, so the blast hurts
+  nobody. `trigger_kill_vfx` removes `vfx_path_collapse`. *Starts:* a
+  player's hands (two hands on the lift). *Alone:* no. *Need:* the lift
+  Shared, a player causes it (`prop_animinteractable`'s entry; two
+  players on it Question 22); the rest Shared, host decides.
+- **The arena.** `trigger_player_one_way_drop_into_arena` fires
+  `logic_relay_strider_arena_restablish_player_target`: the strider climbs
+  from the pit and looks for the player
+  (`ss_strider_arena_restablish_player_target`), music. The trigger at 957
+  -269 1062 aims it at the upper deck
+  (`logic_relay_strider_arena_target_upperdeck`,
+  `ss_strider_arena_target_upperdeck`). `trigger_Strider_rock_crack`
+  fires `logic_relay_strider_arena_cover_crack`
+  (`ss_strider_arena_cover_crack`), whose eighth event is the kick
+  (`rock_break_relay`): the cover breaks (`a4_set_c_destr`
+  `a4_set_c_anim`, `spawn_vfx_emitters_cracked_rock`), fires start, its
+  light and sound, `hurt_strider_kick_fire` on 2 s later, and the
+  collision swaps 1.2 s later (`relay_post_strider_kick_collision_swap`:
+  `post_strider_kick_collision` on; `pre_strider_kick_collision`,
+  `block_player` and `block_bullets` name nothing). A look at the gun
+  plays `see_mounted_gun`; saves at the triggers at 390 -66 1065 and 1751
+  -239 1258. *Starts:* a player's place. *Alone:* no. *Need:* Shared,
+  host decides (the strider's entry); the drop one way, Question 12 and
+  chapters 4 to 6's Question 7; the fire Shared, host decides (where it
+  burns), its hurt as `trigger_hurt`'s entry.
+- **The truck gun.** Walking onto the truck
+  (`trigger_player_entered_heli_activate_strider`) starts the gun fight
+  (`logic_relay_player_entered_heli_activate_strider`,
+  `ss_strider_arena_heli_entered`, music; hits move the strider from
+  here). The trigger at 1496 380 968 plays `arrive_at_gun`; another saves.
+  `trigger_truck_cab` (a `trigger_multiple`) closes the truck's cab
+  (`truck_mesh`, an `npc_furniture`: `b_open` false) and starts the
+  shield's effect and a mix that quiets the strider's gun while a player
+  is inside, and opens it when the player steps out. The gun
+  (`combine_gun_interact`, `grab_gun`, `aim_gun`, `aim_gun_yaw`,
+  `combine_gun_mechanical`, the shield `combine_armor`, its entries):
+  `relay_shoot_gun` makes a bomb (`maker_bomb`, from `template_gun`),
+  flashes, shakes and pulses `!player`'s hands. Grabbing it sends to
+  `branch_gun_fire_pose`, `text_gun_fire_pose` and `template_pit_manhacks`,
+  which name nothing: no manhacks come here (the truck gun's entry says
+  they do; the dump has no such template). In single-controller mode
+  (`relay_single_controller_gun`, from `accessibility`'s query) the pump
+  is removed and `timer_single_hand_gun_fire` fires while the gun is held.
+  Two `phys_keepupright`s sit at the truck (their entry). *Starts:* a
+  player's place and hands. *Alone:* no. *Need:* as the gun's entry: Shared, a player
+  causes it (the aim and the shot; Questions 22, 48); the cab Shared, host
+  decides. **Question:** the cab opens when any player steps out of
+  `trigger_truck_cab`, even with the other still inside: the water
+  tower's new question (`trigger_combine_go_defensive`) asks the same of
+  a volume that changes the world while a player is in it.
+- **The strider's end.** At a quarter health its kill scene and the
+  kill volume (`logic_relay_strider_heli_kill_player`,
+  `ss_strider_arena_heli_kill_player`, `logic_relay_strider_heli_kill_player_shoot`,
+  `trigger_vfx_warp_cannon_blast`; `trigger_hurt` `damagetype=1024`'s
+  entry). Its death: the music, `sound_strider_death`, a save, the pit's
+  effects (`spawn_vfx_emitters_strider_fell_in_pit`), `strider_dies`, and
+  20 s later `relay_ufo_beam_surge` (next). *Starts:* the strider's health
+  (a client's bomb as the gun's entry). *Alone:* no. *Need:* Shared, host
+  decides (the strider's entry and its two new Questions).
+- **The beam surge.** `relay_ufo_beam_surge`: the debris starts again 6 s
+  later (`debris_ufo_beam_stop_relay`, `debris_ufo_beam_timer`; the
+  timer first runs from the trigger at -264 -208 776, while the player is
+  still in the garage), `ufo_beam_simulated_debris` and
+  `ufo_beam_debris_point_template`, the debris sounds over 38 s
+  (`snd_debris_relay`: the bridge's impact at 30.7 s, the tearing at 32.4
+  s, `@snd_gravity_event`, the beam music), the beam's float
+  (`trig_phys_ufo_beam`) off for 5 s, `vault_pit_objects_kill_triggers` on
+  for 5 s, the path's clips on at 32 s, and `see_tractor_beam` at 37 s.
+  The debris: `debris_ufo_beam_spawn_relay`, every 1 to 3 s at random,
+  picks one of 14 templates (`debris_ufo_beam_case` `PickRandomShuffle`)
+  and pushes it (`physexplode_ufo_beam_debris`) while fewer than 110 are
+  out (`debris_ufo_beam_toomanyprops_counter`); kill triggers at the
+  top (`stairwell_objects_kill_triggers`) and in the pit count them down.
+  `template_vault_debris`: nothing makes it. *Starts:* the strider's
+  death; a place. *Alone:* no (random picks, physics). *Need:* as "Debris
+  groups" (`ufo_beam_debris`): Each game alone, or Shared, host decides
+  (that entry's Question); the sounds Each game alone once started.
+- **The beam ride.** Stepping into the beam (the `trigger_once` at 1114
+  632 920) fires `relay_enter_ufo_beam`: the beam's platform
+  (`mover_ufo_beam`, a `func_tracktrain`, from `path_ufo_beam_1` up to
+  `path_ufo_beam_2`, 548 units) starts 0.1 s later, with its clips
+  (`player_clip_ufo_beam`, `mover_ufo_beam_clip`) and its own
+  `trigger_parent_player_to_elevator` anchoring whoever touches it;
+  `!player`'s teleport off; health 100 at 2 s (`player_proxy`) and the
+  beam's look (`post_ufo_beam`); `russell_goodbye` at 4 s; the weapons
+  stripped at 5 s (`playerstrip`, quiet); `eli_warning` at 20 s; and at
+  34 s `@teleport_beam` moves `!player` into the level change. The call
+  to `teleport_ufo_beam` (it names nothing) is commented out. Two more
+  `trigger_once`s in the same spot, filtered to the gnome's model
+  (`trigger_gnome`, `trigger_gnome_magnet`), fire `relay_gnome_achievement`:
+  the achievement 8 s later. *Starts:* a player's place. *Alone:* yes
+  once started (fixed timers, a mover on a path), but started in the
+  host's game only. *Need:* the platform Shared, host decides (a mover
+  both stand on, as the elevator); the anchor and teleport-off Per player
+  (Question 9); the health and the strip Per player (their entries; the
+  strip's Question); the look Per player; the teleport moves only the
+  host's player (`point_teleport`'s entry, Questions 9, 10), whose level
+  change takes everyone; the gnome achievement Per player (whose gnome:
+  the one who carried it, a prop claim).
+- **End:** the unnamed `trigger_changelevel` to `a5_vault` (landmark
+  `landmark_strider_to_vault`), on from load but reached only by the
+  beam's teleport; what must be true first is the strider's death (its
+  surge opens the beam's path) and a player stepping into the beam.
+  *Starts:* the ride's 34 s timer. *Need:* Shared, host decides; a
+  client's player anywhere in the map is taken along by the host's level
+  change (the levels page's rules).
+- **Checks only a person can make here** (for HM-316's list): with a VR
+  headset, run the wire puzzles and pull the reset switch as a client,
+  then press the call button: does the elevator come in both games; ride
+  the elevator up with both players inside, and with only the client
+  inside; lift the two-hand lift as a client; drop into the arena as the
+  host with the client still above; step into and out of the truck's cab
+  with the other player inside; step into the beam as the client: does
+  the host's platform rise, are both players stripped, and do both arrive
+  in `a5_vault` together.
+
 ## Chapter 11: Point Extraction
 
 `a5_vault`, `a5_ending`. Level change to `a5_ending` (`changelevel_trigger`,

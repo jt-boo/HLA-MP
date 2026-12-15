@@ -9987,7 +9987,107 @@ spitters' makers are never turned on and their templates are empty.
   as a client; watch the vault's crash from both players and see that
   both arrive in the parking garage together.
 
-`a4_c17_parking_garage`: to be written (HM-314).
+Each one-off scripted event in `a4_c17_parking_garage` (HM-314), one line
+each: what starts it and its Need. The wiring, the entities in each event
+(all 270 the inventory's `SCRIPTED` lines name for this map) and the
+evidence for *Alone* are in [campaign.md](campaign.md), "Chapter 10",
+"What co-op needs here (HM-314: the parking garage)"; each class is
+covered by its entry above (the strider, the truck gun, its shield, the
+falling cabinet door, the kill volume, the beam's debris and the weapon
+strip have their own). What kills the player here: the enemies (14
+Combine soldiers: 3 captains, 8 grunts, 2 suppressors and a charger; the
+strider; a headcrab and a black headcrab; their entries), grenades, the
+strider's gun, the fire its kick leaves and its kill shot at the truck
+(200), falls (the arena's pit: 100 fall damage), `elevator_hurt` (1000
+crush, riding with the car until it rises) and 23 fires (10 burn a hit,
+at most 20; one off until the kick). The other fail states are blocks:
+the call button locked until the winch runs, the boarded opening's
+teleport clip, the fallen cabinet door, the elevator's clips, the one-way
+drop into the arena, the clip behind the truck, the beam's clips. Many
+outputs here name entities the map doesn't have (`prefab_bridge`,
+`trigger_send_strider_to_arena`, `trigger_player_hurt_by_warp_cannon`,
+`template_pit_manhacks`, `counter_spawn_squad_02`, the six
+`apartment_soldier_*`, `prefab_eli_screen`, `combine_spawn_pit_dazed`,
+`cs_intro_underground_01` and two black headcrabs, `template_ammo_zombie_*`,
+the suppressor's relationships and bullseye, and the strider's eight in
+its entry): they do nothing in either game. So the car park's count of 8
+deaths changes only the music, and no manhacks come when the truck gun is
+grabbed (correcting the gun's entry above).
+
+**`a4_c17_parking_garage`**
+
+- Start: from `a4_c17_water_tower`, relative to
+  `landmark_antlions_to_strider`; two `info_player_start`s (one flagged,
+  with the equip kit). Health set to 20 at load, Per player (the health
+  entry). The level change Shared, host decides. The way back starts off
+  and nothing turns it on.
+- Through the map: Alyx's radio lines Per player (Question 43); hints Per
+  player (Question 44); the music and the Overwatch lines Each game alone;
+  the 6 breakable boards Shared, a player causes it (random pick:
+  chapter.md, the host's game picks); the cars' and the van's parts
+  Shared, a player causes it (hits counted); the 11 horns Shared, a player
+  causes it; the sparks' and dust's random timers the host's game only,
+  Shared, host decides or Each game alone (they change nothing else); test
+  relays: nothing fires them.
+- The wreck and the way down (falling rubble, the bodies removed): a
+  place. Shared, host decides (Question 20).
+- The pipe room's soldier: a place, a shot, a blast, a hit. Shared, host
+  decides (Question 2).
+- The basement's headcrabs, locker and items: places, the locker's hack.
+  The headcrabs Shared, host decides; the locker and items Shared, a
+  player causes it (Questions 26, 29).
+- The soldiers at the downed strider: places, a blast, a grenade, combat;
+  their deaths turn on the look at the strider. Shared, host decides
+  (Questions 1, 2); the look the host's player's only (Question 2).
+- The wire puzzles, the sliding ladder and the winch switch: a player's
+  hands. Shared, a player causes it; sparks and lights Shared, host
+  decides.
+- The elevator call (the car down, the cabinet door falls, the strider
+  wakes): a player's hand on the button. The car and door Shared, host
+  decides (chapters 4 to 6's Question 5; Question 12); the achievement
+  Per player.
+- The elevator ride (the strider pins it): the button in the car. Shared,
+  host decides (chapters 4 to 6's Question 5; Question 10 for a player
+  left below); the car's anchor on `!activator` Per player (Question 9).
+- The strider's chase through the garage (twitches, the bathroom wall,
+  the pillar): places. Shared, host decides (the strider's entry;
+  chapters 4 to 6's Question 7).
+- The garage's soldiers (the investigation with its officer, the car
+  park with its suppressor and charger, the apartment's three): places, a
+  look, damage, combat, deaths. Shared, host decides (Questions 1, 2).
+- The two-hand lift, the bridge and the strider's exit: a player's hands
+  on the lift. The lift Shared, a player causes it (Question 22); the
+  rest Shared, host decides.
+- The arena (the drop, the upper deck, the rock and the kick's fire):
+  places. Shared, host decides; the one-way drop Question 12 and chapters
+  4 to 6's Question 7.
+- The truck gun (the cab, the gun, single-controller mode): a player's
+  place and hands. As the gun's entry (Questions 22, 48); the cab Shared,
+  host decides. **Question:** the cab opens when any player steps out of
+  `trigger_truck_cab`, with the other still inside: as the water tower's
+  new question (`trigger_combine_go_defensive`).
+- The strider's end (the kill scene and volume, its death): its health.
+  As the strider's entry and its new Questions.
+- The beam surge (the debris, its sounds, the path's clips): the
+  strider's death, 20 s. As "Debris groups"; the sounds Each game alone
+  once started.
+- The beam ride (the platform, health 100, the strip, the teleport at
+  34 s, the gnome achievement): a player's place. The platform Shared,
+  host decides; the anchor, teleport-off, health, strip and look Per
+  player (Question 9; the strip's Question); the teleport moves only the
+  host's player (Questions 9, 10); the achievement Per player.
+- End: the beam's teleport 34 s after a player steps in puts the host's
+  player in the unnamed `trigger_changelevel` (to `a5_vault`,
+  `landmark_strider_to_vault`), which takes everyone. Shared, host
+  decides; first the strider must die.
+- Checks only a person can make here (for HM-316's list): with a VR
+  headset, run the wire puzzles, pull the reset switch and press the call
+  button as a client; ride the elevator up with both players inside, and
+  with only the client inside; lift the two-hand lift as a client; drop
+  into the arena as the host with the client still above; step out of the
+  truck's cab with the other player inside; step into the beam as the
+  client and see whether the platform rises, both players are stripped
+  and both arrive in `a5_vault` together.
 
 ### Chapter 11 (HM-315)
 
