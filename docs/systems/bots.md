@@ -411,7 +411,12 @@ Then:
    (attack codes begun in the host's game) and how many hit;
 4. the client's shots (8 each, at its middle) must kill it in as many as
    its health over 8 gives, each shot one request, with a ragdoll in both
-   games that looks alike.
+   games that looks alike. HM-333: the "ledge" is a pipe along the wall
+   (crown about y 1768, z -101, x 2372 to 2452, probe s193), and a
+   headcrab that leapt behind it can't be seen from the client's spot.
+   Then the client's player first steps beside the pipe (y 1746, x
+   clamped to 2380 to 2440) and shoots down behind it, and the run says
+   so.
 
 Last, the battery the map makes at load (`item_hlvr_prop_battery`) must
 be in both games.

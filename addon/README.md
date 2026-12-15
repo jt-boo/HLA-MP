@@ -750,7 +750,7 @@ script API (`hle_api`, `hle_methods`, `hle_sig`), spawning and moving
 entities (`hle_spawn`, `hle_spawnabs`, `hle_spawnasync`, `hle_move`, `hle_go`, `hle_fire`,
 `hle_throw`), reading them (`hle_info`, `hle_try`, `hle_graph`, `hle_att`,
 `hle_watch` with `hle_watchgraph`, `hle_class`, `hle_near`, `hle_floor`,
-`hle_scan`), copying one enemy onto another as a client would
+`hle_scan`, `hle_profile`, `hle_los`), copying one enemy onto another as a client would
 (`hle_mirror`, `hle_puppetseq`, `hle_steer`, printing `HLEMIR` and
 `HLESTEERST` once a second; `hle_puppetanim` plays named animations
 the way the addon's puppets do), watching damage and deaths (`hle_damage`,

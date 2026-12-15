@@ -736,6 +736,21 @@ const CRABS: &[(&str, bool, &[&str])] = &[
 /// player (probe s192).
 const CRAB_IDLE: Duration = Duration::from_secs(8);
 const CRAB_TRIES: u32 = 5;
+/// HM-333: the "ledge" beside the client's spot is a pipe along the
+/// corridor's wall (probe s193): its crown at about y 1768, z -101, from x
+/// about 2372 to 2452, with a gap behind it to the wall (y 1782) where a
+/// headcrab that leapt there sits (origin about 2425,1774,-112). From the
+/// client's spot (y 1735) the crown hides it; from y 1745 to 1750 a ray from
+/// the eyes reaches its middle. So step 4 shoots it from `CRAB_PIPE_SHOOT_Y`,
+/// x clamped to `CRAB_PIPE_X`.
+const CRAB_PIPE_X: (f32, f32) = (2380.0, 2440.0);
+const CRAB_PIPE_SHOOT_Y: f32 = 1746.0;
+
+/// HM-333: whether a headcrab at `at` is up behind (or on) that pipe: past
+/// the floor's edge in y and well above the corridor's floor (z -139).
+fn behind_pipe(at: &[f32; 3]) -> bool {
+    (2360.0..2465.0).contains(&at[0]) && at[1] > 1758.0 && at[2] > CRAB_CLIENT[2] + 15.0
+}
 /// HM-94: how near the client's puppet of a headcrab keeps to the host's
 /// path (units): on average, and at worst (a headcrab leaps).
 const CRAB_MEAN: f32 = 12.0;
@@ -5768,6 +5783,22 @@ impl Rig<'_> {
             ));
             // 4. Killed by the client's shots.
             self.run(step, Duration::from_millis(500))?;
+            // HM-333: a headcrab that leapt behind the pipe along the wall
+            // can't be seen from the client's spot (the pipe's crown is in
+            // the way): the client's player steps up beside the pipe first,
+            // as a player would, and shoots down behind it (probe s193).
+            if let Some(at) = self.npc_info(0, id, step, opts)?.at.map(|a| a.pos) {
+                if behind_pipe(&at) {
+                    let x = at[0].clamp(CRAB_PIPE_X.0, CRAB_PIPE_X.1);
+                    self.put_client(step, [x, CRAB_PIPE_SHOOT_Y, CRAB_CLIENT[2] + LIFT], opts)?;
+                    let line = format!(
+                        "{class} {id} stood behind the pipe at {:.0},{:.0},{:.0}: the client's player stepped to {x:.0},{CRAB_PIPE_SHOOT_Y:.0} to shoot it",
+                        at[0], at[1], at[2]
+                    );
+                    self.say(&format!("crabs: {line}"));
+                    said.push(line);
+                }
+            }
             let kill = self.kill_by_shots(id, "center", 0, SHOT_DMG as f32, step, opts)?;
             let want = (full as f32 / SHOT_DMG as f32).ceil() as u32;
             if kill.shots != want {
@@ -12998,6 +13029,19 @@ fn same_look(a: &str, b: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_headcrab_behind_the_pipe_is_told_from_one_on_the_floor() {
+        // HM-333: where runs and probe s193 found them.
+        assert!(behind_pipe(&[2425.0, 1774.0, -112.0]));
+        assert!(behind_pipe(&[2390.0, 1768.0, -101.0]));
+        assert!(!behind_pipe(&[2425.0, 1735.0, -139.0]));
+        assert!(!behind_pipe(&[2425.0, 1770.0, -137.0]));
+        assert!(!behind_pipe(&[2250.0, 1774.0, -112.0]));
+        // The spot it is shot from is off the pipe, on the floor.
+        assert!(CRAB_PIPE_SHOOT_Y < 1758.0);
+        assert!(!behind_pipe(&[2425.0, CRAB_PIPE_SHOOT_Y, CRAB_CLIENT[2]]));
+    }
 
     #[test]
     fn looks_match_whatever_order_the_clothes_come_in() {

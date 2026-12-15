@@ -1,0 +1,43 @@
+# HM-333 (s193): what is the ledge beside pair --crabs' client spot in a2_headcrabs_tunnel? A headcrab that missed
+# lands at about 2425,1774,-112 and in one run the client's shots from 2425,1735 (eyes 64 up) met the world at
+# 2420,1767,-101. Cross-sections of the floor across the corridor, a map of floor at the ledge's height, and rays
+# from places the client's player could stand to a headcrab's middle on the ledge (8 above its feet).
+#   HLAMP_PAIR_CONSOLE=<folder> hlamp-bot chapter --route docs/research/enemies-runs/s193.route --bots 0 --quiet
+map a2_headcrabs_tunnel
+
+step setup
+host 1925 1705 -136
+client 1925 1650 -136
+cmd host sv_cheats 1
+cmd host ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+wait 4
+cmd host echo HM333SETUP
+
+step profiles
+cmd host hle_profile 2385 1690 1830 4 -40
+cmd host hle_profile 2425 1690 1830 4 -40
+cmd host hle_profile 2465 1690 1830 4 -40
+cmd host hle_profile 2345 1690 1830 4 -40
+cmd host hle_scan 2300 1700 2560 1830 8 -112
+cmd host hle_scan 2300 1700 2560 1830 8 -139
+cmd host echo HM333PROF
+
+step rays
+cmd host hle_los 2425 1735 -75 2425 1774 -104
+cmd host hle_los 2425 1745 -75 2425 1774 -104
+cmd host hle_los 2425 1750 -75 2425 1774 -104
+cmd host hle_los 2425 1720 -75 2425 1774 -104
+cmd host hle_los 2425 1700 -75 2425 1774 -104
+cmd host hle_los 2345 1735 -75 2425 1774 -104
+cmd host hle_los 2505 1735 -75 2425 1774 -104
+cmd host hle_los 2345 1750 -75 2425 1774 -104
+cmd host hle_los 2505 1750 -75 2425 1774 -104
+cmd host hle_los 2345 1774 -48 2425 1774 -104
+cmd host hle_los 2505 1774 -48 2425 1774 -104
+cmd host hle_los 2365 1780 -48 2425 1774 -104
+cmd host hle_los 2485 1780 -48 2425 1774 -104
+cmd host hle_los 2250 1752 -63 2425 1774 -104
+cmd host hle_los 2320 1752 -71 2425 1774 -104
+cmd host hle_floor 2425 1774 -100
+cmd host hle_near 2425 1774 -112 48
+cmd host echo HM333RAYS

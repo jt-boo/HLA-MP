@@ -832,6 +832,29 @@ Convars:RegisterCommand("hle_floor", function(_, x, y, z)
     emit("HLEFLOOR", "hit=" .. tostring(t.hit) .. " pos=" .. v3(t.pos))
 end, "HM-27: trace down to the floor", 0)
 
+-- hle_los <x0> <y0> <z0> <x1> <y1> <z1>: what a ray between two points meets
+-- (world only, the mask hle_floor uses). HM-333.
+Convars:RegisterCommand("hle_los", function(_, x0, y0, z0, x1, y1, z1)
+    local a = Vector(tonumber(x0), tonumber(y0), tonumber(z0))
+    local b = Vector(tonumber(x1), tonumber(y1), tonumber(z1))
+    local t = { startpos = a, endpos = b, mask = 33570827 }
+    TraceLine(t)
+    emit("HLELOS", "from=" .. v3(a) .. " to=" .. v3(b) .. " hit=" .. tostring(t.hit)
+        .. " start=" .. tostring(t.startsolid) .. " pos=" .. v3(t.pos))
+end, "HM-333: what a ray between two points meets", 0)
+
+-- hle_profile <x> <y0> <y1> <step> <z>: the floor under (x, y) from z down,
+-- for y from y0 to y1 (a cross-section of a corridor). HM-333.
+Convars:RegisterCommand("hle_profile", function(_, x, y0, y1, step, z)
+    x, y0, y1, step, z = tonumber(x), tonumber(y0), tonumber(y1), tonumber(step), tonumber(z)
+    for y = y0, y1, step do
+        local t = { startpos = Vector(x, y, z), endpos = Vector(x, y, z - 400), mask = 33570827 }
+        TraceLine(t)
+        emit("HLEPROF", "x=" .. x .. " y=" .. y .. " hit=" .. tostring(t.hit)
+            .. " start=" .. tostring(t.startsolid) .. " z=" .. string.format("%.1f", t.pos.z))
+    end
+end, "HM-333: a cross-section of the floor", 0)
+
 -- hle_scan <x0> <y0> <x1> <y1> <step> <z>: one row per y, "#" where the
 -- floor is within 16 units of z, "." elsewhere.
 Convars:RegisterCommand("hle_scan", function(_, x0, y0, x1, y1, step, z)

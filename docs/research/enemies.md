@@ -2957,3 +2957,18 @@ one up to 5 times), so the ledge is common.
 Every hit sent 10 (25 for the poison headcrab) and no scripted attack was
 played; the walking headcrabs hit within 15 to 25 s of being made, not 21
 to 40.
+
+**What the ledge is (HM-333, probe s193).** Traces across the corridor
+(`hle_profile`, `hle_scan`, `hle_los`, added to the probe script) show a
+pipe along the wall, not a ledge: its crown at about y 1768, z -101 (the
+floor is -139), from x about 2372 to 2452, with a gap of about 14 units
+behind it to the wall (y 1782). A headcrab that lands there sits in that
+gap, its origin about 2425,1774,-112, below the crown. The floor ends at
+about x 2450 (past it a drop). A ray from a player's eyes (64 up) to the
+headcrab's middle clears the crown from y 1735 to 1750 only just, and
+meets it from y 1720 or farther (at 2425,1768,-101, the miss HM-332's
+failed run named); from along the pipe at y 1735 to 1750 (x 2345 or 2505)
+it clears. So `pair --crabs` step 4 now steps the client's player to y 1746
+beside the pipe (x clamped to 2380 to 2440) when the headcrab is behind
+it, and shoots from there, as a player would step up to see it. Nothing in
+the addon changes: the headcrab's place is the map's and its AI's.
