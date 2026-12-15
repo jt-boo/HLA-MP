@@ -1,0 +1,413 @@
+# Antlions (npc_antlion, ordinary and worker) and the floor turret
+# (npc_turret_floor): sequence names (HM-308)
+#
+# Read on 2026-12-14 from the game's pak01 with tools/modelseqs.py:
+#   python tools/modelseqs.py models/creatures/antlion/antlion.vmdl
+#   python tools/modelseqs.py models/creatures/antlion/antlion_worker.vmdl
+#   python tools/modelseqs.py models/combine_turrets/floor_turret.vmdl
+#   python tools/modelseqs.py --graph animgraphs/antlion.vanmgrph
+# (the models as a quiet game reported them, probes s147 and s148; a
+# worker is an npc_antlion with spawn flag 0x40000).
+# A puppet (prop_dynamic with the model) can play only names its model has.
+# 'loop' marks a looping sequence; the activity follows when it has one.
+# See docs/research/coop-requirements.md, chapters 7 to 11, for what each
+# kind does with them.
+#
+# antlion: animgraphs/antlion.vanmgrph, 374 sequences
+# antlion_worker: animgraphs/antlion.vanmgrph (the same graph), 372 sequences: the
+#   antlion's, less antlion_blind_zombie_endfight_01, antlion_02_blind_zombie_endfight_01
+# floor_turret: no animgraph (sequences and activities), 15 sequences
+# antlion's graph parameters (--graph): b_Hit_Direction b_Hit_Offset b_Hit_Trigger b_abdomen_flinch b_agitated b_aiinterrupt_flinch b_animate_death b_animate_explosive_death b_burrow_startburrowed b_burrowed b_bypass_leaps_and_jumps b_choreo_skylight_anims b_flip b_jump_forward b_melee b_moving_pounce_stop b_noninterrupt_flinch_autoclear b_pouncing b_ragdoll_recovery b_scuttle b_spit b_spit_mode_engage b_spitter b_stunned b_turn_left b_turn_right b_walking b_wings_out b_zapped e_aiinterrupt_flinch_location e_flinch_location e_ragdoll_recovery_direction e_scuttle_direction f_Hit_Strength i_Hit_Bone
+
+== antlion
+seq proxy_antlion_charge -
+seq proxy_antlion_attack - ACT_ANTLION_JUMP_START
+seq proxy_antlion_portal_enter loop
+seq proxy_antlion_portal_enter_pre_idle loop
+seq distract01 loop
+seq distractidle01 loop
+seq distractidle03 loop
+seq idle01 loop
+seq antlion_additive_eye_noise -
+seq distractidle02 loop
+seq run02 loop ACT_ANTLION_RUN
+seq scuttleleft01 loop ACT_ANTLION_SIDESTEP_LEFT
+seq scuttlert01 loop ACT_ANTLION_SIDESTEP_RIGHT
+seq walk_e loop
+seq walk_ne loop
+seq walk_nw loop
+seq walk_s loop
+seq walk_se loop
+seq walk_sw loop
+seq walk_w loop
+seq moving_stop_01 - ACT_ANTLION_POUNCE_MOVING
+seq runn loop
+seq moving_stop_04 - ACT_ANTLION_POUNCE_MOVING
+seq moving_stop_03 - ACT_ANTLION_POUNCE_MOVING
+seq moving_stop_02 - ACT_ANTLION_POUNCE_MOVING
+seq turn_right_90 -
+seq turn_left_90 -
+seq turn_left_45 -
+seq turn_right_45 -
+seq turn_left_180 -
+seq turn_right_180 -
+seq turn_onspot_0 -
+seq walk_n loop
+seq walk_center loop
+seq walk_additive_pose_breaker loop
+seq walk_additive_pose_breaker_ref loop
+seq walk_additive_pose_breaker_02 loop
+seq flyattack01all - ACT_ANTLION_JUMP_START
+seq flyattack02all - ACT_ANTLION_JUMP_START
+seq flyattackidle loop ACT_ANTLION_JUMP_START
+seq flyattackidle02 loop
+seq flyattackin01 - ACT_ANTLION_JUMP_START
+seq flyattackin02 - ACT_ANTLION_JUMP_START
+seq flyattackout - ACT_ANTLION_LAND
+seq flyattackout02 -
+seq lowfly01 - ACT_ANTLION_JUMP_START
+seq lowfly01_start - ACT_ANTLION_JUMP_START
+seq lowfly01_loop loop ACT_GLIDE
+seq flyattack01_end - ACT_ANTLION_LAND
+seq jump_land - ACT_ANTLION_LAND
+seq flyattack04all - ACT_ANTLION_JUMP_START
+seq flyattack03all - ACT_ANTLION_JUMP_START
+seq lowfly03_land - ACT_ANTLION_LAND
+seq lowfly04_land - ACT_ANTLION_LAND
+seq lowfly01_land - ACT_ANTLION_LAND
+seq flyattack05all - ACT_ANTLION_JUMP_START
+seq attack_02 - ACT_MELEE_ATTACK1
+seq attack_03 - ACT_MELEE_ATTACK1
+seq attack_frustrated - ACT_ANTLION_FRUSTRATION
+seq attack_retreat_02 -
+seq attack_01 - ACT_MELEE_ATTACK1
+seq attack_antic_01 -
+seq ragdoll - ACT_DIERAGDOLL
+seq antlion_pipejungle_entrance loop
+seq bugbait01 -
+seq bugbaitrun01 loop
+seq drown - ACT_ANTLION_DROWN
+seq explode - ACT_ANTLION_WORKER_EXPLODE
+seq flinch01 -
+seq flinchidle loop
+seq flinchin -
+seq flinchout -
+seq flinchscud -
+seq hit01 -
+seq runattack01 loop
+seq sandthrow01 -
+seq sneakwalk01 loop
+seq soldierattack01 -
+seq touchtest -
+seq antlion_pipejungle_entrance_idle -
+seq antlion_pipejungle_entrance_02 -
+seq antlion_pipejungle_entrance_02_idle -
+seq antlion_pipejungle_entrance_03 -
+seq antlion_pipejungle_entrance_03_idle -
+seq antlion_pipejungle_entrance_03_post_idle loop
+seq antlion_pipejungle_entrance_04 -
+seq antlion_pipejungle_entrance_04_idle -
+seq antlion_pipejungle_entrance_04_post_idle loop
+seq trot_01 - ACT_ANTLION_RUN_AGITATED
+seq flip01_zapped - ACT_ANTLION_ZAP_FLIP
+seq ragdoll_recovery_back - ACT_RAGDOLL_RECOVERY_BACK
+seq ragdoll_recovery_front - ACT_RAGDOLL_RECOVERY_FRONT
+seq ragdoll_recovery_left - ACT_RAGDOLL_RECOVERY_LEFT
+seq ragdoll_recovery_right - ACT_RAGDOLL_RECOVERY_RIGHT
+seq walk_ne_olde loop
+seq walk_nw_olde loop
+seq walk_n_old loop
+seq walk_n_inplace_ik_debug loop
+seq antlion_pipejungle_entrance_03_pre_idle loop
+seq charge02 -
+seq chargein01 - ACT_ANTLION_CHARGE_IN
+seq chargeout01 - ACT_ANTLION_CHARGE_OUT
+seq chargerun01 loop ACT_ANTLION_CHARGE_LOOP
+seq digin01 - ACT_ANTLION_BURROW_IN
+seq digout01 - ACT_ANTLION_BURROW_OUT
+seq digin01_idle loop ACT_ANTLION_BURROW_IDLE
+seq digout02 - ACT_ANTLION_BURROW_OUT
+seq digout03 - ACT_ANTLION_BURROW_OUT
+seq digout04 - ACT_ANTLION_BURROW_OUT
+seq antlion_displacement_northeast - ACT_ANTLION_SCUTTLE_FORWARD
+seq antlion_displacement_south - ACT_ANTLION_SCUTTLE_BACK
+seq antlion_displacement_northwest - ACT_ANTLION_SCUTTLE_FORWARD
+seq antlion_displacement_east - ACT_ANTLION_SCUTTLE_RIGHT
+seq antlion_displacement_west - ACT_ANTLION_SCUTTLE_LEFT
+seq antlion_displacement_north - ACT_ANTLION_SCUTTLE_FORWARD
+seq antlion_displacement_neutral -
+seq antlion_displacement_neutral_02 -
+seq antlion_displacement_neutral_03 -
+seq antlion_displacement_south_02 - ACT_ANTLION_SCUTTLE_BACK
+seq antlion_non_interrrupt_flinch_01 -
+seq antlions_clamber_down_100_units -
+seq antlions_clamber_up_100_units -
+seq antlions_clamber_up_50_units -
+seq antlions_clamber_up_200_units -
+seq antlions_clamber_down_200_units -
+seq antlions_clamber_down_50_units -
+seq antlion_mass_lean_poses -
+seq antlion_slope_lean_poses -
+seq ref_ik_and_additive_pose loop
+seq headturn_poses_neutral -
+seq headturn_poses -
+seq ref_bind_pose - ACT_NEUTRAL_REF_POSE
+seq antlion_aim_poses -
+seq antlion_wing_buzz_enter -
+seq antlion_wing_buzz_ref -
+seq antlion_wing_buzz_loop -
+seq antlion_wing_buzz_exit -
+seq antlion_elevator_pinned_idle_twitch_01_a -
+seq antlion_elevator_pinned_idle_twitch_01_b -
+seq antlion_elevator_pinned_idle_antlion_scavaging_a loop
+seq antlion_elevator_pinned_idle_antlion_scavaging_b loop
+seq antlion_elevator_pinned_idle_twitch_01_preidle loop ACT_ANTLION_BURROW_IDLE
+seq attack_spitting_hover_mode_flinch_fl - ACT_FLINCH_CHEST blown_off_fl
+seq attack_spitting_hover_mode_flinch_fr - ACT_FLINCH_CHEST blown_off_fr
+seq attack_spitting_hover_mode_loop loop
+seq attack_spitting_hover_mode_enter -
+seq attack_spitting_hover_mode_exit -
+seq attack_spitting_hover_mode_loop_Short loop
+seq attack_spitting_hover_mode_spit -
+seq attack_spitting_hover_mode_ref -
+seq modal_flinched_rear_legs - ACT_FLINCH_CHEST_BACK
+seq modal_flinched_front_legs_fl_01 - ACT_FLINCH_CHEST blown_off_fl
+seq modal_flinched_front_legs_fr_01 - ACT_FLINCH_CHEST blown_off_fr
+seq modal_flinched_front_legs_fl_02 - ACT_FLINCH_CHEST blown_off_fl
+seq modal_flinched_front_legs_fr_02 - ACT_FLINCH_CHEST blown_off_fr
+seq modal_flinched_flip_fr_01 - ACT_ANTLION_FLIP blown_off_fr
+seq modal_flinched_flip_fl_01 - ACT_ANTLION_FLIP blown_off_fl
+seq modal_flinched_front_legs_fl_fr - ACT_FLINCH_CHEST blown_off_fr_fl
+seq modal_flinched_flip_fr_fl_01 - ACT_ANTLION_FLIP blown_off_fr_fl
+seq modal_flinched_front_legs_fl_03 - ACT_FLINCH_CHEST blown_off_fl
+seq modal_flinched_front_legs_fr_03 - ACT_FLINCH_CHEST blown_off_fr
+seq antlion_flinch_abdomen_exit -
+seq antlion_flinch_abdomen_loop loop
+seq antlion_flinch_abdomen_enter -
+seq antlion_flinch_abdomen -
+seq modal_idle_01_fl_mirrored loop ACT_IDLE blown_off_fl
+seq modal_idle_01_fl_rl_mirrored loop ACT_IDLE blown_off_fl_rl
+seq modal_idle_01_fr loop ACT_IDLE blown_off_fr
+seq modal_idle_01_fr_fl loop ACT_IDLE blown_off_fr_fl
+seq modal_idle_01_rr_rl loop ACT_IDLE blown_off_rr_rl
+seq modal_idle_01_fr_rr loop ACT_IDLE blown_off_fr_rr
+seq modal_idle_01_rl_mirrored loop ACT_IDLE blown_off_rl
+seq modal_idle_01_rr loop ACT_IDLE blown_off_rr
+seq modal_attack_01_fl - ACT_MELEE_ATTACK1 blown_off_fl
+seq modal_attack_01_fr loop ACT_MELEE_ATTACK1 blown_off_fr
+seq modal_attack_01_fr_fl - ACT_MELEE_ATTACK1 blown_off_fr_fl
+seq modal_attack_01_fr_fl_retreat - ACT_MELEE_ATTACK1 blown_off_fr_fl
+seq modal_attack_01_fr_retreat - ACT_MELEE_ATTACK1 blown_off_fr
+seq modal_attack_01_fl_retreat - ACT_MELEE_ATTACK1 blown_off_fl
+seq modal_attack_01_fr_fl_03 - ACT_MELEE_ATTACK1 blown_off_fr_fl
+seq modal_attack_01_fr_fl_02 - ACT_MELEE_ATTACK1 blown_off_fr_fl
+seq modal_walkn_fl_mirrored loop
+seq modal_walkn_fl_rl_mirrored loop
+seq modal_walkn_fr loop
+seq modal_walkn_fr_fl loop
+seq modal_walkn_fr_rr loop
+seq modal_walkn_rl_mirrored loop
+seq modal_walkn_rr loop
+seq modal_walkn_rr_rl loop
+seq modal_walkn_fr_fl_02 loop
+seq modal_walkn_fr_fl_03 loop
+seq modal_walkn_fr_fl_01 loop
+seq modal_moving_stop_fl_mirrored - ACT_ANTLION_POUNCE_MOVING blown_off_fl
+seq modal_moving_stop_fl_rl_mirrored - ACT_ANTLION_POUNCE_MOVING blown_off_fl_rl
+seq modal_moving_stop_fr - ACT_ANTLION_POUNCE_MOVING blown_off_fr
+seq modal_moving_stop_fr_fl - ACT_ANTLION_POUNCE_MOVING blown_off_fr_fl
+seq modal_moving_stop_fr_rr - ACT_ANTLION_POUNCE_MOVING blown_off_fr_rr
+seq modal_moving_stop_rl_mirrored - ACT_ANTLION_POUNCE_MOVING blown_off_rl
+seq modal_moving_stop_rr - ACT_ANTLION_POUNCE_MOVING blown_off_rr
+seq modal_moving_stop_rr_rl - ACT_ANTLION_POUNCE_MOVING blown_off_rr_rl
+seq modal_moving_stop_fr_fl_02 - ACT_ANTLION_POUNCE_MOVING blown_off_fr_fl
+seq modal_death_01 - ACT_DIESIMPLE blown_off_all
+seq modal_death_02 - ACT_DIESIMPLE blown_off_all
+seq modal_death_03 - ACT_DIESIMPLE blown_off_all
+seq modal_death_04 - ACT_DIESIMPLE blown_off_all
+seq modal_death_05 - ACT_DIESIMPLE blown_off_all
+seq modal_death_06 - ACT_DIESIMPLE blown_off_all
+seq modal_death_immediate_burst - ACT_DIESIMPLE blown_off_all
+seq modal_attack_pounce_01_fr - ACT_ANTLION_POUNCE blown_off_fr
+seq modal_attack_pounce_01_retreat_fl - ACT_ANTLION_POUNCE blown_off_fl
+seq modal_attack_pounce_01_fl - ACT_ANTLION_POUNCE blown_off_fl
+seq modal_attack_pounce_01_retreat_fr - ACT_ANTLION_POUNCE blown_off_fr
+seq modal_attack_pounce_fr_fl - ACT_ANTLION_POUNCE blown_off_fr_fl
+seq attack_pounce_01_retreat - ACT_ANTLION_POUNCE
+seq attack_pounce_01 - ACT_ANTLION_POUNCE
+seq antlions_spawn_c17_canal_sewer_entrance_fly_in -
+seq antlions_spawn_c17_canal_corner_crawl_in -
+seq antlions_spawn_c17_canal_man_door_flyout -
+seq antlions_spawn_c17_canal_combine_wall_above_leap -
+seq antlions_spawn_c17_canal_bridge_drop_down -
+seq antlions_spawn_c17_alley_combine_wall_climbover -
+seq antlions_spawn_c17_alley_over_combine_barricades -
+seq antlions_spawn_c17_canal_sewer_leap_out -
+seq antlions_spawn_c17_wall_jumps -
+seq antlions_spawn_c17_skylights_01 -
+seq antlions_spawn_c17_skylights_02 -
+seq antlions_spawn_c17_canal_nest_unburrow -
+seq antlions_spawn_c17_canal_nest_unburrow_preidle -
+seq antlion_spawn_entrance_death -
+seq antlion_spawn_entrance_death_unburrow -
+seq antlion_spawn_entrance_death_unburrow_preidle loop
+seq antlion_spawn_entrance_death_preidle loop
+seq antlions_spawn_c17_skylights_03 -
+seq antlions_spawn_c17_skylights_01_preidle loop
+seq antlions_spawn_c17_skylights_02_preidle loop
+seq antlions_spawn_c17_skylights_03_preidle loop
+seq antlions_spawn_c17_canal_bridge_drop_down_pre_idle loop
+seq antlions_spawn_c17_alley_building_rooftop_entrance_l -
+seq antlions_spawn_c17_alley_building_window_entrance_l -
+seq antlions_spawn_c17_alley_building_blown_out_wall_l -
+seq antlions_spawn_c17_canal_ledge_climbover -
+seq antlions_spawn_c17_alley_building_blown_out_wall -
+seq antlions_spawn_c17_alley_building_window_entrance -
+seq antlions_spawn_c17_alley_building_rooftop_entrance -
+seq antlions_spawn_c17_alley_building_window_patio -
+seq antlions_spawn_c17_alley_rooftop_into_window_enter -
+seq antlions_spawn_c17_alley_rooftop_into_window_loop loop
+seq antlions_spawn_c17_alley_rooftop_into_window_exit -
+seq antlions_spawn_c17_alley_rooftop_into_window_preidle -
+seq antlions_spawn_c17_alley_rooftop_into_window_exit_alt -
+seq antlion_spawn_caverns_startled_leap_down -
+seq antlion_spawn_caverns_startled_leap_down_pre_idle loop
+seq antlion_spawn_wall_crack_attack_enter -
+seq antlion_spawn_wall_crack_attack_loop loop
+seq antlion_spawn_wall_backed_into_corner_scared -
+seq antlion_spawn_wall_backed_into_corner_scared_preidle loop
+seq antlion_spawn_wall_crack_attack_pre_idle -
+seq antlion_spawn_combine_outpost_attack_01_exit -
+seq antlion_spawn_combine_outpost_attack_01 loop
+seq antlion_spawn_combine_outpost_attack_02_exit -
+seq antlion_spawn_combine_outpost_attack_02 loop
+seq antlion_spawn_ceiling_cling_and_drop_01 -
+seq antlion_spawn_ceiling_cling_and_drop_02 -
+seq antlion_spawn_ceiling_cling_and_drop_03 -
+seq antlion_spawn_ceiling_cling_and_drop_04 -
+seq antlion_spawn_ceiling_cling_and_drop_05 -
+seq antlion_spawn_ceiling_cling_and_drop_06 -
+seq antlion_spawn_ceiling_cling_and_drop_07 -
+seq antlion_spawn_ceiling_cling_and_drop_08 -
+seq antlion_spawn_flying_roof_unburrow -
+seq antlion_spawn_flying_roof_unburrow_preidle -
+seq antlion_spawn_flying_roof_unburrow_high -
+seq antlion_spawn_flying_roof_unburrow_high_preidle -
+seq antlion_spawn_ceiling_cling_and_drop_01_preidle loop
+seq antlion_spawn_ceiling_cling_and_drop_02_preidle loop
+seq antlion_spawn_ceiling_cling_and_drop_03_preidle loop
+seq antlion_spawn_ceiling_cling_and_drop_04_preidle loop
+seq antlion_spawn_ceiling_cling_and_drop_05_preidle loop
+seq antlion_spawn_ceiling_cling_and_drop_06_preidle loop
+seq antlion_spawn_ceiling_cling_and_drop_07_preidle loop
+seq antlion_spawn_ceiling_cling_and_drop_08_preidle loop
+seq antlion_spawn_ceiling_cling_and_drop_01_unburrow_entry -
+seq antlion_spawn_ceiling_cling_and_drop_01_unburrow_entry_preidle loop
+seq antlion_spawn_ceiling_cling_and_drop_02_unburrow_entry -
+seq antlion_spawn_ceiling_cling_and_drop_02_unburrow_entry_preidle loop
+seq antlion_spawn_ceiling_cling_and_drop_03_unburrow_entry -
+seq antlion_spawn_ceiling_cling_and_drop_03_unburrow_entry_preidle loop
+seq antlion_spawn_ceiling_cling_and_drop_04_unburrow_entry -
+seq antlion_spawn_ceiling_cling_and_drop_04_unburrow_entry_preidle loop
+seq antlion_spawn_ceiling_cling_and_drop_05_unburrow_entry -
+seq antlion_spawn_ceiling_cling_and_drop_05_unburrow_entry_preidle loop
+seq antlion_spawn_ceiling_cling_and_drop_06_unburrow_entry_preidle loop
+seq antlion_spawn_ceiling_cling_and_drop_06_unburrow_entry -
+seq antlion_spawn_ceiling_cling_and_drop_07_unburrow_entry_preidle loop
+seq antlion_spawn_ceiling_cling_and_drop_07_unburrow_entry -
+seq antlion_spawn_ceiling_cling_and_drop_08_unburrow_entry_preidle loop
+seq antlion_spawn_ceiling_cling_and_drop_08_unburrow_entry -
+seq antlion_spawn_flying_entrance_roof -
+seq antlion_spawn_flying_entrance_roof_preidle loop
+seq antlion_spawn_flying_entrance_from_right - ACT_SCRIPTED_SEQ_ACTION_D
+seq antlion_spawn_flying_entrance_from_right_preidle loop ACT_SCRIPTED_SEQ_PRE_IDLE_D
+seq antlion_spawn_flying_entrance_from_left - ACT_SCRIPTED_SEQ_ACTION_F
+seq antlion_spawn_flying_entrance_from_left_preidle loop ACT_SCRIPTED_SEQ_PRE_IDLE_F
+seq antlion_spawn_running_entrance_from_left -
+seq antlion_spawn_running_entrance_from_right -
+seq antlion_termite_surface_walking loop
+seq antlion_termite_surface_walking_preidle loop
+seq antlion_termite_leap_off -
+seq antlion_termite_leap_off_preidle loop
+seq antlion_termite_leap_off_hover loop
+seq antlion_spawn_termite_mound_foward_01 -
+seq antlion_spawn_termite_mound_foward_01_unburrow_entry -
+seq antlion_spawn_termite_mound_foward_01_unburrow_entry_preidle loop
+seq antlion_spawn_termite_mound_left_01_unburrow_entry_preidle loop
+seq antlion_spawn_termite_mound_left_01_unburrow_entry -
+seq antlion_spawn_termite_mound_left_01 -
+seq antlion_spawn_termite_mound_right_01 -
+seq antlion_spawn_termite_mound_right_01_unburrow_entry -
+seq antlion_spawn_termite_mound_right_01_unburrow_entry_preidle loop
+seq antlion_spawn_termite_mound_foward_02 -
+seq antlion_spawn_termite_mound_foward_02_unburrow_entry -
+seq antlion_spawn_termite_mound_foward_02_unburrow_entry_preidle loop
+seq antlion_spawn_termite_mound_scare -
+seq antlion_spawn_termite_mound_scare_unburrow_entry -
+seq antlion_spawn_termite_mound_scare_entry_preidle loop
+seq antlion_spawn_termite_mound_foward_03 -
+seq antlion_spawn_termite_mound_foward_03_unburrow_entry_preidle loop
+seq antlion_spawn_termite_mound_foward_04 -
+seq antlion_spawn_termite_mound_foward_04_unburrow_entry_preidle loop
+seq antlion_spawn_termite_mound_right_02 -
+seq antlion_spawn_termite_mound_right_02_unburrow_entry_preidle loop
+seq antlion_spawn_termite_mound_left_02 -
+seq antlion_spawn_termite_mound_left_02_unburrow_entry -
+seq antlion_spawn_termite_mound_left_02_unburrow_entry_preidle loop
+seq antlion_spawn_termite_mound_above_02_preidle -
+seq antlion_spawn_termite_mound_above_02 -
+seq antlion_spawn_termite_mound_above_03 -
+seq antlion_spawn_termite_mound_above_03_preidle -
+seq antlion_spawn_termite_mound_pit_01 -
+seq antlion_spawn_termite_mound_pit_01_unburrow_entry -
+seq antlion_spawn_termite_mound_pit_01_unburrow_entry_preidle loop
+seq antlion_spawn_termite_mound_pit_02 -
+seq antlion_spawn_termite_mound_pit_02_preidle loop
+seq antlion_spawn_termite_mound_pit_01_entry_idle loop
+seq antlion_termite_surface_walking_straight_test -
+seq antlion_termite_surface_walking_digin - ACT_ANTLION_BURROW_IN
+seq antlion_termite_surface_walking_digout - ACT_ANTLION_BURROW_OUT
+seq antlion_termite_surface_walking_digout_preidle loop ACT_ANTLION_BURROW_OUT
+seq antlion_termite_surface_walking_straight_a -
+seq antlion_termite_surface_walking_straight_c -
+seq antlion_termite_surface_walking_straight_b -
+seq antlion_termite_surface_walking_building_digin - ACT_ANTLION_BURROW_IN
+seq antlion_termite_surface_walking_building_digout - ACT_ANTLION_BURROW_OUT
+seq antlion_termite_surface_walking_building_digout_preidle loop ACT_ANTLION_BURROW_OUT
+seq antlion_termite_surface_walking_building_a -
+seq antlion_termite_surface_walking_building_b -
+seq antlion_termite_surface_walking_building_c -
+seq antlion_termite_surface_walking_slope_digin - ACT_ANTLION_BURROW_IN
+seq antlion_termite_surface_walking_slope_digout - ACT_ANTLION_BURROW_OUT
+seq antlion_termite_surface_walking_slope_digout_preidle loop ACT_ANTLION_BURROW_OUT
+seq antlion_termite_surface_walking_down_slope_a -
+seq antlion_termite_surface_walking_down_slope_b -
+seq antlion_termite_surface_walking_down_slope_c -
+seq antlion_termite_surface_walking_straight_alt_a -
+seq antlion_termite_surface_walking_straight_alt_b -
+seq antlion_termite_surface_walking_straight_alt_c -
+seq antlion_termite_surface_walking_arch_digin - ACT_ANTLION_BURROW_IN
+seq antlion_termite_surface_walking_arch_digout - ACT_ANTLION_BURROW_OUT
+seq antlion_termite_surface_walking_arch_digout_preidle loop ACT_ANTLION_BURROW_OUT
+seq antlion_termite_surface_walking_arch_a -
+seq antlion_termite_surface_walking_arch_b -
+seq antlion_termite_surface_walking_arch_c -
+seq antlion_blind_zombie_endfight_01 -
+seq antlion_02_blind_zombie_endfight_01 -
+
+== floor_turret
+seq idle loop ACT_FLOOR_TURRET_CLOSED_IDLE
+seq deploy - ACT_FLOOR_TURRET_OPEN
+seq idlealert loop ACT_FLOOR_TURRET_OPEN_IDLE
+seq fire - ACT_FLOOR_TURRET_FIRE
+seq retract - ACT_FLOOR_TURRET_CLOSE
+seq aim_updown -
+seq aim_leftright -
+seq auto_leftright -
+seq auto_updown -
+seq carry_pose -
+seq aim_neutral -
+seq aim_up -
+seq aim_down -
+seq aim_right -
+seq aim_left -

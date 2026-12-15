@@ -7317,10 +7317,10 @@ enemies.
 - `xen_hearing_flower` (a3_distillery): below (HM-307).
 - `trigger_blind_zombie_sound_area` (a3_distillery): below (HM-307).
 - `trigger_blind_zombie_wander_area` (a3_distillery): below (HM-307).
-- `npc_antlion` (a4_c17_zoo): placeholder; HM-308.
-- `info_npc_spawn_destination` (a4_c17_zoo): where antlions come out of
-  the ground. Placeholder; HM-308.
-- `npc_turret_floor` (a4_c17_zoo): placeholder; HM-308.
+- `npc_antlion` (a4_c17_zoo): below (HM-308), every kind in one entry.
+- `info_npc_spawn_destination` (a4_c17_zoo): where a maker puts what it
+  makes. Below (HM-308).
+- `npc_turret_floor` (a4_c17_zoo): below (HM-308).
 - `npc_headcrab_black` `startburrowed=true` (a4_c17_parking_garage): a
   poison headcrab that starts underground. Below (HM-307, as its ticket
   asked); HM-308 adds what the burrowed antlions share with it.
@@ -7702,6 +7702,477 @@ a cough, a dropped bottle) needs a person in VR.
 - **Question:** the trigger is the first player to walk in: chapters 1
   to 3's Question 13 (a scene the first player to arrive starts) covers
   it; whom it then attacks is Question 1.
+- **What the burrowed antlions share with it (HM-308):** the same keys and
+  inputs (`startburrowed`, `Unburrow`, `BurrowAway`, the output
+  `OnUnBurrowed`), so both are one more state, burrowed or not, that the
+  host decides. Unlike the poison headcrab, the antlion's graph has the
+  parameters (`b_burrowed`, `b_burrow_startburrowed`) and its model the
+  animations (`digin01`, `digout01`, the `*_unburrow_entry` sequences), so
+  a puppet can show the antlion coming up (below).
+
+#### Antlion sources (HM-308)
+
+Antlions and floor turrets fill chapters 8 to 10 (`a4_c17_zoo`,
+`a4_c17_tanker_yard`, `a4_c17_water_tower`; none in `a4_c17_parking_garage`
+or later). The sources, as in "Where the game keeps enemy numbers"
+(chapters 1 to 3):
+
+- **Map data:** the three maps' lumps, templates included, read with the
+  inventory's reader on 2026-12-14; the keys it doesn't name were named by
+  hashing every word in the game's DLLs (as HM-307 did). Every key on an
+  antlion, turret, maker and spawn destination is named that way except
+  one value-0 key on every antlion (`#3d4e1f40`, never anything but 0).
+  Spawn flags are read with Half-Life 2's flag names (the doc's rule), and
+  one of them is proved by a probe (the worker flag, s147). Cited as "map
+  data".
+- **Skill files:** `skill.cfg` (Half-Life 2's antlion), `skill_episodic.cfg`
+  (Episode 2's worker and air attack) and `skill_hlvr.cfg` with the
+  difficulty files. Cited by file. Nothing in any skill file names the
+  floor turret.
+- **Cvars:** the antlion's, the worker's and the turret's, read one by one
+  in a quiet no-VR game at difficulty 2 (Normal), probe `s147` in
+  `docs/research/enemies-runs/`. Cited as "cvar, s147". Most are read by
+  their names: the cvars with a help text in `server.dll` are quoted.
+- **server.dll names:** the classes (`CNPC_Antlion`,
+  `CAntlionTemplateMaker`, `CAntlionMakerManager`, `CNPCSpawnDestination`,
+  `CNPC_FloorTurret`, `CTurretTipController`), schedules, tasks,
+  conditions, animation events, sounds and particles. They say what a kind
+  can do, never how much.
+- **Probes:** `s147` (the cvars; the tanker yard's antlions at load; an
+  ordinary antlion and a worker spawned, hurt with four damage types and
+  killed), `s148` (the zoo's turrets: health, damage, `SelfDestruct`, the
+  map's own turret-against-antlion setup), `s149` (a turret against a
+  spawned antlion) and `s150` (what a worker's death does around it), all
+  on 2026-12-14 in a quiet no-VR game, cheats on, through the research
+  probe `hlamp_enemies.lua` (enemies.md, "Re-running").
+- **Models:** `tools/modelseqs.py` on the antlion's, the worker's and the
+  turret's models and the antlion's animgraph: all in
+  [antlion-turret-sequences.txt](antlion-turret-sequences.txt).
+- **What was already known:** [campaign.md](campaign.md), chapters 8 to
+  10 (the maps' counts) and its enemy table (antlions and turrets are not
+  shared: "no"); [enemies.md](enemies.md), "Shots a client fires": a
+  floor turret dealt no damage to a target in s30 and s31; HM-304's kinds
+  (above); [Shared world](../systems/shared-world.md), "Limits": only
+  listed classes are shared, and neither class is listed.
+
+**What a quiet game can't show.** A player without VR is ignored by
+enemies (enemies.md, s6), so no antlion here attacked anyone, and nothing
+measured how far an antlion sees or hears, how often it leaps or spits, or
+how hard a turret's bullet hits a player. Each such number below says how
+it could be measured: the stand-in method of chapters 1 to 3's "What no
+file gives" (an NPC the antlion already hates, such as a Combine soldier,
+at set distances; P-8's stand-in probes s97 to s101 do the same for
+zombies) and the antlion's debug cvars (`g_debug_antlion`,
+`g_debug_antlion_worker`, `g_debug_antlionmaker`, `g_debug_turret`).
+What a player's own shots do to the shell, legs and belly needs a person
+in VR.
+
+#### `npc_antlion`
+
+- **First in:** `a4_c17_zoo` (chapter 8); then `a4_c17_tanker_yard`
+  (chapter 9) and `a4_c17_water_tower` (chapter 10). 92 in the maps'
+  lumps (map data), nearly all in templates: at load only 2 exist in the
+  zoo (s148) and 4 in the tanker yard (s147). By what the maps do with
+  them:
+
+  | Kind | Zoo | Tanker yard | Water tower | How it comes |
+  | --- | --- | --- | --- | --- |
+  | Emerging ("portal") | 7 | 23 | 2 | a maker at its own place, then a scripted sequence out of a mound, wall or ceiling |
+  | Background walkers ("crafted walk") | 8 | 26 | 0 | an endless maker; digs out, walks a path, digs in and is removed |
+  | Spitters (workers held to an area) | 0 | 4 | 0 | start burrowed; three placed, one from a maker |
+  | Burrowed fighters | 3 | 1 | 0 | start burrowed; a maker or a relay sends `Unburrow` |
+  | Skylight and mound runners | 7 | 4 | 0 | scripted runs; any damage ragdolls them |
+  | Turret targets ("antlion actor") | 1 | 0 | 2 | a maker beside a floor turret (below) |
+  | One-off scripted | 2 | 1 | 1 | the ground burst, the "stunt man" thrown through glass, the rooftop worker, the water tower's grenade kill |
+
+- **Kind:** two models. The **ordinary antlion**
+  (`models/creatures/antlion/antlion.vmdl`, 95 health) and the **worker**
+  (`antlion_worker.vmdl`, 400 health), the one that spits. The worker is
+  Half-Life 2's spawn flag `0x40000` (`SF_ANTLION_WORKER`): an
+  `npc_antlion` spawned with that flag alone came out with the worker's
+  model and 400 health (s147), and the tanker yard's three
+  `antlion_tanker_spitter_*` have the same model and health at load
+  (s147). This answers HM-304's question (the `0x600` it saw was the raw
+  bytes of the flags): 10 antlions have the flag, the 4 spitters,
+  `@rooftop_antlion`, the waste dump's three (`19_5801`, `19_5821`,
+  `19_5822`) and the water tower's two pit antlions (map data). The other
+  flags, by Half-Life 2's names: `0x4` fall to ground (all), `0x80` wait
+  for a script (the emerging, walking and scripted kinds), `0x200` fade the corpse,
+  `0x800` a template, `0x10` efficient (the walkers and runners),
+  `0x20000` ground checks (the spitters, the zoo's wave attacker and the
+  waste dump's). Key values (map data): `startburrowed` on 10, a
+  `navrestrictionvolume` (a `func_hlvr_nav_markup`) on the three tanker
+  spitters, `squadname` (`antlions`, `panopticon`, one squad per spitter),
+  `defaultanim` (the emerge animation), `hull_name` `MEDIUM_HULL` on two;
+  the same everywhere: `radius` 256, `eludedist` 1024, `ignorebugbait`
+  false, `unburroweffects` false, `wakeradius` 0, `sleepstate` 0.
+- **State:** place, facing, animation (graph parameters: walking,
+  pouncing, the jump, scuttling with its direction, the hiss, spitting and
+  the spit mode, wings out, flipped, zapped, stunned, the flinches, the
+  ragdoll recovery, an animated or explosive death; 35 in all, in the
+  sequence file), burrowed or not, which legs are left
+  (`antlion_mesh_leg_fl`, `_fr`, `_rl`, `_rr`, `ANTLION_BLOWN_OFF_*`), the
+  belly's armour (`antlion_mesh_abdomen_armored_state`), the wings
+  (`antlion_mesh_wings`), health, its squad and enemy; a worker or not;
+  shown or not (the makers set `Alpha` 0, then 255 after 0.25 to 0.3 s,
+  so the pop-in isn't seen; map data).
+- **Changed by:** its AI and squad; damage (a leg shot off, a flip, a
+  flinch); map logic. The inputs the maps aim at antlions (map data):
+  `BecomeRagdoll` 43 (most from the antlion's own `OnDeath` or
+  `OnDamaged`, below), `Kill` 27, `SetAnimGraphParameter` 10
+  (the tanker yard's termite mound antlions: looking and slope off when
+  made, `b_burrowed` true when hurt; 3 spawn destinations also set
+  `b_bypass_leaps_and_jumps` true on what they make), `BurrowAway` 6,
+  `Unburrow` 3 (plus 9 from spawn destinations), `Burrow` 2,
+  `DisableFacing` and `DisableLookAt` 2 each, `KillHierarchy` 2,
+  `SetHealth` and `FullyVulnerable` once (the water tower's
+  `antlion_topside_01`, killed by a grenade 3 s after it is made); and
+  the scripted sequences that play the emerging (73 makers and their
+  sequences, below). `aiscripted_schedule`s set a spitter's enemy
+  (below).
+- **Senses** (server.dll; cvar s147):
+  - **Sight:** it fights what it sees (`OnFoundPlayer`, `OnLostPlayer` on
+    the spitters); no sight range or field of view is in the data. The
+    maps' enemy finders that give antlion squads their enemies look 2048
+    units all round (`maxsearchdist` 2048, `fieldofview` -1:
+    `enemyfinder_antlion_tanker_spitter_01` to `_03`,
+    `finder_roof_antlion_squad`, `enemyfinder_antlion_tanker_squad`,
+    `npc_finder_exhibit_b` in the zoo; map data).
+  - **Hearing:** Half-Life 2's thumper and bug bait (`COND_HEAR_THUMPER`,
+    `COND_HEAR_BUGBAIT`, `bugbait_hear_radius` 2500, `bugbait_radius` 512,
+    `bugbait_distract_time` 5, cvar s147); no thumper or bug bait exists
+    in Half-Life: Alyx's maps, so these never fire. The hearing every NPC
+    has is chapters 1 to 3's `COND_HEAR_*`.
+  - **Range:** measurable with a stand-in (above); the hiss before an
+    attack waits at least 4 s between hisses
+    (`hlvr_antlion_hiss_warning_min_time` 4).
+- **Targets and hostility:** the player, Combine soldiers and the
+  bullseyes the maps give it; the maps turn many of these on and off as a
+  fight goes. Their `ai_relationship`s (map data; "applied" means a relay
+  turns it on):
+  - **Combine soldiers:** in the zoo soldiers hate antlions once applied
+    (rank 10), and the end of a puzzle makes some soldiers like them; in
+    the tanker yard antlions like soldiers from the start in the alley
+    (`relationship_combine_antlion_alley`) and the two are made neutral
+    when applied; in the water tower soldiers and antlions hate each other
+    from the start (`relationship_combine_hate_antlions`,
+    `relationship_topside_antlion_combine` rank 1000; a neutral one is on
+    too).
+  - **Zombies, barnacles, manhacks:** made neutral to antlions when
+    applied (zombies and barnacles in the zoo, zombies in the water tower,
+    manhacks in the tanker yard); the tanker yard's walkway antlions like
+    one zombie (`zombie_waste_dumping_pit`).
+  - **The player and bullseyes:** the tanker spitters hate their own
+    sliding bullseye (rank 0) and the player (rank 1 for `_01`, 0 for the
+    others), both applied; the waste dump's three workers hate the player
+    once applied (`19_58xx_intro_relationship`); the rooftop worker is
+    given two bullseyes to hate (ranks 2 and 3) and made to like the
+    player; the zoo's fodder antlions hate `antlion_bullseye` (rank 100);
+    the water tower's antlions hate `bullseye_chasm_spit_boards` (rank 1),
+    something to spit at; the turret targets (below) like the player.
+  - **By default:** with no map relationship, the floor turret shot a
+    spawned antlion (s149), so Combine and antlions are enemies; that
+    antlions hate the player by default is Half-Life 2's and isn't tested
+    here (a player without VR is ignored).
+- **Movement and behaviour** (server.dll; cvar s147, by their names):
+  - **Burrowing:** an antlion that starts burrowed waits under the ground
+    (`SCHED_ANTLION_WAIT_UNBORROW`, `_WAIT_FOR_UNBORROW_TRIGGER`,
+    `_WAIT_FOR_CLEAR_UNBORROW`) until `Unburrow`, then digs out
+    (`AE_ANTLION_BURROW_OUT`, `NPC_Antlion.BurrowOut`, the sequence
+    `digout01`); `BurrowAway` digs it in and removes it (`TASK_ANTLION_VANISH`,
+    `digin01`). The game warns when one is placed "where it can't
+    unburrow" (server.dll). Burrowing to chase (`SCHED_ANTLION_CHASE_ENEMY_BURROW`,
+    `SF_ANTLION_BURROW_ON_ELUDED`) is Half-Life 2's: no antlion here has
+    that flag (map data).
+  - **Leaping:** jumps 210 forward and 180 high
+    (`hlvr_antlion_jump_forward`, `_jump_height`); after a jump the next
+    comes in 2 to 4 s with chance 0.4, scaled 0.25 when close and 2.5 after
+    a jump (`hlvr_antlion_next_jump_min` 2, `_max` 4, `_chance` 0.4,
+    `_close_scalar`, `_jumped_scalar`); pounces (`SCHED_ANTLION_POUNCE`,
+    `_POUNCE_MOVING`); `b_bypass_leaps_and_jumps` turns jumping off (set
+    by three spawn destinations, map data).
+  - **Scuttling and strafing:** it dodges backwards (`hlvr_antlion_scuttle_back_chance`
+    1, `_forward_chance` 0, `_side_chance` 0), more often close (chance
+    0.4 within 128 units and within 1024, 0.2 within 2048), testing each
+    1 to 3.5 s; it strafes within 2048 and flanks
+    (`hlvr_antlion_strafe_distance` 2048, `hlvr_antlion_flanking_enabled`
+    1, `SCHED_ANTLION_RADIAL_FLANK`). **Turtling:** within 45 units of its
+    enemy it may curl up, chance 0.5, at most every 10 s
+    (`hlvr_antlion_turtle_*`, `SQUAD_SLOT_ANTLION_TURTLE`).
+  - **Flipping on its back:** `SCHED_ANTLION_FLIP`, `COND_ANTLION_FLIPPED`,
+    `b_flip`, the `modal_flinched_flip` sequences, and a flip from an
+    electric zap (`SCHED_ANTLION_ZAP_FLIP`, `b_zapped`,
+    `NPC_Antlion.ZappedFlip`); what flips one (a blast, a shotgun shot, a
+    thrown object) isn't in the data and is a person check; how it gets
+    back up is too (its graph has `b_ragdoll_recovery`).
+  - **Losing legs:** a front leg has 16 health and a rear leg 24 (Normal;
+    `skill_hlvr.cfg` `hlvr_antlion_front_leg_health`, `_rear_leg_health`;
+    Story 6 and 8, Hard 24 and 32); a leg shot off falls as a ragdoll
+    (`ANTLION_BLOWN_OFF_FL` and the others, `antlion_ragdoll_leg.vmdl`)
+    and it flinches back or forward (`SCHED_ANTLION_FLINCH_LEG_BACK`,
+    `_FRONT`). NPCs' hits take a leg off with chance 0.05
+    (`hlvr_antlion_legs_npc_cheat_prob`).
+  - **The spitters (workers):** spit from 240 to 1800 units, every 2 to
+    4 s (Normal; `sk_antlion_worker_spit_mindist`, `_maxdist`,
+    `_interval_min`, `_interval_max`, cvar s147; Story 8 to 10 s and Easy
+    4 to 6 s, `skill_hlvr0.cfg`, `skill_hlvr1.cfg`), a glob flying at 600
+    (`sk_antlion_worker_spit_speed`, `skill_episodic.cfg`), aimed 24 units
+    above (`_jumpoffset`), one squad member at a time
+    (`SQUAD_SLOT_ANTLION_WORKER_FIRE`); they run and flank at random
+    between spits (`SCHED_ANTLION_WORKER_RUN_RANDOM`, `_FLANK_RANDOM`);
+    the spit sequences hover (`attack_spitting_hover_*`). The three tanker
+    spitters are held to an area by a nav markup until their relay
+    disables it.
+  - **Where they come from** (map data; `info_npc_spawn_destination` and
+    the makers, below): **emerging** antlions are made at their maker's
+    own place (no destination group), teleported to a scripted sequence
+    (`m_fmoveto` 4) and play an emerge animation: out of a termite mound
+    (`antlion_spawn_termite_mound_*`), a ceiling (`antlions_spawn_c17_canal_bridge_drop_down`,
+    the `ceiling_cling_and_drop` relays), a wall, a skylight, a pipe or a
+    window. Each such relay also sends `Spawn_Portal` and `Despawn_Portal`
+    to a `*_portal` entity that exists in no map's lumps (17 names, map
+    data): the input goes nowhere. **Burrowed** ones come up at a spawn
+    destination picked by the maker, which sends `Unburrow` 0.05 to 0.5 s
+    after.
+- **Attacks** (Normal; skill file or cvar s147):
+  - **Swipe:** 20 (`sk_antlion_swipe_damage`, `skill_hlvr.cfg`; Story 4,
+    Hard 35); single or double (`AE_ANTLION_MELEE_HIT1`, `_HIT2`,
+    `NPC_Antlion.MeleeAttackSingle`, `_Double`).
+  - **Pounce and jump:** `sk_antlion_jump_damage` 5 (`skill.cfg`, Half-Life
+    2's) and `sk_antlion_air_attack_dmg` 10 (`skill_episodic.cfg`); which
+    of them Half-Life: Alyx's pounce uses isn't in the data (measurable on
+    a stand-in).
+  - **The worker's spit:** 20 a glob (`sk_antlion_worker_spit_grenade_dmg`,
+    cvar s147; Story 5, Easy 10), within 40 units of where it lands
+    (`_radius`), 30% of it as poison "which regenerates" (`_poison_ratio`
+    0.3, help text in server.dll; `PlayerDamage.Antlion_Poison`). Its
+    range is above. A vital vortigaunt takes a fifth of it
+    (`sk_vortigaunt_vital_antlion_worker_dmg` 0.2; none here).
+  - None of these hit anything in a quiet game (no target attacked);
+    rates on a player are a person check.
+- **Health, armour and damage taken:** 95 (Normal, `sk_antlion_health`,
+  `skill_hlvr.cfg`; Story 20, Hard 95, Easy 95 as it sets nothing), the
+  worker 400 (`sk_antlion_worker_health`, `skill_episodic.cfg`; s147).
+  Damage aimed at the body's centre took 10 for 10 of bullet, club, blast
+  and crush alike (s147): no type is scaled there. The armour is by
+  hit place, not type: the shell rings off bullets
+  (`PhysBullet.Antlion_Armor`), a hit on the belly counts
+  (`NPC_Antlion.Abdomen_Hit_Success`, `b_abdomen_flinch`; scale 1,
+  `hlvr_antlion_abdomen_damage_scale`), the legs have their own health
+  (above), and `antlion_easycrush` 0 "stops one shot kills with crowbar"
+  (`skill_hlvr.cfg`). Which places take how much is measurable with traced
+  hits on the hitboxes (HM-53's method in enemies.md) and is a person
+  check in VR. The water tower makes one `FullyVulnerable` (map data), by
+  its name armour off.
+- **How chapters 8 to 10's maps script them** (map data):
+  - **Waves by counters:** antlion deaths add to `math_counter`s, whose
+    `OnHitMax` starts the next wave, a save, a line or the music's end. The
+    zoo: `counter_first_antlion_combat` (5; stops the music and the
+    background walkers), `antlion_wave1_counter` (3; starts wave 2),
+    `counter_second_antlion_combat` (5; an autosave),
+    `counter_spawn_second_antlions` (2), `counter_eli_prison_vo` (2; Eli's
+    line and `SaveDangerous`). The tanker yard: `counter_antlion_tanker_wave_1`
+    (2) → wave 2 (2) → wave 3, `counter_antlion_tanker_wave_3_spawn_condition`
+    (3, the three spitters among them), `counter_antlion_tanker_all_deaths`
+    (12; ends the arena: wall crawlers off, music off, Alyx's radio line),
+    `@antlion_death_counter` (7; opens the alley's nav blocker),
+    `antlion_alley_wave2_counter` (3), `counter_waste_dump_deaths` (4).
+    The water tower: `counter_antlions_bucket_area` (2; a save, a clip
+    off), `counter_backup_crowbar_convo` (3). Each wave's makers are
+    enabled by the last counter or a relay, 1 to 9.7 s after it fires.
+  - **Makers:** 73 make antlions (zoo 19, tanker yard 50, water tower 4;
+    below). The zoo's canal **fodder** maker (`fodder_antlion_maker`,
+    Half-Life 2's flag `0x20` infinite children, 2 alive at once) feeds
+    antlions to fight the Combine (they hate `antlion_bullseye`) until a
+    trigger kills it; its `OnAllSpawnedDead` ends the fight
+    (`end_combine_vs_antlions_relay`).
+  - **The spitters:** a relay unburrows each, turns on its enemy finder,
+    applies its relationships and starts an `aiscripted_schedule`
+    (`schedule` 3, by Half-Life 2's name "set enemy to goal entity"):
+    when it loses the player its enemy becomes a bullseye on a
+    `func_movelinear` sliding back and forth (speed 50, turning back 3 s
+    after it reaches the end), so it keeps spitting at the tanker; `OnFoundPlayer` sets its enemy to
+    `!player` again. Its death turns the finder off, removes the bullseye
+    and adds to two counters. `spitting_burrowed_antlion`'s death makes
+    the second canal spitter (`relay_spawn_second_spitter`).
+  - **One-hit ragdolls:** the background walkers' and the runners' own
+    `OnDeath` or `OnDamaged` sends `BecomeRagdoll` to themselves (43),
+    so any hit drops them at once; the walkers remove themselves at the
+    end of their path (`OnScriptEvent01` → `!activator.Kill`).
+  - **Ends of a fight:** `BurrowAway` from the turrets' `OnTipped`
+    (below), relays that disable the background makers
+    (`relay_despawn_intro_alley_antlions`) and `trigger_debug_kill_antlions`.
+- **How it dies and what it drops:** by damage, then it bursts into stunt
+  ragdolls: an ordinary antlion into torso, two wings, a leg and a front
+  leg (`antlion_torso_ragdoll_stunt.vmdl` and the others, s147), a worker
+  into its own (`antlion_spitter_*_ragdoll_stunt.vmdl`, s147, s150); an
+  animated death plays 70% of the time (`hlvr_antlion_animated_death_chance`
+  0.7). The worker has a burst (`NPC_Antlion.PoisonBurstScream`,
+  `antlion_worker_death_xplosion.vpcf`), but killed by bullet damage it
+  hurt neither an antlion 60 units away nor a player 100 units away
+  (s150); whether it bursts on every death, and how it looks, is a person
+  check. It drops nothing: no antlion has an item key (map data). Deaths fire
+  `OnDeath` and `OnKilled` (a counter's `Add`), and a hurt one
+  `OnDamagedByPlayer` (8 in the zoo, 23 in the tanker yard: mostly a
+  `ceiling_cling_and_drop` relay that drops a clinging antlion when shot).
+- **Alone:** no. Each game's AI runs its own antlions, makers and
+  counters; the makers pick a destination at random among free ones
+  (criteria "don't care", below), and the AI's leaps, scuttles and flips
+  are random (the chances above), so two games part at once. Antlions
+  aren't shared today: each game keeps its own (campaign.md's table;
+  Shared world, "Limits").
+- **Need:** Shared, host decides: every antlion's place, animation,
+  burrowed or not, legs, flip, health and death, the maker and counter
+  logic, and each emerge as the host's scripted sequence. A client's
+  player's hit is Shared, a player causes it (as the shot rule today), and
+  it must count on the host's counters. The spit glob is Shared, host
+  decides, its damage on a player Per player. The background walkers Need
+  a decision (below).
+- **Question (new):** the background walkers (34 makers, one walker
+  each, made without end while their stretch is on) are scenery a player
+  can shoot. Share them as enemies, so both see the same walker fall, or
+  let each game make its own and send only a client's kill of one?
+- **Question (new):** a spitter's spit at one player landing by the
+  other: should the 40-unit glob hurt both? One answer can cover chapters
+  4 to 6's Question 13 (blasts next to the other player) and chapters 1
+  to 3's Question 42 (grenades). And its poison (30%, regenerating): is
+  each player's own?
+- **Question:** which player an antlion goes for, and whose sighting
+  turns a spitter from its bullseye to "the player", are chapters 1 to
+  3's Question 1 and Question 2 (relationships and outputs aimed at
+  `!player`: the spitters' `OnFoundPlayer`, the rooftop worker's
+  relationships); whose difficulty sets the numbers is Question 50.
+- **Sequence names** for a puppet: [antlion-turret-sequences.txt](antlion-turret-sequences.txt)
+  (374 on the antlion; the worker has the same less two); no puppet kind
+  exists for antlions today.
+
+#### `info_npc_spawn_destination`
+
+- **First in:** `a4_c17_zoo` (chapter 8). 44 (zoo 14, tanker yard 28,
+  water tower 2), all for antlions (map data). The maker class beside them
+  is chapters 1 to 3's `npc_template_maker` (server.dll also has
+  `npc_antlion_template_maker`, `CAntlionTemplateMaker`; no map uses it).
+- **Kind:** a point a maker's `destinationgroup` names; a group is every
+  destination with that name: `canal_antlion_spawn_destination` (3),
+  `567_782_halla_spawn_destination` (2), `lower_canal_spitter_spawn_destination`
+  (2), and 37 groups of one (a background walker's start, a turret
+  target's start). Keys (map data): `reusedelay` (2 s for the groups,
+  1 s for the walkers' and the water tower's, 0 for the zoo's turret
+  target) and `renamenpc` on the three turret targets' (the made antlion
+  takes the name `*_antlion_actor`).
+- **How a maker picks one** (map data, Half-Life 2's key names): all 73
+  antlion makers have `criterionvisibility` 2 and `criteriondistance` 2,
+  both "don't care", and `minspawndistance` 0, so the maker takes any
+  destination in the group not used within its `reusedelay`; none waits
+  for a player not to look. `hullcheckmode` 1 (no hull check) on the
+  walkers' and the fodder maker. Each maker's count: the walkers' 500
+  with one alive, the emerging ones 1 or 2, the arena's 2 alive, the
+  fodder's endless with 2 alive.
+- **State:** none a player sees; used or not for `reusedelay`. A point
+  with no model: no senses, targets, attacks or health of its own.
+- **Changed by:** its maker's spawn.
+- **What it does on a spawn** (map data, `OnSpawnNPC`): `Unburrow` on the
+  new antlion (9, 0.05 to 0.5 s after), `b_bypass_leaps_and_jumps` true (3), a walker's path
+  sequence (`MoveToPosition`, `BeginSequence`, 34), and the turret
+  targets' bullseye parented to the antlion's belly (`SetParent`,
+  `SetParentAttachment abdomen`).
+- **Alone:** no: the pick is random among free destinations, so two
+  games' makers put their antlions in different places.
+- **Need:** Shared, host decides (host-only logic, rule 4): only the
+  host's makers pick, and the antlion goes out as the host's.
+- **Question:** none new: no destination tests a player (the criteria
+  are "don't care"), unlike the poison headcrab nests of chapters 4 to
+  6's Question 3.
+
+#### `npc_turret_floor`
+
+- **First in:** `a4_c17_zoo` (chapter 8): 4; `a4_c17_water_tower`
+  (chapter 10): 2 (map data). Model `models/combine_turrets/floor_turret.vmdl`
+  (s148).
+- **Kind:** the Combine floor turret, here always on the player's side
+  against antlions. All six have spawn flag `0x40` (Half-Life 2's "start
+  inactive") and `skinnumber` 0; `keepupright` true on the zoo's two
+  `14_2827_combine_turret` (they can't be knocked over) and false on the
+  four others (map data). They come in two setups:
+  - **Turret and antlion actor** (`14_7844` in the zoo, `11571_976` and
+    `_977` in the water tower): a trigger's relay sends `Enable` to the
+    turret(s) and to a maker that makes one antlion actor at a time
+    (`renamenpc`) dropping from above with a bullseye on its belly. The
+    turret hates that bullseye (rank 1000) and likes the player; the
+    actor likes the player. Each turret's `OnTipped` sends `SelfDestruct`
+    to every turret of its name, `BurrowAway` to the actor and `Disable`
+    to the maker: knocking a turret over ends the show. The water tower's
+    two are removed with their actors by a `trigger_once`
+    (`KillHierarchy`, map data).
+  - **The "stunt man"** (`14_2827` in the zoo): two upright turrets hate
+    a bullseye and like the player; a scripted antlion unburrows and
+    leaps through a pane of glass; the sequence's event disables the
+    turrets 5 s later and removes them 10 s later (map data).
+- **State:** place and angle (it can be tipped), deployed or retracted
+  (`deploy`, `retract`, `idlealert`), aim (`aim_*` pose sequences), its
+  eye light (`TURRET_EYE_*`: dormant, seeking, sees a target, alarm,
+  disabled, dead), firing, enabled or not, tipped, held, counting down to
+  blow up, ammo (`DepleteAmmo`, `RestoreAmmo`, `Turret.LowAmmo`,
+  `Turret.NoAmmo`); health shows 100 and never changes (below).
+- **Changed by:** its AI (`AutoSearchThink`, `SuppressThink`,
+  `InactiveThink`, `SelfDestructThink`); physics: a push, a blast or a
+  player's hands can tip it (`CTurretTipController`,
+  `floorturret_tipcontroller`); map logic: `Enable` 4, `SelfDestruct` 4,
+  `KillHierarchy` 2, `Disable` 1, `Kill` 1 (map data).
+- **Senses:** sight from its `eyes` attachment; no range or field of view
+  in the data (measurable as an antlion's, with a spawned antlion at set
+  distances in front of an enabled turret, as s149 did at one distance).
+  A sleeping antlion 250 units in front of it was never shot in 10 s; an
+  awake one there was hit once within 5 s (s149).
+- **Targets:** antlions (by default: s149's antlion had no map
+  relationship) and the bullseyes the maps give it; it likes the player
+  (every turret here: `disposition` 3 to `!player`, map data).
+- **Movement and behaviour:** it doesn't walk. Enabled, it deploys and
+  sweeps (`auto_leftright`, `auto_updown`), aims and fires
+  (`ACT_FLOOR_TURRET_FIRE`); disabled it retracts (`OnDeploy`,
+  `OnRetire`). **Tipping over:** knocked onto its side it fires
+  `OnTipped`; `keepupright` holds it up. In s148 a turret given
+  `SelfDestruct` blew up about 4 s later (gone; the alarm and
+  `NPC_FloorTurret.Destruct` sounds by name), and its blast hurt and
+  tipped the turret 70 units away 1 s after that (`OnDamaged` and
+  `OnTipped` from `npc_turret_floor`). **Being carried:** its model has a
+  `carry_pose` sequence, by its name the pose while a player holds it;
+  whether the gloves lift it is a person check.
+- **Attacks:** bullets. The damage isn't in the data: no skill file names
+  the turret, and `sk_npc_dmg_turret`, `sk_plr_dmg_turret` and
+  `sk_max_turret` are 0 (cvar s147). In s149 one hit on an awake antlion
+  took 1 health; in s30 and s31 (enemies.md) a turret dealt no damage to a
+  zombie. Its damage per bullet and rate on an antlion are measurable with
+  a longer run like s149 (the antlion awake, its `OnDamaged` counted for
+  a minute); on a player it never fires here (it likes the player).
+- **Health and damage taken:** 100 (s148, `GetHealth`). Bullet (10, then
+  100) and blast (100) damage left it at 100 while firing `OnDamaged`
+  (s148): damage doesn't hurt it. It ends by `SelfDestruct` (the maps' on
+  tipping) or `Kill`.
+- **How the maps script it:** as above: a trigger and relay `Enable` it,
+  `OnTipped` ends its show, and the stunt man's sequence removes it.
+- **How it dies and what it drops:** `SelfDestruct` beeps, then explodes
+  (`explosion_turret_break.vpcf`, server.dll; s148: the turret was gone
+  6 s after the input, with no entity of it left within 96 units). It drops nothing.
+- **Alone:** no. Its AI, aim and firing run in each game; tipping is
+  physics, and a player's push or hold happens in that player's game
+  only. Not shared today (campaign.md's table).
+- **Need:** Shared, host decides: place, angle, deployed, aim, firing,
+  tipped, the countdown and the blast. Tipping or holding it is Shared, a
+  player causes it: a client's push or grab goes to the host as a
+  request, as for chapters 1 to 3's physics props.
+- **Question (new):** a turret one player holds or knocks over: the
+  turret likes "the player" and shoots antlions. Should a turret a client
+  holds keep shooting the antlions near either player, and should a
+  client's player tipping it (which ends the show and blows it up) count
+  as the host's would? Chapters 1 to 3's Question 39 (a manhack held in
+  one player's hand) asks the same of a held enemy.
+- **Question:** its `!player` relationship is Question 2: a turret that
+  likes only the host's player would shoot a client's player if it
+  hated players at all; here it hates only antlions and bullseyes, so the
+  answer matters only if a map made it hate the player.
+- **Sequence names:** 15, in [antlion-turret-sequences.txt](antlion-turret-sequences.txt)
+  (no animgraph: activities and pose sequences).
 
 ### Things a player touches (HM-305)
 

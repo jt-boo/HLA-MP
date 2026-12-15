@@ -263,8 +263,8 @@ gravity-glove training, putting on a headset, hands up): HM-93.
 | Reviver | `prop_reviver_heart` (the heart it carries) | 5 | no. HM-289: the heart is what `npc_headcrab_runner` (the Reviver) drops when it dies |
 | Combine suppressor | `npc_combine_s` (`combine_suppressor`) | 6 | shared as the grunt's kind (HM-96); its model has 4 of the grunt puppet's 6 animation names; its own (windup, sweep fire, run) are in [combine-sequences.txt](combine-sequences.txt) (HM-288), in depth in [coop-requirements.md](coop-requirements.md), chapters 4 to 6 |
 | Jeff | `npc_zombie_blind` | 7 | puppet by prefix only (a zombie's animations; it isn't one). HM-307: his model has none of the zombie puppet's names (all 129 in [blind-zombie-sequences.txt](blind-zombie-sequences.txt)); he hunts by sound, kills on reaching a player, and no damage hurts him (probes s144, s145); in depth, with the hearing flowers and his wander and sound areas, in [coop-requirements.md](coop-requirements.md), chapters 7 to 11 |
-| Antlion (and antlion spawners) | `npc_antlion`, many template makers | 8 | no |
-| Combine turret | `npc_turret_floor` | 8 | no |
+| Antlion (and antlion spawners) | `npc_antlion`, many template makers | 8 | no. HM-308: two models, the ordinary antlion (95 health) and the worker that spits (spawn flag `0x40000`, 400 health, probe s147); nearly all come from 73 makers, emerging by scripted sequence or at spawn destinations; all sequence names in [antlion-turret-sequences.txt](antlion-turret-sequences.txt); in depth, with `info_npc_spawn_destination`, in [coop-requirements.md](coop-requirements.md), chapters 7 to 11 |
+| Combine turret | `npc_turret_floor` | 8 | no. HM-308: every one here likes the player and shoots antlions; damage doesn't hurt it, and the maps blow it up when it is tipped (probes s148, s149); in depth in [coop-requirements.md](coop-requirements.md), chapters 7 to 11 |
 | Strider | `npc_strider` | 10 (`a4_c17_parking_garage`) | no |
 
 Xen plants that hurt (`xen_foliage_bloater` explodes, `xen_foliage_grenade_spawner`)

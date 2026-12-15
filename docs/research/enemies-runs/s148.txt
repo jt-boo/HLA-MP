@@ -1,0 +1,50 @@
+# HM-308 (s148): a4_c17_zoo's floor turrets. The map's turrets at load,
+# their model and health; the turret-against-antlion setup started by its
+# own relay (14_7844_logic_relay_begin_antlion_attack_turret: Enable on the
+# turrets and the antlion maker), the made antlion's and its bullseye's
+# health read for 20 s; one turret hurt with bullets, the other told to
+# SelfDestruct, and what is left of each listed.
+map a4_c17_zoo
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd hle_class npc_turret_floor
+cmd hle_class npc_antlion
+cmd hle_class npc_bullseye
+cmd setpos 6900 -2600 140
+wait 1
+cmd hle_alias t1 npc_turret_floor 6794 -2757 137
+cmd hle_alias t2 npc_turret_floor 6856 -2789 137
+cmd hle_info t1
+cmd hle_info t2
+cmd hle_outputs t1
+cmd hle_hook t1 OnTipped OnDeploy OnRetire OnPhysGunPickup OnPhysGunDrop
+cmd ent_fire 14_7844_logic_relay_begin_antlion_attack_turret Trigger
+wait 3
+cmd hle_class npc_antlion
+cmd hle_info 14_7844_antlion_actor
+cmd hle_info 14_7844_bullseye_for_antlion
+wait 5
+cmd hle_info 14_7844_antlion_actor
+cmd hle_info 14_7844_bullseye_for_antlion
+cmd hle_info t1
+wait 12
+cmd hle_info 14_7844_antlion_actor
+cmd hle_info 14_7844_bullseye_for_antlion
+cmd hle_damage t1 10 2
+wait 1
+cmd hle_damage t1 100 2
+wait 1
+cmd hle_damage t1 100 64
+wait 1
+cmd hle_info t1
+cmd hle_fire t2 SelfDestruct
+wait 6
+cmd hle_near 6856 -2789 137 96
+cmd hle_near 6794 -2757 137 96
+cmd hle_class npc_turret_floor
+wait 1

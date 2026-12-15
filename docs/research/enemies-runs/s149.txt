@@ -1,0 +1,59 @@
+# HM-308 (s149): does a4_c17_zoo's floor turret shoot an antlion in a quiet
+# no-VR game, and how fast does it hurt one? The turret 14_7844 (enabled
+# with its own Enable input) and an ordinary antlion spawned 250 units in
+# front of it, asleep so it stays put; the antlion's health read each
+# second for 10 s. Then an awake one, for 10 s.
+map a4_c17_zoo
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd notarget
+cmd setpos 6900 -2900 140
+wait 1
+cmd hle_alias t1 npc_turret_floor 6794 -2757 137
+cmd hle_hook t1 OnTipped
+cmd hle_outputs t1
+cmd hle_fire t1 Enable
+wait 1
+cmd hle_spawnasync a1 npc_antlion 6954 -2565 140 230 sleepstate 3
+wait 2
+cmd hle_outputs a1
+cmd hle_info a1
+wait 1
+cmd hle_hp a1
+wait 1
+cmd hle_hp a1
+wait 1
+cmd hle_hp a1
+wait 1
+cmd hle_hp a1
+wait 2
+cmd hle_hp a1
+wait 2
+cmd hle_hp a1
+wait 2
+cmd hle_info a1
+cmd hle_info t1
+cmd hle_fire a1 Kill
+wait 1
+cmd hle_spawnasync a2 npc_antlion 6954 -2565 140 230
+wait 2
+cmd hle_outputs a2
+cmd hle_info a2
+wait 1
+cmd hle_hp a2
+wait 1
+cmd hle_hp a2
+wait 1
+cmd hle_hp a2
+wait 2
+cmd hle_hp a2
+wait 2
+cmd hle_hp a2
+wait 2
+cmd hle_info a2
+cmd hle_info t1
+wait 1

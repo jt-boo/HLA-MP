@@ -1,0 +1,29 @@
+# HM-308 (s150): what a worker antlion's death does around it. In
+# a4_c17_tanker_yard, a worker (spawn flag 0x40000) 100 units from the
+# player (god mode off) and an ordinary antlion 60 units from the worker,
+# both asleep; the worker killed with bullet damage; the antlion's and the
+# player's health read before and after, and what is left listed.
+map a4_c17_tanker_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd notarget
+cmd setpos 7159 2493 -80
+wait 1
+cmd hle_class player
+cmd hle_hp 1
+cmd hle_spawnasync wk npc_antlion 7059 2493 -80 0 spawnflags 262144 sleepstate 3
+cmd hle_spawnasync an npc_antlion 7059 2553 -80 0 sleepstate 3
+wait 3
+cmd hle_outputs an
+cmd hle_info wk
+cmd hle_info an
+cmd hle_listen player_hurt entity_hurt
+cmd hle_damage wk 1000 2
+wait 3
+cmd hle_info an
+cmd hle_hp 1
+cmd hle_near 7059 2493 -80 200
+wait 1
