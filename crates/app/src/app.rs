@@ -1004,6 +1004,14 @@ impl<T: Transport> App<T> {
                     self.say(&line);
                 }
             }
+            // HM-339: our player's own grenade exploded; the host makes its
+            // blast.
+            (Report::Blast(id, at), Session::Client(c)) => {
+                let out = self.world.client_blast(id, at, c);
+                if let Some(line) = out.say {
+                    self.say(&line);
+                }
+            }
             (Report::Script(id, s), Session::Host(h)) => {
                 if let Some(line) = self.world.host_script(h, id, s) {
                     self.say(&line);
@@ -1045,6 +1053,7 @@ impl<T: Transport> App<T> {
                 | Report::Act { .. }
                 | Report::Attack { .. }
                 | Report::Hit(..)
+                | Report::Blast(..)
                 | Report::Script(..)
                 | Report::Cue { .. },
                 _,
@@ -1863,8 +1872,11 @@ impl<T: Transport> App<T> {
                         Ok(cmd) => self.send(&cmd),
                         Err(why) => {
                             // Refused: the asking client gets the host's
-                            // state again, and its game is put back.
-                            h.restate(slot, id);
+                            // state again, and its game is put back (a
+                            // blast of its game's own grenade has none).
+                            if id != hlamp_net::world::NO_ENTITY {
+                                h.restate(slot, id);
+                            }
                             self.say(&format!(
                                 "refused slot {slot}'s request {action:?} on entity {id}: {why}; sent it the host's state"
                             ));

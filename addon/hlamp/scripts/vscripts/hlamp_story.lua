@@ -356,6 +356,11 @@ local function pollWorld(w)
                     -- (yet): S.weaponWaits decides.
                     w.weaponWait = w.weaponWait or {}
                     w.weaponWait[id] = Time()
+                elseif w.role == "client" and S.ownNadeWent ~= nil and S.ownNadeWent(w, id) then
+                    -- HM-339: our player's grenade exploded: its blast is
+                    -- asked for (WBLAST), no removal; the host's game
+                    -- removes its own as an exploded grenade.
+                    w.known[id] = { flags = k.flags + WF_REMOVED + WF_BROKEN, hp = k.hp }
                 else
                     local byP = S.causedBy(id) or (wp ~= nil and S.weaponTaken(w, id))
                     emit("WGONE", { { "id", id }, { "by", byP and "player" or "world" } })

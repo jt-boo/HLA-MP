@@ -308,7 +308,7 @@ fn version_mismatches_are_refused_with_a_reason() {
     refused_hello(&mut sim, PROTOCOL + 1, b"fields from the future");
     assert_eq!(sim.host.players().len(), 2);
     // An older build: 17 is the protocol from before the `Act` message (HM-110).
-    assert_eq!(PROTOCOL, 18);
+    assert_eq!(PROTOCOL, 19);
     refused_hello(&mut sim, 17, b"");
     assert_eq!(sim.host.players().len(), 2);
     sim.assert_no_protocol_errors();

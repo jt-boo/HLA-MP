@@ -265,6 +265,10 @@ pub enum Report {
         param: String,
         delay_ms: u32,
     },
+    /// `WBLAST id=<id|-> at=<x,y,z>` (HM-339, client): our player's own frag
+    /// grenade exploded there in our game (`-`: one our game alone has, as
+    /// one taken from the backpack). The app asks the host for the blast.
+    Blast(Option<u32>, [f32; 3]),
     /// `WSPAWN n=<n> i=<index> class=<c> name=<name|-> model=<m|-> at=<t>`:
     /// the host's game made a shared entity after the map loaded.
     Spawn {
@@ -396,6 +400,22 @@ impl Report {
                 t.get("tied") == Some("1"),
             ),
             "WLOOSE" => Report::Loose(num(t, "id")?),
+            "WBLAST" => {
+                let id = match field(t, "id")? {
+                    "-" => None,
+                    v => Some(v.parse().map_err(|_| format!("WBLAST id {v:?}"))?),
+                };
+                let at = field(t, "at")?;
+                let v: Vec<f32> = at
+                    .split(',')
+                    .map(|x| x.parse::<f32>())
+                    .collect::<Result<_, _>>()
+                    .map_err(|_| format!("WBLAST at {at:?}"))?;
+                if v.len() != 3 || v.iter().any(|x| !x.is_finite()) {
+                    return Err(format!("WBLAST at {at:?}"));
+                }
+                Report::Blast(id, [v[0], v[1], v[2]])
+            }
             "WSWING" => Report::Swing(
                 num(t, "id")?,
                 parse_transform(field(t, "at")?)?.ok_or("WSWING at is none")?,
@@ -883,6 +903,29 @@ pub fn do_command(id: u32, action: &Action, slot: Option<u8>) -> String {
         // Resin found (HM-43) is counted by the host's app; the item's
         // removal is its own `Remove`.
         Action::Resin(_) => String::new(),
+        // HM-339: a client's grenade exploded there; the host's game makes
+        // the blast (`hlamp_wblast <slot|-> <x> <y> <z> <id|->`). Not
+        // `hlamp_wdo`: a backpack grenade has no entity in the host's game.
+        Action::Blast(at) => {
+            let p = QTransform {
+                pos: *at,
+                ang: [0; 3],
+            }
+            .to_transform()
+            .pos;
+            format!(
+                "hlamp_wblast {} {} {} {} {}",
+                slot.map_or("-".to_string(), |s| s.to_string()),
+                exact(p[0]),
+                exact(p[1]),
+                exact(p[2]),
+                if id == hlamp_net::world::NO_ENTITY {
+                    "-".to_string()
+                } else {
+                    id.to_string()
+                }
+            )
+        }
     }
 }
 
@@ -1010,6 +1053,17 @@ mod tests {
             Report::from_tagged(&parse("HLAMP 3 WMOVE list=1:1,2,3,4,5,6,7").unwrap()).is_err()
         );
         assert_eq!(r("HLAMP 3 WCLAIM id=7"), Some(Report::Claim(7)));
+        // HM-339: a client's own grenade exploded, shared or its game's alone.
+        assert_eq!(
+            r("HLAMP 3 WBLAST id=7 at=1,-2.5,3"),
+            Some(Report::Blast(Some(7), [1.0, -2.5, 3.0]))
+        );
+        assert_eq!(
+            r("HLAMP 3 WBLAST id=- at=10,20,-14"),
+            Some(Report::Blast(None, [10.0, 20.0, -14.0]))
+        );
+        assert!(Report::from_tagged(&parse("HLAMP 3 WBLAST id=- at=1,2").unwrap()).is_err());
+        assert!(Report::from_tagged(&parse("HLAMP 3 WBLAST id=x at=1,2,3").unwrap()).is_err());
         match r("HLAMP 3 WREST id=7 at=1,2,3,4,5,6").unwrap() {
             Report::Rest(7, t, false) => assert_eq!(t.pos, [1.0, 2.0, 3.0]),
             other => panic!("{other:?}"),
@@ -1145,6 +1199,16 @@ mod tests {
         };
         assert_eq!(set_command(7, &door), "hlamp_wset 7 2 - 4 1 2 -0.5 0 90 0");
         assert_eq!(do_command(3, &Action::Remove, None), "hlamp_wdo 3 remove");
+        // HM-339: a client's grenade's blast, with or without a shared id.
+        let at = hlamp_net::world::quantise_pos([1500.5, -20.0, -6.25]);
+        assert_eq!(
+            do_command(hlamp_net::world::NO_ENTITY, &Action::Blast(at), Some(1)),
+            "hlamp_wblast 1 1500.5 -20 -6.25 -"
+        );
+        assert_eq!(
+            do_command(9, &Action::Blast(at), None),
+            "hlamp_wblast - 1500.5 -20 -6.25 9"
+        );
         assert_eq!(
             do_command(3, &Action::Event("On Pressed;quit".into()), None),
             "hlamp_wdo 3 fire On_Pressed_quit"

@@ -1,0 +1,56 @@
+# HM-339 (s204): why a client grenade's blast (env_explosion with damage,
+# made by hlamp_wblast where the client's grenade lay, about 1 unit above
+# the floor) took nothing from a headcrab 46 away in pair --hits, where it
+# took 58 from a zombie. Padded headcrabs held still 40 from an
+# env_explosion each: ignoredClass 1 or none, and the blast at -13 (where
+# the grenade lay), -5 and +3. A zombie as the control. a2_train_yard's
+# yard strip (floor about -14 at y 300).
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd notarget
+cmd hle_events
+cmd setpos 1000 -300 0
+cmd hle_spawnasync h1 npc_headcrab 1340 300 8 180
+cmd hle_spawnasync h2 npc_headcrab 1840 300 8 180
+cmd hle_spawnasync h3 npc_headcrab 2340 300 8 180
+cmd hle_spawnasync h4 npc_headcrab 2840 300 8 180
+cmd hle_spawnasync z5 npc_zombie 3340 300 8 180
+wait 6
+cmd hle_standin h1 100000
+cmd hle_standin h2 100000
+cmd hle_standin h3 100000
+cmd hle_standin h4 100000
+cmd hle_standin z5 100000
+cmd hle_sinpath h1 0 1340 300 -14
+cmd hle_sinpath h2 0 1840 300 -14
+cmd hle_sinpath h3 0 2340 300 -14
+cmd hle_sinpath h4 0 2840 300 -14
+cmd hle_sinpath z5 0 3340 300 -14
+wait 1
+cmd hle_info h1
+cmd hle_spawnabs b1 env_explosion 1300 300 -13 0 iMagnitude 75 iRadiusOverride 175 ignoredClass 1
+cmd hle_spawnabs b2 env_explosion 1800 300 -13 0 iMagnitude 75 iRadiusOverride 175
+cmd hle_spawnabs b3 env_explosion 2300 300 -5 0 iMagnitude 75 iRadiusOverride 175 ignoredClass 1
+cmd hle_spawnabs b4 env_explosion 2800 300 3 0 iMagnitude 75 iRadiusOverride 175 ignoredClass 1
+cmd hle_spawnabs b5 env_explosion 3300 300 -13 0 iMagnitude 75 iRadiusOverride 175 ignoredClass 1
+wait 0.5
+cmd hle_fire b1 Explode
+wait 1
+cmd hle_fire b2 Explode
+wait 1
+cmd hle_fire b3 Explode
+wait 1
+cmd hle_fire b4 Explode
+wait 1
+cmd hle_fire b5 Explode
+wait 1.5
+cmd hle_sinsum h1
+cmd hle_sinsum h2
+cmd hle_sinsum h3
+cmd hle_sinsum h4
+cmd hle_sinsum z5
+wait 1

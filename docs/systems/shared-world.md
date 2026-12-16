@@ -196,6 +196,27 @@ it writes every state the host has into its game (`hlamp_wset`,
   the zombie's. A prop under 5 hurts at most 5 and one under 2 nothing. A
   frame whose speed jumps far past the one before (a jump of place) is
   not taken as flight.
+  A client's own frag grenade (HM-339) goes off in its thrower's game, as
+  the game makes it there, and that game asks the host for its blast
+  (`WBLAST`, `Action::Blast` with the place, protocol 19). A grenade is the
+  player's own once they held it, and it counts when it goes while armed.
+  One from the backpack exists only in that game and has no id, so the
+  request carries the place, and the grenade's id only when it is shared (a
+  map's grenade the player picked up; no removal is then asked for). The
+  host checks the place is within a throw (1,024 units) of the player and
+  a shared one is a frag grenade not yet exploded (`check_blast`), then its
+  game makes the blast there at once (`hlamp_wblast`): its own frag
+  grenade, made there and armed with a 0.1 s fuse (`ArmGrenade 0.1`), so
+  the blast is exactly the host's own grenade's (75 to none at 175, the
+  world in the way stopping it). It is armed by the thrower's stand-in, so
+  an enemy it hurts turns on that player. The stand-ins count none of it,
+  and the host's player, when within its reach, is put back to the health
+  it had (a blow that kills can't be undone), so players take only what
+  they took before: the thrower its own game's blast, nobody else anything
+  (question 42, m4, decides grenades between players). A shared
+  grenade's copy on the host then goes as an exploded grenade, so other
+  clients show the explosion; one only its thrower's game had is seen
+  exploding there and in the host's game only.
 - **Scripted props and stand-ins** (HM-120): `npc_furniture` (scanners,
   scene cops, the strider, dropships, pigeons, bikes) and `generic_actor`
   (Olga, the van's scanner) are shared as enemies of a passive "scene"

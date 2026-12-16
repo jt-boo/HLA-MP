@@ -1,0 +1,78 @@
+# HM-339 (s203): whether the host's game can make a client's grenade's
+# blast with an env_explosion that has damage (iMagnitude 75,
+# iRadiusOverride 175, the frag grenade's values), and what it takes from a
+# padded zombie 40 away, next to a script-armed frag grenade's blast on a
+# twin 40 away (s195's 55 to 68). And whether its damage reaches the host's
+# player 100 away: plain, with ignoredClass 1 (CLASS_PLAYER), and with
+# ignoredEntity !player. a2_train_yard's yard strip (floor about -14 at y
+# 300). Targets are padded stand-ins held still (hle_standin, hle_sinpath).
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd notarget
+cmd hle_events
+cmd setpos 1000 -300 0
+cmd hle_cvar skill sk_npc_dmg_fraggrenade sk_fraggrenade_radius
+cmd hle_spawnasync za npc_zombie 1340 300 8 180
+cmd hle_spawnasync zb npc_zombie 1840 300 8 180
+cmd hle_spawnasync zc npc_zombie 2340 300 8 180
+cmd hle_spawnasync zd npc_zombie 2840 300 8 180
+cmd hle_spawnasync ze npc_zombie 3340 300 8 180
+wait 6
+cmd hle_standin za 100000
+cmd hle_standin zb 100000
+cmd hle_standin zc 100000
+cmd hle_standin zd 100000
+cmd hle_standin ze 100000
+cmd hle_sinpath za 0 1340 300 -14
+cmd hle_sinpath zb 0 1840 300 -14
+cmd hle_sinpath zc 0 2340 300 -14
+cmd hle_sinpath zd 0 2840 300 -14
+cmd hle_sinpath ze 0 3340 300 -14
+cmd hle_nades 120
+# G1: the reference, a frag grenade armed by the script at 1300 (za 40 +x).
+cmd hle_spawnasync g1 item_hlvr_grenade_frag 1300 300 -6 0
+wait 2
+cmd hle_fire g1 ArmGrenade
+wait 10
+cmd hle_sinsum za
+# B1: env_explosion with damage at 1800 (zb 40 +x); the player 100 off (-y).
+cmd setpos 1800 200 -14
+wait 1
+cmd hle_hp 1
+cmd hle_spawnabs b1 env_explosion 1800 300 -6 0 iMagnitude 75 iRadiusOverride 175
+wait 0.5
+cmd hle_fire b1 Explode
+wait 1.5
+cmd hle_sinsum zb
+cmd hle_hp 1
+# B2: the same at 2300 (zc 40 +x) with ignoredClass 1.
+cmd setpos 2300 200 -14
+wait 1
+cmd hle_hp 1
+cmd hle_spawnabs b2 env_explosion 2300 300 -6 0 iMagnitude 75 iRadiusOverride 175 ignoredClass 1
+wait 0.5
+cmd hle_fire b2 Explode
+wait 1.5
+cmd hle_sinsum zc
+cmd hle_hp 1
+# B3: the same at 2800 (zd 40 +x) with ignoredEntity !player.
+cmd setpos 2800 200 -14
+wait 1
+cmd hle_hp 1
+cmd hle_spawnabs b3 env_explosion 2800 300 -6 0 iMagnitude 75 iRadiusOverride 175 ignoredEntity !player
+wait 0.5
+cmd hle_fire b3 Explode
+wait 1.5
+cmd hle_sinsum zd
+cmd hle_hp 1
+# B4: no damage (spawnflags 1) at 3300 (ze 40 +x), as a client's show.
+cmd hle_spawnabs b4 env_explosion 3300 300 -6 0 spawnflags 1 iMagnitude 75 iRadiusOverride 175
+wait 0.5
+cmd hle_fire b4 Explode
+wait 1.5
+cmd hle_sinsum ze
+wait 1

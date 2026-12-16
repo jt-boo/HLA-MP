@@ -290,7 +290,18 @@ pub enum Action {
     /// (HM-79: its player pulled it off), under this epoch: the prop is
     /// [`flags::LOOSE`] from now on.
     Loose(u16),
+    /// HM-339 (P-8 m3): the player's own frag grenade exploded at this
+    /// place (fixed point, as [`QTransform::pos`]) in their game. The host's
+    /// game makes the blast there, once, hurting its enemies as its own
+    /// grenade would. Addressed to the grenade's id when it is shared, or to
+    /// [`NO_ENTITY`]: a grenade taken from a player's backpack is made by
+    /// that player's game alone and has no id.
+    Blast([i32; 3]),
 }
+
+/// HM-339: the id a request about no shared entity is addressed to (a
+/// [`Action::Blast`] of a grenade only the player's game has).
+pub const NO_ENTITY: u32 = u32::MAX;
 
 /// The resin every player has found this campaign (HM-43), as the host
 /// keeps it: total units stored in any player's backpack, versioned like

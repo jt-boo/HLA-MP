@@ -916,8 +916,24 @@ const HITS_HOVER: f32 = 40.0;
 const HITS_NADE_OFF: f32 = 40.0;
 /// How far a frag grenade's blast reaches (`sk_fraggrenade_radius`, s195).
 const HITS_NADE_REACH: f32 = 175.0;
-/// How long the grenades are given (s194: 6.9 s from the pin).
-const HITS_NADE_WAIT: Duration = Duration::from_secs(9);
+/// HM-339: how far apart the two twins' blasts may be, once the host's is
+/// moved to the client's distance: HM-335's script-armed grenades fit
+/// 75 (1 - d / 175) only within 3 (the game measures to the body, not the
+/// origin).
+const HITS_NADE_WITHIN: f32 = 3.0;
+/// HM-339: a frag grenade's blast at its centre (`sk_npc_dmg_fraggrenade`).
+const HITS_NADE_DMG: f32 = 75.0;
+/// HM-339: seconds each grenade lies before its pin is pulled, and its
+/// fuse then (`ArmGrenade 0.5`, s207). On the game's 6.9 s fuse the flying
+/// handle rolled the client's grenade to 2460,288 by a rail, from where a
+/// grenade's blast seldom reaches the twin (s208: 1 in 8); settled and
+/// gone off soon after the pin, every side reached both twins (s209: 16 in
+/// 16).
+const HITS_NADE_SETTLE: u32 = 2;
+const HITS_NADE_FUSE: f32 = 0.5;
+/// How long the grenades are given ([`HITS_NADE_SETTLE`], the fuse, and
+/// the client's blast made in the host's game).
+const HITS_NADE_WAIT: Duration = Duration::from_secs(5);
 /// The drum's launch speeds, from 120 units off: one where HM-335's
 /// table has the small kinds' 10 against the client's 5, one where it has
 /// their 100 against the client's 500 (the zombie's 500 both).
@@ -4598,6 +4614,40 @@ impl Rig<'_> {
         Ok((n, all[all.len() - k..].to_vec()))
     }
 
+    /// HM-339: a count from `hlamp_wblasts` in player `i`'s game (`sent`:
+    /// its own grenades sent for their blast; `made`: client grenades'
+    /// blasts it made).
+    fn blasts(
+        &mut self,
+        i: usize,
+        what: &str,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<u32, Failure> {
+        let t = self.ask(i, "hlamp_wblasts", "WBLASTS", None, step, opts.reply)?;
+        Ok(t.get(what).and_then(|x| x.parse().ok()).unwrap_or(0))
+    }
+
+    /// HM-339: where the host's game's own check grenade went off
+    /// (`nadeat`) and where it made the last client grenade's blast
+    /// (`madeat`), from `hlamp_wblasts`.
+    fn blast_places(
+        &mut self,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<(Option<[f32; 3]>, Option<[f32; 3]>), Failure> {
+        let t = self.ask(0, "hlamp_wblasts", "WBLASTS", None, step, opts.reply)?;
+        let place = |k: &str| {
+            let v: Vec<f32> = t
+                .get(k)?
+                .split(',')
+                .map(|x| x.parse().ok())
+                .collect::<Option<_>>()?;
+            (v.len() == 3).then(|| [v[0], v[1], v[2]])
+        };
+        Ok((place("nadeat"), place("madeat")))
+    }
+
     /// HM-336: the id of the newest entity the host's game made under
     /// `name` (its spawn shared with that name), not yet removed.
     fn made_named(&self, name: &str) -> Option<u32> {
@@ -5052,11 +5102,15 @@ impl Rig<'_> {
             // 3. A grenade each.
             let (hn0, _) = self.held_hits(h, 0, step, opts)?;
             let (cn0, _) = self.held_hits(c, 0, step, opts)?;
+            // HM-339: the client's grenade explodes once in each game: its
+            // own (sent for its blast) and the host's blast of it.
+            let sent0 = self.blasts(1, "sent", step, opts)?;
+            let made0 = self.blasts(0, "made", step, opts)?;
             for (i, p) in [(0, HITS_HOST_TWIN), (1, HITS_CLIENT_TWIN)] {
                 let t = self.ask(
                     i,
                     &format!(
-                        "hlamp_whitnade {} {} {}",
+                        "hlamp_whitnade {} {} {} {HITS_NADE_SETTLE} {HITS_NADE_FUSE}",
                         p[0] - HITS_NADE_OFF,
                         p[1],
                         p[2] + 8.0
@@ -5078,8 +5132,10 @@ impl Rig<'_> {
             }
             // Where each twin was from its grenade (a free manhack drifts).
             let mut off = Vec::new();
+            let mut pre = Vec::new();
             for (id, p) in [(h, HITS_HOST_TWIN), (c, HITS_CLIENT_TWIN)] {
                 let a = self.npc_info(0, id, step, opts)?.at.map(|t| t.pos);
+                pre.push(a);
                 off.push(a.map_or(f32::INFINITY, |a| {
                     let g = [p[0] - HITS_NADE_OFF, p[1], p[2] + 8.0];
                     ((a[0] - g[0]).powi(2) + (a[1] - g[1]).powi(2) + (a[2] - g[2]).powi(2)).sqrt()
@@ -5089,27 +5145,56 @@ impl Rig<'_> {
             self.run(step, HITS_NADE_WAIT)?;
             let (_, hb) = self.held_hits(h, hn0, step, opts)?;
             let (_, cb) = self.held_hits(c, cn0, step, opts)?;
+            let sent = self.blasts(1, "sent", step, opts)? - sent0;
+            let made = self.blasts(0, "made", step, opts)? - made0;
             let blast = |v: &[(i32, String)]| v.iter().map(|x| x.0).sum::<i32>();
+            // HM-339: each grenade went off where it had rolled, so the
+            // host's amount is moved to the client's distance by the
+            // blast's own fall (75 over 175 units) before they are compared.
+            let (ref_at, made_at) = self.blast_places(step, opts)?;
+            // Where each twin stood before the blasts (a blast may knock
+            // a held one off its place for a moment).
+            let (twin_h, twin_c) = (pre[0], pre[1]);
+            let apart = |a: Option<[f32; 3]>, b: Option<[f32; 3]>| {
+                a.zip(b).map(|(a, b)| {
+                    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+                })
+            };
+            let (dh, dc) = (apart(ref_at, twin_h), apart(made_at, twin_c));
+            let host_raw = blast(&hb);
+            let host_at_client = match (dh, dc) {
+                (Some(dh), Some(dc)) if host_raw > 0 => {
+                    host_raw as f32 + HITS_NADE_DMG * (dh - dc) / HITS_NADE_REACH
+                }
+                _ => host_raw as f32,
+            };
+            let d_text = |d: Option<f32>| d.map_or("-".to_string(), |d| format!("{d:.0}"));
+            let mut why = String::new();
+            if hb_d > HITS_NADE_REACH || cb_d > HITS_NADE_REACH {
+                why = format!(
+                    "a twin was past a grenade's reach ({HITS_NADE_REACH:.0}) from its grenade"
+                );
+            } else if sent != 1 || made != 1 {
+                why = format!(
+                    "the client's grenade didn't explode once in each game: the client's game sent {sent} blasts, the host's made {made}"
+                );
+            }
             lines.push(HitLine {
                 kind,
                 attack: "frag grenade".to_string(),
-                host: (hb_d <= HITS_NADE_REACH).then(|| blast(&hb) as f32),
-                client: (cb_d <= HITS_NADE_REACH).then(|| blast(&cb) as f32),
+                host: (hb_d <= HITS_NADE_REACH).then_some(host_at_client),
+                client: (cb_d <= HITS_NADE_REACH && why.is_empty()).then(|| blast(&cb) as f32),
                 how: format!(
-                    "laid {HITS_NADE_OFF:.0} units off (the twins' origins {:.0} and {:.0} from them), armed by each game (ArmGrenade); the host's twin took {:?}, the client's {:?}",
+                    "laid {HITS_NADE_OFF:.0} units off (the twins' origins {:.0} and {:.0} from them), armed by each game (ArmGrenade); the client's exploded in its game ({sent} sent) and the host's game made its blast ({made}); they went off {} and {} from their twins, so the host's {host_raw} is {host_at_client:.1} at the client's distance; the host's twin took {:?}, the client's {:?}",
                     hb_d,
                     cb_d,
+                    d_text(dh),
+                    d_text(dc),
                     hb.iter().map(|x| format!("{} by {}", x.0, x.1)).collect::<Vec<_>>(),
                     cb.iter().map(|x| format!("{} by {}", x.0, x.1)).collect::<Vec<_>>()
                 ),
-                why: if hb_d > HITS_NADE_REACH || cb_d > HITS_NADE_REACH {
-                    format!(
-                        "a twin was past a grenade's reach ({HITS_NADE_REACH:.0}) from its grenade"
-                    )
-                } else {
-                    String::new()
-                },
-                within: 0.0,
+                why,
+                within: HITS_NADE_WITHIN,
                 alt: Vec::new(),
             });
 

@@ -6025,7 +6025,10 @@ game.
 - **Need:** Shared, host decides.
 - **Built:** built: it runs in the host's game (`trigger_` in `SHARED`),
   and the zombies' health is the host's (HM-32). A client's grenade counts
-  only if it goes off in the host's game ("Grenades as carried").
+  only if it goes off in the host's game ("Grenades as carried"): since
+  HM-339 the host's game makes each client grenade's blast where it went
+  off (its own frag grenade, set off at once), so it should count here;
+  not tried on this map.
 
 #### `func_electrified_volume`
 
@@ -6172,9 +6175,15 @@ name and the unnamed ones matched by their values).
   landing by the other player.
 - **Built:** partly built: the count is each player's own; a thrown
   grenade is a shared item moved by the thrower's claim (`item_`, HM-31),
-  and a soldier's grenade's blast hits each player (HM-113). Not tried:
-  whose game sets off a player's grenade, and whether the others see it in
-  a hand.
+  and a soldier's grenade's blast hits each player (HM-113). HM-339: a
+  client's grenade goes off in its thrower's game, which asks the host
+  for its blast; the host's game sets off its own frag grenade there (75
+  to none at 175, the world in the way stopping it), so it hurts the host's
+  enemies as the host's own grenade does (`pair --hits`). A grenade from
+  the backpack exists only in its thrower's game, so the others see its
+  explosion only in the host's game, and nobody sees it in a hand. Its
+  blast hurts no other player (question 42, m4). Not tried: a real VR
+  throw (whether the game's own fuse and arming read as the probe's).
 
 #### Weapon upgrades first offered here
 

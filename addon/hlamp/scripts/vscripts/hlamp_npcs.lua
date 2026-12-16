@@ -1597,6 +1597,205 @@ S.nadeBoom = function(w, id, e, rest)
     end
 end
 
+-- HM-339 (P-8 m3): a client's own frag grenade. The host decides (P-1), so
+-- the blast that counts against enemies is the host's: the grenade goes off
+-- in its thrower's game as the game makes it, and that game asks the host
+-- for its blast where it went (WBLAST, then Action::Blast); the host's game
+-- makes it there at once (hlamp_wblast). A grenade taken from the backpack
+-- is made by that player's game alone and has no id, so the request carries
+-- the place, and the id only when the grenade is shared (a map's grenade
+-- the player picked up). In a function of its own: the main chunk may hold
+-- at most 200 locals at once.
+;(function()
+    local FRAG = "item_hlvr_grenade_frag"
+
+    -- Client: a grenade of ours went while armed: ask for its blast, once.
+    -- Returns whether it was one.
+    local function blastOf(w, r)
+        if r.sent or not r.ours or not r.armed or r.at == nil then
+            return false
+        end
+        r.sent = true
+        w.ownBlasts = (w.ownBlasts or 0) + 1
+        w.ownBlastAt = r.at
+        emit("WBLAST", { { "id", r.id or "-" },
+            { "at", string.format("%.2f,%.2f,%.2f", r.at.x, r.at.y, r.at.z) } })
+        return true
+    end
+
+    -- Client, every look: the frag grenades in our game. One is our
+    -- player's once our player held it (its parents or owner lead to our
+    -- player, or a shared one is ours to simulate); it counts as armed once
+    -- it shows armed while ours (S.nadeArmed). Where it is is kept each look,
+    -- since a grenade that went has no place to read. One of ours that went
+    -- armed exploded.
+    S.ownNadeTick = function(w, now)
+        w.ownNades = w.ownNades or {}
+        w.ownNadeId = w.ownNadeId or {}
+        local e = Entities:FindByClassname(nil, FRAG)
+        while e ~= nil do
+            if valid(e) then
+                local r = w.ownNades[e]
+                if r == nil then
+                    r = {}
+                    w.ownNades[e] = r
+                end
+                r.id = w.idOf[e]
+                if not r.ours then
+                    local p = r.id ~= nil and w.prop ~= nil and w.prop[r.id] or nil
+                    if (p ~= nil and p.mode == "mine") or (S.byPlayer ~= nil and S.byPlayer(e)) then
+                        r.ours = true
+                    end
+                end
+                if r.ours and not r.armed and S.nadeArmed(e) then
+                    r.armed = true
+                end
+                r.at = e:GetAbsOrigin()
+                if r.id ~= nil then
+                    w.ownNadeId[r.id] = r
+                end
+            end
+            e = Entities:FindByClassname(e, FRAG)
+        end
+        for g, r in pairs(w.ownNades) do
+            if not valid(g) then
+                w.ownNades[g] = nil
+                if r.id ~= nil then
+                    w.ownNadeId[r.id] = nil
+                end
+                blastOf(w, r)
+            end
+        end
+    end
+
+    -- Client (pollWorld): shared grenade `id` is gone from our game. When it
+    -- was our player's and armed, it exploded: its blast is asked for, and
+    -- pollWorld asks for no removal (the host's game removes its own as an
+    -- exploded grenade, which every game then shows).
+    S.ownNadeWent = function(w, id)
+        local r = w.ownNadeId and w.ownNadeId[id]
+        if r == nil then
+            return false
+        end
+        w.ownNadeId[id] = nil
+        return blastOf(w, r)
+    end
+
+    -- Client (checks): grenade e, just made and armed by our game, is our
+    -- player's own.
+    S.ownNadeMark = function(w, e)
+        if valid(e) then
+            w.ownNades = w.ownNades or {}
+            w.ownNades[e] = { ours = true, armed = true, at = e:GetAbsOrigin(), id = w.idOf[e] }
+        end
+    end
+
+    -- Host: the blast of a client's grenade, at `at`: the host's game's own
+    -- frag grenade, made there and armed with a fuse of CNADE_FUSE seconds
+    -- (its ArmGrenade input takes the fuse, s207; 0 is the game's 6.9 s), so
+    -- its blast is exactly the host's own grenade's (sk_npc_dmg_fraggrenade
+    -- 75 at its centre to none at sk_fraggrenade_radius 175, the world in
+    -- the way stopping it). An env_explosion with the same damage was tried
+    -- first and missed held headcrabs a grenade reached (s204 to s206). It
+    -- is named hlamp_cnade_<n>, so it and its handle are never shared, and
+    -- armed by the thrower's stand-in, its owner, so an enemy it hurts turns
+    -- on that player. What a grenade does to the other players is design
+    -- question 42 (m4); a client's grenade hurt nobody but its thrower
+    -- before, so it still doesn't: the stand-ins drop its hits (its name,
+    -- S.sinHitValue's caller), and the host's player, when within its
+    -- reach, is put back to the health it had (CNADE_GUARD s; S.cnadeGuard).
+    -- A shared grenade's copy here goes as an exploded one (its place as its
+    -- rest, then OnBreak), so every other game shows the explosion
+    -- (S.nadeBoom).
+    local CNADE_FUSE = 0.1
+    local CNADE_GUARD = 1.5
+    S.clientBlast = function(w, slot, at, id)
+        local radius = tonumber(Convars:GetFloat("sk_fraggrenade_radius")) or S.NADE_RADIUS
+        if radius <= 0 then
+            radius = S.NADE_RADIUS
+        end
+        local e = id ~= nil and w.byId[id] or nil
+        if valid(e) then
+            local t = transformOf(e)
+            t[1], t[2], t[3] = at.x, at.y, at.z
+            local pr = w.prop and w.prop[id]
+            if pr ~= nil then
+                pr.rest = t
+            end
+            emit("WREST", { { "id", id }, { "at", fmt(t) } })
+            emit("WEVENT", { { "id", id }, { "out", "OnBreak" }, { "by", "world" } })
+            UTIL_Remove(e)
+        end
+        local sin = slot ~= nil and S.sin ~= nil and S.sin[slot] or nil
+        local by = (sin ~= nil and valid(sin.e)) and sin.e or nil
+        w.cnadeN = (w.cnadeN or 0) + 1
+        local name = "hlamp_cnade_" .. w.cnadeN
+        local pl = localPlayer()
+        if valid(pl) and (pl:GetAbsOrigin() - at):Length() < radius + 72 then
+            w.cnadeGuard = { hp = health(pl), till = Time() + CNADE_FUSE + CNADE_GUARD }
+        end
+        S.spawnReady(FRAG, { origin = string.format("%.3f %.3f %.3f", at.x, at.y, at.z), targetname = name },
+            function(g)
+                local ok = valid(g)
+                if ok then
+                    w.seen[g] = true -- ours alone, never shared
+                    local okK, kids = pcall(function() return g:GetChildren() end)
+                    for _, k in ipairs(okK and kids or {}) do
+                        if valid(k) then
+                            w.seen[k] = true -- its handle, which flies off
+                            pcall(DoEntFireByInstanceHandle, k, "Kill", "", CNADE_FUSE + 1, nil, nil)
+                        end
+                    end
+                    if by ~= nil then
+                        pcall(function() g:SetOwner(by) end)
+                    end
+                    ok = pcall(DoEntFireByInstanceHandle, g, "ArmGrenade", tostring(CNADE_FUSE), 0, by, by)
+                end
+                w.cblasts = (w.cblasts or 0) + 1
+                w.cblastAt = at
+                emit("WCBLAST", { { "slot", slot or "-" }, { "id", id or "-" }, { "ok", ok and 1 or 0 },
+                    { "at", string.format("%.1f,%.1f,%.1f", at.x, at.y, at.z) }, { "name", name },
+                    { "by", by ~= nil and "standin" or "-" }, { "guard", w.cnadeGuard ~= nil and 1 or 0 },
+                    { "n", w.cblasts } })
+            end)
+    end
+
+    -- Host, every look: while a client grenade's blast may reach the host's
+    -- player, health it lost is put back (a blow that killed it can't be).
+    S.cnadeGuardTick = function(w, now)
+        local gd = w.cnadeGuard
+        if gd == nil then
+            return
+        end
+        local pl = localPlayer()
+        local hp = valid(pl) and health(pl) or nil
+        if gd.hp ~= nil and hp ~= nil and hp > 0 and hp < gd.hp then
+            pcall(function() pl:SetHealth(gd.hp) end)
+            gd.put = (gd.put or 0) + 1
+            emit("WCBLASTGUARD", { { "from", hp }, { "to", gd.hp } })
+        end
+        if Time() > gd.till then
+            w.cnadeGuard = nil
+        end
+    end
+end)()
+
+-- hlamp_wblast <slot|-> <x> <y> <z> <id|-> (host, HM-339): a client's own
+-- grenade exploded there; the host's app checked the request
+-- (check_blast). Answers WCBLAST.
+Convars:RegisterCommand("hlamp_wblast", function(_, slotText, x, y, z, idText)
+    local w = W()
+    local at = Vector(tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0)
+    if w.role ~= "host" or tonumber(x) == nil or tonumber(y) == nil or tonumber(z) == nil then
+        emit("WCBLAST", { { "ok", 0 }, { "why", w.role ~= "host" and "not_host" or "no_place" } })
+        return
+    end
+    local okB, err = pcall(S.clientBlast, w, tonumber(slotText), at, tonumber(idText))
+    if not okB then
+        emit("ERROR", { { "where", "wblast" }, { "what", err } })
+    end
+end, "HLA-MP: the blast of a client's grenade", 0)
+
 -- hlamp_wnpcthrow <id> [slot] (checks, host): the host's enemy throws a
 -- grenade now: at that slot's avatar, or wherever its own AI throws it.
 Convars:RegisterCommand("hlamp_wnpcthrow", function(_, idText, slotText)
@@ -1954,9 +2153,14 @@ S.npcLook = function(w, now)
     S.ssTick(w, now) -- HM-55
     if w.role ~= "host" then
         S.scriptPlay(w, now)
+        local okO, errO = pcall(S.ownNadeTick, w, now) -- HM-339
+        if not okO then
+            emit("ERROR", { { "where", "ownnades" }, { "what", errO } })
+        end
     end
     if w.role == "host" then
         S.shotTick(w)
+        pcall(S.cnadeGuardTick, w, now) -- HM-339
         local okN, errN = pcall(S.nadeTick, w, now) -- HM-113
         if not okN then
             emit("ERROR", { { "where", "nades" }, { "what", errN } })

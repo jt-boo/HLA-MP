@@ -465,6 +465,9 @@ local function sendHit(slot, s, a, amount)
     local okN, name = pcall(function() return a:GetName() end)
     local line = { { "slot", slot }, { "by", class }, { "name", (okN and name ~= "" and name) or "-", 64 },
         { "id", id }, { "read", amount } }
+    if okN and type(name) == "string" and string.sub(name, 1, 12) == "hlamp_cnade_" then
+        dmg = nil -- HM-339: a client grenade's blast, made by us, hurts no player
+    end
     if dmg == nil then
         table.insert(line, { "sent", 0 })
         emit("STANDHIT", line)

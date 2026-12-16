@@ -21,11 +21,20 @@
 -- hlamp_whate <subject name> <target name>: one ai_relationship, subject
 --   hates target (disposition 1, rank 99), applied at once (a soldier made
 --   to shoot an ally kind). Never SetRelationship (s14 to s17).
--- hlamp_whitnade <x> <y> <z>: this game makes a frag grenade
---   (item_hlvr_grenade_frag) lying there and pulls its pin with its
---   ArmGrenade input (s194: it goes off 6.9 s later). In a client's game it
---   is that client's own grenade, as a player's grenade would be. Answers
---   WHITNADE ok=<0|1>.
+-- hlamp_whitnade <x> <y> <z> [settle] [fuse]: this game makes a frag
+--   grenade (item_hlvr_grenade_frag) lying there and pulls its pin with
+--   its ArmGrenade input (s194: it goes off 6.9 s later, or `fuse` s,
+--   s207), `settle` seconds after it was made (HM-339: on the game's fuse
+--   its flying handle rolled the client's to a spot by a rail its blast
+--   didn't reach the twin from, s208, s209). In a client's game it
+--   is that client's own grenade, as a player's grenade would be (one from
+--   its backpack, which only its game has: HM-339). Answers WHITNADE
+--   ok=<0|1>.
+-- hlamp_wblasts: WBLASTS sent=<n> sentat=<x,y,z|-> made=<n> madeat=<...>:
+--   a client's own grenades that exploded in its game and were sent for
+--   their blast, and the blasts of clients' grenades this game (the host's)
+--   made (HM-339), each with the last one's place, and where this game's
+--   last hlamp_whitnade grenade was when it went (nadeat).
 -- hlamp_whitprop <x> <y> <z> <name>: the host's game makes a traffic drum
 --   (prop_physics, mass 25, the prop of the research table) there, shared
 --   as any new prop. Answers WHITPROP ok=<0|1>.
@@ -117,14 +126,32 @@ Convars:RegisterCommand("hlamp_whate", function(_, subject, target)
     emit("WHATE", { { "subject", subject or "-" }, { "target", target or "-" }, { "ok", ok and 1 or 0 } })
 end, "HLA-MP: make one entity hate another (checks)", 0)
 
-Convars:RegisterCommand("hlamp_whitnade", function(_, x, y, z)
+Convars:RegisterCommand("hlamp_whitnade", function(_, x, y, z, settleText, fuseText)
     local at = string.format("%s %s %s", x or 0, y or 0, z or 0)
+    local settle = math.max(0, tonumber(settleText) or 0)
+    local fuse = tonumber(fuseText) or 0
     S.spawnReady("item_hlvr_grenade_frag", { origin = at, targetname = "hlamp_hitnade" }, function(e)
-        local ok = valid(e) and pcall(DoEntFireByInstanceHandle, e, "ArmGrenade", "", 0, S.localPlayer(),
-            S.localPlayer())
+        local ok = valid(e) and pcall(DoEntFireByInstanceHandle, e, "ArmGrenade", fuse > 0 and tostring(fuse) or "",
+            settle, S.localPlayer(), S.localPlayer())
+        if ok and S.W().role == "client" and S.ownNadeMark ~= nil then
+            S.ownNadeMark(S.W(), e) -- HM-339: our player's own grenade
+        end
+        if ok then
+            HITS.nade = { e = e, at = e:GetAbsOrigin() } -- HM-339: followed to where it went
+        end
         emit("WHITNADE", { { "ok", ok and 1 or 0 }, { "i", valid(e) and e:GetEntityIndex() or "-" } })
     end)
 end, "HLA-MP: make and arm a frag grenade in this game (checks)", 0)
+
+Convars:RegisterCommand("hlamp_wblasts", function()
+    local w = S.W()
+    local function at(v)
+        return v and string.format("%.0f,%.0f,%.0f", v.x, v.y, v.z) or "-"
+    end
+    emit("WBLASTS", { { "sent", w.ownBlasts or 0 }, { "sentat", at(w.ownBlastAt) },
+        { "made", w.cblasts or 0 }, { "madeat", at(w.cblastAt) },
+        { "nadeat", at(HITS.nade and HITS.nade.at) } })
+end, "HLA-MP: count the client grenades' blasts (checks)", 0)
 
 Convars:RegisterCommand("hlamp_whitprop", function(_, x, y, z, name)
     S.spawnReady("prop_physics", { origin = string.format("%s %s %s", x or 0, y or 0, z or 0),
@@ -184,6 +211,9 @@ S.hitsThink = function(now)
     end
     if HITS.fly ~= nil then
         flyTick(now)
+    end
+    if HITS.nade ~= nil and valid(HITS.nade.e) then
+        HITS.nade.at = HITS.nade.e:GetAbsOrigin()
     end
     for id, h in pairs(HITS.held) do
         if not valid(h.e) then

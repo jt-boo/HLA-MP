@@ -1,0 +1,80 @@
+# HM-339 (s205): how often a client grenade's blast (env_explosion, as
+# hlamp_wblast makes it) misses a padded headcrab held 40 away (s204: one in
+# four took nothing; pair --hits once too), next to frag grenades armed by
+# the script (the host's own, HM-335: never missed in s195, s196). Four
+# headcrabs get an env_explosion twice each (ignoredClass 1), two a grenade.
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd notarget
+cmd hle_events
+cmd setpos 1000 -300 0
+cmd hle_spawnasync h0 npc_headcrab 1340 300 8 180
+cmd hle_spawnasync h1 npc_headcrab 1840 300 8 180
+cmd hle_spawnasync h2 npc_headcrab 2340 300 8 180
+cmd hle_spawnasync h3 npc_headcrab 2840 300 8 180
+cmd hle_spawnasync h4 npc_headcrab 3340 300 8 180
+cmd hle_spawnasync h5 npc_headcrab 3840 300 8 180
+wait 6
+cmd hle_standin h0 100000
+cmd hle_standin h1 100000
+cmd hle_standin h2 100000
+cmd hle_standin h3 100000
+cmd hle_standin h4 100000
+cmd hle_standin h5 100000
+cmd hle_sinpath h0 0 1340 300 -14
+cmd hle_sinpath h1 0 1840 300 -14
+cmd hle_sinpath h2 0 2340 300 -14
+cmd hle_sinpath h3 0 2840 300 -14
+cmd hle_sinpath h4 0 3340 300 -14
+cmd hle_sinpath h5 0 3840 300 -14
+wait 1
+cmd hle_spawnasync g0 item_hlvr_grenade_frag 3300 300 -6 0
+cmd hle_spawnasync g1 item_hlvr_grenade_frag 3800 300 -6 0
+cmd hle_spawnabs b00 env_explosion 1300 300 -13 0 iMagnitude 75 iRadiusOverride 175 ignoredClass 1
+cmd hle_spawnabs b01 env_explosion 1800 300 -13 0 iMagnitude 75 iRadiusOverride 175 ignoredClass 1
+cmd hle_spawnabs b02 env_explosion 2300 300 -13 0 iMagnitude 75 iRadiusOverride 175 ignoredClass 1
+cmd hle_spawnabs b03 env_explosion 2800 300 -13 0 iMagnitude 75 iRadiusOverride 175 ignoredClass 1
+wait 0.5
+cmd hle_fire g0 ArmGrenade
+cmd hle_fire g1 ArmGrenade
+cmd hle_fire b00 Explode
+wait 1
+cmd hle_fire b01 Explode
+wait 1
+cmd hle_fire b02 Explode
+wait 1
+cmd hle_fire b03 Explode
+wait 1
+cmd hle_sinsum h0
+cmd hle_sinsum h1
+cmd hle_sinsum h2
+cmd hle_sinsum h3
+cmd hle_spawnabs b10 env_explosion 1300 300 -13 0 iMagnitude 75 iRadiusOverride 175 ignoredClass 1
+cmd hle_spawnabs b11 env_explosion 1800 300 -13 0 iMagnitude 75 iRadiusOverride 175 ignoredClass 1
+cmd hle_spawnabs b12 env_explosion 2300 300 -13 0 iMagnitude 75 iRadiusOverride 175 ignoredClass 1
+cmd hle_spawnabs b13 env_explosion 2800 300 -13 0 iMagnitude 75 iRadiusOverride 175 ignoredClass 1
+wait 0.5
+cmd hle_fire b10 Explode
+wait 1
+cmd hle_fire b11 Explode
+wait 1
+cmd hle_fire b12 Explode
+wait 1
+cmd hle_fire b13 Explode
+wait 1
+cmd hle_sinsum h0
+cmd hle_sinsum h1
+cmd hle_sinsum h2
+cmd hle_sinsum h3
+wait 6
+cmd hle_sinsum h0
+cmd hle_sinsum h1
+cmd hle_sinsum h2
+cmd hle_sinsum h3
+cmd hle_sinsum h4
+cmd hle_sinsum h5
+wait 1

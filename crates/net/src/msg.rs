@@ -17,7 +17,7 @@ use crate::world::{
 
 /// Session protocol version. A host refuses a hello carrying any other one.
 /// Bump it whenever the encoding of any message changes.
-pub const PROTOCOL: u16 = 18;
+pub const PROTOCOL: u16 = 19;
 
 /// Slots 0..MAX_PLAYERS. Slot 0 is always the host's own player.
 pub const MAX_PLAYERS: usize = 16;
@@ -732,6 +732,12 @@ impl Message {
                         w.u8(10);
                         w.u16(*e);
                     }
+                    Action::Blast(at) => {
+                        w.u8(11);
+                        for v in at {
+                            w.i32(*v);
+                        }
+                    }
                     Action::Hold(e, h) => {
                         w.u8(5);
                         w.u16(*e);
@@ -975,6 +981,7 @@ impl Message {
                     8 => Action::Resin(r.u16()?),
                     9 => Action::Swing(r.qt()?),
                     10 => Action::Loose(r.u16()?),
+                    11 => Action::Blast([r.i32()?, r.i32()?, r.i32()?]),
                     7 => {
                         let dmg = r.i32()?;
                         let group = r.u8()?;
@@ -1332,6 +1339,12 @@ mod tests {
                 ver: 0,
                 action: Action::Resin(5),
             },
+            Message::Request {
+                gen: 3,
+                id: crate::world::NO_ENTITY,
+                ver: 0,
+                action: Action::Blast([-32, 9600, i32::MIN]),
+            },
             Message::Resin(Resin {
                 campaign: 0xfedc_ba98_7654_3210,
                 ver: 7,
@@ -1506,10 +1519,10 @@ mod tests {
                 "{m:?}"
             );
         }
-        let bad_action = [T_WREQUEST, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 11];
+        let bad_action = [T_WREQUEST, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 12];
         assert_eq!(
             Message::decode(&bad_action),
-            Err(DecodeError::UnknownTag(11))
+            Err(DecodeError::UnknownTag(12))
         );
     }
 

@@ -58,7 +58,7 @@ use hlamp_net::matching::{match_entities, Local};
 use hlamp_net::props::{self, frame, Budget, Clock, Playback, Trail, DELAY_MS, PER_BEAT};
 use hlamp_net::world::{
     flags, quantise_pos, EntState, Hold, Listed, MatchReport, Moving, QTransform, Shot, Spawn,
-    NO_OWNER,
+    NO_ENTITY, NO_OWNER,
 };
 use hlamp_net::{Action, Client, Host, Pose, Transform, Transport, World};
 
@@ -129,6 +129,9 @@ pub struct WorldStats {
     /// Client: of those, our player's shots with the part they hit
     /// (HM-53).
     pub shots: u64,
+    /// Client: our player's own grenades that exploded in our game, each
+    /// asked of the host as a blast (HM-339).
+    pub blasts: u64,
     /// Host: hits by our enemies on other players, sent to their games;
     /// client: hits on our player from the host's enemies, applied.
     pub hurts: u64,
@@ -273,6 +276,9 @@ pub fn action_fits(class: &str, action: &Action) -> Result<(), String> {
         Action::Swing(_) | Action::Loose(_) if !props::is_prop(class) => {
             Err(format!("a {class} is not a physics prop"))
         }
+        Action::Blast(_) if !class.starts_with(FRAG) => {
+            Err(format!("a {class} is not a frag grenade"))
+        }
         _ => Ok(()),
     }
 }
@@ -303,7 +309,47 @@ pub fn reach(action: &Action) -> f32 {
         // come from the owner, wherever it is (HM-31).
         Action::Claim(_) => REACH_THROW,
         Action::Rest(..) | Action::Hold(..) | Action::Loose(_) => f32::INFINITY,
+        // HM-339: a grenade the player threw, from where it exploded.
+        Action::Blast(_) => REACH_THROW,
     }
+}
+
+/// HM-339: a frag grenade's class.
+const FRAG: &str = "item_hlvr_grenade_frag";
+
+/// HM-339: the host's checks on a client's grenade blast. Named by its id,
+/// the entity is a frag grenade of this generation that hasn't exploded
+/// yet (gone is fine: a removal may come first); either way the blast is
+/// within a throw ([`REACH_THROW`]) of where the asking player is.
+pub fn check_blast(
+    world: &World,
+    id: u32,
+    at: &[i32; 3],
+    player: Option<[f32; 3]>,
+) -> Result<(), String> {
+    if id != NO_ENTITY {
+        let class = world
+            .class_of(id)
+            .ok_or_else(|| format!("no entity {id} in this map generation"))?;
+        action_fits(class, &Action::Blast(*at))?;
+        if world.state_of(id).has(flags::BROKEN) {
+            return Err(format!("the {class} already exploded"));
+        }
+    }
+    let head = player.ok_or("the asking player's place is not known yet")?;
+    let p = QTransform {
+        pos: *at,
+        ang: [0; 3],
+    }
+    .to_transform()
+    .pos;
+    let d = ((p[0] - head[0]).powi(2) + (p[1] - head[1]).powi(2) + (p[2] - head[2]).powi(2)).sqrt();
+    if d > REACH_THROW {
+        return Err(format!(
+            "the blast is {d:.0} units from the player (reach {REACH_THROW:.0})"
+        ));
+    }
+    Ok(())
 }
 
 /// The host's checks on a client's request (HM-41), against the host's
@@ -316,6 +362,9 @@ pub fn check_request(
     action: &Action,
     player: Option<[f32; 3]>,
 ) -> Result<(), String> {
+    if let Action::Blast(at) = action {
+        return check_blast(world, id, at, player);
+    }
     let class = world
         .class_of(id)
         .ok_or_else(|| format!("no entity {id} in this map generation"))?;
@@ -1436,6 +1485,50 @@ impl WorldLink {
         }
     }
 
+    /// Client: our player's own frag grenade exploded at `at` in our game
+    /// (HM-339): the host's game makes the blast, so it is asked for, under
+    /// the grenade's id when the grenade is shared and [`NO_ENTITY`] when
+    /// only our game has it (taken from the backpack).
+    pub fn client_blast<T: Transport>(
+        &mut self,
+        id: Option<u32>,
+        at: [f32; 3],
+        c: &mut Client<T>,
+    ) -> ClientOutcome {
+        self.stats.reports += 1;
+        let action = Action::Blast(quantise_pos(at));
+        let id = id.unwrap_or(NO_ENTITY);
+        if id != NO_ENTITY {
+            let class = c.world().class_of(id).unwrap_or("?").to_string();
+            if let Err(why) = action_fits(&class, &action) {
+                self.stats.drift += 1;
+                return ClientOutcome {
+                    cmds: Vec::new(),
+                    say: Some(format!(
+                        "local drift: entity {id} ({class}) exploded, {why}; not sent to the host"
+                    )),
+                };
+            }
+        }
+        c.request(id, action);
+        self.stats.requests += 1;
+        self.stats.blasts += 1;
+        ClientOutcome {
+            cmds: Vec::new(),
+            say: Some(format!(
+                "our player's grenade {} exploded at {:.0},{:.0},{:.0}: asked the host for its blast",
+                if id == NO_ENTITY {
+                    "(our game's own)".to_string()
+                } else {
+                    id.to_string()
+                },
+                at[0],
+                at[1],
+                at[2]
+            )),
+        }
+    }
+
     /// Client: the host's enemy `id` hit our player. Returns the command
     /// for our game.
     pub fn hurt(&mut self, id: u32, amount: i32) -> Option<String> {
@@ -1762,6 +1855,7 @@ impl WorldLink {
             | Report::Hold(..)
             | Report::Npc(_)
             | Report::Hit(..)
+            | Report::Blast(..)
             | Report::Script(..)
             | Report::Cue { .. }
             | Report::Act { .. }
@@ -2291,6 +2385,7 @@ impl WorldLink {
             | Report::Hold(..)
             | Report::Npc(_)
             | Report::Hit(..)
+            | Report::Blast(..)
             | Report::Act { .. }
             | Report::Attack { .. } => None,
         };
@@ -3160,6 +3255,32 @@ mod tests {
         assert_eq!(
             c.host_digest(&host, &digest::digest(&host)).as_deref(),
             Some("hlamp_wobs")
+        );
+    }
+
+    /// HM-339: a client's grenade blast, of a shared grenade or of one
+    /// only its game has.
+    #[test]
+    fn the_host_checks_a_clients_grenade_blast() {
+        let w = host_world();
+        let at = quantise_pos([500.0, 0.0, 0.0]);
+        let head = |x: f32| Some([x, 0.0, 64.0]);
+        // Its game's own grenade: only the reach is checked.
+        assert_eq!(
+            check_request(&w, NO_ENTITY, &Action::Blast(at), head(0.0)),
+            Ok(())
+        );
+        let far = check_request(&w, NO_ENTITY, &Action::Blast(at), head(-1000.0)).unwrap_err();
+        assert!(far.contains("reach"), "{far}");
+        assert!(check_request(&w, NO_ENTITY, &Action::Blast(at), None).is_err());
+        // A shared entity must be a frag grenade that hasn't exploded.
+        let e = check_request(&w, 2, &Action::Blast(at), head(0.0)).unwrap_err();
+        assert!(e.contains("not a frag grenade"), "{e}");
+        assert!(action_fits("item_hlvr_grenade_frag", &Action::Blast(at)).is_ok());
+        assert_eq!(reach(&Action::Blast(at)), REACH_THROW);
+        assert_eq!(
+            wl::do_command(NO_ENTITY, &Action::Blast(at), Some(1)),
+            "hlamp_wblast 1 500 0 0 -"
         );
     }
 

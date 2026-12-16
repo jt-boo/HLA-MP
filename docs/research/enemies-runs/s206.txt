@@ -1,0 +1,67 @@
+# HM-339 (s206): which sides of pair --hits' two twin spots (1900,300 the
+# host's, 2500,300 the client's) a blast 40 away reaches a padded headcrab
+# from: env_explosion (as hlamp_wblast makes it) from -x, +x, -y and +y of
+# each, then a frag grenade armed by the script at -x of each (where
+# pair --hits lays them). s205: a headcrab at 1840 took no blast at all.
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd notarget
+cmd hle_events
+cmd setpos 1000 -300 0
+cmd hle_spawnasync ha npc_headcrab 1900 300 8 180
+cmd hle_spawnasync hb npc_headcrab 2500 300 8 180
+wait 6
+cmd hle_standin ha 100000
+cmd hle_standin hb 100000
+cmd hle_sinpath ha 0 1900 300 -14
+cmd hle_sinpath hb 0 2500 300 -14
+wait 1
+cmd hle_floor 1860 300 40
+cmd hle_floor 2460 300 40
+cmd hle_floor 1900 300 40
+cmd hle_floor 2500 300 40
+cmd hle_spawnabs bamx env_explosion 1860 300 -13 0 iMagnitude 75 iRadiusOverride 175 ignoredClass 1
+cmd hle_spawnabs bbmx env_explosion 2460 300 -13 0 iMagnitude 75 iRadiusOverride 175 ignoredClass 1
+wait 0.3
+cmd hle_fire bamx Explode
+cmd hle_fire bbmx Explode
+wait 1.5
+cmd hle_sinsum ha
+cmd hle_sinsum hb
+cmd hle_spawnabs bapx env_explosion 1940 300 -13 0 iMagnitude 75 iRadiusOverride 175 ignoredClass 1
+cmd hle_spawnabs bbpx env_explosion 2540 300 -13 0 iMagnitude 75 iRadiusOverride 175 ignoredClass 1
+wait 0.3
+cmd hle_fire bapx Explode
+cmd hle_fire bbpx Explode
+wait 1.5
+cmd hle_sinsum ha
+cmd hle_sinsum hb
+cmd hle_spawnabs bamy env_explosion 1900 260 -13 0 iMagnitude 75 iRadiusOverride 175 ignoredClass 1
+cmd hle_spawnabs bbmy env_explosion 2500 260 -13 0 iMagnitude 75 iRadiusOverride 175 ignoredClass 1
+wait 0.3
+cmd hle_fire bamy Explode
+cmd hle_fire bbmy Explode
+wait 1.5
+cmd hle_sinsum ha
+cmd hle_sinsum hb
+cmd hle_spawnabs bapy env_explosion 1900 340 -13 0 iMagnitude 75 iRadiusOverride 175 ignoredClass 1
+cmd hle_spawnabs bbpy env_explosion 2500 340 -13 0 iMagnitude 75 iRadiusOverride 175 ignoredClass 1
+wait 0.3
+cmd hle_fire bapy Explode
+cmd hle_fire bbpy Explode
+wait 1.5
+cmd hle_sinsum ha
+cmd hle_sinsum hb
+cmd hle_spawnasync ga item_hlvr_grenade_frag 1860 300 -6 0
+cmd hle_spawnasync gb item_hlvr_grenade_frag 2460 300 -6 0
+wait 2
+cmd hle_fire ga ArmGrenade
+cmd hle_fire gb ArmGrenade
+wait 10
+cmd hle_sinsum ha
+cmd hle_sinsum hb
+wait 1

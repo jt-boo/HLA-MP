@@ -1,0 +1,89 @@
+# HM-339 (s208): the host's blast of a client's grenade is its own frag
+# grenade made where the client's went off (2460,288,-13 in pair --hits)
+# and armed with a 0.1 s fuse. pair --hits' headcrab twin held at
+# 2500,300,-14 took nothing from it in two runs of four. Here: a padded
+# headcrab held there and one at 1900,300,-14, each given a grenade made
+# 40 off on -x (z -13) and armed at once (fresh, 0.1 s) four times, then
+# one made and left 2 s to settle first four times.
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd notarget
+cmd hle_events
+cmd setpos 1000 -300 0
+cmd hle_spawnasync ha npc_headcrab 1900 300 8 180
+cmd hle_spawnasync hb npc_headcrab 2500 300 8 180
+wait 6
+cmd hle_standin ha 100000
+cmd hle_standin hb 100000
+cmd hle_sinpath ha 0 1900 300 -14
+cmd hle_sinpath hb 0 2500 300 -14
+wait 1
+cmd hle_spawnasync fa0 item_hlvr_grenade_frag 1860 288 -13 0
+cmd hle_spawnasync fb0 item_hlvr_grenade_frag 2460 288 -13 0
+wait 0.2
+cmd hle_fire fa0 ArmGrenade 0.1
+cmd hle_fire fb0 ArmGrenade 0.1
+wait 1.5
+cmd hle_sinsum ha
+cmd hle_sinsum hb
+cmd hle_spawnasync fa1 item_hlvr_grenade_frag 1860 288 -13 0
+cmd hle_spawnasync fb1 item_hlvr_grenade_frag 2460 288 -13 0
+wait 0.2
+cmd hle_fire fa1 ArmGrenade 0.1
+cmd hle_fire fb1 ArmGrenade 0.1
+wait 1.5
+cmd hle_sinsum ha
+cmd hle_sinsum hb
+cmd hle_spawnasync fa2 item_hlvr_grenade_frag 1860 288 -13 0
+cmd hle_spawnasync fb2 item_hlvr_grenade_frag 2460 288 -13 0
+wait 0.2
+cmd hle_fire fa2 ArmGrenade 0.1
+cmd hle_fire fb2 ArmGrenade 0.1
+wait 1.5
+cmd hle_sinsum ha
+cmd hle_sinsum hb
+cmd hle_spawnasync fa3 item_hlvr_grenade_frag 1860 288 -13 0
+cmd hle_spawnasync fb3 item_hlvr_grenade_frag 2460 288 -13 0
+wait 0.2
+cmd hle_fire fa3 ArmGrenade 0.1
+cmd hle_fire fb3 ArmGrenade 0.1
+wait 1.5
+cmd hle_sinsum ha
+cmd hle_sinsum hb
+cmd hle_spawnasync sa0 item_hlvr_grenade_frag 1860 288 -13 0
+cmd hle_spawnasync sb0 item_hlvr_grenade_frag 2460 288 -13 0
+wait 2
+cmd hle_fire sa0 ArmGrenade 0.1
+cmd hle_fire sb0 ArmGrenade 0.1
+wait 1.5
+cmd hle_sinsum ha
+cmd hle_sinsum hb
+cmd hle_spawnasync sa1 item_hlvr_grenade_frag 1860 288 -13 0
+cmd hle_spawnasync sb1 item_hlvr_grenade_frag 2460 288 -13 0
+wait 2
+cmd hle_fire sa1 ArmGrenade 0.1
+cmd hle_fire sb1 ArmGrenade 0.1
+wait 1.5
+cmd hle_sinsum ha
+cmd hle_sinsum hb
+cmd hle_spawnasync sa2 item_hlvr_grenade_frag 1860 288 -13 0
+cmd hle_spawnasync sb2 item_hlvr_grenade_frag 2460 288 -13 0
+wait 2
+cmd hle_fire sa2 ArmGrenade 0.1
+cmd hle_fire sb2 ArmGrenade 0.1
+wait 1.5
+cmd hle_sinsum ha
+cmd hle_sinsum hb
+cmd hle_spawnasync sa3 item_hlvr_grenade_frag 1860 288 -13 0
+cmd hle_spawnasync sb3 item_hlvr_grenade_frag 2460 288 -13 0
+wait 2
+cmd hle_fire sa3 ArmGrenade 0.1
+cmd hle_fire sb3 ArmGrenade 0.1
+wait 1.5
+cmd hle_sinsum ha
+cmd hle_sinsum hb
+wait 1

@@ -1,0 +1,89 @@
+# HM-339 (s209): from which side a frag grenade 40 off reaches a padded
+# headcrab held at pair --hits' two twin spots (1900,300,-14 and
+# 2500,300,-14, sunk in a sleeper). s208: from -x (where pair --hits lays
+# them) the client's spot took 1 of 8. Each side twice, grenades made
+# 8 above the floor, left 2 s to settle and armed with a 0.1 s fuse; the
+# settled place is read (hle_nades).
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd notarget
+cmd hle_events
+cmd setpos 1000 -300 0
+cmd hle_spawnasync ha npc_headcrab 1900 300 8 180
+cmd hle_spawnasync hb npc_headcrab 2500 300 8 180
+wait 6
+cmd hle_standin ha 100000
+cmd hle_standin hb 100000
+cmd hle_sinpath ha 0 1900 300 -14
+cmd hle_sinpath hb 0 2500 300 -14
+wait 1
+cmd hle_nades 120
+cmd hle_spawnasync amx0 item_hlvr_grenade_frag 1860 300 -6 0
+cmd hle_spawnasync bmx0 item_hlvr_grenade_frag 2460 300 -6 0
+wait 2
+cmd hle_fire amx0 ArmGrenade 0.1
+cmd hle_fire bmx0 ArmGrenade 0.1
+wait 1.5
+cmd hle_sinsum ha
+cmd hle_sinsum hb
+cmd hle_spawnasync amx1 item_hlvr_grenade_frag 1860 300 -6 0
+cmd hle_spawnasync bmx1 item_hlvr_grenade_frag 2460 300 -6 0
+wait 2
+cmd hle_fire amx1 ArmGrenade 0.1
+cmd hle_fire bmx1 ArmGrenade 0.1
+wait 1.5
+cmd hle_sinsum ha
+cmd hle_sinsum hb
+cmd hle_spawnasync apx0 item_hlvr_grenade_frag 1940 300 -6 0
+cmd hle_spawnasync bpx0 item_hlvr_grenade_frag 2540 300 -6 0
+wait 2
+cmd hle_fire apx0 ArmGrenade 0.1
+cmd hle_fire bpx0 ArmGrenade 0.1
+wait 1.5
+cmd hle_sinsum ha
+cmd hle_sinsum hb
+cmd hle_spawnasync apx1 item_hlvr_grenade_frag 1940 300 -6 0
+cmd hle_spawnasync bpx1 item_hlvr_grenade_frag 2540 300 -6 0
+wait 2
+cmd hle_fire apx1 ArmGrenade 0.1
+cmd hle_fire bpx1 ArmGrenade 0.1
+wait 1.5
+cmd hle_sinsum ha
+cmd hle_sinsum hb
+cmd hle_spawnasync amy0 item_hlvr_grenade_frag 1900 260 -6 0
+cmd hle_spawnasync bmy0 item_hlvr_grenade_frag 2500 260 -6 0
+wait 2
+cmd hle_fire amy0 ArmGrenade 0.1
+cmd hle_fire bmy0 ArmGrenade 0.1
+wait 1.5
+cmd hle_sinsum ha
+cmd hle_sinsum hb
+cmd hle_spawnasync amy1 item_hlvr_grenade_frag 1900 260 -6 0
+cmd hle_spawnasync bmy1 item_hlvr_grenade_frag 2500 260 -6 0
+wait 2
+cmd hle_fire amy1 ArmGrenade 0.1
+cmd hle_fire bmy1 ArmGrenade 0.1
+wait 1.5
+cmd hle_sinsum ha
+cmd hle_sinsum hb
+cmd hle_spawnasync apy0 item_hlvr_grenade_frag 1900 340 -6 0
+cmd hle_spawnasync bpy0 item_hlvr_grenade_frag 2500 340 -6 0
+wait 2
+cmd hle_fire apy0 ArmGrenade 0.1
+cmd hle_fire bpy0 ArmGrenade 0.1
+wait 1.5
+cmd hle_sinsum ha
+cmd hle_sinsum hb
+cmd hle_spawnasync apy1 item_hlvr_grenade_frag 1900 340 -6 0
+cmd hle_spawnasync bpy1 item_hlvr_grenade_frag 2500 340 -6 0
+wait 2
+cmd hle_fire apy1 ArmGrenade 0.1
+cmd hle_fire bpy1 ArmGrenade 0.1
+wait 1.5
+cmd hle_sinsum ha
+cmd hle_sinsum hb
+wait 1

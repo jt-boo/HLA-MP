@@ -560,10 +560,16 @@ at 2800,300. Then:
    missed, up to nine throws (three when none strikes); a host's drum read
    faster than 1.5 times its throw jumped and isn't counted as a strike;
 3. **a frag grenade:** each game makes one 40 units from its twin on the
-   -x side and pulls its pin (`hlamp_whitnade`, `ArmGrenade`); in the
-   client's game it is the client's own grenade. What each twin took in
-   9 s is summed; a twin more than 175 (the blast's reach) from its
-   grenade isn't measured;
+   -x side and pulls its pin 2 s later, once it has settled, with a 0.5 s
+   fuse (`hlamp_whitnade`, `ArmGrenade 0.5`: on the game's 6.9 s the
+   flying handle rolled the client's by a rail, s208, s209); in the
+   client's game it is the client's own grenade, one only its game has (as
+   from the backpack), so when it goes off there its game asks the host for
+   its blast and the host's game sets off its own grenade there (HM-339).
+   What each twin took in 5 s is summed; a twin more than 175 (the blast's
+   reach) from its grenade isn't measured, and the client's isn't unless
+   its grenade exploded once in each game (`hlamp_wblasts`: one sent by
+   the client's game, one blast made by the host's);
 4. **the game's own bullet:** the client's twin goes (the client's game's
    ragdoll and any puppet left of it are removed there, `ent_fire`: the
    next kind's shots and drums met them) and the client's player moves to
@@ -583,12 +589,14 @@ at 2800,300. Then:
 One line per kind and attack, `hits: <kind> <attack>: host <n>, client
 <n>: equal|differ|not measured (why); how each was made`. A shot is equal
 within one bullet's rounding (8 over the gun's amount, as the game keeps
-the fraction between hits); a grenade must match exactly, and a drum must
+the fraction between hits); a grenade within 5 (HM-339: each grenade
+lies where it rolled when its handle flew off, so two laid alike go off a
+few units apart; HM-335's grenades fit their formula within 3), and a drum must
 match one of the host's three strikes exactly (`host 5 or 10 or 5`). The
 step fails, listing the lines that aren't equal, while any differs or
 couldn't be measured: HM-335 found gaps (the soldier's head, the armored
 headcrab's shell, the small kinds' drums, every client grenade) that
-HM-337 to HM-339 fix. It takes about 12 minutes in all;
+HM-337 to HM-339 address. It takes about 12 minutes in all;
 `--hits-only npc_zombie,npc_manhack` (classes, comma-separated; it turns
 `--hits` on) measures only those kinds. Results, and what varies from run
 to run (drums), are in `docs/research/enemies.md`, "The side-by-side check

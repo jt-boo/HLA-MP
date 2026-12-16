@@ -3253,3 +3253,75 @@ poison headcrab's host twin once took 1500 and once 3000 and 800 from
 drums struck at 532 and 669, unexplained. `pair --world --thrown` passed
 three of four runs; in the other a slow throw struck at 573 asked 5 and the
 host's zombie lost 10 from one request (HM-342).
+
+### A client's grenade (HM-339)
+
+Before, a client's grenade went off in its own game only and took nothing
+from the host's enemies (HM-335, HM-336). Now its blast is the host's (P-1:
+the host decides): the grenade goes off in its thrower's game as the game
+makes it there, that game asks the host for its blast at that place
+(`WBLAST`, `Action::Blast`), and the host's game sets off its own frag
+grenade there at once (docs/systems/shared-world.md). A grenade taken from
+the backpack exists only in its thrower's game, so the request carries the
+place rather than an id (a shared grenade's id comes along when there is
+one). How the host makes the blast, from quiet probes on `a2_train_yard`
+(padded targets held still, `hle_standin`, `hle_sinpath`):
+
+- **An `env_explosion` with damage** (`iMagnitude 75`, `iRadiusOverride
+  175`) took 60 from a zombie 40 away (s203), as HM-336's host grenade, and
+  61 from headcrabs 40 away from any height of its origin (s204: -13, -5
+  and +3; it moves its own origin). But it missed targets a grenade
+  reaches: a headcrab at 1840,300 took nothing from two blasts (s204,
+  s205), and at the two `pair --hits` twin spots (1900 and 2500, where the
+  twins stand sunk in a sleeper: the floor reads -1.5 and -2.9 there,
+  -11 to -13 beside them) blasts from some sides took nothing while a
+  script-armed grenade from the same place took 63 and 58 (s206). In the
+  first `pair --hits` run with it, the client's headcrab twin took nothing.
+- **`ArmGrenade` takes the fuse as its value** (s207): `ArmGrenade 0.5`
+  went off 0.5 s later (60 from a zombie 40 away); `ArmGrenade 0` is the
+  game's own 6.9 s. `Break` and 100 blast damage did nothing; 100 bullet
+  damage set it off about 3 s later (52). So the host's game makes the
+  blast with its own `item_hlvr_grenade_frag`, armed with a 0.1 s fuse:
+  the same blast as the host's own grenade, by construction.
+- **The players.** The host's no-VR player took nothing from an
+  `env_explosion` 100 away, with or without `ignoredClass 1` or
+  `ignoredEntity !player` (s203), so what any blast does to a VR host can't
+  be seen here. The host's grenade for a client's blast would hurt the
+  host's player and the stand-ins as the host's own does, where before a
+  client's grenade hurt only its thrower (question 42 is m4's), so the
+  stand-ins drop its hits (by its name, `hlamp_cnade_<n>`) and the host's
+  player, within its reach, is put back to the health it had for 1.6 s
+  after. Unseen without a headset.
+- **The check's grenades.** In the first `pair --hits` runs with the
+  host's grenade, the client's headcrab twin sometimes took nothing. Its
+  grenade, armed at once on the game's 6.9 s fuse, was rolled by its
+  flying handle to 2460,288 every time, and from there the host's own
+  grenade reached a headcrab held at 2500,300 once in eight (s208), where
+  from 1860,288 it reached the host's twin spot eight times in eight.
+  Settled for 2 s first and gone off 0.1 s after the pin, a grenade 40 off
+  on any side reached both twin spots (s209: 16 in 16). So `pair --hits`
+  now lays each grenade, pulls its pin 2 s later and gives it a 0.5 s fuse
+  (`hlamp_whitnade x y z 2 0.5`); the client's then went off at 2459,296
+  each time. The two grenades still go off a few units apart, so the
+  host's amount is moved to the client's distance (75 over 175 units)
+  before they are compared, within 3.
+
+`pair --world --hits` on 2026-12-15 with all of this (frag grenades;
+host's raw amount, moved to the client's distance / client's, each
+grenade having gone off 40 and 41 units from its twin; the client's
+exploded once in its game and the host's game made its blast once, every
+kind):
+
+| Kind | Frag grenade |
+| --- | --- |
+| Zombie | 59, 58.6 / 58 equal |
+| Combine soldier | 61, 60.6 / 58 equal |
+| Headcrab | 61, 60.6 / 60 equal |
+| Armored headcrab | 61, 60.6 / 60 equal |
+| Poison headcrab | 58, 57.6 / 57 equal |
+| Fast headcrab | 61, 60.6 / 60 equal |
+| Manhack | not measured: the host's free twin flew 900 off (HM-341); the client's took 52 in an earlier run |
+
+The other lines of that run (drums at 620 on the small kinds, the armored
+headcrab's shell, the manhack) are HM-338's, HM-337's and HM-341's, as
+before.

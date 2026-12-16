@@ -170,10 +170,11 @@ is on the Shared world page; this table is only their form.
   | 8 | `Resin` | amount u16 |
   | 9 | `Swing` | qtransform |
   | 10 | `Loose` | epoch u16 |
+  | 11 | `Blast` | where 3 x i32 (1/32 units), HM-339; the request's id is the grenade's, or `NO_ENTITY` (u32 max) for one only the player's game has |
 
 ### The protocol number
 
-`PROTOCOL` is 18. A host refuses a hello carrying any other number, so both
+`PROTOCOL` is 19. A host refuses a hello carrying any other number, so both
 players need the same build. Raise it whenever any message's encoding
 changes, a new message or request action included, so an older peer is
 refused with a clear reason instead of failing on an unknown tag.

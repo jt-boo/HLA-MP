@@ -1,0 +1,61 @@
+# HM-339 (s207): whether a frag grenade can be set off at once by a script,
+# so the host's blast of a client's grenade is a frag grenade's own (s206:
+# an env_explosion's blast missed a held headcrab that a grenade's reached).
+# Each grenade lies 40 from a padded zombie held still: ArmGrenade with a
+# value 0 or 0.5, Break, 100 blast damage (64), 100 bullet damage, and the
+# grenade's script methods listed.
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd notarget
+cmd hle_events
+cmd setpos 1000 -300 0
+cmd hle_spawnasync z0 npc_zombie 1340 300 8 180
+cmd hle_spawnasync z1 npc_zombie 1840 300 8 180
+cmd hle_spawnasync z2 npc_zombie 2340 300 8 180
+cmd hle_spawnasync z3 npc_zombie 2840 300 8 180
+cmd hle_spawnasync z4 npc_zombie 3340 300 8 180
+wait 6
+cmd hle_standin z0 100000
+cmd hle_sinpath z0 0 1340 300 -14
+cmd hle_standin z1 100000
+cmd hle_sinpath z1 0 1840 300 -14
+cmd hle_standin z2 100000
+cmd hle_sinpath z2 0 2340 300 -14
+cmd hle_standin z3 100000
+cmd hle_sinpath z3 0 2840 300 -14
+cmd hle_standin z4 100000
+cmd hle_sinpath z4 0 3340 300 -14
+cmd hle_spawnasync g0 item_hlvr_grenade_frag 1300 300 -6 0
+cmd hle_spawnasync g1 item_hlvr_grenade_frag 1800 300 -6 0
+cmd hle_spawnasync g2 item_hlvr_grenade_frag 2300 300 -6 0
+cmd hle_spawnasync g3 item_hlvr_grenade_frag 2800 300 -6 0
+cmd hle_spawnasync g4 item_hlvr_grenade_frag 3300 300 -6 0
+wait 2
+cmd hle_nades 120
+cmd hle_methods g0
+cmd hle_fire g0 ArmGrenade 0
+wait 1.5
+cmd hle_sinsum z0
+cmd hle_fire g1 ArmGrenade 0.5
+wait 1.5
+cmd hle_sinsum z1
+cmd hle_fire g2 Break
+wait 1.5
+cmd hle_sinsum z2
+cmd hle_damage g3 100 64
+wait 1.5
+cmd hle_sinsum z3
+cmd hle_damage g4 100 2
+wait 1.5
+cmd hle_sinsum z4
+wait 8
+cmd hle_sinsum z0
+cmd hle_sinsum z1
+cmd hle_sinsum z2
+cmd hle_sinsum z3
+cmd hle_sinsum z4
+wait 1
