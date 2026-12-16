@@ -56,6 +56,9 @@ usage:
              --console-log FILE write every game console line to FILE
              --secs N          stop after N seconds
              --remove-addon     take the addon out of the game at the end
+             --command-port N   take console commands for the game on
+                                127.0.0.1:N and send its console lines back
+                                (tests that drive a running game)
 
   host / join (the app core without a launcher; the game must be running):
 
@@ -187,6 +190,13 @@ pub fn parse_launch(argv: &[String]) -> Result<LaunchArgs, String> {
                 plan.stop_after = Some(Duration::from_secs_f32(secs.max(0.0)));
             }
             "--remove-addon" => plan.remove_addon = true,
+            "--command-port" => {
+                plan.command_port = Some(
+                    value("--command-port")?
+                        .parse()
+                        .map_err(|_| "--command-port needs a port number".to_string())?,
+                )
+            }
             other => return Err(format!("unknown launch option {other}")),
         }
     }
@@ -390,6 +400,15 @@ mod tests {
             l("--join-invite").unwrap().plan.role,
             LaunchRole::JoinInvite
         );
+    }
+
+    #[test]
+    fn launch_command_port() {
+        assert_eq!(l("--host").unwrap().plan.command_port, None);
+        let a = l("--join-addr 127.0.0.1:27100 --transport local --command-port 29110").unwrap();
+        assert_eq!(a.plan.command_port, Some(29110));
+        assert!(l("--host --command-port nope").is_err());
+        assert!(l("--host --command-port").is_err());
     }
 
     #[test]

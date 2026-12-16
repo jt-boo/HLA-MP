@@ -113,6 +113,8 @@ pub struct Plan {
     /// Host only: how long a level change waits for players still loading
     /// (HM-46; default 90 s).
     pub hold_limit: Duration,
+    /// Take console commands for the game on 127.0.0.1:this port (HM-346).
+    pub command_port: Option<u16>,
 }
 
 impl Plan {
@@ -132,6 +134,7 @@ impl Plan {
             stop_after: None,
             resin: hlamp_net::resin::Mode::Everyone,
             hold_limit: crate::levels::HOLD_LIMIT,
+            command_port: None,
         }
     }
 
@@ -587,9 +590,27 @@ fn play<T: Transport>(
     } else {
         App::join(transport, cfg, log)
     };
-    if let Some(mut f) = console_log {
+    // HM-346: lines from the command port go to the game, and the game's
+    // console lines go back to the port's clients (and to the log).
+    let port = match plan.command_port {
+        Some(p) => {
+            let port = crate::cmdport::CommandPort::open(p)
+                .map_err(|e| format!("could not open the command port 127.0.0.1:{p}: {e}"))?;
+            report.line(&format!("app: taking console commands on {}", port.addr()));
+            Some(port)
+        }
+        None => None,
+    };
+    let mut echo = port.as_ref().map(|p| p.echo());
+    if console_log.is_some() || echo.is_some() {
+        let mut file = console_log;
         app.tap_console(Box::new(move |l: &str| {
-            let _ = writeln!(f, "{}", l.trim_end());
+            if let Some(f) = file.as_mut() {
+                let _ = writeln!(f, "{}", l.trim_end());
+            }
+            if let Some(e) = echo.as_mut() {
+                e(l);
+            }
         }));
     }
 
@@ -603,6 +624,11 @@ fn play<T: Transport>(
         }
         if deadline.is_some_and(|d| Instant::now() >= d) {
             break "stopped: time is up".to_string();
+        }
+        if let Some(p) = &port {
+            for line in p.take() {
+                app.command(&line);
+            }
         }
         app.step(Duration::from_millis(5));
         if let Some(why) = app.ended() {

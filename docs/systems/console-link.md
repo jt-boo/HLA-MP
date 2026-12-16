@@ -150,6 +150,8 @@ Its output shows the tester's Steam name and paths: keep captures in
 - **One client at a time.** The game accepts a second connection at the TCP
   level but sends it nothing and ignores its commands. Close the
   `vconsole2.exe` window (and any probe) before the app or a check connects.
+  To reach a game during a launch, go through the launcher's command port
+  (`--command-port`, see the [Launcher](launcher.md) page).
   The fake console does the same: a second client waits until the first
   leaves.
 - **The game drops commands past its limits** (measured in HM-12, see

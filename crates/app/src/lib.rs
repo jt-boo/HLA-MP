@@ -23,6 +23,7 @@
 
 pub mod app;
 pub mod cli;
+pub mod cmdport;
 pub mod desync;
 pub mod launcher;
 pub mod levels;

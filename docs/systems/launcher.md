@@ -1,6 +1,6 @@
 # Launcher
 
-covers: crates/app/Cargo.toml, crates/app/src/main.rs, crates/app/src/cli.rs, crates/app/src/launcher.rs, crates/app/src/window.rs, crates/app/src/setup.rs
+covers: crates/app/Cargo.toml, crates/app/src/main.rs, crates/app/src/cli.rs, crates/app/src/launcher.rs, crates/app/src/window.rs, crates/app/src/setup.rs, crates/app/src/cmdport.rs, tools/game_cmd.py, tools/test_game_cmd.py
 
 ## What it does
 
@@ -193,6 +193,7 @@ Other options:
 | `--console-log FILE` | write every line the game's console prints to FILE (checks: the launcher is the game's only console client, so nothing else can read it; the lines can show the Steam name and paths, so keep the file outside the repo) |
 | `--secs N` | stop after N seconds |
 | `--remove-addon` | take the addon out of the game at the end |
+| `--command-port N` | take console commands for the game on 127.0.0.1:N and send its console lines back (see [The command port](#the-command-port-hm-346)) |
 
 Mistakes are refused with a message and the usage, exit code 2: more than
 one of `--host`, `--join`, `--join-invite`, `--join-addr`; none of them;
@@ -209,6 +210,31 @@ hlamp launch --host --transport local --listen 127.0.0.1:27150 --novr --quiet \
   --vconport 29020 --remove-addon
 hlamp-bot join 127.0.0.1:27150 --count 1 --seconds 12   # once the log says "game: playing"
 ```
+
+### The command port (HM-346)
+
+The game takes one console client at a time and the launcher is it, so
+nothing else can reach a game while a launch runs. A test that has to drive
+a running game (a desktop test player beside someone playing in VR) starts
+the launch with `--command-port N`. The launcher (`cmdport.rs`) then
+listens on 127.0.0.1:N, never another address: each line a client sends
+(up to 510 characters, the game's limit) goes to the game as a console
+command, and every line the game's console prints goes back to every
+connected client. It is off unless asked for, and the window never opens
+it.
+
+`tools/game_cmd.py --port N` is the helper: `send LINE` (with `--match` to
+keep only some of the answer), `where`, `others` (the avatars, from
+`hlamp_dump`), `goto [SLOT]` (stand in front of another player, facing
+them), `face [SLOT]`, `move FWD [RIGHT [UP]]` and `turn YAW [PITCH]`.
+`getpos` answers with the eyes and `setpos` takes the feet, 64 units lower;
+the helper allows for it. `goto`, `move` and `turn` turn `sv_cheats` on in
+the game they drive, so they are for a desktop test player's game only,
+never one someone plays in VR. No window focus is used.
+
+Measured (2026-12-16, two desktop games on one PC in a1_intro_world): the
+client's `goto`, `turn`, `face` and `move` all took effect, and the host's
+`hlamp_dump` drew the client where the client said it stood.
 
 ### Builds (`Cargo.toml`)
 
