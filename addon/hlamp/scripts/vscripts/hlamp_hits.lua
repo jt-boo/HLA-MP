@@ -21,7 +21,12 @@
 --   hlamp_whold <id|name> off lets it go. Answers WHOLD.
 -- hlamp_wholdinfo <id|name>: WHOLDINFO id= n=<hits> at=<x,y,z> far=<units>
 --   hits=<amount:class,...>: where it is now and the farthest it was from
---   its place at a tick (HM-341: a free one wanders).
+--   its place at a tick (HM-341: a free one wanders); atnade= dmgnade=:
+--   where it was the tick before the first hit from this game's last
+--   hlamp_whitnade grenade, and what that grenade took in all; atmade=
+--   dmgmade=: the same for the last client grenade's blast this game made
+--   (HM-343: a free manhack moves between being read and the blast, and
+--   one that drifted may be reached by both blasts; `-` and 0 until hit).
 -- hlamp_whate <subject name> <target name>: one ai_relationship, subject
 --   hates target (disposition 1, rank 99), applied at once (a soldier made
 --   to shoot an ally kind). Never SetRelationship (s14 to s17).
@@ -42,12 +47,13 @@
 -- hlamp_whitprop <x> <y> <z> <name>: the host's game makes a traffic drum
 --   (prop_physics, mass 25, the prop of the research table) there, shared
 --   as any new prop. Answers WHITPROP ok=<0|1>.
--- hlamp_whitfly <id|name>: follows a prop in this game for FLY_FOR seconds
+-- hlamp_whitfly <id|name> [target]: follows a prop in this game for FLY_FOR seconds
 --   from its places each frame (a physics prop's GetVelocity reads 0,
 --   s42): the speed it had just before its velocity changed most once
 --   moving (where it struck something), as a client's game measures its
 --   own thrown props. hlamp_whitflyinfo answers WHITFLY id= struck= top=
---   dv= (speeds in units a second).
+--   dv= (speeds in units a second) near= (HM-343: with a target, how near
+--   the prop's middle came to the target's once let go).
 
 local S = HLAMP
 local emit, valid = S.emit, S.valid
@@ -95,13 +101,15 @@ Convars:RegisterCommand("hlamp_whold", function(_, idText, x, y, z, how)
         return
     end
     local at = tonumber(x) and Vector(tonumber(x), tonumber(y) or 0, tonumber(z) or 0) or e:GetAbsOrigin()
-    local h = { e = e, at = how ~= "free" and at or nil, from = at, far = 0, hits = {}, n = 0, by = nil }
+    local h = { e = e, at = how ~= "free" and at or nil, from = at, far = 0, hits = {}, n = 0, by = nil,
+        blast = {}, bdmg = {} }
     pcall(function() e:SetMaxHealth(HITS.PAD) end)
     pcall(function() e:SetHealth(HITS.PAD) end)
     local scope = e:GetOrCreatePrivateScriptScope()
     scope.HLAMP_HOLD_HURT = function(args)
         local a = args and args.activator
         h.by = valid(a) and string.gsub(a:GetClassname(), "^npc_", "") or "-"
+        h.byE = a
     end
     pcall(function() e:RedirectOutput("OnDamaged", "HLAMP_HOLD_HURT", e) end)
     local rels = 0
@@ -122,9 +130,14 @@ Convars:RegisterCommand("hlamp_wholdinfo", function(_, idText)
     local id = find(w, idText)
     local h = id and HITS.held[id]
     local p = h and valid(h.e) and h.e:GetAbsOrigin()
+    local function at(v)
+        return v and string.format("%.0f,%.0f,%.0f", v.x, v.y, v.z) or "-"
+    end
     emit("WHOLDINFO", { { "id", id or idText or "-" }, { "n", h and h.n or 0 },
-        { "at", p and string.format("%.0f,%.0f,%.0f", p.x, p.y, p.z) or "-" },
+        { "at", at(p) },
         { "far", string.format("%.0f", h and h.far or 0) },
+        { "atnade", at(h and h.blast.nade) }, { "atmade", at(h and h.blast.made) },
+        { "dmgnade", h and h.bdmg.nade or 0 }, { "dmgmade", h and h.bdmg.made or 0 },
         { "hits", (h and #h.hits > 0) and table.concat(h.hits, ",") or "-", 1500 } })
 end, "HLA-MP: the hits a held enemy took (checks)", 0)
 
@@ -167,16 +180,23 @@ Convars:RegisterCommand("hlamp_whitprop", function(_, x, y, z, name)
     end)
 end, "HLA-MP: make a traffic drum in this game (checks)", 0)
 
-Convars:RegisterCommand("hlamp_whitfly", function(_, idText)
+Convars:RegisterCommand("hlamp_whitfly", function(_, idText, targetText)
     local w = S.W()
     local id, e = find(w, idText)
-    HITS.fly = valid(e) and { id = id, e = e, since = Time(), struck = 0, top = 0, dv = 0 } or nil
+    local te = nil
+    if targetText ~= nil then
+        local _, found = find(w, targetText)
+        te = found
+    end
+    HITS.fly = valid(e) and { id = id, e = e, since = Time(), struck = 0, top = 0, dv = 0,
+        te = valid(te) and te or nil, near = nil } or nil
 end, "HLA-MP: follow a prop's speed (checks)", 0)
 
 Convars:RegisterCommand("hlamp_whitflyinfo", function()
     local f = HITS.fly or {}
     emit("WHITFLY", { { "id", f.id or "-" }, { "struck", string.format("%.0f", f.struck or 0) },
-        { "top", string.format("%.0f", f.top or 0) }, { "dv", string.format("%.0f", f.dv or 0) } })
+        { "top", string.format("%.0f", f.top or 0) }, { "dv", string.format("%.0f", f.dv or 0) },
+        { "near", f.near and string.format("%.0f", f.near) or "-" } })
 end, "HLA-MP: the followed prop's speeds (checks)", 0)
 
 local function flyTick(now)
@@ -190,6 +210,11 @@ local function flyTick(now)
         return
     end
     local c = f.e:GetCenter()
+    if f.te ~= nil and valid(f.te) then
+        -- HM-343: how near the prop's middle came to its target's in flight.
+        local d = (c - f.te:GetCenter()):Length()
+        f.near = f.near == nil and d or math.min(f.near, d)
+    end
     if f.at ~= nil and now > f.t then
         local v = (c - f.at) * (1 / (now - f.t))
         if f.v ~= nil and f.v:Length() >= HITS.MOVING then
@@ -227,6 +252,19 @@ S.hitsThink = function(now)
     if HITS.nade ~= nil and valid(HITS.nade.e) then
         HITS.nade.at = HITS.nade.e:GetAbsOrigin()
     end
+    -- HM-343: which grenade a hit came from: this game's check grenade
+    -- (nade) or the last client grenade's blast it made (made).
+    local w = S.W()
+    local function source(a)
+        if a == nil then
+            return nil
+        elseif HITS.nade ~= nil and a == HITS.nade.e then
+            return "nade"
+        elseif w.cblastNade ~= nil and a == w.cblastNade then
+            return "made"
+        end
+        return nil
+    end
     for id, h in pairs(HITS.held) do
         if not valid(h.e) then
             HITS.held[id] = nil
@@ -234,6 +272,17 @@ S.hitsThink = function(now)
             local hp = S.health(h.e)
             if hp ~= nil and hp < HITS.PAD then
                 h.n = h.n + 1
+                -- HM-343: a grenade's hit keeps where the enemy was the
+                -- tick before (a free manhack moves between being read and
+                -- the blast, and both blasts may reach one that drifted).
+                local key = source(h.byE)
+                if key ~= nil then
+                    if h.blast[key] == nil then
+                        h.blast[key] = h.last
+                    end
+                    h.bdmg[key] = (h.bdmg[key] or 0) + (HITS.PAD - hp)
+                end
+                h.byE = nil
                 table.insert(h.hits, string.format("%d:%s", HITS.PAD - hp, h.by or "-"))
                 if #h.hits > HITS.KEEP then
                     table.remove(h.hits, 1)
@@ -243,7 +292,8 @@ S.hitsThink = function(now)
             end
             -- Read before it is set back (HM-341: read after, a manhack
             -- held this way seemed still while its body flew off, s212).
-            h.far = math.max(h.far, (h.e:GetAbsOrigin() - h.from):Length())
+            h.last = h.e:GetAbsOrigin()
+            h.far = math.max(h.far, (h.last - h.from):Length())
             if h.at ~= nil then
                 pcall(function() h.e:SetAbsOrigin(h.at) end)
             end

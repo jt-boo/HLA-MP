@@ -564,7 +564,14 @@ flight to the client's stand-in gave a manhack an enemy). Then:
    physics damage isn't a function of speed alone, so one throw of 1250
    took 100 and the next 500 from a zombie), each tried again when it
    missed, up to nine throws (three when none strikes); a host's drum read
-   faster than 1.5 times its throw jumped and isn't counted as a strike;
+   faster than 1.5 times its throw jumped and isn't counted as a strike.
+   HM-343: each drum is set again from where its target is when it is let
+   go (a hovering manhack moved in the tenth of a second before). A free
+   twin (a manhack, made with `physdamagescale` 1 as the maps make theirs)
+   is struck when the host's drum's middle came within 32 of the twin's in
+   flight (`hlamp_whitfly <drum> <twin>`'s `near`; a jump after that is
+   the drum thrown off the manhack and still counts), and each side has
+   six throws, not three;
 3. **a frag grenade:** each game makes one 40 units from where its twin
    is then (HM-341: a free one has moved), on the -x side and on the
    floor, and pulls its pin 2 s later, once it has settled, with a 0.5 s
@@ -576,7 +583,12 @@ flight to the client's stand-in gave a manhack an enemy). Then:
    What each twin took in 5 s is summed; a twin more than 175 (the blast's
    reach) from its grenade isn't measured, and the client's isn't unless
    its grenade exploded once in each game (`hlamp_wblasts`: one sent by
-   the client's game, one blast made by the host's);
+   the client's game, one blast made by the host's). HM-343: each twin's
+   own grenade's hits are told apart in the host's game, and its distance
+   is read from where it was the tick before that grenade's first hit
+   (`hlamp_wholdinfo`'s `atnade` and `atmade`), not when it was laid; the
+   free manhacks drift together, so their grenades go one after the other,
+   the client's laid once the host's has gone;
 4. **the game's own bullet:** the client's twin goes (the client's game's
    ragdoll and any puppet left of it are removed there, `ent_fire`: the
    next kind's shots and drums met them) and the client's player moves to

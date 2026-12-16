@@ -3220,7 +3220,7 @@ amount per throw. HM-338 chose:
   | Zombie (and any kind not listed) | 5 from 450, 100 from 650, 500 from 1280 |
   | Combine soldier | 100 from 450, 500 from 1280 |
   | Headcrabs (all four) | 10 from 250, 100 from 650, never 500 |
-  | Manhack | the zombie's: the host's drum never struck one (HM-341) |
+  | Manhack | the zombie's: the host's drum never struck one (HM-341; HM-343: it does, and takes nothing) |
 
   Before, every kind took 5 from 600, 100 from 680 and 500 from 1100: a
   throw of 1250 took 500 from a zombie or soldier where the host's game
@@ -3387,3 +3387,53 @@ headcrab as before (every grenade and pistol line equal but the armored
 headcrab's shell), then stopped: the fast headcrab the host's game made
 never got an id. The second run measured the fast headcrab equal on its
 grenade, pistol and both drums.
+
+### The host's drum and grenade on a hovering manhack (HM-343)
+
+HM-341 left two manhack lines open: the host's drum never struck its
+hovering twin, and the grenade was compared from where each twin was when
+its grenade was laid, 2.5 s before the blast. `pair --world --hits-only
+npc_manhack --map a2_train_yard`, ten quiet runs on 2026-12-16:
+
+- **The drum strikes it, and it takes nothing.** Each throw is now set
+  again from where its target is when it is let go, and the host's game
+  says how near the drum's middle came to the twin's in flight
+  (`hlamp_whitfly <drum> <twin>`, `near`). A met drum's middle came 1 to 30
+  from the manhack's and its flight turned (a 1250 throw read 821 to 1203
+  where it struck); a miss stayed 35 to 70 off. In runs 5 to 10 the host's
+  drum met its twin about thirty times at both speeds, and the twin took
+  nothing every time: not with `physdamagescale` 1 (the maps' manhacks
+  have it), and not with the drum owned by the host's player (`SetOwner`,
+  run 4). A drum that met it was often thrown off it at 2000 to 12000
+  units a second (its middle 12 from the manhack, then 120 units in one
+  frame), so for a free twin that still counts as a strike. So the host's
+  game takes no health from a manhack for a thrown drum, where the
+  client's table (the zombie's) takes 5 at 620 and 100 at 1250: the two
+  drum lines are measured now, and differ. Whether a VR player's throw
+  (gloves, the player as the attacker) hurts one isn't seen without a
+  headset; HM-344 decides the client's manhack drum.
+- **A grenade, read where the twin was when it went.** Each hit's grenade
+  is told apart in the host's game (the hit's `OnDamaged` activator against
+  this game's check grenade or the blast it made for the client's), and
+  the twin's place is kept from the tick before that grenade's first hit
+  (`hlamp_wholdinfo` `atnade`, `atmade`, `dmgnade`, `dmgmade`). The free
+  twins drift together toward the client's player (2687 and 2728 in run 8,
+  their grenades 13 apart): the client's twin was knocked 141 up by the
+  host's blast before its own came and took 18 at 159, far over the
+  blast's fall. So their grenades now go one after the other, the client's
+  laid once the host's has gone.
+
+Runs 9 and 10, on the final code (host / client, the host's amount moved
+to the client's distance for the grenade):
+
+| Attack | Run 9 | Run 10 |
+| --- | --- | --- |
+| Drum at 620 | 0, 0, 0 / 5, differ | 0, 0, 0 / 5, differ |
+| Drum at 1250 | 0, 0, 0 / 100, differ | 0, 0, 0 / 100, differ |
+| Frag grenade | 44.6 / 44 equal (51 at 61; 44 at 76) | 31.7 / 31 equal (34 at 102; 31 at 108) |
+| Pistol | 8 / 8 equal | 8 / 8 equal |
+
+In run 6, before the grenades went one after the other, the host's twin
+read 1330 from its grenade's place and wasn't measured; runs 5 and 7 gave
+19.8 / 20 and 19.7 / 19, both equal. Both games closed normally in every
+run.

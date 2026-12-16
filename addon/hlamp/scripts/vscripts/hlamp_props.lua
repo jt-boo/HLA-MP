@@ -1808,7 +1808,11 @@ Convars:RegisterCommand("hlamp_wthrowat", function(_, idText, npcText, speedText
     e:SetAbsOrigin(from + (e:GetAbsOrigin() - e:GetCenter()))
     local dir = (tgt - from):Normalized()
     local lift = 386 * (dist / speed) * 0.5
-    S.throwLater = { id = id, vel = dir * speed + Vector(0, 0, lift), due = Time() + 0.1 }
+    -- HM-343: the target and the throw's offset from it go along, so the
+    -- throw is set again from where the target is when it is let go (a
+    -- hovering manhack moved in the 0.1 s and the drum passed it).
+    S.throwLater = { id = id, vel = dir * speed + Vector(0, 0, lift), due = Time() + 0.1,
+        te = te, off = from - tgt, speed = speed, lift = lift }
     local okM, mass = pcall(function() return e:GetMass() end)
     answer(true, "thrown", okM and mass and string.format("%.0f", mass) or nil)
 end, "HLA-MP: throw a held prop at an enemy's puppet (checks)", 0)

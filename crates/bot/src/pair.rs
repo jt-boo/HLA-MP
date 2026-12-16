@@ -956,6 +956,10 @@ const HITS_THROW_TRIES: u32 = 3;
 const HITS_HOST_STRIKES: usize = 3;
 /// HM-338: a host's drum read faster than this times its throw jumped.
 const HITS_JUMP: f32 = 1.5;
+/// HM-343: a host's drum whose middle came this near a free twin's (a
+/// hovering manhack) in flight met it: met, its middle came 18 to 28 from
+/// the manhack's and its flight turned; a miss stayed 60 or more off.
+const HITS_STRIKE_NEAR: f32 = 32.0;
 /// The client's shots at each part.
 const HITS_SHOTS: usize = 3;
 /// How long the soldier fires at the host's twin at most (s197: 20 s gave
@@ -4648,6 +4652,36 @@ impl Rig<'_> {
         Ok((at, far))
     }
 
+    /// HM-343: where enemy `id` (`hlamp_whold`) was in the host's game the
+    /// tick before a grenade's first hit on it, and what that grenade took
+    /// from it in all: `nade`, the host's own check grenade; `made`, the
+    /// blast it made for a client's grenade. No place until it was hit.
+    fn hits_blast_at(
+        &mut self,
+        id: u32,
+        key: &str,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<(Option<[f32; 3]>, i32), Failure> {
+        let t = self.ask(
+            0,
+            &format!("hlamp_wholdinfo {id}"),
+            "WHOLDINFO",
+            Some(id),
+            step,
+            opts.reply,
+        )?;
+        let at = t.get(&format!("at{key}")).and_then(|a| {
+            let v: Vec<f32> = a.split(',').filter_map(|x| x.parse().ok()).collect();
+            (v.len() == 3).then(|| [v[0], v[1], v[2]])
+        });
+        let dmg = t
+            .get(&format!("dmg{key}"))
+            .and_then(|x| x.parse().ok())
+            .unwrap_or(0);
+        Ok((at, dmg))
+    }
+
     /// HM-339: a count from `hlamp_wblasts` in player `i`'s game (`sent`:
     /// its own grenades sent for their blast; `made`: client grenades'
     /// blasts it made).
@@ -4717,6 +4751,8 @@ impl Rig<'_> {
             name,
             [at[0], at[1], at[2] + HITS_SPAWN_UP],
             yaw,
+            // HM-343: as the maps make their manhacks (all 7, map data).
+            if class == "npc_manhack" { "1" } else { "" },
             step,
             opts,
         )?;
@@ -4792,12 +4828,17 @@ impl Rig<'_> {
     /// host; the host's at its own twin, the game's own physics. Returns
     /// what the host's twin took (the sum of its hits in the 2 s after),
     /// whether it was struck (`None` when the throw missed), and a note.
+    /// HM-343: for a `free` twin (a hovering manhack) the host's drum struck
+    /// when its middle came within [`HITS_STRIKE_NEAR`] of the twin's in
+    /// flight (where the drum comes to rest says nothing of one that moves).
+    #[allow(clippy::too_many_arguments)]
     fn hits_throw(
         &mut self,
         i: usize,
         drum: u32,
         target: u32,
         speed: f32,
+        free: bool,
         step: &'static str,
         opts: &Options,
     ) -> Result<(Option<i32>, String), Failure> {
@@ -4825,7 +4866,7 @@ impl Rig<'_> {
         if i == 0 {
             self.players[0]
                 .app
-                .command(&format!("hlamp_whitfly {drum}"));
+                .command(&format!("hlamp_whitfly {drum} {target}"));
         }
         let t = self.ask(
             i,
@@ -4859,16 +4900,38 @@ impl Rig<'_> {
         // client's game measures its own.
         let f = self.ask(0, "hlamp_whitflyinfo", "WHITFLY", None, step, opts.reply)?;
         let fly = format!(
-            "struck at {} (fastest {})",
+            "struck at {} (fastest {}, its middle came {} from the twin's)",
             f.get("struck").unwrap_or("-"),
-            f.get("top").unwrap_or("-")
+            f.get("top").unwrap_or("-"),
+            f.get("near").unwrap_or("-")
         );
         // HM-338: a drum read far faster than it was thrown jumped (HM-338's
         // first run: 14843 and 61064 for a throw of 1250, each taking 500):
         // not a throw at that speed, so it doesn't count as one.
         let top: f32 = f.get("top").and_then(|t| t.parse().ok()).unwrap_or(0.0);
+        // HM-343: a free twin (a hovering manhack) is struck when the drum's
+        // middle came near its own; a jump after that is the drum thrown
+        // off the manhack (its middle came 14 from it, then 120 units in a
+        // frame), not a jump into it.
+        if free {
+            let near: Option<f32> = f.get("near").and_then(|t| t.parse().ok());
+            let jumped = if top > speed * HITS_JUMP {
+                ", then thrown off it"
+            } else {
+                ""
+            };
+            return Ok(match near {
+                Some(d) if d <= HITS_STRIKE_NEAR => {
+                    (Some(sum), format!("{fly}{jumped}, took {list:?}"))
+                }
+                _ => (None, format!("the drum didn't reach it ({fly})")),
+            });
+        }
         if top > speed * HITS_JUMP {
-            return Ok((None, format!("the drum jumped, not a throw ({fly})")));
+            return Ok((
+                None,
+                format!("the drum jumped, not a throw ({fly}; the twin took {list:?})"),
+            ));
         }
         if new.is_empty() {
             // Took nothing: struck (a slow drum takes nothing from a
@@ -5066,6 +5129,13 @@ impl Rig<'_> {
                 }
                 self.run(step, Duration::from_millis(200))?;
             }
+            // HM-343: a hovering twin is missed more often (its middle 35 to
+            // 55 off), so each side has twice the throws.
+            let tries_each = if mode == "free" {
+                2 * HITS_THROW_TRIES
+            } else {
+                HITS_THROW_TRIES
+            };
             for speed in HITS_THROWS {
                 let mut client = (None, String::new());
                 let mut notes = Vec::new();
@@ -5074,15 +5144,11 @@ impl Rig<'_> {
                 let mut strikes: Vec<(i32, String)> = Vec::new();
                 let mut tries = 0;
                 while strikes.len() < HITS_HOST_STRIKES
-                    && tries < HITS_THROW_TRIES * HITS_HOST_STRIKES as u32
-                    && (tries < HITS_THROW_TRIES || !strikes.is_empty())
+                    && tries < tries_each * HITS_HOST_STRIKES as u32
+                    && (tries < tries_each || !strikes.is_empty())
                 {
                     tries += 1;
-                    let mut t = self.hits_throw(0, drum_h, h, speed, step, opts)?;
-                    // A free twin (a manhack) may not be there at all.
-                    if mode == "free" && t.0 == Some(0) {
-                        t.0 = None;
-                    }
+                    let t = self.hits_throw(0, drum_h, h, speed, mode == "free", step, opts)?;
                     match t.0 {
                         Some(x) => strikes.push((x, t.1)),
                         None => notes.push(format!("host: {}", t.1)),
@@ -5097,8 +5163,8 @@ impl Rig<'_> {
                         .join(" / "),
                 );
                 let alt: Vec<f32> = strikes.iter().skip(1).map(|x| x.0 as f32).collect();
-                for _ in 0..HITS_THROW_TRIES {
-                    client = self.hits_throw(1, drum_c, c, speed, step, opts)?;
+                for _ in 0..tries_each {
+                    client = self.hits_throw(1, drum_c, c, speed, false, step, opts)?;
                     if client.0.is_some() {
                         break;
                     }
@@ -5107,12 +5173,10 @@ impl Rig<'_> {
                 }
                 let mut why = String::new();
                 if host.0.is_none() {
-                    why = format!(
-                        "the host's drum never struck its twin in {HITS_THROW_TRIES} throws"
-                    );
+                    why = format!("the host's drum never struck its twin in {tries_each} throws");
                 } else if client.0.is_none() {
                     why = format!(
-                        "the client's drum never struck its twin's puppet in {HITS_THROW_TRIES} throws"
+                        "the client's drum never struck its twin's puppet in {tries_each} throws"
                     );
                 }
                 lines.push(HitLine {
@@ -5148,14 +5212,19 @@ impl Rig<'_> {
             let made0 = self.blasts(0, "made", step, opts)?;
             // HM-341: each grenade is laid from where its twin is now (a
             // held one is at its place; one that moved is followed), on
-            // the floor.
+            // the floor. HM-343: free twins (manhacks) drift together
+            // (2687 and 2728 in one run, the grenades 13 apart), so one
+            // blast knocked the other twin before its own went: theirs go
+            // one after the other, each laid once the last has settled.
+            let one_by_one = mode == "free";
             let mut nades = Vec::new();
-            for (id, p) in [(h, HITS_HOST_TWIN), (c, HITS_CLIENT_TWIN)] {
+            let mut pre = Vec::new();
+            let mut off = Vec::new();
+            for (i, id, p) in [(0usize, h, HITS_HOST_TWIN), (1, c, HITS_CLIENT_TWIN)] {
                 let a = self.npc_info(0, id, step, opts)?.at.map(|t| t.pos);
                 let (x, y) = a.map_or((p[0], p[1]), |a| (a[0], a[1]));
-                nades.push([x - HITS_NADE_OFF, y, p[2] + 8.0]);
-            }
-            for (i, g) in [(0usize, nades[0]), (1, nades[1])] {
+                let g = [x - HITS_NADE_OFF, y, p[2] + 8.0];
+                nades.push(g);
                 let t = self.ask(
                     i,
                     &format!(
@@ -5176,19 +5245,20 @@ impl Rig<'_> {
                         ),
                     ));
                 }
-            }
-            // Where each twin was from its grenade (a free manhack drifts).
-            let mut off = Vec::new();
-            let mut pre = Vec::new();
-            for (id, g) in [(h, nades[0]), (c, nades[1])] {
+                // Where the twin was from its grenade (a free manhack drifts).
                 let a = self.npc_info(0, id, step, opts)?.at.map(|t| t.pos);
                 pre.push(a);
                 off.push(a.map_or(f32::INFINITY, |a| {
                     ((a[0] - g[0]).powi(2) + (a[1] - g[1]).powi(2) + (a[2] - g[2]).powi(2)).sqrt()
                 }));
+                if one_by_one {
+                    self.run(step, HITS_NADE_WAIT)?;
+                }
             }
             let (hb_d, cb_d) = (off[0], off[1]);
-            self.run(step, HITS_NADE_WAIT)?;
+            if !one_by_one {
+                self.run(step, HITS_NADE_WAIT)?;
+            }
             let (_, hb) = self.held_hits(h, hn0, step, opts)?;
             let (_, cb) = self.held_hits(c, cn0, step, opts)?;
             let sent = self.blasts(1, "sent", step, opts)? - sent0;
@@ -5198,16 +5268,25 @@ impl Rig<'_> {
             // host's amount is moved to the client's distance by the
             // blast's own fall (75 over 175 units) before they are compared.
             let (ref_at, made_at) = self.blast_places(step, opts)?;
-            // Where each twin stood before the blasts (a blast may knock
-            // a held one off its place for a moment).
-            let (twin_h, twin_c) = (pre[0], pre[1]);
+            // Where each twin stood the tick before its grenade went off
+            // (HM-343: a free manhack moved between being read and the
+            // blast: 54 at 78 read 2.5 s before didn't fit), else when the
+            // grenades were armed.
+            let (hb_at, hb_own) = self.hits_blast_at(h, "nade", step, opts)?;
+            let (cb_at, cb_own) = self.hits_blast_at(c, "made", step, opts)?;
+            let (twin_h, twin_c) = (hb_at.or(pre[0]), cb_at.or(pre[1]));
             let apart = |a: Option<[f32; 3]>, b: Option<[f32; 3]>| {
                 a.zip(b).map(|(a, b)| {
                     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
                 })
             };
             let (dh, dc) = (apart(ref_at, twin_h), apart(made_at, twin_c));
-            let host_raw = blast(&hb);
+            // Past a blast's reach is read where each twin was when it went.
+            let (hb_d, cb_d) = (dh.unwrap_or(hb_d), dc.unwrap_or(cb_d));
+            // HM-343: each twin's own grenade's hits, told apart in the host's
+            // game (a drifted free twin may be reached by both blasts).
+            let host_raw = if hb_at.is_some() { hb_own } else { blast(&hb) };
+            let client_raw = if cb_at.is_some() { cb_own } else { blast(&cb) };
             let host_at_client = match (dh, dc) {
                 (Some(dh), Some(dc)) if host_raw > 0 => {
                     host_raw as f32 + HITS_NADE_DMG * (dh - dc) / HITS_NADE_REACH
@@ -5215,6 +5294,11 @@ impl Rig<'_> {
                 _ => host_raw as f32,
             };
             let d_text = |d: Option<f32>| d.map_or("-".to_string(), |d| format!("{d:.0}"));
+            let p_text = |p: Option<[f32; 3]>| {
+                p.map_or("-".to_string(), |p| {
+                    format!("{:.0},{:.0},{:.0}", p[0], p[1], p[2])
+                })
+            };
             let mut why = String::new();
             if hb_d > HITS_NADE_REACH || cb_d > HITS_NADE_REACH {
                 why = format!(
@@ -5229,13 +5313,15 @@ impl Rig<'_> {
                 kind,
                 attack: "frag grenade".to_string(),
                 host: (hb_d <= HITS_NADE_REACH).then_some(host_at_client),
-                client: (cb_d <= HITS_NADE_REACH && why.is_empty()).then(|| blast(&cb) as f32),
+                client: (cb_d <= HITS_NADE_REACH && why.is_empty()).then_some(client_raw as f32),
                 how: format!(
-                    "laid {HITS_NADE_OFF:.0} units off (the twins' origins {:.0} and {:.0} from them), armed by each game (ArmGrenade); the client's exploded in its game ({sent} sent) and the host's game made its blast ({made}); they went off {} and {} from their twins, so the host's {host_raw} is {host_at_client:.1} at the client's distance; the host's twin took {:?}, the client's {:?}",
-                    hb_d,
-                    cb_d,
+                    "laid {HITS_NADE_OFF:.0} units off, armed by each game (ArmGrenade); the client's exploded in its game ({sent} sent) and the host's game made its blast ({made}); they went off {} and {} from where their twins were at their first hit (host: grenade at {}, twin at {}; client: blast at {}, twin at {}; the host's twin's own grenade took {host_raw}, the client's twin's {client_raw}), so the host's {host_raw} is {host_at_client:.1} at the client's distance; the host's twin took {:?}, the client's {:?}",
                     d_text(dh),
                     d_text(dc),
+                    p_text(ref_at),
+                    p_text(twin_h),
+                    p_text(made_at),
+                    p_text(twin_c),
                     hb.iter().map(|x| format!("{} by {}", x.0, x.1)).collect::<Vec<_>>(),
                     cb.iter().map(|x| format!("{} by {}", x.0, x.1)).collect::<Vec<_>>()
                 ),
@@ -6403,21 +6489,24 @@ impl Rig<'_> {
         step: &'static str,
         opts: &Options,
     ) -> Result<u32, Failure> {
-        self.spawn_enemy_facing(class, name, at, 0.0, step, opts)
+        self.spawn_enemy_facing(class, name, at, 0.0, "", step, opts)
     }
 
-    /// As [`Rig::spawn_enemy_at`], facing `yaw` (HM-336).
+    /// As [`Rig::spawn_enemy_at`], facing `yaw` (HM-336); `phys`, when not
+    /// empty, its `physdamagescale` (HM-343).
+    #[allow(clippy::too_many_arguments)]
     fn spawn_enemy_facing(
         &mut self,
         class: &str,
         name: &str,
         at: [f32; 3],
         yaw: f32,
+        phys: &str,
         step: &'static str,
         opts: &Options,
     ) -> Result<u32, Failure> {
         self.players[0].app.command(&format!(
-            "hlamp_wnpcspawn {class} {} {} {} {yaw} {name}",
+            "hlamp_wnpcspawn {class} {} {} {} {yaw} {name} {phys}",
             at[0], at[1], at[2]
         ));
         let find = |r: &Rig| {

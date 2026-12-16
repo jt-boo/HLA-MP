@@ -1789,6 +1789,7 @@ end
                 end
                 w.cblasts = (w.cblasts or 0) + 1
                 w.cblastAt = at
+                w.cblastNade = ok and g or nil -- HM-343: checks tell its hits from other blasts
                 emit("WCBLAST", { { "slot", slot or "-" }, { "id", id or "-" }, { "ok", ok and 1 or 0 },
                     { "at", string.format("%.1f,%.1f,%.1f", at.x, at.y, at.z) }, { "name", name },
                     { "by", by ~= nil and "standin" or "-" }, { "guard", w.cnadeGuard ~= nil and 1 or 0 },
@@ -3235,6 +3236,14 @@ end)()
             S.throwLater = nil
             local e = w.byId[later.id]
             if valid(e) then
+                -- HM-343: from where its target is now (still frozen, so
+                -- the prop follows the new place at once).
+                if later.te ~= nil and valid(later.te) and later.off ~= nil then
+                    local tgt = later.te:GetCenter()
+                    local from = tgt + later.off
+                    pcall(function() e:SetAbsOrigin(from + (e:GetAbsOrigin() - e:GetCenter())) end)
+                    later.vel = (tgt - from):Normalized() * later.speed + Vector(0, 0, later.lift)
+                end
                 S.letGo(w, later.id)
                 S.setMotion(e, true)
                 pcall(function() e:ApplyAbsVelocityImpulse(later.vel) end)
@@ -3577,14 +3586,19 @@ Convars:RegisterCommand("hlamp_wnpcinfo", function(_, idText)
 end, "HLA-MP: print what the addon knows of an enemy", 0)
 
 -- hlamp_wnpcspawn <class> <x> <y> <z> <yaw> <name>: makes an enemy in this
--- game, as the map's own makers would (checks, on the host).
-Convars:RegisterCommand("hlamp_wnpcspawn", function(_, class, x, y, z, yaw, name)
+-- game, as the map's own makers would (checks, on the host). HM-343: an
+-- optional [physdamagescale] key value, as the maps give their manhacks.
+Convars:RegisterCommand("hlamp_wnpcspawn", function(_, class, x, y, z, yaw, name, physText)
     -- HM-268: through S.spawnReady, answered once it is made.
-    S.spawnReady(class or "npc_zombie", {
+    local kv = {
         origin = string.format("%s %s %s", x or 0, y or 0, z or 0),
         angles = "0 " .. (yaw or 0) .. " 0",
         targetname = name or "check_enemy",
-    }, function(e)
+    }
+    if tonumber(physText) ~= nil then
+        kv.physdamagescale = physText
+    end
+    S.spawnReady(class or "npc_zombie", kv, function(e)
         emit("WNPCSPAWNED", { { "ok", valid(e) and 1 or 0 }, { "i", valid(e) and e:GetEntityIndex() or "-" } })
     end)
 end, "HLA-MP: make an enemy (checks)", 0)
