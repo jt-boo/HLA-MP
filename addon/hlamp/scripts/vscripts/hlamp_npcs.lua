@@ -3104,11 +3104,14 @@ end)()
     -- speed alone (the same throw of 1250 took 100 or 500 from a zombie), so
     -- each row is what the host's game took most often near that speed.
     -- The headcrabs (all four) take 10 where the zombie takes 5 and never
-    -- 500; a soldier takes 100 from a slow drum. The manhack was never
-    -- struck by the host's drum (HM-341): it keeps the zombie's.
+    -- 500; a soldier takes 100 from a slow drum. HM-344: the manhack takes
+    -- nothing, as in the host's game: its drum met a hovering manhack about
+    -- thirty times at 620 and 1250 and took no health every time, also with
+    -- physdamagescale 1 and the drum owned by the host's player (HM-343).
     local DAMAGE = {
         { prefix = "npc_headcrab", rows = { { 650, 100 }, { 250, 10 } } },
         { prefix = "npc_combine_s", rows = { { 1280, 500 }, { 450, 100 } } },
+        { prefix = "npc_manhack", rows = {} },
     }
     local ZOMBIE = { { 1280, 500 }, { 650, 100 }, { 450, 5 } }
 

@@ -3220,7 +3220,7 @@ amount per throw. HM-338 chose:
   | Zombie (and any kind not listed) | 5 from 450, 100 from 650, 500 from 1280 |
   | Combine soldier | 100 from 450, 500 from 1280 |
   | Headcrabs (all four) | 10 from 250, 100 from 650, never 500 |
-  | Manhack | the zombie's: the host's drum never struck one (HM-341; HM-343: it does, and takes nothing) |
+  | Manhack | nothing (HM-344): the host's drum strikes one and takes nothing (HM-343). Before, the zombie's |
 
   Before, every kind took 5 from 600, 100 from 680 and 500 from 1100: a
   throw of 1250 took 500 from a zombie or soldier where the host's game
@@ -3411,7 +3411,7 @@ npc_manhack --map a2_train_yard`, ten quiet runs on 2026-12-16:
   client's table (the zombie's) takes 5 at 620 and 100 at 1250: the two
   drum lines are measured now, and differ. Whether a VR player's throw
   (gloves, the player as the attacker) hurts one isn't seen without a
-  headset; HM-344 decides the client's manhack drum.
+  headset; HM-344 decides the client's manhack drum (below).
 - **A grenade, read where the twin was when it went.** Each hit's grenade
   is told apart in the host's game (the hit's `OnDamaged` activator against
   this game's check grenade or the blast it made for the client's), and
@@ -3436,4 +3436,43 @@ to the client's distance for the grenade):
 In run 6, before the grenades went one after the other, the host's twin
 read 1330 from its grenade's place and wasn't measured; runs 5 and 7 gave
 19.8 / 20 and 19.7 / 19, both equal. Both games closed normally in every
+run.
+
+### A client's thrown object on a manhack takes nothing (HM-344)
+
+HM-343 measured the host's drum on a hovering manhack at 0 every time,
+while a client's drum took the zombie's 5 and 100 (kinds `DAMAGE` didn't
+list). HM-344 chose to follow the host's game: hlamp_npcs.lua's `DAMAGE`
+now has a manhack row that takes nothing, so a client's thrown object that
+strikes a manhack's puppet asks the host for no damage.
+
+- **Whether anything thrown hurts one.** One more quiet run of `pair
+  --world --hits-only npc_manhack --map a2_train_yard` threw the drums at
+  2500 too (a throw added for that run only): the host's drum met its twin
+  at 3811 and 2337 (its middle 24 and 17 from the manhack's) and took
+  nothing, as at 620 (three strikes) and 1250 (three). With HM-343's
+  `physdamagescale` 1 and the drum owned by the host's player, about forty
+  strikes in all took no health. A heavier prop than the drum (mass 25)
+  wasn't tried.
+- **Why follow it.** The host's game is the reference (P-1: the host
+  decides); a client that hurt a manhack the host's own throw can't would
+  make the two games differ, and the host's player couldn't do the same.
+- **For m5 (a VR player only):** whether a VR player's own throw (with the
+  gloves, or the gravity gloves' pull let go into one, the player as the
+  attacker) hurts a manhack in the host's game; if it does, the client's
+  should too. Also a manhack struck by a heavy prop (a barrel, a crate).
+
+Three quiet runs on 2026-12-16 (host's strikes / client):
+
+| Attack | Run A (with 2500) | Run 1 | Run 2 |
+| --- | --- | --- | --- |
+| Drum at 620 | 0, 0, 0 / 0 equal | 0, 0, 0 / 0 equal | 0, 0, 0 / 0 equal |
+| Drum at 1250 | 0, 0, 0 / 0 equal | 0, 0, 0 / 0 equal | 0, 0, 0 / 0 equal |
+| Drum at 2500 | 0, 0 / 0 equal | - | - |
+| Frag grenade | not measured (the host's grenade read at z -1183, 1262 from its twin) | 40.8 / 40 equal | 24.9 / 33 differ (the host's 38 at 73, the client's 33 at 104) |
+| Pistol | not measured (the soldier's bullets took nothing in 30 s) | 8 / 8 equal | not measured (the same) |
+
+The drum lines were equal in every run, and the client's puppet noticed
+each strike (`speed:0`). The grenade and pistol lines on a hovering
+manhack aren't steady yet: HM-345. Both games closed normally in every
 run.

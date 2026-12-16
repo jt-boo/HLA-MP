@@ -192,8 +192,8 @@ it writes every state the host has into its game (`hlamp_wset`,
   that speed from a drum, since its physics damage isn't a function of
   speed alone. A zombie takes 5, 100, then 500 from 1280; a soldier 100
   from 450 and 500 from 1280; the four headcrabs 10 from 250, then 100 from 650 and
-  never 500; the manhack, never struck by the host's drum yet (HM-341),
-  the zombie's. A prop under 5 hurts at most 5 and one under 2 nothing. A
+  never 500; the manhack nothing (HM-344: the host's drum strikes a
+  hovering manhack and takes no health, HM-343). A prop under 5 hurts at most 5 and one under 2 nothing. A
   frame whose speed jumps far past the one before (a jump of place) is
   not taken as flight. The host's game plays that prop back as a real
   physics prop, which can strike the host's own enemy too and deal the
