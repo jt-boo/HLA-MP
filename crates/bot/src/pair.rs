@@ -927,6 +927,14 @@ const HITS_THROWS: [f32; 2] = [620.0, 1250.0];
 const HITS_THROW_UP: f32 = 16.0;
 /// Times a throw that didn't strike is made again.
 const HITS_THROW_TRIES: u32 = 3;
+/// HM-338: the host's drum strikes its twin this many times at each speed.
+/// The game's physics damage isn't a function of speed alone (HM-336: the
+/// same throw of 1250 took 100 or 500 from a zombie), so the client's drum
+/// is the same as the host's when it takes one of the amounts the host's
+/// same throw took.
+const HITS_HOST_STRIKES: usize = 3;
+/// HM-338: a host's drum read faster than this times its throw jumped.
+const HITS_JUMP: f32 = 1.5;
 /// The client's shots at each part.
 const HITS_SHOTS: usize = 3;
 /// How long the soldier fires at the host's twin at most (s197: 20 s gave
@@ -964,6 +972,9 @@ struct HitLine {
     /// How far apart the two may be and still be the same (a shot's
     /// reference is a mean of the game's own rounded hits).
     within: f32,
+    /// HM-338: the other amounts the host's same attack took (a drum's
+    /// further strikes); the client's equal to any of them is the same.
+    alt: Vec<f32>,
 }
 
 impl HitLine {
@@ -971,6 +982,7 @@ impl HitLine {
     fn verdict(&self) -> &'static str {
         match (self.host, self.client) {
             (Some(h), Some(c)) if (h - c).abs() <= self.within => "equal",
+            (Some(_), Some(c)) if self.alt.iter().any(|a| (a - c).abs() <= self.within) => "equal",
             (Some(_), Some(_)) => "differ",
             _ => "not measured",
         }
@@ -987,11 +999,15 @@ impl HitLine {
         } else {
             format!(" ({})", self.why)
         };
+        let mut host = num(self.host);
+        for a in &self.alt {
+            host.push_str(&format!(" or {}", num(Some(*a))));
+        }
         format!(
             "{} {}: host {}, client {}: {}{why}; {}",
             self.kind,
             self.attack,
-            num(self.host),
+            host,
             num(self.client),
             self.verdict(),
             self.how
@@ -4763,6 +4779,13 @@ impl Rig<'_> {
             f.get("struck").unwrap_or("-"),
             f.get("top").unwrap_or("-")
         );
+        // HM-338: a drum read far faster than it was thrown jumped (HM-338's
+        // first run: 14843 and 61064 for a throw of 1250, each taking 500):
+        // not a throw at that speed, so it doesn't count as one.
+        let top: f32 = f.get("top").and_then(|t| t.parse().ok()).unwrap_or(0.0);
+        if top > speed * HITS_JUMP {
+            return Ok((None, format!("the drum jumped, not a throw ({fly})")));
+        }
         if new.is_empty() {
             // Took nothing: struck (a slow drum takes nothing from a
             // zombie, s42), passed it or fell short; where it lies tells.
@@ -4954,20 +4977,36 @@ impl Rig<'_> {
                 self.run(step, Duration::from_millis(200))?;
             }
             for speed in HITS_THROWS {
-                let mut host = (None, String::new());
                 let mut client = (None, String::new());
                 let mut notes = Vec::new();
-                for _ in 0..HITS_THROW_TRIES {
-                    host = self.hits_throw(0, drum_h, h, speed, step, opts)?;
+                // HM-338: the host's drum strikes [`HITS_HOST_STRIKES`]
+                // times, each a throw tried again when it missed.
+                let mut strikes: Vec<(i32, String)> = Vec::new();
+                let mut tries = 0;
+                while strikes.len() < HITS_HOST_STRIKES
+                    && tries < HITS_THROW_TRIES * HITS_HOST_STRIKES as u32
+                    && (tries < HITS_THROW_TRIES || !strikes.is_empty())
+                {
+                    tries += 1;
+                    let mut t = self.hits_throw(0, drum_h, h, speed, step, opts)?;
                     // A free twin (a manhack) may not be there at all.
-                    if mode == "free" && host.0 == Some(0) {
-                        host.0 = None;
+                    if mode == "free" && t.0 == Some(0) {
+                        t.0 = None;
                     }
-                    if host.0.is_some() {
-                        break;
+                    match t.0 {
+                        Some(x) => strikes.push((x, t.1)),
+                        None => notes.push(format!("host: {}", t.1)),
                     }
-                    notes.push(format!("host: {}", host.1));
                 }
+                let host: (Option<i32>, String) = (
+                    strikes.first().map(|x| x.0),
+                    strikes
+                        .iter()
+                        .map(|x| x.1.clone())
+                        .collect::<Vec<_>>()
+                        .join(" / "),
+                );
+                let alt: Vec<f32> = strikes.iter().skip(1).map(|x| x.0 as f32).collect();
                 for _ in 0..HITS_THROW_TRIES {
                     client = self.hits_throw(1, drum_c, c, speed, step, opts)?;
                     if client.0.is_some() {
@@ -5003,6 +5042,7 @@ impl Rig<'_> {
                     ),
                     why,
                     within: 0.0,
+                    alt,
                 });
             }
             for d in [&dc, &dh] {
@@ -5070,6 +5110,7 @@ impl Rig<'_> {
                     String::new()
                 },
                 within: 0.0,
+                alt: Vec::new(),
             });
 
             // 4. The game's own bullets at the host's twin.
@@ -5159,6 +5200,7 @@ impl Rig<'_> {
                     why,
                     // One bullet's rounding; 7, a soldier's gun, when none came.
                     within: SHOT_DMG as f32 / if base > 0 { base as f32 } else { 7.0 },
+                    alt: Vec::new(),
                 });
             }
             for l in lines.iter().filter(|l| l.kind == kind) {
@@ -13891,6 +13933,7 @@ mod tests {
             how: "how".to_string(),
             why: String::new(),
             within: 8.0 / 7.0,
+            alt: Vec::new(),
         };
         assert_eq!(l.verdict(), "equal");
         assert_eq!(
@@ -13912,6 +13955,16 @@ mod tests {
         l.within = 0.0;
         l.host = Some(10.0);
         l.client = Some(5.0);
+        assert_eq!(l.verdict(), "differ");
+        // HM-338: a drum's client is the same as any of the host's strikes.
+        l.alt = vec![100.0, 5.0];
+        l.why = String::new();
+        assert_eq!(l.verdict(), "equal");
+        assert_eq!(
+            l.line(),
+            "zombie pistol, head: host 10 or 100 or 5, client 5: equal; how"
+        );
+        l.client = Some(500.0);
         assert_eq!(l.verdict(), "differ");
     }
 

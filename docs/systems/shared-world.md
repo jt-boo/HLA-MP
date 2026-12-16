@@ -186,6 +186,16 @@ it writes every state the host has into its game (`hlamp_wset`,
   `sk_dmg_inflict_scale<skill>` is still applied though the game doesn't
   apply it to a script's damage (1 at Normal; whether a VR bullet gets it
   needs a headset).
+  A thrown object that strikes a puppet in a client's game (HM-56) is plain
+  damage by the speed it struck at, from a table per kind (HM-338,
+  hlamp_npcs.lua's `DAMAGE`): what the host's game took most often near
+  that speed from a drum, since its physics damage isn't a function of
+  speed alone. A zombie takes 5, 100, then 500 from 1280; a soldier 100
+  from 450 and 500 from 1280; the four headcrabs 10 from 250, then 100 from 650 and
+  never 500; the manhack, never struck by the host's drum yet (HM-341),
+  the zombie's. A prop under 5 hurts at most 5 and one under 2 nothing. A
+  frame whose speed jumps far past the one before (a jump of place) is
+  not taken as flight.
 - **Scripted props and stand-ins** (HM-120): `npc_furniture` (scanners,
   scene cops, the strider, dropships, pigeons, bikes) and `generic_actor`
   (Olga, the van's scanner) are shared as enemies of a passive "scene"

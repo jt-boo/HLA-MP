@@ -2834,17 +2834,50 @@ end)()
     local FLY_FOR = 3.0          -- seconds after a let-go a prop is followed
     local STRUCK_DV = 150        -- units a second of sudden change: it struck something
     local REACH_MORE = 16        -- units past where the frame took it that still count
-    local MIN_MASS = 5           -- a lighter thing hurts nobody (not measured: a guess)
+    -- HM-338: a lighter thing hurts nobody (a paint can of 1.4 took nothing
+    -- from a zombie, HM-335 s198); one under LIGHT_MASS hurts at most
+    -- LIGHT_CAP (a cardboard box of 4.1 took 5 at 906 and 1139, s198, s201).
+    local MIN_MASS = 2
+    local LIGHT_MASS, LIGHT_CAP = 5, 5
+    -- HM-338: a frame whose speed jumps past this much of the one before
+    -- (and JUMP_MORE more) is a jump of place, not flight: HM-336's runs read
+    -- 4924 to 5443 for a throw of 1250, and a strike at that speed.
+    local JUMP_TIMES, JUMP_MORE = 1.5, 300
     S.THROWN_SAME = 0.5          -- seconds: the puppet's own damage output is the same hit
-    -- The damage an enemy takes in one game from a prop striking it at a
-    -- speed (s42, s43: a drum of 25 and a container of 38 hit cleanly the
-    -- same): the first row at or under the speed. 100 and 500 kill a zombie
-    -- (45) or a headcrab (20).
-    local DAMAGE = { { 1100, 500 }, { 680, 100 }, { 600, 5 } }
+    -- The damage an enemy takes in the host's game from a prop striking it
+    -- at a speed, per kind (by class prefix; the first row at or under the
+    -- speed, as the client's game measures it). HM-338, from HM-335's and
+    -- HM-336's quiet runs (docs/research/enemies.md, "Thrown objects on
+    -- every kind (HM-338)"): the game's physics damage isn't a function of
+    -- speed alone (the same throw of 1250 took 100 or 500 from a zombie), so
+    -- each row is what the host's game took most often near that speed.
+    -- The headcrabs (all four) take 10 where the zombie takes 5 and never
+    -- 500; a soldier takes 100 from a slow drum. The manhack was never
+    -- struck by the host's drum (HM-341): it keeps the zombie's.
+    local DAMAGE = {
+        { prefix = "npc_headcrab", rows = { { 650, 100 }, { 250, 10 } } },
+        { prefix = "npc_combine_s", rows = { { 1280, 500 }, { 450, 100 } } },
+    }
+    local ZOMBIE = { { 1280, 500 }, { 650, 100 }, { 450, 5 } }
 
-    local function damageFor(speed)
-        for _, row in ipairs(DAMAGE) do
+    -- The damage for a prop of `mass` (nil: a heavy one) striking an enemy
+    -- of class `cls` (nil: the zombie's) at `speed`.
+    local function damageFor(speed, cls, mass)
+        local rows = ZOMBIE
+        for _, k in ipairs(DAMAGE) do
+            if cls ~= nil and string.sub(cls, 1, #k.prefix) == k.prefix then
+                rows = k.rows
+                break
+            end
+        end
+        if mass ~= nil and mass < MIN_MASS then
+            return 0
+        end
+        for _, row in ipairs(rows) do
             if speed >= row[1] then
+                if mass ~= nil and mass < LIGHT_MASS then
+                    return math.min(row[2], LIGHT_CAP)
+                end
                 return row[2]
             end
         end
@@ -2900,8 +2933,8 @@ end)()
         return w.held[id] or (p ~= nil and p.held)
     end
 
-    local function struck(w, nid, n, speed, now)
-        local dmg = damageFor(speed)
+    local function struck(w, nid, n, speed, now, mass)
+        local dmg = damageFor(speed, w.classOf and w.classOf[nid], mass)
         n.thrown = (n.thrown or 0) + 1
         n.lastThrown = string.format("%.0f:%d", speed, dmg)
         -- Kept past the enemy's death (a killing throw), for checks.
@@ -2933,7 +2966,7 @@ end)()
         local size = maxs - mins
         fly[id] = { e = e, since = Time(), done = {}, half = size * 0.25,
             r = math.max(size.x, size.y) * 0.5, rz = size.z * 0.5,
-            at = e:GetCenter(), t = Time(), v = vel }
+            at = e:GetCenter(), t = Time(), v = vel, mass = mass }
     end
 
     S.thrownFlying = function()
@@ -2969,7 +3002,12 @@ end)()
                 -- A physics prop's GetVelocity reads 0 (s42): from places.
                 local c = e:GetCenter()
                 local v = (c - f.at) * (1 / (now - f.t))
-                if f.v ~= nil then
+                if f.v ~= nil and v:Length() > f.v:Length() * JUMP_TIMES + JUMP_MORE then
+                    -- HM-338: a jump of place, not flight: the speed before
+                    -- it is kept, and nothing struck this frame.
+                    f.jumps = (f.jumps or 0) + 1
+                    v = nil
+                elseif f.v ~= nil then
                     local dv = (v - f.v):Length()
                     f.dvMax = math.max(f.dvMax or 0, dv)
                     local sp = f.v:Length()
@@ -2992,12 +3030,12 @@ end)()
                             n.tDv = math.max(n.tDv or 0, dv)
                             if not f.done[nid] then
                                 f.done[nid] = true
-                                struck(w, nid, n, sp, now)
+                                struck(w, nid, n, sp, now, f.mass)
                             end
                         end
                     end
                 end
-                f.at, f.t, f.v = c, now, v
+                f.at, f.t, f.v = c, now, v or f.v
             end
         end
     end

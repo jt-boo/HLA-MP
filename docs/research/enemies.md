@@ -3196,3 +3196,60 @@ Two stay open, with their reasons:
   is for m5's VR checks.
 - **The manhack** can't be held for the soldier's bullets (HM-341); in
   HM-335's table the game's bullets took 7, unscaled, as the client's 8.
+
+### Thrown objects on every kind (HM-338)
+
+The client's speed table was the zombie's alone (HM-56). HM-335 and
+HM-336's runs showed the host's game takes other amounts from the other
+kinds, and that the same throw doesn't always take the same: the game's
+physics damage isn't a function of speed alone (where the drum meets the
+enemy and how it turns count). So "the same as the host's" can't be one
+amount per throw. HM-338 chose:
+
+- **Per kind, what the host's game takes most often near a speed**
+  (hlamp_npcs.lua's `DAMAGE`; speeds as the client's game measures them,
+  which read lower than the host's for the same throw in a pair run):
+
+  | Kind | Damage by speed |
+  | --- | --- |
+  | Zombie (and any kind not listed) | 5 from 450, 100 from 650, 500 from 1280 |
+  | Combine soldier | 100 from 450, 500 from 1280 |
+  | Headcrabs (all four) | 10 from 250, 100 from 650, never 500 |
+  | Manhack | the zombie's: the host's drum never struck one (HM-341) |
+
+  Before, every kind took 5 from 600, 100 from 680 and 500 from 1100: a
+  throw of 1250 took 500 from a zombie or soldier where the host's game
+  mostly takes 100, and a slow drum nothing from a headcrab where the
+  host's game takes 10.
+- **Light objects:** under 5 a prop hurts at most 5 (a cardboard box of
+  4.1 took 5 at 906 and 1139), and under 2 nothing (a paint can of 1.4).
+  Before, anything under 5 hurt nobody. Not measured in a pair run.
+- **A jump isn't flight.** A frame whose speed is more than 1.5 times the
+  one before plus 300 is a jump of place: the speed before it is kept and
+  nothing is struck that frame (HM-336's runs read 4924 to 5443 for a
+  throw of 1250). `pair --hits` likewise drops a host's drum read faster
+  than 1.5 times its throw (14843 and 61064 for 1250, each taking 500).
+- **The check:** the host's drum strikes its twin three times at each
+  speed, and the client's drum is the same when it takes one of those
+  amounts (docs/systems/bots.md, "`--hits`").
+
+`pair --world --hits` on 2026-12-15 (run 1 all kinds, before the headcrabs'
+10 started at 250; run 2 the four headcrabs; run 3 the armored and fast
+ones again). Host's three strikes / client:
+
+| Kind | Drum at 620 | Drum at 1250 |
+| --- | --- | --- |
+| Zombie | 5, 100, 10 / 5 equal | 100, 100, 100 / 100 equal |
+| Combine soldier | 10, 100, 10 / 100 equal | 100, 100, 100 / 100 equal |
+| Headcrab | run 1: 5, 10, 10 / 10; run 2: 10, 10, 100 / 10, equal | run 1: 100, 100, 500 / 100; run 2: 100 x3 / 100, equal |
+| Armored headcrab | run 1: client struck at 343, 0 (differ, before the change to 250); run 2: the host's drum passed it 3 times; run 3: 10, 10, 20 / 10 equal | equal in all three |
+| Poison headcrab | run 1: client at 397, 0 (differ, before 250); run 2: 5, 10, 5 / 10 equal | run 1: the client's drum never struck; run 2: 100, 500, 100 / 100 equal |
+| Fast headcrab | run 1: 0, 10, 5 / 10 equal; run 2: 5, 100, 100 / 10 differ; run 3: 5, 10, 10 / 10 equal | run 1: 500, 500, 10 / 100 (the 500s were jumps, now dropped); run 2 and 3 equal |
+| Manhack | not measured (HM-341) | not measured |
+
+The fast headcrab's run 2 at 620 is the variance this can't remove: its
+earlier strikes near that speed took 10 nine times in eleven. In run 1 the
+poison headcrab's host twin once took 1500 and once 3000 and 800 from
+drums struck at 532 and 669, unexplained. `pair --world --thrown` passed
+three of four runs; in the other a slow throw struck at 573 asked 5 and the
+host's zombie lost 10 from one request (HM-342).

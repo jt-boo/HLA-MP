@@ -553,7 +553,12 @@ at 2800,300. Then:
    speed, and asks the host); each side tries three times when its throw
    doesn't strike (the host's: the drum came to rest past the twin or
    short of it, or a free twin took nothing; the client's: the puppet
-   noticed no strike). What each twin took in the 2 s after is summed;
+   noticed no strike). What each twin took in the 2 s after is summed.
+   The host's drum strikes three times at each speed (HM-338: the game's
+   physics damage isn't a function of speed alone, so one throw of 1250
+   took 100 and the next 500 from a zombie), each tried again when it
+   missed, up to nine throws (three when none strikes); a host's drum read
+   faster than 1.5 times its throw jumped and isn't counted as a strike;
 3. **a frag grenade:** each game makes one 40 units from its twin on the
    -x side and pulls its pin (`hlamp_whitnade`, `ArmGrenade`); in the
    client's game it is the client's own grenade. What each twin took in
@@ -578,7 +583,8 @@ at 2800,300. Then:
 One line per kind and attack, `hits: <kind> <attack>: host <n>, client
 <n>: equal|differ|not measured (why); how each was made`. A shot is equal
 within one bullet's rounding (8 over the gun's amount, as the game keeps
-the fraction between hits); a drum or a grenade must match exactly. The
+the fraction between hits); a grenade must match exactly, and a drum must
+match one of the host's three strikes exactly (`host 5 or 10 or 5`). The
 step fails, listing the lines that aren't equal, while any differs or
 couldn't be measured: HM-335 found gaps (the soldier's head, the armored
 headcrab's shell, the small kinds' drums, every client grenade) that

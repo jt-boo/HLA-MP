@@ -332,7 +332,9 @@ game files.
   other too?
 - **Built:** partly built. One AI in the host's game; its place, look,
   health and death reach every game and a client's shots are requests
-  (HM-32, HM-53; `KINDS` in hlamp_npcs.lua); the host's addon sends it after
+  (HM-32, HM-53; `KINDS` in hlamp_npcs.lua); a client's thrown object
+  takes what the host's game takes most often from every headcrab kind at
+  that speed (HM-338: 10, then 100 from 650, never 500); the host's addon sends it after
   the nearest player's avatar and its hit lands in that player's own game
   (`hlamp_whurt`). Missing: a face hug on a client's player (the host's
   headcrab only attacks the avatar), and the hit is a fixed 5, not the
@@ -540,7 +542,8 @@ game files.
   headcrab, health and death in every game (HM-32, HM-65), scripted and
   act-busy poses (HM-55, HM-60), a client's shots and thrown objects as
   requests (HM-53, HM-56), what it carries (HM-77); it goes for the nearest
-  player's avatar. Missing: a swipe on a client's player takes a fixed 10,
+  player's avatar. A client's thrown object takes what the host's game
+  takes most often at that speed (HM-338: 5, 100, 500 from 1280). Missing: a swipe on a client's player takes a fixed 10,
   not the game's 20 or 30 (RQ-32).
 
 #### `npc_barnacle`
@@ -711,7 +714,8 @@ game files.
 - **Built:** partly built: the host's AI, height, health, death and the
   moment it breaks reach every game, a client's shots and throws are
   requests (HM-95, HM-53, HM-56; `KINDS`), and its pieces are each game's
-  own (HM-45). Not built: a client's player grabbing or punching one.
+  own (HM-45). What the host's drum takes from one was never measured (it
+  can't be held, HM-341), so a client's throw takes the zombie's (HM-338). Not built: a client's player grabbing or punching one.
 
 #### `npc_combine_s`
 
@@ -852,7 +856,9 @@ game files.
   client's head shot is scaled by the soldier's `sk_combine_dmg_head`
   (1.5) and a body shot by `sk_combine_dmg_chest` (1), as the game's own
   bullets are (HM-337, `KINDS` `headScale` and `bodyScale` in
-  hlamp_npcs.lua; before it, `sk_npc_head` 1.0, RQ-33).
+  hlamp_npcs.lua; before it, `sk_npc_head` 1.0, RQ-33). A client's thrown
+  object takes 100 from 450 and 500 from 1280, as the host's game most
+  often does (HM-338).
 
 #### A grunt's grenade
 
