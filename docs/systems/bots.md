@@ -519,8 +519,10 @@ puppet in the client's game, with the damage one game deals at the speed it
 struck (`hlamp_wnpcinfo`'s `thrown`). The host's zombie must lose exactly
 that, or die, from one request. A killing throw must show the ragdoll and
 no puppet in the client's game. A throw that misses is tried again (four
-tries). The run also says how many props the client's game froze and put
-back meanwhile. Measured results are in `docs/research/enemies.md`
+tries). Each throw's line names the host's zombie's hits
+(`hlamp_wnpcinfo`'s `hurts`: time, health after, attacker, and `undone`
+for a played-back prop's blow the host put back, HM-342). The run also
+says how many props the client's game froze and put back meanwhile. Measured results are in `docs/research/enemies.md`
 ("Thrown objects (HM-56)").
 
 **`--hits`** (HM-336, P-8 m3; with `--world`, `--map a2_train_yard`)

@@ -843,6 +843,41 @@ end
 
 -- A listed enemy got its id. Host: watched. Client: its copy is kept above
 -- the host's health and hidden, and a puppet draws it.
+-- Host, HM-342: a prop another player's game moves (thrown or held there:
+-- its mode here is "player") is played back in this game as a real physics
+-- prop, so it can strike the host's enemy and the game deals its own impact
+-- damage (OnDamaged names the prop). That player's game already asked for
+-- what its strike dealt (HM-56), so the game's blow is undone: the health
+-- goes back to what it was after the enemy's last other hit (n.hpSeen). A
+-- blow that kills can't be undone. Each hit is kept, the last HURT_KEEP as
+-- <time>:<health after>:<attacker's class>[:undone] (hlamp_wnpcinfo's
+-- `hurts`, for checks' messages).
+local HURT_KEEP = 8
+S.hurtLog = function(w, id, n, e)
+    n.hpSeen = health(e)
+    local scope = e:GetOrCreatePrivateScriptScope()
+    scope.HLAMP_HURTLOG = function(params)
+        local a = params and params.activator
+        local okC, class = pcall(function() return a:GetClassname() end)
+        local hp = health(e)
+        local pid = valid(a) and w.idOf[a] or nil
+        local p = pid ~= nil and w.prop ~= nil and w.prop[pid] or nil
+        local undone = false
+        if p ~= nil and p.mode == "player" and hp ~= nil and hp > 0 and n.hpSeen ~= nil and n.hpSeen > hp then
+            undone = pcall(function() e:SetHealth(n.hpSeen) end)
+        elseif hp ~= nil then
+            n.hpSeen = hp
+        end
+        n.hurts = n.hurts or {}
+        table.insert(n.hurts, string.format("%.2f:%s:%s%s", Time(), tostring(hp or "-"),
+            (valid(a) and okC and class) or "-", undone and ":undone" or ""))
+        if #n.hurts > HURT_KEEP then
+            table.remove(n.hurts, 1)
+        end
+    end
+    pcall(function() e:RedirectOutput("OnDamaged", "HLAMP_HURTLOG", e) end)
+end
+
 local function newNpc(w, id, e)
     local kind = kindOf(w.classOf[id])
     if kind == nil or (S.isSinName ~= nil and S.isSinName(e:GetName())) then
@@ -858,6 +893,7 @@ local function newNpc(w, id, e)
     w.npc[id] = n
     w.npcName[id] = e:GetName()
     if w.role ~= "client" then
+        S.hurtLog(w, id, n, e)
         return -- its look goes out from the next npcSend (HM-52)
     end
     setCopyHealth(n, health(e))
@@ -2921,11 +2957,18 @@ end
         elseif want <= 0 and now > 0 then
             n.killNext = (n.killNext or 0) + 1
         end
+        n.hpSeen = health(e) -- HM-342: what a played-back prop's blow is undone to
     end
 
     -- Host, every look: a killing blow the game dropped is dealt again.
     S.shotTick = function(w)
         for _, n in pairs(w.npc) do
+            -- HM-342: health given back since (a map's, a check's padding)
+            -- is what a played-back prop's blow is undone to.
+            local up = n.hpSeen ~= nil and valid(n.copy) and health(n.copy) or nil
+            if up ~= nil and up > n.hpSeen then
+                n.hpSeen = up
+            end
             if n.killNext ~= nil and valid(n.copy) then
                 local tries = n.killNext
                 n.killNext = nil
@@ -3483,6 +3526,8 @@ Convars:RegisterCommand("hlamp_wnpcinfo", function(_, idText)
         -- Client: the biggest change of velocity a followed prop had
         -- striking the puppet, and props followed now (failure messages).
         { "tdbg", n and string.format("%.0f,%d", n.tDv or 0, S.thrownFlying and S.thrownFlying() or 0) or "-" },
+        -- Host, HM-342: its last hits, <time>:<health after>:<attacker>.
+        { "hurts", (n and n.hurts and #n.hurts > 0) and table.concat(n.hurts, ",") or "-", 400 },
         { "merged", (n and n.merged) and 1 or 0 },
         -- Client: the puppet's damage outputs, and of them shots that met
         -- something else when traced again (checks).

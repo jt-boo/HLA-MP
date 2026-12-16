@@ -599,6 +599,8 @@ struct NpcInfo {
     /// Client: the biggest change of velocity a followed prop had striking
     /// the puppet, and props followed now (failure messages).
     tdbg: String,
+    /// Host (HM-342): its enemy's last hits, `time:health after:attacker`.
+    hurts: String,
     merged: bool,
     /// Client: the puppet's damage outputs, and shots that met something
     /// else when placed (for failure messages).
@@ -2291,6 +2293,7 @@ impl Rig<'_> {
                 (n.parse().unwrap_or(0), last.to_string())
             },
             tdbg: t.get("tdbg").unwrap_or("-").to_string(),
+            hurts: t.get("hurts").unwrap_or("-").to_string(),
             merged: t.get("merged") == Some("1"),
             pdbg: t.get("pdbg").unwrap_or("-").to_string(),
             deathms: t.get("deathms").and_then(|v| v.parse().ok()),
@@ -4320,8 +4323,9 @@ impl Rig<'_> {
     /// puppet. Its game notices the hit and asks the host for the damage
     /// one game deals at the speed the prop struck (the addon's table,
     /// measured in research runs s42 and s43); the host's zombie loses
-    /// exactly that, once per throw (the host's copy of the flying prop
-    /// adds nothing), and a killing throw shows the death in both games.
+    /// exactly that, once per throw (a blow from the host's copy of the
+    /// flying prop is undone there, HM-342), and a killing throw shows the
+    /// death in both games.
     /// Two throws: a slow one (a little or no damage) and a fast one
     /// (kills). Also says how many props the client's game froze or put
     /// back meanwhile (the puppet is solid there).
@@ -4525,7 +4529,8 @@ impl Rig<'_> {
                     return Err(fail(
                         step,
                         format!(
-                            "a {kind} throw struck the client's puppet at {struck_at:.0} units a second ({dmg} damage in one game) and the host's zombie took {took} ({before} to {after}) from {requests} request(s)"
+                            "a {kind} throw struck the client's puppet at {struck_at:.0} units a second ({dmg} damage in one game) and the host's zombie took {took} ({before} to {after}) from {requests} request(s); its hits (time:health after:attacker): {}",
+                            host1.hurts
                         ),
                     ));
                 }
@@ -4533,7 +4538,8 @@ impl Rig<'_> {
                     applied += 1;
                 }
                 said.push(format!(
-                    "a {kind} throw ({speed:.0} units a second, a prop of {mass:.0}) struck the client's puppet at {struck_at:.0}: {dmg} damage in one game, and the host's zombie took {took} ({before} to {after}) from one request"
+                    "a {kind} throw ({speed:.0} units a second, a prop of {mass:.0}) struck the client's puppet at {struck_at:.0}: {dmg} damage in one game, and the host's zombie took {took} ({before} to {after}) from one request (its hits: {})",
+                    host1.hurts
                 ));
                 if gone {
                     let until = Instant::now() + opts.reply;

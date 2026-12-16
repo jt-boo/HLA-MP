@@ -1102,7 +1102,11 @@ shove props the host's enemy never touched.
   the health.
 - The host's copy of the flying prop, played back from the client's
   samples, adds no damage of its own (each pair run: one request, exactly
-  the client's amount).
+  the client's amount). HM-342: not always. One HM-338 run's slow throw
+  asked 5 and the host's zombie took 10; a played-back prop is a real
+  physics prop in the host's game and can strike the host's enemy. Its
+  blow is now undone on the host (an `OnDamaged` whose activator is a
+  prop another player's game moves puts the health back).
 
 ### Results
 

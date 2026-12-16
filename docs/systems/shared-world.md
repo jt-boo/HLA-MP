@@ -195,7 +195,14 @@ it writes every state the host has into its game (`hlamp_wset`,
   never 500; the manhack, never struck by the host's drum yet (HM-341),
   the zombie's. A prop under 5 hurts at most 5 and one under 2 nothing. A
   frame whose speed jumps far past the one before (a jump of place) is
-  not taken as flight.
+  not taken as flight. The host's game plays that prop back as a real
+  physics prop, which can strike the host's own enemy too and deal the
+  game's impact damage on top of the request (HM-342: one run in four
+  took 10 for a request of 5). So a blow on a host's enemy whose
+  attacker is a prop another player's game moves (mode `player` there) is
+  undone: its health goes back to what it was after its last other hit
+  (`S.hurtLog`, which also keeps each hit for `hlamp_wnpcinfo`'s
+  `hurts`). A blow that kills can't be undone.
   A client's own frag grenade (HM-339) goes off in its thrower's game, as
   the game makes it there, and that game asks the host for its blast
   (`WBLAST`, `Action::Blast` with the place, protocol 19). A grenade is the
