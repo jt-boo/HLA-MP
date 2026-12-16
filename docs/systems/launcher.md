@@ -123,7 +123,13 @@ process if the game hasn't quit within 30 s.
 
 A game that is already running is used as it is. It needs to have been
 started with `-vconsole -vconport 29000` for the app to reach its console
-(the [Console link](console-link.md)).
+(the [Console link](console-link.md)). One exception (HM-348): a `--novr`
+launch whose console port nothing answers on starts its own copy beside the
+running one, closing that copy's one-copy lock first as the bots do
+(`tools/close_instance_lock.py`, so Python is needed). That is a desktop test
+player joining someone who plays in VR on the same PC: before, it took the
+VR game for its own and waited for a console that was never opened. A VR
+launch still uses a running game, whatever its port (`choose_game`).
 
 ### The window (`window.rs`)
 

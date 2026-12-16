@@ -267,6 +267,28 @@ pub fn already_running() -> bool {
         .unwrap_or(false)
 }
 
+/// The process ids of the running copies of the game (Windows only;
+/// elsewhere none).
+pub fn running_pids() -> Vec<u32> {
+    if !cfg!(windows) {
+        return Vec::new();
+    }
+    Command::new("tasklist")
+        .args(["/FI", "IMAGENAME eq hlvr.exe", "/NH", "/FO", "CSV"])
+        .output()
+        .map(|o| parse_tasklist_pids(&String::from_utf8_lossy(&o.stdout)))
+        .unwrap_or_default()
+}
+
+/// The pids in `tasklist /FO CSV /NH` output for hlvr.exe.
+pub fn parse_tasklist_pids(out: &str) -> Vec<u32> {
+    out.lines()
+        .filter(|l| l.to_ascii_lowercase().starts_with("\"hlvr.exe\""))
+        .filter_map(|l| l.split(',').nth(1))
+        .filter_map(|p| p.trim().trim_matches('"').parse().ok())
+        .collect()
+}
+
 /// The script that closes a running copy's instance lock, in this repo.
 pub fn instance_lock_script() -> PathBuf {
     crate::repo_root()
@@ -874,6 +896,15 @@ mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tasklist_pids() {
+        let out = "\"hlvr.exe\",\"18016\",\"Console\",\"1\",\"941,356 K\"\r\n\
+                   \"HLVR.EXE\",\"32512\",\"Console\",\"1\",\"1,075,672 K\"\r\n";
+        assert_eq!(parse_tasklist_pids(out), [18016, 32512]);
+        let none = "INFO: No tasks are running which match the specified criteria.\r\n";
+        assert!(parse_tasklist_pids(none).is_empty());
+    }
 
     /// HM-269: a quiet game gets a tiny window (on the hidden desktop), never
     /// `-nowindow`, which made it write a crash file at every start.

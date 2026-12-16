@@ -7,7 +7,9 @@
 //!    loopback socket.
 //! 2. **The game.** Find its folder, install or update the addon, and start
 //!    it (in VR, or with `--novr` quietly as the checks do) with the console
-//!    link. A game that is already running is used as it is.
+//!    link. A game that is already running is used as it is, unless this is a
+//!    `--novr` launch and nothing answers on its console port: then a second
+//!    copy is started beside it (HM-348).
 //! 3. **Play.** The [`App`] bridges the game and the session: it waits for
 //!    the console, loads the map with the addon (the host's map on a client)
 //!    and draws everyone else.
@@ -493,6 +495,34 @@ impl Started {
 /// Finds the game, puts the addon in and starts the game. Returns the game
 /// folder, the started game (none if one was running already) and whether
 /// the addon was put in by this launch.
+/// What to do about the game before a launch (HM-348).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GameChoice {
+    /// No game is running: start one.
+    Start,
+    /// Use the running game (its console answers on our port, or it is a
+    /// VR player's own game).
+    UseRunning,
+    /// A game is running but not on our console port, and this launch is
+    /// without VR: let a second copy start and start it (a desktop test
+    /// player beside a game someone plays).
+    StartSecondCopy,
+}
+
+pub fn choose_game(running: bool, console_answers: bool, vr: bool) -> GameChoice {
+    match (running, console_answers, vr) {
+        (false, _, _) => GameChoice::Start,
+        (true, true, _) | (true, false, true) => GameChoice::UseRunning,
+        (true, false, false) => GameChoice::StartSecondCopy,
+    }
+}
+
+/// Whether something takes connections on the game's console port.
+fn console_answers(port: u16) -> bool {
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok()
+}
+
 fn prepare_game(plan: &Plan, report: &Reporter) -> Result<(PathBuf, Option<Started>), String> {
     let game_dir = match &plan.game_dir {
         Some(d) if setup::is_game_dir(d) => d.clone(),
@@ -510,6 +540,7 @@ fn prepare_game(plan: &Plan, report: &Reporter) -> Result<(PathBuf, Option<Start
         .or_else(|| setup::addon_source(exe_dir.as_deref()))
         .ok_or("the addon was not found next to hlamp (addon/hlamp)")?;
     let running = game::already_running();
+    let choice = choose_game(running, running && console_answers(plan.port), plan.vr);
     let did = setup::ensure_addon(&src, &game_dir, running)
         .map_err(|e| format!("could not put the addon into the game: {e}"))?;
     report.game(did.describe());
@@ -517,12 +548,26 @@ fn prepare_game(plan: &Plan, report: &Reporter) -> Result<(PathBuf, Option<Start
         report.line("warning: the running game has a different addon version");
     }
 
-    if running {
-        report.game(format!(
-            "already running: using it (it needs the console link: -vconsole -vconport {})",
-            plan.port
-        ));
-        return Ok((game_dir, None));
+    match choice {
+        GameChoice::UseRunning => {
+            report.game(format!(
+                "already running: using it (it needs the console link: -vconsole -vconport {})",
+                plan.port
+            ));
+            return Ok((game_dir, None));
+        }
+        GameChoice::StartSecondCopy => {
+            report.game(format!(
+                "another copy is running, not on console port {}: starting a second copy",
+                plan.port
+            ));
+            for pid in game::running_pids() {
+                if let Err(e) = game::close_instance_lock(pid, Duration::from_secs(5)) {
+                    report.line(&format!("warning: could not let a second copy start: {e}"));
+                }
+            }
+        }
+        GameChoice::Start => {}
     }
     let args = setup::game_args(plan.port, plan.vr, plan.view);
     let started = if plan.vr {
@@ -693,6 +738,21 @@ fn play<T: Transport>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn which_game_a_launch_uses() {
+        use GameChoice::*;
+        // Nothing running: start one, VR or not.
+        assert_eq!(choose_game(false, false, true), Start);
+        assert_eq!(choose_game(false, false, false), Start);
+        // A game on our console port is used.
+        assert_eq!(choose_game(true, true, true), UseRunning);
+        assert_eq!(choose_game(true, true, false), UseRunning);
+        // HM-348: a desktop test player beside someone's VR game gets its own.
+        assert_eq!(choose_game(true, false, false), StartSecondCopy);
+        // A VR player's game started without the link is still theirs to use.
+        assert_eq!(choose_game(true, false, true), UseRunning);
+    }
 
     #[test]
     fn players_read_well() {
