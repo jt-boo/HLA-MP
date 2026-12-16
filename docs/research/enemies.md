@@ -3522,3 +3522,40 @@ a2_train_yard` on 2026-12-16 (host / client):
 
 All four lines were equal in every run, and both games closed normally
 each time (130 to 151 s a run).
+
+### The m3 gate's run (HM-340)
+
+The m3 gate ran every attack on every kind on 57edba2, quiet, on
+2026-12-16: `pair --world --hits --map a2_train_yard` (all kinds, 492 s),
+then `--hits-only npc_combine_s,npc_headcrab,npc_headcrab_armored,npc_headcrab_fast`
+again for the kinds whose drums differed. Host / client, what each took
+in the host's game:
+
+| Kind | Pistol, head | Pistol, body | Drum at 620 | Drum at 1250 | Frag grenade |
+| --- | --- | --- | --- | --- | --- |
+| Zombie | 14.3 / 14 equal | 8 / 8 equal | 5, 100, 10 / 5 equal | 100, 500, 100 / 100 equal | 58.6 / 58 equal |
+| Combine soldier | 11.8 / 12 equal | 8 / 8 equal | run 1: 5, 0, 10 / 100 differ; run 2: 100, 100, 10 / 100 equal | 5, 100, 110 / 100 equal; run 2 equal | 53.9 / 52 equal |
+| Headcrab | | 8 / 8 equal | 10, 0, 0 / 10 equal; run 2 equal | run 1: 500, 500, 500 / 100 differ; run 2: 100, 100, 10 / 100 equal | 61.1 / 60 equal |
+| Armored headcrab | | 0 / 8 (the shell, below) | run 1: 0, 5, 5 / 10; run 2: 0, 100, 100 / 10, differ | 100 x3 / 100 equal; run 2 equal | 60.6 / 60 equal |
+| Poison headcrab | | 8 / 8 equal | 0, 10, 10 / 10 equal | 10, 10, 100 / 100 equal | 60.6 / 60 equal |
+| Fast headcrab | | 8 / 8 equal | run 1: 0, 5, 100 / 10; run 2: 5, 100, 100 / 10, differ | run 1: 500 x3 / 100 differ; run 2: 500, 500, 100 / 100 equal | 60.6 / 60 equal |
+| Manhack | | 8 / 8 equal | 0 x3 / 0 equal | 0 x3 / 0 equal | 18.7 / 18 equal |
+
+- **Shots and grenades are equal on every kind**, the manhack included,
+  except the armored headcrab's shell: the soldier's bullets took nothing
+  in 30 s and the client's 8 counts. That stays open for m5's VR checks
+  ("Shots scaled per kind (HM-337)").
+- **Drums are the host's game's own spread.** The host's own drum, thrown
+  alike three times, took from one kind anything from 0 to 500 (the
+  headcrab at 1250: 500 three times in run 1, 100, 100 and 10 in run 2).
+  The client's amount is the one the host's game takes most often near
+  that speed (HM-338), so a line differs when the host's three strikes
+  happen to miss it. Every drum line that differed in one run was equal in
+  the other, except the armored and fast headcrabs at 620, whose host
+  strikes took 0, 5 or 100 in these runs where HM-338's runs took 10 most
+  often. `--hits` fails while any drum line differs, so it rarely passes
+  whole.
+- The m2 checks ran again on the same code, each passing: `--enemies` and
+  `--thrown` (a2_pistol), `--grunts` (a2_train_yard), `--manhacks`
+  (a2_drainage) and `--crabs` (a2_headcrabs_tunnel) three in a row. No
+  game crashed and no addon error was printed.
