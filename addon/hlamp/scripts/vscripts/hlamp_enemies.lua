@@ -2448,4 +2448,57 @@ do
     end, "HM-335: damage at a point on an entity, from a side", 0)
 end
 
+-- HM-341: hle_keep <name> <way> [x y z]: keeps one entity (a manhack) at a
+-- place a way at a time and prints HLEKEEP (its place, how far off, its
+-- speed) every half second. Ways: free (nothing), abs (SetAbsOrigin every
+-- tick), absvel (that and SetVelocity 0), vel (only SetVelocity 0),
+-- parent (SetParent to an info_target made there, once), off.
+do
+    local KEEP = nil
+    Convars:RegisterCommand("hle_keep", function(_, name, way, x, y, z)
+        local e = byName(name)
+        if e == nil or way == "off" then
+            KEEP = nil
+            emit("HLEKEEP", "name=" .. tostring(name) .. " off=1")
+            return
+        end
+        local at = tonumber(x) and Vector(tonumber(x), tonumber(y) or 0, tonumber(z) or 0) or e:GetAbsOrigin()
+        KEEP = { e = e, name = name, way = way, at = at, next = 0, since = Time(), far = 0 }
+        local note = ""
+        if way == "parent" then
+            local ok, t = pcall(SpawnEntityFromTableSynchronous, "info_target",
+                { targetname = "hle_keep_" .. name, origin = string.format("%f %f %f", at.x, at.y, at.z) })
+            e:SetAbsOrigin(at)
+            local okP, errP = pcall(function() e:SetParent(t, "") end)
+            note = " made=" .. tostring(ok) .. " parent=" .. tostring(okP) .. (okP and "" or (" err=" .. tostring(errP)))
+        end
+        emit("HLEKEEP", "name=" .. name .. " way=" .. way .. note)
+    end, "HM-341: keep an entity at a place, one way at a time", 0)
+    thisEntity:SetContextThink("hle_think341", function()
+        local k = KEEP
+        if k == nil or not valid(k.e) then
+            return 0
+        end
+        -- Read before it is set back: s210 and s211 read it after, so a
+        -- held one seemed still while its body flew off (s212).
+        local p = k.e:GetAbsOrigin()
+        if k.way == "abs" or k.way == "absvel" then
+            pcall(function() k.e:SetAbsOrigin(k.at) end)
+        end
+        if k.way == "absvel" or k.way == "vel" then
+            pcall(function() k.e:SetVelocity(Vector(0, 0, 0)) end)
+        end
+        local off = (p - k.at):Length()
+        k.far = math.max(k.far, off)
+        local now = Time()
+        if now >= k.next then
+            k.next = now + 0.5
+            emit("HLEKEEP", "t=" .. f2(now - k.since) .. " name=" .. k.name .. " way=" .. k.way
+                .. string.format(" at=%.0f,%.0f,%.0f off=%.0f far=%.0f vel=%.0f hp=%s", p.x, p.y, p.z, off, k.far,
+                    k.e:GetVelocity():Length(), tostring(get(k.e, "GetHealth"))))
+        end
+        return 0
+    end, 0)
+end
+
 emit("HLEHELLO", "map=" .. tostring(GetMapName and GetMapName() or "?"))

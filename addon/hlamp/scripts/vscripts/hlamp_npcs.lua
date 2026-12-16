@@ -1852,7 +1852,11 @@ local function chaseLook(w, now)
     end
     for id, n in pairs(w.npc) do
         local e = n.copy
-        if n.kind.passive or (valid(e) and S.scripted ~= nil and S.scripted(e)) then
+        if S.hitsHeld ~= nil and S.hitsHeld(id) then
+            -- HM-341: held by pair --hits (hlamp_whold): never sent or woken
+            -- (one flight to a stand-in gives a manhack's AI an enemy).
+            stopChase(n)
+        elseif n.kind.passive or (valid(e) and S.scripted ~= nil and S.scripted(e)) then
             -- HM-55: in a scripted sequence (a pose the map holds it in):
             -- it waits for the map's own trigger, as in single player.
             -- HM-97: a passive kind (a citizen) never goes after anyone.

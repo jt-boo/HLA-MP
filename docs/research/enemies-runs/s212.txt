@@ -1,0 +1,26 @@
+# HM-341 (s212): after s211 (one held manhack stays put with the host's
+# player at 1700,131), two at once, as pair --hits makes its twins: held
+# (hle_keep abs) at 1900,300,26 and 2500,300,26, both neutral to the
+# player and soldiers, 15 s; then let go (hle_keep free) 10 s.
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd setpos 1700 131 10
+cmd hle_spawnasync ma npc_manhack 1900 300 48 180
+cmd hle_spawnasync mb npc_manhack 2500 300 48 0
+wait 4
+cmd hle_standin ma 100000
+cmd hle_standin mb 100000
+cmd hle_sinneutral ma player npc_combine_s
+cmd hle_sinneutral mb player npc_combine_s
+cmd hle_keep ma abs 1900 300 26
+cmd hle_sinwatch 2 mb
+wait 15
+cmd hle_sinwatch 0
+cmd hle_keep ma free 1900 300 26
+wait 10
+cmd hle_keep ma off

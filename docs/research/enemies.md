@@ -3163,7 +3163,8 @@ the same (a shot within one bullet's rounding).
 - **A manhack can't be held** (s196): held by its place every tick, both
   twins were 630 to 780 from their grenades within seconds. Free (padded,
   not held), the host's twin flies off (900 away), so none of its host
-  values are measured. HM-341 is to find a way.
+  values are measured. HM-341 found a way ("Keeping a manhack in reach
+  (HM-341)" below).
 - **Ragdolls in the way.** When the host's game removes a twin, the
   client's game shows its death with a ragdoll (`hlamp_rag_<id>`), which
   stood in the next kind's way: shots met it and drums never reached the
@@ -3325,3 +3326,60 @@ kind):
 The other lines of that run (drums at 620 on the small kinds, the armored
 headcrab's shell, the manhack) are HM-338's, HM-337's and HM-341's, as
 before.
+
+### Keeping a manhack in reach (HM-341)
+
+`pair --hits` couldn't give a host value for the manhack: held, both
+twins went 630 to 780 units from their grenades (HM-336), and free, the
+host's twin flew 900 off. HM-341 found why and measures it where it is.
+
+- **A held place is a show** (s210 to s212, `hle_keep` in the research
+  probe). `SetAbsOrigin` every tick seemed to hold a manhack still (s210,
+  s211: 0 units off), but those runs read its place right after setting
+  it. Let go after 15 s held, it was 830 units above its place (s212): its
+  body had flown while its origin was set back each tick. In a pair run,
+  read before it was set back, a held twin was 850 to 1430 units east and
+  220 above the floor within 1.5 s, and stayed there. Clearing its
+  velocity every tick too didn't keep it, and flung the check's drums
+  (they flew off the map); parented to an `info_target` it stayed exactly,
+  but then the drums passed through it and neither the grenades nor the
+  soldier's bullets took anything (a parented manhack has no body to
+  meet). `IgnoreDangerSounds` and its neutrality applied again every
+  second changed nothing.
+- **Free, it hovers.** Not held (padded and neutral only), one hovers
+  within about 50 units of where it was made (s210), and two at once the
+  same (s212). In the pair run the twins still drift a few hundred units
+  east first (to 2600 to 2950), then hover there.
+- **No scripted chase meanwhile.** The addon's chase flew a manhack twin
+  once to the client's stand-in (HM-323's one flight), which gave its own
+  AI an enemy. `pair --hits` turns the chase off for its step
+  (`hlamp_sinchase 0`), and the chase never sends or wakes an enemy
+  `hlamp_whold` has (`S.hitsHeld`).
+- **Measured where it is.** Each grenade is laid 40 units from where its
+  twin is when it is made (it was laid from the twin's spot), and for a
+  free twin the reference soldier is made 400 units short of where it
+  hovers then (at 1500,300 it had fired 30 s at one 1300 away and nothing
+  came). `hlamp_wholdinfo` says where the twin is and how far it has gone
+  (`at=`, `far=`).
+
+`pair --world --hits-only npc_manhack` on 2026-12-15 with this, and a
+second run with the fast headcrab (`--hits-only
+npc_headcrab_fast,npc_manhack`):
+
+| Attack | Host / client |
+| --- | --- |
+| Pistol | 8 / 8 equal both runs (the soldier's bullets took 7, 7, 7 in 6 and 8 s; the host's twin hovered at 2813,272,66 and 2887,281,51, 944 and 1200 from where it was made) |
+| Frag grenade | 16.1 / 15 equal (the host's 43 at 82 units, moved to the client's 144); then 55 / 46, differ (the host's 54 at 78, the client's twin 76 off) |
+| Drum at 620 and 1250 | not measured on the host's side: its drum passed the hovering twin, fell short of it or jumped in every throw; the client's took 5 and 100 |
+
+Both are measured now. Two stay open, for a ticket of their own: the
+host's drum on a manhack (a small target that bobs 20 units up and down;
+HM-335's s198 and s201 missed it five times too), and the grenade, where
+a free twin moves between the moment its distance is read and the blast,
+so the host's amount moved to the client's distance isn't reliable (the
+client's 45 and 46 at about 77 fit HM-335's 43 at 78; the host's 54 at 78
+doesn't). The full `--hits` run that day gave the zombie to the poison
+headcrab as before (every grenade and pistol line equal but the armored
+headcrab's shell), then stopped: the fast headcrab the host's game made
+never got an id. The second run measured the fast headcrab equal on its
+grenade, pistol and both drums.

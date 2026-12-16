@@ -906,6 +906,9 @@ const ROUTE_MISSES: u32 = 30;
 const HITS_HOST_TWIN: [f32; 3] = [1900.0, 300.0, -14.0];
 const HITS_CLIENT_TWIN: [f32; 3] = [2500.0, 300.0, -14.0];
 const HITS_GUNNER: [f32; 3] = [1500.0, 300.0, -14.0];
+/// HM-341: how far short of a free twin (a manhack, which hovers where it
+/// went) the reference soldier is made, on the -x side.
+const HITS_GUNNER_OFF: f32 = 400.0;
 const HITS_CLIENT_AT: [f32; 3] = [2800.0, 300.0, -14.0];
 /// Enemies are made this far above where they are held (the probes made
 /// them at 8); a manhack is held this far above the floor (s195).
@@ -4614,6 +4617,31 @@ impl Rig<'_> {
         Ok((n, all[all.len() - k..].to_vec()))
     }
 
+    /// HM-341: where enemy `id`, held or free (`hlamp_whold`), is in the
+    /// host's game now, and the farthest it was from the place it was
+    /// given at a tick (`hlamp_wholdinfo`'s `at` and `far`).
+    fn hits_where(
+        &mut self,
+        id: u32,
+        step: &'static str,
+        opts: &Options,
+    ) -> Result<(Option<[f32; 3]>, f32), Failure> {
+        let t = self.ask(
+            0,
+            &format!("hlamp_wholdinfo {id}"),
+            "WHOLDINFO",
+            Some(id),
+            step,
+            opts.reply,
+        )?;
+        let at = t.get("at").and_then(|a| {
+            let v: Vec<f32> = a.split(',').filter_map(|x| x.parse().ok()).collect();
+            (v.len() == 3).then(|| [v[0], v[1], v[2]])
+        });
+        let far = t.get("far").and_then(|x| x.parse().ok()).unwrap_or(0.0);
+        Ok((at, far))
+    }
+
     /// HM-339: a count from `hlamp_wblasts` in player `i`'s game (`sent`:
     /// its own grenades sent for their blast; `made`: client grenades'
     /// blasts it made).
@@ -4942,6 +4970,11 @@ impl Rig<'_> {
             .app
             .command("sv_cheats 1;hlamp_wsethealth 1000");
         self.players[1].app.command("hlamp_wsethealth 1000");
+        // HM-341: no scripted chase while the twins are made: one flight
+        // to the client's stand-in (a manhack's, HM-323) gave it an enemy
+        // its own flight then kept after, past the hold (HM-336's twins
+        // went 630 to 780 off, s210: a calm one stays held).
+        self.players[0].app.command("hlamp_sinchase 0");
         let mut lines: Vec<HitLine> = Vec::new();
         for (k, &(class, kind, head)) in HIT_KINDS.iter().enumerate() {
             if !opts.hits_only.is_empty() && !opts.hits_only.iter().any(|c| c == class) {
@@ -4964,8 +4997,9 @@ impl Rig<'_> {
                 ],
                 opts,
             )?;
-            // A manhack isn't kept by a held place (s196; HM-336: held,
-            // both twins were 630 to 780 from their grenades): only padded.
+            // A manhack isn't kept by a held place (s196; s212: held, its
+            // body flew 830 off while its origin read still): only padded.
+            // HM-341: free, with no scripted chase, it hovers near its place.
             let mode = if class == "npc_manhack" {
                 "free"
             } else {
@@ -5106,14 +5140,21 @@ impl Rig<'_> {
             // own (sent for its blast) and the host's blast of it.
             let sent0 = self.blasts(1, "sent", step, opts)?;
             let made0 = self.blasts(0, "made", step, opts)?;
-            for (i, p) in [(0, HITS_HOST_TWIN), (1, HITS_CLIENT_TWIN)] {
+            // HM-341: each grenade is laid from where its twin is now (a
+            // held one is at its place; one that moved is followed), on
+            // the floor.
+            let mut nades = Vec::new();
+            for (id, p) in [(h, HITS_HOST_TWIN), (c, HITS_CLIENT_TWIN)] {
+                let a = self.npc_info(0, id, step, opts)?.at.map(|t| t.pos);
+                let (x, y) = a.map_or((p[0], p[1]), |a| (a[0], a[1]));
+                nades.push([x - HITS_NADE_OFF, y, p[2] + 8.0]);
+            }
+            for (i, g) in [(0usize, nades[0]), (1, nades[1])] {
                 let t = self.ask(
                     i,
                     &format!(
                         "hlamp_whitnade {} {} {} {HITS_NADE_SETTLE} {HITS_NADE_FUSE}",
-                        p[0] - HITS_NADE_OFF,
-                        p[1],
-                        p[2] + 8.0
+                        g[0], g[1], g[2]
                     ),
                     "WHITNADE",
                     None,
@@ -5133,11 +5174,10 @@ impl Rig<'_> {
             // Where each twin was from its grenade (a free manhack drifts).
             let mut off = Vec::new();
             let mut pre = Vec::new();
-            for (id, p) in [(h, HITS_HOST_TWIN), (c, HITS_CLIENT_TWIN)] {
+            for (id, g) in [(h, nades[0]), (c, nades[1])] {
                 let a = self.npc_info(0, id, step, opts)?.at.map(|t| t.pos);
                 pre.push(a);
                 off.push(a.map_or(f32::INFINITY, |a| {
-                    let g = [p[0] - HITS_NADE_OFF, p[1], p[2] + 8.0];
                     ((a[0] - g[0]).powi(2) + (a[1] - g[1]).powi(2) + (a[2] - g[2]).powi(2)).sqrt()
                 }));
             }
@@ -5210,8 +5250,22 @@ impl Rig<'_> {
             )?;
             let gname = format!("check_hits_g{k}");
             let (gn0, _) = self.held_hits(h, 0, step, opts)?;
-            let _gunner =
-                self.hits_twin("npc_combine_s", &gname, HITS_GUNNER, 0.0, "-", step, opts)?;
+            // HM-341: a free twin (a manhack) hovers where it went, so the
+            // soldier is made [`HITS_GUNNER_OFF`] from where it is now (at
+            // HITS_GUNNER it fired 30 s at one 1300 away and nothing came).
+            let mut gun_at = HITS_GUNNER;
+            let mut wander = String::new();
+            if mode == "free" {
+                let (a, far) = self.hits_where(h, step, opts)?;
+                if let Some(a) = a {
+                    gun_at = [a[0] - HITS_GUNNER_OFF, a[1], HITS_GUNNER[2]];
+                    wander = format!(
+                        " (the twin, free, hovered at {:.0},{:.0},{:.0}, at most {far:.0} from where it was made; the soldier was made {HITS_GUNNER_OFF:.0} short of it)",
+                        a[0], a[1], a[2]
+                    );
+                }
+            }
+            let _gunner = self.hits_twin("npc_combine_s", &gname, gun_at, 0.0, "-", step, opts)?;
             // Made to hate it by name and told where it is (as the maps'
             // enemy finders do; HM-336's third run: a soldier made to hate
             // another fired nothing in 61 s), again every 10 s while no
@@ -5252,7 +5306,7 @@ impl Rig<'_> {
             let amounts: Vec<i32> = bullets.iter().map(|x| x.0).collect();
             let (rb, rh, base, body, heads) = shot_reference(&amounts);
             let from = format!(
-                "the soldier's hits on the host's twin in {fired_s:.0} s: {amounts:?} (its gun's {base}: {body} on the body, {heads} on the head)"
+                "the soldier's hits on the host's twin in {fired_s:.0} s: {amounts:?} (its gun's {base}: {body} on the body, {heads} on the head){wander}"
             );
             for (attack, client, how) in client_shots {
                 let is_head = attack.ends_with("head");
@@ -5296,6 +5350,7 @@ impl Rig<'_> {
             }
             self.run(step, Duration::from_millis(1000))?;
         }
+        self.players[0].app.command("hlamp_sinchase 1");
         self.put_client(
             step,
             [GRUNT_AWAY[0], GRUNT_AWAY[1], GRUNT_AWAY[2] + LIFT],

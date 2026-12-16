@@ -15,9 +15,13 @@
 --   `neutral` also makes it neutral (ai_relationship, disposition 4) to the
 --   host's player, Combine soldiers and the stand-ins, so it stays still and
 --   doesn't swing. `free` is `neutral` without the holding (a manhack, which
---   a held place doesn't keep, s196: only padded and its hits kept).
+--   a held place doesn't keep, s196, s212: only padded and its hits kept).
+--   A held or free enemy is never sent after another player's avatar
+--   (S.hitsHeld, read by hlamp_npcs.lua's chase).
 --   hlamp_whold <id|name> off lets it go. Answers WHOLD.
--- hlamp_wholdinfo <id|name>: WHOLDINFO id= n=<hits> hits=<amount:class,...>.
+-- hlamp_wholdinfo <id|name>: WHOLDINFO id= n=<hits> at=<x,y,z> far=<units>
+--   hits=<amount:class,...>: where it is now and the farthest it was from
+--   its place at a tick (HM-341: a free one wanders).
 -- hlamp_whate <subject name> <target name>: one ai_relationship, subject
 --   hates target (disposition 1, rank 99), applied at once (a soldier made
 --   to shoot an ally kind). Never SetRelationship (s14 to s17).
@@ -91,7 +95,7 @@ Convars:RegisterCommand("hlamp_whold", function(_, idText, x, y, z, how)
         return
     end
     local at = tonumber(x) and Vector(tonumber(x), tonumber(y) or 0, tonumber(z) or 0) or e:GetAbsOrigin()
-    local h = { e = e, at = how ~= "free" and at or nil, hits = {}, n = 0, by = nil }
+    local h = { e = e, at = how ~= "free" and at or nil, from = at, far = 0, hits = {}, n = 0, by = nil }
     pcall(function() e:SetMaxHealth(HITS.PAD) end)
     pcall(function() e:SetHealth(HITS.PAD) end)
     local scope = e:GetOrCreatePrivateScriptScope()
@@ -117,7 +121,10 @@ Convars:RegisterCommand("hlamp_wholdinfo", function(_, idText)
     local w = S.W()
     local id = find(w, idText)
     local h = id and HITS.held[id]
+    local p = h and valid(h.e) and h.e:GetAbsOrigin()
     emit("WHOLDINFO", { { "id", id or idText or "-" }, { "n", h and h.n or 0 },
+        { "at", p and string.format("%.0f,%.0f,%.0f", p.x, p.y, p.z) or "-" },
+        { "far", string.format("%.0f", h and h.far or 0) },
         { "hits", (h and #h.hits > 0) and table.concat(h.hits, ",") or "-", 1500 } })
 end, "HLA-MP: the hits a held enemy took (checks)", 0)
 
@@ -198,6 +205,11 @@ local function flyTick(now)
     f.at, f.t = c, now
 end
 
+-- HM-341: whether hlamp_whold has enemy `id` (the chase leaves it alone).
+S.hitsHeld = function(id)
+    return HITS.held[id] ~= nil
+end
+
 -- Every tick while something is held: a hit is read from the health lost
 -- (put back at once), then the enemy is set at its place again.
 S.hitsThink = function(now)
@@ -229,6 +241,9 @@ S.hitsThink = function(now)
                 h.by = nil
                 pcall(function() h.e:SetHealth(HITS.PAD) end)
             end
+            -- Read before it is set back (HM-341: read after, a manhack
+            -- held this way seemed still while its body flew off, s212).
+            h.far = math.max(h.far, (h.e:GetAbsOrigin() - h.from):Length())
             if h.at ~= nil then
                 pcall(function() h.e:SetAbsOrigin(h.at) end)
             end

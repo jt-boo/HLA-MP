@@ -535,10 +535,14 @@ headcrabs, manhack; barnacles stay each game's own until m4) the host's
 game makes two with their health padded and every hit's amount kept
 (`hlamp_whold ... neutral`: held at their place every tick and neutral to
 the players, soldiers and stand-ins, so they neither move nor swing; a
-manhack, which a held place doesn't keep (s196), is `free`: padded and
-neutral, not held, 40 above the floor): the host's twin at 1900,300
-facing -x, the client's at 2500,300 facing the client's player, who stands
-at 2800,300. Then:
+manhack, which a held place doesn't keep (s196; s212: its body flew 830
+off while its origin read still), is `free`: padded and neutral, not
+held, made 40 above the floor, and it hovers where it drifts to, a few
+hundred units east): the host's twin at 1900,300 facing -x, the client's
+at 2500,300 facing the client's player, who stands at 2800,300. The
+addon's scripted chase is off for the step (`hlamp_sinchase 0`, back on
+after it), and a held or free twin is never sent or woken (HM-341: one
+flight to the client's stand-in gave a manhack an enemy). Then:
 1. **shots:** the client's player shoots its twin's puppet three times at
    each part (`hlamp_wshoot`: head and body for the zombie and the
    soldier, the middle for the rest), each placed on that part in its game
@@ -559,8 +563,9 @@ at 2800,300. Then:
    took 100 and the next 500 from a zombie), each tried again when it
    missed, up to nine throws (three when none strikes); a host's drum read
    faster than 1.5 times its throw jumped and isn't counted as a strike;
-3. **a frag grenade:** each game makes one 40 units from its twin on the
-   -x side and pulls its pin 2 s later, once it has settled, with a 0.5 s
+3. **a frag grenade:** each game makes one 40 units from where its twin
+   is then (HM-341: a free one has moved), on the -x side and on the
+   floor, and pulls its pin 2 s later, once it has settled, with a 0.5 s
    fuse (`hlamp_whitnade`, `ArmGrenade 0.5`: on the game's 6.9 s the
    flying handle rolled the client's by a rail, s208, s209); in the
    client's game it is the client's own grenade, one only its game has (as
@@ -574,7 +579,8 @@ at 2800,300. Then:
    ragdoll and any puppet left of it are removed there, `ent_fire`: the
    next kind's shots and drums met them) and the client's player moves to
    the map's start (1498,-1775,32). A Combine soldier made at 1500,300
-   (held, made to hate the host's twin by name, `hlamp_whate`, and told
+   (for a free twin, 400 units short of where it hovers then, HM-341: at
+   1500 one fired 30 s and nothing came) (held, made to hate the host's twin by name, `hlamp_whate`, and told
    where it is, `UpdateEnemyMemory`, again every 10 s while nothing came)
    fires at the host's twin for up to 30 s (60 for a kind with a head;
    less once it has 3 body hits and, for a kind with a head, 2 head hits).

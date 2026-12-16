@@ -1,0 +1,45 @@
+# HM-341 (s211): after s210 (a calm manhack held by SetAbsOrigin every
+# tick stays put), whether the host's player standing where pair --hits
+# puts it (1700,131,10, not notarget) drives a held manhack off its place,
+# as pair --hits' twins went 240 to 1400 east and up within seconds. Each
+# manhack held (hle_keep abs) 15 s: 1 at 1900,300,26 neutral to the player
+# and soldiers; 2 the same, not made neutral; 3 at 2500,300,26 neutral.
+# Note (s212): hle_keep read the place after setting it back in this run,
+# so a held one read 0 off whatever its body did (it now reads before).
+map a2_train_yard
+cmd sv_cheats 1
+wait 2
+cmd ent_create logic_script {targetname hlamp_enemies vscripts hlamp_enemies}
+expect 10 HLEHELLO
+cmd hle_att_off
+cmd god
+cmd setpos 1700 131 10
+# 1
+cmd hle_spawnasync m1 npc_manhack 1900 300 48 180
+wait 4
+cmd hle_standin m1 100000
+cmd hle_sinneutral m1 player npc_combine_s
+cmd hle_keep m1 abs 1900 300 26
+wait 15
+cmd hle_keep m1 off
+cmd ent_fire m1 kill
+wait 1
+# 2
+cmd hle_spawnasync m2 npc_manhack 1900 300 48 180
+wait 4
+cmd hle_standin m2 100000
+cmd hle_keep m2 abs 1900 300 26
+wait 15
+cmd hle_keep m2 off
+cmd ent_fire m2 kill
+wait 1
+# 3
+cmd hle_spawnasync m3 npc_manhack 2500 300 48 180
+wait 4
+cmd hle_standin m3 100000
+cmd hle_sinneutral m3 player npc_combine_s
+cmd hle_keep m3 abs 2500 300 26
+wait 15
+cmd hle_keep m3 off
+cmd ent_fire m3 kill
+wait 1
