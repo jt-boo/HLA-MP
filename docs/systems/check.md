@@ -447,3 +447,5 @@ Workshop Tools, running quietly), and the plan in [P-1](../projects/P-1.md).
   holds and that addon/README.md's file list names every addon Lua file.
 - HM-186 (2026-12-14): a test that no tracked text file outside dated
   history points at a line of `hlamp_main.lua`.
+- HM-339 (2026-12-15): `world.rs` reads `WBLAST` (a client's own grenade
+  exploded) and writes `hlamp_wblast` for the host's blast.

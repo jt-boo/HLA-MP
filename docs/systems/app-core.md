@@ -209,3 +209,7 @@ The shared world's and level changes' own tests (`crates/app/tests/world.rs`,
 - HM-141 and HM-146 (2026-12-13): the "Running the app" section moved here
   from [Workspace and building](../../crates/README.md), then this page was
   written as the App core page of the living docs.
+- HM-339 (2026-12-15): a client's own grenade that exploded in its game
+  (`WBLAST`) becomes a blast request to the host (`client_blast`,
+  `Action::Blast`, protocol 19); the host checks it (`check_blast`) and
+  never restates a refused one that names no entity.
