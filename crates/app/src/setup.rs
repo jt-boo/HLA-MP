@@ -364,11 +364,15 @@ pub fn ensure_addon(src: &Path, game_dir: &Path, game_running: bool) -> io::Resu
     Ok(AddonAction::Updated)
 }
 
-/// The game's command-line options. In VR: the console link only (VR is the
-/// game's default). Without VR: as the checks start it, quiet or watched.
+/// The game's command-line options. In VR: `-vr` and the console link. VR is
+/// not the game's default: Steam's own launch entry passes `-vr`, and without
+/// it the game runs on the desktop with 0 x 0 render targets and crashes as
+/// the first map loads (HM-347). Without VR: as the checks start it, quiet or
+/// watched.
 pub fn game_args(port: u16, vr: bool, view: View) -> Vec<String> {
     if vr {
         vec![
+            "-vr".into(),
             "-console".into(),
             "-vconsole".into(),
             "-vconport".into(),
@@ -570,11 +574,19 @@ mod tests {
         let vr = game_args(29010, true, View::Quiet);
         assert_eq!(
             vr,
-            ["-console", "-vconsole", "-vconport", "29010", "-novid"]
+            [
+                "-vr",
+                "-console",
+                "-vconsole",
+                "-vconport",
+                "29010",
+                "-novid"
+            ]
         );
-        assert!(!vr.iter().any(|a| a == "-novr"), "VR is the game's default");
+        assert!(!vr.iter().any(|a| a == "-novr"));
 
         let quiet = game_args(29011, false, View::Quiet);
+        assert!(!quiet.iter().any(|a| a == "-vr"), "{quiet:?}");
         for want in ["-novr", "-vconsole", "-windowed", "-nosound", "29011"] {
             assert!(
                 quiet.iter().any(|a| a == want),

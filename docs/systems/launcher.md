@@ -106,9 +106,12 @@ into `game/hlvr_addons/hlamp`:
 
 ### Starting the game
 
-In VR the game starts as a normal process with only the console link added
-(VR is the game's default): `-console -vconsole -vconport 29000 -novid`
-(another port with `--vconport`). A VR game is left running when the launch
+In VR the game starts as a normal process with `-vr` and the console link:
+`-vr -console -vconsole -vconport 29000 -novid` (another port with
+`--vconport`). VR is not the game's default: Steam's own launch entry passes
+`-vr`, and without it the game runs on the desktop (its console says
+"MovementType: Non-VR Walk", every render target is 0 x 0) and crashes as
+the first map loads (HM-347). A VR game is left running when the launch
 ends.
 
 With `--novr` (checks) the game starts the way the
