@@ -219,6 +219,44 @@ local function state(e)
     return table.concat(parts, " ")
 end
 
+-- hle_setsize <ent> <x0> <y0> <z0> <x1> <y1> <z1>: SetSize, then prints the
+-- bounds it has (HM-349: can a stand-in be made small enough to walk past).
+Convars:RegisterCommand("hle_setsize", function(_, name, x0, y0, z0, x1, y1, z1)
+    local e = byName(name)
+    if e == nil then
+        emit("HLEERR", "what=setsize name=" .. tostring(name))
+        return
+    end
+    local n = function(v) return tonumber(v) or 0 end
+    local ok = pcall(function()
+        e:SetSize(Vector(n(x0), n(y0), n(z0)), Vector(n(x1), n(y1), n(z1)))
+    end)
+    emit("HLESIZE", "name=" .. name .. " ok=" .. tostring(ok)
+        .. " mins=" .. v3(e:GetBoundingMins()) .. " maxs=" .. v3(e:GetBoundingMaxs()))
+end, "HM-349: set an entity's bounds", 0)
+
+-- hle_owner <ent> [team]: SetOwner(the local player), or with "team" SetTeam
+-- to the player's team; prints the owner and teams after (HM-349: does a
+-- player pass through what it owns, or its own team).
+Convars:RegisterCommand("hle_owner", function(_, name, how)
+    local e = byName(name)
+    local p = Entities:GetLocalPlayer()
+    if e == nil or p == nil then
+        emit("HLEERR", "what=owner name=" .. tostring(name))
+        return
+    end
+    local ok
+    if how == "team" then
+        ok = pcall(function() e:SetTeam(p:GetTeam()) end)
+    else
+        ok = pcall(function() e:SetOwner(p) end)
+    end
+    local owner = get(e, "GetOwner")
+    emit("HLEOWNER", "name=" .. name .. " how=" .. tostring(how or "owner") .. " ok=" .. tostring(ok)
+        .. " owner=" .. tostring(owner ~= nil and owner == p and "player" or owner)
+        .. " team=" .. tostring(get(e, "GetTeam")) .. " playerteam=" .. tostring(get(p, "GetTeam")))
+end, "HM-349: set an entity's owner or team to the player's", 0)
+
 Convars:RegisterCommand("hle_info", function(_, name)
     local e = byName(name)
     if e == nil then

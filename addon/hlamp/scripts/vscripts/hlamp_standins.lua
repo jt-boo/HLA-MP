@@ -539,6 +539,16 @@ local function made(slot, s, e, why)
     pcall(function() e:SetMaxHealth(SIN.PAD) end)
     pcall(function() e:SetHealth(SIN.PAD) end)
     pcall(DoEntFireByInstanceHandle, e, "DisableCollision", "", 0, nil, nil)
+    -- HM-349: DisableCollision doesn't take an NPC out of the player's
+    -- movement (the host's player slid 26 units around it), but the game
+    -- never blocks a player with what it owns: owned by the host's player,
+    -- the stand-in is walked through like air.
+    pcall(function()
+        local p = Entities:GetLocalPlayer()
+        if p ~= nil then
+            e:SetOwner(p)
+        end
+    end)
     s.owed, s.owedAt = 0, nil
     pcall(hookHits, s, e)
     local painted = paint(e, 0)
@@ -738,7 +748,12 @@ Convars:RegisterCommand("hlamp_sininfo", function()
                 { "hp", S.health ~= nil and S.health(e) or "-" },
                 { "drift", string.format("%.1f", s.drift or 0) },
                 { "kids", #modes }, { "classes", #modes > 0 and table.concat(modes, ",") or "-" },
-                { "made", s.made or 0 }, { "hits", s.hits or 0 }, { "sent", s.sent or 0 } })
+                { "made", s.made or 0 }, { "hits", s.hits or 0 }, { "sent", s.sent or 0 },
+                { "owned", (function()
+                    local okO, o = pcall(function() return e:GetOwner() end)
+                    local p = Entities:GetLocalPlayer()
+                    return (okO and o ~= nil and p ~= nil and o == p) and 1 or 0
+                end)() } })
         else
             emit("STANDINFO", { { "slot", slot }, { "name", s.name }, { "pending", s.pending and 1 or 0 } })
         end

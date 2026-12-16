@@ -3559,3 +3559,30 @@ in the host's game:
   `--thrown` (a2_pistol), `--grunts` (a2_train_yard), `--manhacks`
   (a2_drainage) and `--crabs` (a2_headcrabs_tunnel) three in a row. No
   game crashed and no addon error was printed.
+
+### Walking through a stand-in (HM-349)
+
+In the 2026-12-16 VR test the host's player couldn't walk past the other
+player. Measured on 2026-12-16 with two desktop games on one PC
+(`a2_quarantine_entrance`, both launches with `--command-port`, the host's
+player walked 1.6 s with `+forward` from the same place and angle, a target
+120 units ahead; `.board/tmp/blocktest.sh`, not kept):
+
+| What stood 120 units ahead | Where the host's player went |
+| --- | --- |
+| an `info_target` (control); the client's stand-in moved 300 to the side | straight on, 181.5 along, 0.0 to the side |
+| the client's real stand-in, or `npc_vr_citizen_male` made as the stand-in is (`rendermode 10`), with or without `DisableCollision` | slid round it: 25.9 to the side (the player's half width 16 plus the citizen's 11) |
+| the same with `SetSize` to 0 (bounds read back 0,0,0), `SetModelScale 0.05`, keyvalues `solid 0`, `CollisionGroupOverride 1`, `collisiongroup 2` or `CollisionGroup debris`, `AddOutput "CollisionGroup 2"`, `"collisiongroup 2"` or `"solid 0"`, spawn flag 4096, parented to an `info_target` (`SetParent`), or `SetTeam` to the player's (both 0) | the same, 25.9 to the side |
+| `npc_bullseye` (with or without spawn flag 65536), or a `prop_dynamic` citizen with `solid 0` | straight on (but zombies and soldiers ignore a bullseye, s3 to s5) |
+| the stand-in made as above, then `SetOwner` the host's player | **straight on, 0.0 to the side**, three times, and through the real stand-in with the change in the addon, twice |
+
+The citizen's bounds are -11,-11,0 to 11,11,72. The game leaves out of a
+player's movement whatever that player owns, so the stand-in is now made
+owned by the host's player (`hlamp_standins.lua`, `made`; `STANDINFO`
+says `owned=1`). It keeps everything it is for: `pair --world --enemies
+--map a2_pistol` passed with the zombie's own AI swiping the client's
+stand-in (the client's player 100 -> 80), and `pair --world --grunts --map
+a2_train_yard` passed with a soldier's own AI shooting it (5 hits) and
+throwing a grenade at it (`.board/tmp/HM-349-enemies.out`,
+`HM-349-grunts.out`). Not measured: a VR player's hands against a stand-in,
+and the VR teleport onto one; both are for the tester.
