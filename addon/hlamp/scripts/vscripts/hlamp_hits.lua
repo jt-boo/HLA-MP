@@ -27,6 +27,12 @@
 --   dmgmade=: the same for the last client grenade's blast this game made
 --   (HM-343: a free manhack moves between being read and the blast, and
 --   one that drifted may be reached by both blasts; `-` and 0 until hit).
+--   hlamp_whold <id|name> reblast forgets those first hits (HM-345: a free
+--   manhack is given one grenade at a time, several in a row).
+-- hlamp_wfloor <x> <y> <z> [ignore id|name]: WFLOOR ok= at=<x,y,z|->: the
+--   floor under that place, traced down FLOOR_DOWN (HM-345: a grenade laid
+--   at a fixed height where a hovering manhack went fell under the floor,
+--   z -1183, and a soldier is made on the floor where the manhack is).
 -- hlamp_whate <subject name> <target name>: one ai_relationship, subject
 --   hates target (disposition 1, rank 99), applied at once (a soldier made
 --   to shoot an ally kind). Never SetRelationship (s14 to s17).
@@ -68,6 +74,8 @@ local HITS = {
     FLY_FOR = 2.5,
     MOVING = 50,  -- a speed under this is the throw's start, not a strike
     fly = nil,
+    FLOOR_DOWN = 600,  -- hlamp_wfloor traces this far down
+    FLOOR_MASK = 33570827,  -- as hlamp_npcs.lua's floor traces
 }
 
 local function relate(subject, target, disp)
@@ -98,6 +106,15 @@ Convars:RegisterCommand("hlamp_whold", function(_, idText, x, y, z, how)
     if x == "off" then
         HITS.held[id] = nil
         emit("WHOLD", { { "id", id }, { "ok", 1 }, { "off", 1 } })
+        return
+    end
+    if x == "reblast" then
+        -- HM-345: forget the last grenades' first hits (one grenade at a time).
+        local h = HITS.held[id]
+        if h ~= nil then
+            h.blast, h.bdmg = {}, {}
+        end
+        emit("WHOLD", { { "id", id }, { "ok", h and 1 or 0 }, { "reblast", 1 } })
         return
     end
     local at = tonumber(x) and Vector(tonumber(x), tonumber(y) or 0, tonumber(z) or 0) or e:GetAbsOrigin()
@@ -162,6 +179,17 @@ Convars:RegisterCommand("hlamp_whitnade", function(_, x, y, z, settleText, fuseT
         emit("WHITNADE", { { "ok", ok and 1 or 0 }, { "i", valid(e) and e:GetEntityIndex() or "-" } })
     end)
 end, "HLA-MP: make and arm a frag grenade in this game (checks)", 0)
+
+Convars:RegisterCommand("hlamp_wfloor", function(_, x, y, z, ignoreText)
+    local w = S.W()
+    local _, ig = find(w, ignoreText)
+    local p = Vector(tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0)
+    local tr = { startpos = p, endpos = p - Vector(0, 0, HITS.FLOOR_DOWN), mask = HITS.FLOOR_MASK,
+        ignore = valid(ig) and ig or nil }
+    local ok = pcall(TraceLine, tr) and tr.hit and tr.pos ~= nil and not tr.startsolid
+    emit("WFLOOR", { { "ok", ok and 1 or 0 },
+        { "at", ok and string.format("%.0f,%.0f,%.0f", tr.pos.x, tr.pos.y, tr.pos.z) or "-" } })
+end, "HLA-MP: the floor under a place (checks)", 0)
 
 Convars:RegisterCommand("hlamp_wblasts", function()
     local w = S.W()

@@ -588,13 +588,25 @@ flight to the client's stand-in gave a manhack an enemy). Then:
    is read from where it was the tick before that grenade's first hit
    (`hlamp_wholdinfo`'s `atnade` and `atmade`), not when it was laid; the
    free manhacks drift together, so their grenades go one after the other,
-   the client's laid once the host's has gone;
+   the client's laid once the host's has gone. HM-345: a free twin's
+   grenades go one at a time, each laid on the floor found by a trace down
+   from beside the manhack (`hlamp_wfloor`; laid at the yard's height, one
+   fell under the floor to z -1183), each grenade's first hit forgotten
+   before the next (`hlamp_whold <id> reblast`): the host's until three
+   reached its twin, the client's until one did (at most five a side; one
+   that went off past the blast's reach or took nothing is dropped and
+   laid again). Each host grenade is moved to the client's distance, and
+   the client's is equal when it is within 3 of any of them
+   (`host 42.7 or 42.8 or 42.6`);
 4. **the game's own bullet:** the client's twin goes (the client's game's
    ragdoll and any puppet left of it are removed there, `ent_fire`: the
    next kind's shots and drums met them) and the client's player moves to
    the map's start (1498,-1775,32). A Combine soldier made at 1500,300
-   (for a free twin, 400 units short of where it hovers then, HM-341: at
-   1500 one fired 30 s and nothing came) (held, made to hate the host's twin by name, `hlamp_whate`, and told
+   (for a free twin, HM-345: 300 units from where it hovers then, on the
+   floor there and facing it, and made again on its next side, -x, +y, -y,
+   +x, from where it is then, every 10 s while none of its bullets took
+   health; HM-341: at 1500 one fired 30 s and nothing came, and 400 short
+   on the -x side alone fired nothing in two runs of three) (held, made to hate the host's twin by name, `hlamp_whate`, and told
    where it is, `UpdateEnemyMemory`, again every 10 s while nothing came)
    fires at the host's twin for up to 30 s (60 for a kind with a head;
    less once it has 3 body hits and, for a kind with a head, 2 head hits).

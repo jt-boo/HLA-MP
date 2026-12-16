@@ -3474,5 +3474,51 @@ Three quiet runs on 2026-12-16 (host's strikes / client):
 
 The drum lines were equal in every run, and the client's puppet noticed
 each strike (`speed:0`). The grenade and pistol lines on a hovering
-manhack aren't steady yet: HM-345. Both games closed normally in every
+manhack weren't steady yet: HM-345 (below). Both games closed normally in every
 run.
+
+### Steady grenade and pistol lines on a hovering manhack (HM-345)
+
+HM-344's three runs gave the manhack's grenade and pistol lines measured
+and equal only once. What went wrong, from those runs' lines:
+
+- **A grenade under the floor.** Each grenade was laid at the yard's
+  height (z -6) where the manhack had drifted; in run A the host's, at
+  2493,168, went off at z -1183, 1262 from its twin.
+- **Distances from a body that moved.** Both grenades were laid, and the
+  host's twin was knocked about by both blasts; the bases read
+  (`taken + 75 d / 175`, what the blast's fall says it had at its middle)
+  were 69 to 78 across the runs, so one pair could differ by 8.
+- **A soldier that saw nothing.** The soldier was made 400 short of the
+  manhack on the -x side, at the yard's height, once; in runs A and 2 none
+  of its bullets took health in 30 s.
+
+What `pair --hits` does now for a free twin (docs/systems/bots.md):
+each grenade is laid on the floor a trace finds beside the manhack
+(`hlamp_wfloor`), one at a time, its first hit forgotten before the next
+(`hlamp_whold <id> reblast`): the host's until three reached its twin,
+the client's until one did, at most five a side, one that went off past
+the reach or took nothing dropped and laid again. The client's is equal
+when it is within 3 of any of the host's three, each moved to the
+client's distance. The soldier is made 300 from the manhack on the floor
+there, facing it, and made again on its next side every 10 s while none
+of its bullets took health.
+
+One grenade at a time, the host's own three fit the blast's fall almost
+exactly (bases 77.6 to 77.7 in run 1, 77.6 to 78.4 in run 2, 77 to 78.3
+in run 3), and the client's sat on them (76.7, 77.6, 77). The soldier hit within 4 s from
+its first place every time, so neither a dropped grenade nor a soldier
+made again was needed in these runs.
+
+Three quiet runs of `pair --world --hits-only npc_manhack --map
+a2_train_yard` on 2026-12-16 (host / client):
+
+| Attack | Run 1 | Run 2 | Run 3 |
+| --- | --- | --- | --- |
+| Drum at 620 | 0, 0, 0 / 0 equal | 0, 0, 0 / 0 equal | 0, 0, 0 / 0 equal |
+| Drum at 1250 | 0, 0, 0 / 0 equal | 0, 0, 0 / 0 equal | 0, 0, 0 / 0 equal |
+| Frag grenade | 42.7, 42.8, 42.6 / 42 equal (host 34 at 102, 18 at 139, 45 at 76; client 42 at 81) | 29.9, 30.5, 29.8 / 30 equal (host 48 at 69, 24 at 127, 46 at 74; client 30 at 111) | 19.9, 21.2, 20 / 20 equal (host 47 at 70, 29 at 115, 39 at 89; client 20 at 133) |
+| Pistol | 8 / 8 equal (3 hits in 4 s) | 8 / 8 equal (5 hits in 3 s) | 8 / 8 equal (3 hits in 3 s) |
+
+All four lines were equal in every run, and both games closed normally
+each time (130 to 151 s a run).
