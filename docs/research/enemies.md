@@ -3169,3 +3169,30 @@ the same (a shot within one bullet's rounding).
   stood in the next kind's way: shots met it and drums never reached the
   headcrabs. The check removes it, and any puppet left, in the client's
   game.
+
+### Shots scaled per kind (HM-337)
+
+HM-337 gave the soldier its own scales (`KINDS` `headScale`
+`sk_combine_dmg_head`, `bodyScale` `sk_combine_dmg_chest`; the zombie
+keeps `sk_zombie_dmg_head`, the rest `sk_npc_head` and `sk_npc_chest`).
+`pair --world --hits` on 2026-12-15, shots only (drums and grenades are
+HM-338's and HM-339's):
+
+| Kind | Pistol, head | Pistol, body |
+| --- | --- | --- |
+| Zombie | 13.7 / 14 equal | 8 / 8 equal |
+| Combine soldier | 12 / 12 equal (a second run, `--hits-only npc_combine_s`: in the first the reference soldier fired nothing in 61 s) | 8 / 8 equal |
+| Headcrab | | 8 / 8 equal |
+| Armored headcrab | | 0 / 8: open |
+| Poison headcrab | | 8 / 8 equal |
+| Fast headcrab | | 8 / 8 equal |
+| Manhack | | not measured / 8: open |
+
+Two stay open, with their reasons:
+- **The armored headcrab's shell.** The game's bullets took nothing in
+  30 s, but a script's damage goes through the shell from any side (s194)
+  and which side is soft (the belly, HM-94) was never seen with a held
+  facing, so the addon doesn't model it and a client's 8 still counts. It
+  is for m5's VR checks.
+- **The manhack** can't be held for the soldier's bullets (HM-341); in
+  HM-335's table the game's bullets took 7, unscaled, as the client's 8.

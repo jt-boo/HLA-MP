@@ -372,7 +372,10 @@ game files.
   bullseyes); is that enough when the client's player stands at the fence?
 - **Built:** partly built: as the classic (HM-94, `KINDS`), but its shell
   isn't modelled, so a client's shot on the shell counts as plain damage
-  (hlamp_npcs.lua's note; HM-94's open point).
+  (hlamp_npcs.lua's note; HM-94's open point). HM-335 found the game's
+  bullets from the front take nothing while a script's damage goes
+  through the shell from any side, so HM-337 left it open: a client's 8
+  still counts, and which shots the shell stops is for m5's VR checks.
 
 #### `npc_headcrab_black`
 
@@ -773,8 +776,8 @@ game files.
   `sk_combine_s_health` 50 (skill.cfg) (HM-96 measured 70). A head hit
   counts 1.5 times (`sk_combine_dmg_head`, skill_hlvr.cfg), chest,
   stomach, arms and legs 1 (`sk_combine_dmg_*`), so `sk_npc_head` (1.0)
-  is not the soldier's head value; HM-96's built hits scale a client's
-  head shot by `sk_npc_head` (HM-282 checked: they do, see *Built*). It
+  is not the soldier's head value; HM-96's built hits scaled a client's
+  head shot by `sk_npc_head` until HM-337 (see *Built*). It
   staggers (`b_stagger`, `COND_COMBINE_INTERRUPT_STAGGER`).
   `physdamagescale` 1.
 - **How the maps script it** (map data, `a2_train_yard`; every soldier
@@ -846,9 +849,10 @@ game files.
 - **Built:** partly built: one AI and squad in the host's game; place, aim,
   pose, health, death, gun and carried items in every game, a client's shots
   as requests (HM-96, HM-113); it fires at the nearest player's avatar. A
-  client's head shot is scaled by `sk_npc_head` (1.0, `S.npcShot` in
-  hlamp_npcs.lua), not the soldier's `sk_combine_dmg_head` (1.5), so it
-  counts less than the host's player's (suggested as RQ-33).
+  client's head shot is scaled by the soldier's `sk_combine_dmg_head`
+  (1.5) and a body shot by `sk_combine_dmg_chest` (1), as the game's own
+  bullets are (HM-337, `KINDS` `headScale` and `bodyScale` in
+  hlamp_npcs.lua; before it, `sk_npc_head` 1.0, RQ-33).
 
 #### A grunt's grenade
 

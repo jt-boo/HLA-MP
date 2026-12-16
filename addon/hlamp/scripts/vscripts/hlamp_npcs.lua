@@ -149,7 +149,11 @@ local KINDS = {
         -- HM-322: no longer chased (S.OWN_AI), so only hlamp_wnpcthrow uses
         -- `hold` and `every`; its own AI throws the rest.
         grenade = { first = 4, every = 12, from = 120, hold = 1.5 },
-        head = "eyes", body = "chest",
+        -- HM-337: the game scales a shot on a soldier by its own values
+        -- (sk_combine_dmg_head 1.5, the rest 1), not sk_npc_head and
+        -- sk_npc_chest (RQ-33; the soldier's bullets on a soldier took 10
+        -- or 11 at the head for 7, HM-335 s199).
+        head = "eyes", body = "chest", headScale = "sk_combine_dmg_head", bodyScale = "sk_combine_dmg_chest",
         loops = { [A_ATTACK] = true },
         params = {
             { "b_throw_grenade", A_ATTACK2 }, { "b_firing", A_ATTACK },
@@ -206,7 +210,8 @@ local KINDS = {
         -- own AI swiped a stand-in 48 units off, s163); Jeff keeps `reach`.
         near = 40,
         -- HM-53: the attachments that mark its head and body, and the skill
-        -- value the game scales a head shot by.
+        -- value the game scales a head shot by (bodyScale, a body shot's:
+        -- sk_npc_chest when a kind has none).
         head = "eyes", body = "chest", headScale = "sk_zombie_dmg_head",
         params = {
             { "b_melee", A_ATTACK }, { "b_swat", A_ATTACK2 },
@@ -277,7 +282,10 @@ local KINDS = {
     -- HM-94: the armored headcrab: the classic's graph and animations; its
     -- only attachment is `eye`, so it is hit anywhere, as the classic is.
     -- Its shell isn't modelled: a client's shot on it counts (see
-    -- docs/research/enemies.md, "Armored, poison and fast headcrabs").
+    -- docs/research/enemies.md, "Armored, poison and fast headcrabs"). The
+    -- game's bullets from the front take nothing (HM-335 s199, s200), but a
+    -- script's damage goes through the shell from any side and which side
+    -- is soft was never seen, so HM-337 leaves it open for m5's VR checks.
     {
         prefix = "npc_headcrab_armored", reach = 96, dmg = 5, attack = "b_ranged_attack",
         -- HM-323: walked this near, then its own AI until this far. HM-332:
@@ -2660,7 +2668,7 @@ end
         if grp == G_HEAD then
             scale = cvar(n.kind.headScale or "sk_npc_head", 1)
         elseif grp == G_CHEST then
-            scale = cvar("sk_npc_chest", 1)
+            scale = cvar(n.kind.bodyScale or "sk_npc_chest", 1)
         end
         local skill = math.floor(cvar("skill", 2) + 0.5)
         scale = scale * cvar("sk_dmg_inflict_scale" .. skill, 1)

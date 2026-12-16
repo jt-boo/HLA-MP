@@ -174,7 +174,18 @@ it writes every state the host has into its game (`hlamp_wset`,
   `Action::Shot` (the part hit, the point relative to it, the direction), so
   the host applies it at the same place on its own enemy, scaled for that
   part. The client's copy is kept far above the host's health, so it never
-  dies by itself.
+  dies by itself. The scale is the kind's own skill value where the game
+  has one (HM-337, `KINDS` `headScale` and `bodyScale`): a zombie's head
+  `sk_zombie_dmg_head` (1.75), a soldier's head `sk_combine_dmg_head`
+  (1.5) and body `sk_combine_dmg_chest` (1); any other part, and every
+  kind without a head (headcrabs, manhacks), `sk_npc_head` or
+  `sk_npc_chest` (1), as the game's own bullets measured (HM-335). Two
+  are open: the armored headcrab's shell stops the game's bullets from the
+  front but a script's damage goes through it, so a client's shot on it
+  still counts until m5's VR checks show which shots it stops; and
+  `sk_dmg_inflict_scale<skill>` is still applied though the game doesn't
+  apply it to a script's damage (1 at Normal; whether a VR bullet gets it
+  needs a headset).
 - **Scripted props and stand-ins** (HM-120): `npc_furniture` (scanners,
   scene cops, the strider, dropships, pigeons, bikes) and `generic_actor`
   (Olga, the van's scanner) are shared as enemies of a passive "scene"
