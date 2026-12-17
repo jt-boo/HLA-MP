@@ -55,11 +55,18 @@
 --   as any new prop. Answers WHITPROP ok=<0|1>.
 -- hlamp_whitfly <id|name> [target]: follows a prop in this game for FLY_FOR seconds
 --   from its places each frame (a physics prop's GetVelocity reads 0,
---   s42): the speed it had just before its velocity changed most once
---   moving (where it struck something), as a client's game measures its
---   own thrown props. hlamp_whitflyinfo answers WHITFLY id= struck= top=
+--   s42): the speed it had just before it first struck something, as a
+--   client's game measures its own thrown props (before HM-372: before its
+--   velocity changed most, which could be a floor bounce). hlamp_whitflyinfo answers WHITFLY id= struck= top=
 --   dv= (speeds in units a second) near= (HM-343: with a target, how near
---   the prop's middle came to the target's once let go).
+--   the prop's middle came to the target's once let go). HM-372: struck= is
+--   the speed just before the first sudden change (STRUCK_DV, as a client's
+--   game reads its own strike), and first= says what the prop met then:
+--   enemy (the target's box), floor (its lowest point within FLOOR_TOUCH of
+--   the floor under it), both, other (something on its way), or none (no
+--   sudden change near anything: one in open air isn't counted); gap= is
+--   its lowest point's height over the floor then. On a client the target
+--   id is an enemy's, and its puppet is followed.
 
 local S = HLAMP
 local emit, valid = S.emit, S.valid
@@ -73,6 +80,10 @@ local HITS = {
     DRUM = "models/props/traffic_drum/traffic_drum.vmdl",
     FLY_FOR = 2.5,
     MOVING = 50,  -- a speed under this is the throw's start, not a strike
+    STRUCK_DV = 150,  -- HM-372: a sudden change of velocity: it met something
+    FLOOR_TOUCH = 2,  -- HM-372: a lowest point this near the floor touches it
+    BOX_MORE = 8,  -- HM-372: units round the target's box that still meet it
+    JUMP_TIMES = 1.5, JUMP_MORE = 300,  -- a jump of place, not a strike (HM-338)
     fly = nil,
     FLOOR_DOWN = 600,  -- hlamp_wfloor traces this far down
     FLOOR_MASK = 33570827,  -- as hlamp_npcs.lua's floor traces
@@ -213,19 +224,84 @@ Convars:RegisterCommand("hlamp_whitfly", function(_, idText, targetText)
     local id, e = find(w, idText)
     local te = nil
     if targetText ~= nil then
-        local _, found = find(w, targetText)
-        te = found
+        -- HM-372: on a client an enemy's id names its puppet.
+        local n = w.role == "client" and w.npc ~= nil and w.npc[tonumber(targetText) or -1]
+        if n and valid(n.puppet) then
+            te = n.puppet
+        else
+            local _, found = find(w, targetText)
+            te = found
+        end
     end
     HITS.fly = valid(e) and { id = id, e = e, since = Time(), struck = 0, top = 0, dv = 0,
-        te = valid(te) and te or nil, near = nil } or nil
+        te = valid(te) and te or nil, near = nil, first = "none" } or nil
 end, "HLA-MP: follow a prop's speed (checks)", 0)
 
 Convars:RegisterCommand("hlamp_whitflyinfo", function()
     local f = HITS.fly or {}
     emit("WHITFLY", { { "id", f.id or "-" }, { "struck", string.format("%.0f", f.struck or 0) },
         { "top", string.format("%.0f", f.top or 0) }, { "dv", string.format("%.0f", f.dv or 0) },
-        { "near", f.near and string.format("%.0f", f.near) or "-" } })
+        { "near", f.near and string.format("%.0f", f.near) or "-" }, { "first", f.first or "none" },
+        { "gap", f.gap and string.format("%.0f", f.gap) or "-" } })
 end, "HLA-MP: the followed prop's speeds (checks)", 0)
+
+-- HM-372: how far prop e reaches below its middle, as it is turned now.
+local function halfDown(e)
+    local mins, maxs = e:GetBoundingMins(), e:GetBoundingMaxs()
+    local h = (maxs - mins) * 0.5
+    local fw, rt, up = e:GetForwardVector(), e:GetRightVector(), e:GetUpVector()
+    return math.abs(fw.z) * h.x + math.abs(rt.z) * h.y + math.abs(up.z) * h.z,
+        math.max(h.x, h.y, h.z)
+end
+
+-- HM-372: what prop e (middle c, come from `from` at velocity v over dt
+-- seconds) met at a sudden change: the target's box (te), the floor under
+-- it, both, or other (something on its way); nil when nothing is near
+-- (a change in open air, as a client's drum showed just after its let-go).
+-- Also the gap between its lowest point and the floor then.
+local function metWhat(e, c, te, from, v, dt)
+    local down, r = halfDown(e)
+    local gap = nil
+    local start, skip = c, e
+    for _ = 1, 4 do
+        local tr = { startpos = start, endpos = c - Vector(0, 0, HITS.FLOOR_DOWN), mask = HITS.FLOOR_MASK,
+            ignore = skip }
+        if not (pcall(TraceLine, tr) and tr.hit and tr.pos ~= nil) then
+            break
+        end
+        if tr.enthit ~= nil and (tr.enthit == te or tr.enthit == e) then
+            -- The target (or the prop itself) under it, not the floor: on
+            -- down past it.
+            start, skip = tr.pos - Vector(0, 0, 1), tr.enthit
+        else
+            gap = c.z - down - tr.pos.z
+            break
+        end
+    end
+    local onFloor = gap ~= nil and gap <= HITS.FLOOR_TOUCH
+    local onTarget = false
+    if te ~= nil and valid(te) then
+        local o = te:GetAbsOrigin()
+        local mins, maxs = te:GetBoundingMins(), te:GetBoundingMaxs()
+        local reach = math.max(maxs.x, maxs.y, -mins.x, -mins.y) + r + HITS.BOX_MORE
+        local apart = math.sqrt((c.x - o.x) ^ 2 + (c.y - o.y) ^ 2)
+        onTarget = apart <= reach and c.z - down <= o.z + maxs.z + HITS.BOX_MORE
+            and c.z + down >= o.z + mins.z - HITS.BOX_MORE
+    end
+    if onTarget or onFloor then
+        return (onTarget and onFloor and "both") or (onTarget and "enemy") or "floor", gap
+    end
+    local sp = v:Length()
+    if sp < 1 then
+        return nil, gap
+    end
+    local way = { startpos = from, endpos = from + v * (dt + (r + HITS.BOX_MORE) / sp), mask = HITS.FLOOR_MASK,
+        ignore = e }
+    if pcall(TraceLine, way) and way.hit then
+        return "other", gap
+    end
+    return nil, gap
+end
 
 local function flyTick(now)
     local f = HITS.fly
@@ -245,14 +321,22 @@ local function flyTick(now)
     end
     if f.at ~= nil and now > f.t then
         local v = (c - f.at) * (1 / (now - f.t))
-        if f.v ~= nil and f.v:Length() >= HITS.MOVING then
+        f.top = math.max(f.top, v:Length())
+        if f.v ~= nil and v:Length() > f.v:Length() * HITS.JUMP_TIMES + HITS.JUMP_MORE then
+            -- HM-338: a jump of place, not a strike: the speed before is kept.
+            v = f.v
+        elseif f.v ~= nil and f.v:Length() >= HITS.MOVING then
             local dv = (v - f.v):Length()
-            if dv > f.dv then
-                f.dv = dv
-                f.struck = f.v:Length()
+            f.dv = math.max(f.dv, dv)
+            if f.first == "none" and dv >= HITS.STRUCK_DV then
+                -- HM-372: the first thing it met, and its speed just before.
+                local what, gap = metWhat(f.e, c, f.te, f.at, f.v, now - f.t)
+                if what ~= nil then
+                    f.struck = f.v:Length()
+                    f.first, f.gap = what, gap
+                end
             end
         end
-        f.top = math.max(f.top, v:Length())
         f.v = v
     end
     f.at, f.t = c, now

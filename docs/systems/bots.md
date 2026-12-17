@@ -560,14 +560,14 @@ flight to the client's stand-in gave a manhack an enemy). Then:
    host's game throws one at its twin (the game's own physics; its speed
    where it struck read by `hlamp_whitfly`) and the client's player the
    other at its twin's puppet (its game notices the strike, with its
-   speed, and asks the host); each side tries three times when its throw
-   doesn't strike (the host's: the drum came to rest past the twin or
-   short of it, or a free twin took nothing; the client's: the puppet
-   noticed no strike). What each twin took in the 2 s after is summed.
+   speed, and asks the host); each side tries five times (HM-372; three before) when its throw
+   doesn't strike (the host's: the drum didn't meet the twin first, or
+   a free twin's middle didn't come near; the client's: the puppet
+   noticed no strike, or its drum didn't meet it first). What each twin took in the 2 s after is summed.
    The host's drum strikes three times at each speed (HM-338: the game's
    physics damage isn't a function of speed alone, so one throw of 1250
    took 100 and the next 500 from a zombie), each tried again when it
-   missed, up to nine throws (three when none strikes); a host's drum read
+   missed, up to fifteen throws (five when none strikes); a host's drum read
    faster than 1.5 times its throw jumped and isn't counted as a strike.
    HM-343: each drum is set again from where its target is when it is let
    go (a hovering manhack moved in the tenth of a second before). A free
@@ -575,7 +575,16 @@ flight to the client's stand-in gave a manhack an enemy). Then:
    is struck when the host's drum's middle came within 32 of the twin's in
    flight (`hlamp_whitfly <drum> <twin>`'s `near`; a jump after that is
    the drum thrown off the manhack and still counts), and each side has
-   six throws, not three;
+   six throws, not three. HM-372: each drum is stood upright and aimed no
+   lower than where its lowest point clears the floor under the twin by 3
+   (aimed at a small headcrab's middle it met the floor first, and the
+   bounce was read as the strike), and each game follows its own drum
+   (`hlamp_whitfly`, on the client too): the speed is read where it first
+   met something, and a throw counts only when that was the twin (`first
+   met enemy`); one that met the floor, the floor and the twin at once,
+   or something else first is thrown again (`not counted, it met floor
+   first`). Each try's note says what it met, the point's raise and the
+   drum's lowest point over the floor then;
 3. **a frag grenade:** each game makes one 40 units from where its twin
    is then (HM-341: a free one has moved), on the -x side and on the
    floor, and pulls its pin 2 s later, once it has settled, with a 0.5 s

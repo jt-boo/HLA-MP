@@ -215,8 +215,10 @@ with an eraser model, so they're shared too, HM-359):
   damage by the speed it struck at, from a table per kind (HM-338,
   hlamp_npcs.lua's `DAMAGE`): what the host's game took most often near
   that speed from a drum, since its physics damage isn't a function of
-  speed alone. A zombie takes 5, 100, then 500 from 1280; a soldier 100
-  from 450 and 500 from 1280; the four headcrabs 10 from 250, then 100 from 650 and
+  speed alone. HM-372 measured again with the check's drum kept off the
+  floor (the earlier drums often bounced off it first): a zombie takes 5
+  from 450, 100 from 650, then 500 from 1050; a soldier 100 from 450 and
+  500 from 1050; the four headcrabs 5 from 450, then 100 from 650 and
   never 500; the manhack nothing (HM-344: the host's drum strikes a
   hovering manhack and takes no health, HM-343). A prop under 5 hurts at most 5 and one under 2 nothing. A
   frame whose speed jumps far past the one before (a jump of place) is

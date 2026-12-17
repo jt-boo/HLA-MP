@@ -3177,12 +3177,17 @@ end)()
     -- nothing, as in the host's game: its drum met a hovering manhack about
     -- thirty times at 620 and 1250 and took no health every time, also with
     -- physdamagescale 1 and the drum owned by the host's player (HM-343).
+    -- HM-372: re-measured with the check's drum kept off the floor and only
+    -- throws that met the enemy first counted (the earlier runs' drums
+    -- often bounced off the floor first, a small headcrab's most of all):
+    -- the headcrabs take 5 at about 600, not 10, and a zombie or soldier
+    -- 500 at about 1200 (read as low as 1075), not 100.
     local DAMAGE = {
-        { prefix = "npc_headcrab", rows = { { 650, 100 }, { 250, 10 } } },
-        { prefix = "npc_combine_s", rows = { { 1280, 500 }, { 450, 100 } } },
+        { prefix = "npc_headcrab", rows = { { 650, 100 }, { 450, 5 } } },
+        { prefix = "npc_combine_s", rows = { { 1050, 500 }, { 450, 100 } } },
         { prefix = "npc_manhack", rows = {} },
     }
-    local ZOMBIE = { { 1280, 500 }, { 650, 100 }, { 450, 5 } }
+    local ZOMBIE = { { 1050, 500 }, { 650, 100 }, { 450, 5 } }
 
     -- The damage for a prop of `mass` (nil: a heavy one) striking an enemy
     -- of class `cls` (nil: the zombie's) at `speed`.
@@ -3311,7 +3316,7 @@ end)()
                 -- HM-343: from where its target is now (still frozen, so
                 -- the prop follows the new place at once).
                 if later.te ~= nil and valid(later.te) and later.off ~= nil then
-                    local tgt = later.te:GetCenter()
+                    local tgt = later.te:GetCenter() + Vector(0, 0, later.up or 0)
                     local from = tgt + later.off
                     pcall(function() e:SetAbsOrigin(from + (e:GetAbsOrigin() - e:GetCenter())) end)
                     later.vel = (tgt - from):Normalized() * later.speed + Vector(0, 0, later.lift)

@@ -953,8 +953,12 @@ const HITS_THROWS: [f32; 2] = [620.0, 1250.0];
 /// The drum is let go this far above the twin's middle (set at a
 /// headcrab's middle it is half in the floor), in both games.
 const HITS_THROW_UP: f32 = 16.0;
-/// Times a throw that didn't strike is made again.
-const HITS_THROW_TRIES: u32 = 3;
+/// Times a throw that didn't strike is made again (HM-372: 5, not 3: a
+/// throw that met the floor or something else first isn't counted).
+const HITS_THROW_TRIES: u32 = 5;
+/// HM-343: a hovering twin's throws, missed more often (its middle 35 to
+/// 55 off).
+const HITS_THROW_TRIES_FREE: u32 = 6;
 /// HM-338: the host's drum strikes its twin this many times at each speed.
 /// The game's physics damage isn't a function of speed alone (HM-336: the
 /// same throw of 1250 took 100 or 500 from a zombie), so the client's drum
@@ -967,6 +971,12 @@ const HITS_JUMP: f32 = 1.5;
 /// hovering manhack) in flight met it: met, its middle came 18 to 28 from
 /// the manhack's and its flight turned; a miss stayed 60 or more off.
 const HITS_STRIKE_NEAR: f32 = 32.0;
+
+/// HM-372: whether a drum's first sudden change (`hlamp_whitflyinfo`'s
+/// `first`) was the enemy: only then does a throw count.
+fn hits_first_ok(first: &str) -> bool {
+    first == "enemy"
+}
 /// The client's shots at each part.
 const HITS_SHOTS: usize = 3;
 /// How long the soldier fires at the host's twin at most (s197: 20 s gave
@@ -5090,11 +5100,10 @@ impl Rig<'_> {
         }
         let (n0, _) = self.held_hits(target, 0, step, opts)?;
         let c0 = self.npc_info(1, target, step, opts)?.thrown;
-        if i == 0 {
-            self.players[0]
-                .app
-                .command(&format!("hlamp_whitfly {drum} {target}"));
-        }
+        // HM-372: each game follows its own drum, to say what it met first.
+        self.players[i]
+            .app
+            .command(&format!("hlamp_whitfly {drum} {target}"));
         let t = self.ask(
             i,
             &format!("hlamp_wthrowat {drum} {target} {speed:.0} 120 1 0 {HITS_THROW_UP}"),
@@ -5110,28 +5119,47 @@ impl Rig<'_> {
         let (_, new) = self.held_hits(target, n0, step, opts)?;
         let sum: i32 = new.iter().map(|h| h.0).sum();
         let list: Vec<String> = new.iter().map(|h| format!("{} by {}", h.0, h.1)).collect();
+        // The drum's speed where it first struck something, and what that
+        // was, as the client's game measures its own.
+        let f = self.ask(i, "hlamp_whitflyinfo", "WHITFLY", None, step, opts.reply)?;
+        let first = f.get("first").unwrap_or("none").to_string();
+        let fly = format!(
+            "first met {first} at {} (aimed {} up, lowest point {} over the floor then; fastest {}, its middle came {} from the twin's)",
+            f.get("struck").unwrap_or("-"),
+            t.get("up").unwrap_or("-"),
+            f.get("gap").unwrap_or("-"),
+            f.get("top").unwrap_or("-"),
+            f.get("near").unwrap_or("-")
+        );
+        // HM-372: a throw counts only when the enemy is the first thing its
+        // drum met (one that met the floor first arrived bounced, and the
+        // bounce was read as the strike).
+        let first_ok = hits_first_ok(&first);
         if i == 1 {
             let c1 = self.npc_info(1, target, step, opts)?.thrown;
             if c1.0 == c0.0 {
-                return Ok((None, "the client's puppet noticed no strike".to_string()));
+                return Ok((
+                    None,
+                    format!("the client's puppet noticed no strike ({fly})"),
+                ));
+            }
+            if !first_ok {
+                return Ok((
+                    None,
+                    format!(
+                        "not counted, it met {first} first: struck the puppet as {} ({fly})",
+                        c1.1
+                    ),
+                ));
             }
             return Ok((
                 Some(sum),
                 format!(
-                    "struck the puppet as {} (speed:damage), the host's twin took {list:?}",
+                    "struck the puppet as {} (speed:damage), the host's twin took {list:?} ({fly})",
                     c1.1
                 ),
             ));
         }
-        // The host's drum's speed where it struck (or the floor), as the
-        // client's game measures its own.
-        let f = self.ask(0, "hlamp_whitflyinfo", "WHITFLY", None, step, opts.reply)?;
-        let fly = format!(
-            "struck at {} (fastest {}, its middle came {} from the twin's)",
-            f.get("struck").unwrap_or("-"),
-            f.get("top").unwrap_or("-"),
-            f.get("near").unwrap_or("-")
-        );
         // HM-338: a drum read far faster than it was thrown jumped (HM-338's
         // first run: 14843 and 61064 for a throw of 1250, each taking 500):
         // not a throw at that speed, so it doesn't count as one.
@@ -5148,9 +5176,13 @@ impl Rig<'_> {
                 ""
             };
             return Ok(match near {
-                Some(d) if d <= HITS_STRIKE_NEAR => {
+                Some(d) if d <= HITS_STRIKE_NEAR && first_ok => {
                     (Some(sum), format!("{fly}{jumped}, took {list:?}"))
                 }
+                Some(d) if d <= HITS_STRIKE_NEAR => (
+                    None,
+                    format!("not counted, it met {first} first ({fly}, took {list:?})"),
+                ),
                 _ => (None, format!("the drum didn't reach it ({fly})")),
             });
         }
@@ -5160,35 +5192,16 @@ impl Rig<'_> {
                 format!("the drum jumped, not a throw ({fly}; the twin took {list:?})"),
             ));
         }
-        if new.is_empty() {
-            // Took nothing: struck (a slow drum takes nothing from a
-            // zombie, s42), passed it or fell short; where it lies tells.
-            let lay = self.prop_info(0, drum, step, opts)?.at.map(|a| a.pos);
-            let twin = self.npc_info(0, target, step, opts)?.at.map(|a| a.pos);
-            if let (Some(d), Some(z)) = (lay, twin) {
-                if d[0] < z[0] - 48.0 {
-                    return Ok((
-                        None,
-                        format!(
-                            "the drum passed it (lies at {:.0},{:.0}; {fly})",
-                            d[0], d[1]
-                        ),
-                    ));
-                }
-                if d[0] > z[0] + 48.0 {
-                    return Ok((
-                        None,
-                        format!(
-                            "the drum fell short (lies at {:.0},{:.0}; {fly})",
-                            d[0], d[1]
-                        ),
-                    ));
-                }
-            }
+        if !first_ok {
             return Ok((
-                Some(0),
-                format!("no hit read, the drum stopped by it ({fly})"),
+                None,
+                format!("not counted, it met {first} first ({fly}; the twin took {list:?})"),
             ));
+        }
+        if new.is_empty() {
+            // Met it first and took nothing (a slow drum takes nothing from
+            // a zombie, s42).
+            return Ok((Some(0), format!("{fly}, took nothing")));
         }
         Ok((Some(sum), format!("{fly}, took {list:?}")))
     }
@@ -5357,9 +5370,9 @@ impl Rig<'_> {
                 self.run(step, Duration::from_millis(200))?;
             }
             // HM-343: a hovering twin is missed more often (its middle 35 to
-            // 55 off), so each side has twice the throws.
+            // 55 off), so each side has its own number of throws.
             let tries_each = if mode == "free" {
-                2 * HITS_THROW_TRIES
+                HITS_THROW_TRIES_FREE
             } else {
                 HITS_THROW_TRIES
             };

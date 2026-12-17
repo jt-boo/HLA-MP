@@ -333,8 +333,8 @@ game files.
 - **Built:** partly built. One AI in the host's game; its place, look,
   health and death reach every game and a client's shots are requests
   (HM-32, HM-53; `KINDS` in hlamp_npcs.lua); a client's thrown object
-  takes what the host's game takes most often from every headcrab kind at
-  that speed (HM-338: 10, then 100 from 650, never 500); the host's addon sends it after
+  takes what the host's game takes from every headcrab kind at
+  that speed (HM-338, measured again in HM-372: 5, then 100 from 650, never 500); the host's addon sends it after
   the nearest player's avatar and its hit lands in that player's own game
   (`hlamp_whurt`). Missing: a face hug on a client's player (the host's
   headcrab only attacks the avatar), and the hit is a fixed 5, not the
@@ -543,7 +543,7 @@ game files.
   act-busy poses (HM-55, HM-60), a client's shots and thrown objects as
   requests (HM-53, HM-56), what it carries (HM-77); it goes for the nearest
   player's avatar. A client's thrown object takes what the host's game
-  takes most often at that speed (HM-338: 5, 100, 500 from 1280). Missing: a swipe on a client's player takes a fixed 10,
+  takes at that speed (HM-338, measured again in HM-372: 5, 100, 500 from 1050). Missing: a swipe on a client's player takes a fixed 10,
   not the game's 20 or 30 (RQ-32).
 
 #### `npc_barnacle`
@@ -859,8 +859,8 @@ game files.
   (1.5) and a body shot by `sk_combine_dmg_chest` (1), as the game's own
   bullets are (HM-337, `KINDS` `headScale` and `bodyScale` in
   hlamp_npcs.lua; before it, `sk_npc_head` 1.0, RQ-33). A client's thrown
-  object takes 100 from 450 and 500 from 1280, as the host's game most
-  often does (HM-338).
+  object takes 100 from 450 and 500 from 1050, as the host's game does
+  (HM-338, measured again in HM-372).
 
 #### A grunt's grenade
 

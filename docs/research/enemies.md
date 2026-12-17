@@ -3212,7 +3212,8 @@ enemy and how it turns count). So "the same as the host's" can't be one
 amount per throw. HM-338 chose:
 
 - **Per kind, what the host's game takes most often near a speed**
-  (hlamp_npcs.lua's `DAMAGE`; speeds as the client's game measures them,
+  (superseded by HM-372's measurements, "The check's drum kept off the
+  floor (HM-372)" below; hlamp_npcs.lua's `DAMAGE`; speeds as the client's game measures them,
   which read lower than the host's for the same throw in a pair run):
 
   | Kind | Damage by speed |
@@ -3545,7 +3546,9 @@ in the host's game:
   except the armored headcrab's shell: the soldier's bullets took nothing
   in 30 s and the client's 8 counts. That stays open for m5's VR checks
   ("Shots scaled per kind (HM-337)").
-- **Drums are the host's game's own spread.** The host's own drum, thrown
+- **Drums are the host's game's own spread** (HM-372 found most of this
+  spread was the check's own: its drum often met the floor first; see
+  below). The host's own drum, thrown
   alike three times, took from one kind anything from 0 to 500 (the
   headcrab at 1250: 500 three times in run 1, 100, 100 and 10 in run 2).
   The client's amount is the one the host's game takes most often near
@@ -3559,6 +3562,80 @@ in the host's game:
   `--thrown` (a2_pistol), `--grunts` (a2_train_yard), `--manhacks`
   (a2_drainage) and `--crabs` (a2_headcrabs_tunnel) three in a row. No
   game crashed and no addon error was printed.
+
+### The check's drum kept off the floor (HM-372)
+
+The tester, watching HM-340's runs, saw the drum often hit the ground
+before it reached the enemy, most of all the small headcrabs. It did:
+it was let go 16 above the twin's middle, which on a headcrab put its
+bottom just over the floor, and the throw falls a few units on the way.
+The strike's speed was read where the drum's velocity changed most, so a
+floor bounce could be taken as the strike, and the drum arrived bounced
+and tumbling. HM-372 changed the check (docs/systems/bots.md, "`--hits`"):
+
+- **Kept off the floor.** Each drum is stood upright and aimed no lower
+  than where its lowest point clears the floor under the twin by 3 (14 to
+  22 units higher for the headcrabs, unchanged for the zombie, soldier and
+  manhack). Its way only falls, so it can't meet the floor before the
+  twin.
+- **What it met first.** Each game follows its own drum
+  (`hlamp_whitfly`, on the client too): its speed is read just before its
+  first sudden change (150 a second, as a client's game reads its own
+  strike), and what it met then is the twin's box, the floor, both, or
+  something else on its way. Only a throw that met the twin first counts;
+  in the runs below about one throw in fifteen didn't (met the floor, the
+  floor and the twin in one frame, or something else), besides the jumps
+  HM-338 already dropped. Each side has five tries, not three.
+
+Quiet runs of `pair --world --hits --map a2_train_yard`, 2026-12-17: runs
+1 to 4 with three tries a side (run 2 the four headcrabs only), runs 5 and
+6 with five; runs 1 and 2 with the old client amounts, runs 3 to 6 with
+the new ones. The host's three strikes, all drums meeting their twin
+first (`-`: none counted in three tries; the kind wasn't reached when the
+run stopped before it):
+
+| Kind | Drum at 620 (host struck at about 593) | Drum at 1250 (about 1190) |
+| --- | --- | --- |
+| Zombie | 5 5 5; 5 5 100; 5 5 5; 10 5 5; 10 5 5 | 500 x3 in all five |
+| Combine soldier | 100 x3; 100 x3; 0 10 10; 100 x3; 0 100 100 | 100 500 500; 500 x3; 100 100 5; 0 100 5; 500 x3 |
+| Headcrab | 5 5 100; then 5 x3 in five runs | 200 100 100; 100 x3; 100 x3; -; 100 x3; 100 x3 |
+| Armored headcrab | 5 x3 in six runs | 100 x3; -; then 100 x3 in four runs |
+| Poison headcrab | 5 5 0; 5 5 2000; 5 x3; 5 x3; 0 5 0; 5 5 0 | 100 500 100; 100 x3; 100 x3; -; 100 x3; 100 x3 |
+| Fast headcrab | 5 x3 in five runs | 100 x3 in five runs |
+| Manhack | 0 x3 in three runs | 0 x3 in three runs |
+
+With the new amounts and five tries, runs 5 and 6 (one after the other)
+had every drum line equal, all 14; run 4 (three tries) had the soldier
+at 1250 differ (100, 100, 5 against the client's 500) and the headcrab
+and poison headcrab at 1250 not measured. In runs 1 and 2, on the old
+amounts, the headcrabs at 620 differed (host 5, client 10) and in run 1
+the zombie at 1250 (host 500, client 100).
+
+- **What changed.** With clean strikes the headcrabs take 5 at about 600
+  (before: 10 from 250, which came from drums read after a bounce, slower
+  than their throw) and a zombie or soldier 500 at about 1190 (before:
+  500 only from 1280, so a client's 1250 took 100). hlamp_npcs.lua's
+  `DAMAGE` now has the zombie 5 from 450, 100 from 650 and 500 from 1050;
+  the soldier 100 from 450 and 500 from 1050; the headcrabs 5 from 450,
+  100 from 650, never 500. A client's game read its drums at 1075 to 1198
+  for the throw of 1250, so 500 starts at 1050. Only the two check speeds
+  were measured clean: the 100 from 650 rows and the 450 starts are
+  HM-338's.
+- **Still a spread: the soldier.** Its drums met it first at the same
+  speed and still took 0, 10 or 100 at 620 and 0, 5, 100 or 500 at 1250,
+  run to run; the zombie and headcrabs took one amount nearly every time
+  (a stray 100, 200, 500 or 2000 once in a few runs, as HM-338 saw). The
+  soldier is held at its place every tick in its own pose, so where its
+  body and gun meet the drum changes; this wasn't pinned down further.
+  A client's drum on the soldier's puppet also met it at 162 or 329 once
+  each (its puppet slowed the drum before the sudden change), taking 0.
+  So `--hits` keeps HM-338's rule: the client's drum is equal when it
+  takes one of the host's three amounts.
+- Shots and grenades don't use the drum and were unchanged; the runs'
+  other failures were the soldier's bullets missing a head in 60 s, the
+  armored headcrab's shell (open since HM-340), and once each a twin that
+  never got an id or a manhack the host's game couldn't hold (setup, not
+  the drums).
 
 ### Walking through a stand-in (HM-349)
 

@@ -1868,7 +1868,10 @@ end, "HLA-MP: our player throws a prop it holds (checks)", 0)
 -- side of the target (dist units out) instead of our player's, so two
 -- games can throw alike (pair --hits; on the host, at the host's enemy),
 -- and dz units higher (a drum set at a headcrab's middle is half in the
--- floor).
+-- floor). HM-372: with dz the prop is stood upright and aimed no lower than
+-- its lowest point clearing the floor under the target by THROW_CLEAR, and
+-- WTHROWN says by how much it was raised (up=).
+local THROW_CLEAR = 3
 Convars:RegisterCommand("hlamp_wthrowat", function(_, idText, npcText, speedText, distText, dxText, dyText, dzText)
     local w = W()
     local id = tonumber(idText) or -1
@@ -1879,14 +1882,14 @@ Convars:RegisterCommand("hlamp_wthrowat", function(_, idText, npcText, speedText
     local te = (n ~= nil and n.puppet) or w.byId[tonumber(npcText) or -1]
     local pl = localPlayer()
     local pre = valid(e) and e:GetCenter() or nil
-    local from, tgt = nil, nil
+    local from, tgt, aimUp = nil, nil, 0
     local function answer(ok, why, mass)
         local function at(v)
             return v and string.format("%.0f,%.0f,%.0f", v.x, v.y, v.z) or "-"
         end
         emit("WTHROWN", { { "id", id }, { "npc", npcText or "-" }, { "ok", ok and 1 or 0 }, { "why", why },
             { "mass", mass or "-" }, { "pre", at(pre) }, { "from", at(from) }, { "to", at(tgt) },
-            { "now", at(valid(e) and e:GetCenter() or nil) } })
+            { "now", at(valid(e) and e:GetCenter() or nil) }, { "up", string.format("%.0f", aimUp) } })
     end
     local why = (p == nil and "no_prop") or (not valid(e) and "prop_gone") or (p.mode ~= "mine" and "not_ours_" .. tostring(p.mode))
         or (not valid(te) and (n == nil and "no_enemy" or "no_puppet")) or (pl == nil and "no_player") or nil
@@ -1908,11 +1911,26 @@ Convars:RegisterCommand("hlamp_wthrowat", function(_, idText, npcText, speedText
         flat = Vector(1, 0, 0)
     end
     flat = flat:Normalized()
-    from = tgt + flat * math.max(40, math.min(dist, apart - 48)) + Vector(0, 0, tonumber(dzText) or 0)
     -- Set there frozen; let go a moment later (a moving physics body
     -- doesn't follow SetAbsOrigin at once: the throw went from where it
     -- was).
     setMotion(e, false)
+    if tonumber(dzText) ~= nil then
+        -- HM-372: stood upright, and aimed no lower than its lowest point
+        -- clearing the floor under the target by THROW_CLEAR, so it can't
+        -- touch the floor before the enemy (aimed at a headcrab's middle it
+        -- reached the floor first, and the floor bounce was read as the
+        -- strike). Its way only falls, so its end is its lowest.
+        pcall(function() e:SetAngles(0, 0, 0) end)
+        local mins, maxs = e:GetBoundingMins(), e:GetBoundingMaxs()
+        local half = (maxs.z - mins.z) * 0.5
+        local tr = { startpos = tgt, endpos = tgt - Vector(0, 0, 600), mask = 33570827, ignore = te }
+        if pcall(TraceLine, tr) and tr.hit and tr.pos ~= nil and not tr.startsolid then
+            aimUp = math.max(0, tr.pos.z + half + THROW_CLEAR - tgt.z)
+        end
+        tgt = tgt + Vector(0, 0, aimUp)
+    end
+    from = tgt + flat * math.max(40, math.min(dist, apart - 48)) + Vector(0, 0, tonumber(dzText) or 0)
     e:SetAbsOrigin(from + (e:GetAbsOrigin() - e:GetCenter()))
     local dir = (tgt - from):Normalized()
     local lift = 386 * (dist / speed) * 0.5
@@ -1920,7 +1938,7 @@ Convars:RegisterCommand("hlamp_wthrowat", function(_, idText, npcText, speedText
     -- throw is set again from where the target is when it is let go (a
     -- hovering manhack moved in the 0.1 s and the drum passed it).
     S.throwLater = { id = id, vel = dir * speed + Vector(0, 0, lift), due = Time() + 0.1,
-        te = te, off = from - tgt, speed = speed, lift = lift }
+        te = te, off = from - tgt, speed = speed, lift = lift, up = aimUp }
     local okM, mass = pcall(function() return e:GetMass() end)
     answer(true, "thrown", okM and mass and string.format("%.0f", mass) or nil)
 end, "HLA-MP: throw a held prop at an enemy's puppet (checks)", 0)
