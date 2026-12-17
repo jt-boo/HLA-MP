@@ -912,6 +912,67 @@ fn a_prop_the_client_takes_moves_from_its_game_and_rests_the_same_in_both() {
     );
 }
 
+/// HM-377: a claim the host refuses (the client's player is out of reach:
+/// it shot a board that then fell, and its game counted the fall as its
+/// doing) leaves the client's copy following the host's, and the client's
+/// game claiming again at once is not sent; once the player comes and takes
+/// it, the claim goes out and is granted.
+#[test]
+fn a_refused_claim_follows_the_host_and_is_not_asked_again() {
+    let (a, b, host, client) = start_pair(Conditions::none());
+    let print = |g: &FakeGame, l: &str| g.fake.print(&line(l)).unwrap();
+    // Prop 7 is at x 280: the client's player stands 2,720 units away.
+    stand(&b, &a, 3000.0);
+    print(&b, "WCLAIM id=7");
+    wait_until("the host refuses the claim", || host.stats().refused == 1);
+    wait_until("the client's game lets go of its copy for good", || {
+        b.count(|c| c == "hlamp_wown 7 host 280 10 0 0 0 0 refused") == 1
+    });
+    // Its game claims again, as it did 30 times a second: not sent.
+    for _ in 0..5 {
+        print(&b, "WCLAIM id=7");
+        thread::sleep(Duration::from_millis(30));
+    }
+    wait_until("each is let go again without asking", || {
+        client.stats().quiet_claims == 5
+    });
+    assert_eq!(client.stats().claims, 1, "{:?}", client.stats());
+    // The host's prop falls: the client's copy plays the host's samples.
+    for k in 0..5 {
+        print(
+            &a,
+            &format!(
+                "WMOVE list=7:280.00,10.00,{}.00,0.00,0.00,0.00,0,0,-300,1",
+                -10 * k
+            ),
+        );
+        thread::sleep(Duration::from_millis(33));
+    }
+    wait_until("the client's game follows the host's", || {
+        b.count(|c| c.starts_with("hlamp_wmove 7 ")) > 0
+    });
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        host.stats().refused,
+        1,
+        "asked once only: {:?}",
+        host.stats()
+    );
+    assert!(
+        !b.commands().iter().any(|c| c == "hlamp_wown 7 mine"),
+        "never the client's"
+    );
+
+    // After the quiet time the player comes and takes it: granted.
+    thread::sleep(Duration::from_millis(1100));
+    stand(&b, &a, 300.0);
+    print(&b, "WCLAIM id=7");
+    wait_until("the new claim is granted", || {
+        a.count(|c| c == "hlamp_wown 7 player") == 1 && b.count(|c| c == "hlamp_wown 7 mine") == 1
+    });
+    assert_eq!(client.stats().claims, 2, "{:?}", client.stats());
+}
+
 /// HM-32, over a bad network: the host's enemy is played back in the
 /// client's game with its animation; hits on the client's copy are damage
 /// requests only when its player made them, each applied once by the host;

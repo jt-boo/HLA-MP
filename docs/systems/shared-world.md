@@ -141,7 +141,13 @@ with an eraser model, so they're shared too, HM-359):
   (`NO_OWNER`) until a player picks it up, pulls or pushes it. That player's
   game takes it at once and claims it with the epoch it had; the host grants
   the first claim for that epoch and bumps the epoch, so a second claim on
-  the same epoch is refused and its game lets go. Motion from a game that
+  the same epoch is refused and its game lets go. HM-377: a client's game
+  told its claim was refused (`hlamp_wown ... refused`) follows the host's
+  copy and forgets the shot that made it claim; a claim it still makes on
+  that epoch within `CLAIM_QUIET_MS` (1 s) is not sent but answered with
+  the same let-go (`quiet_claims`). Before, a board the client's player
+  shot from 2,900 units away fell by the client's own physics while its
+  game claimed it 30 times a second. Motion from a game that
   isn't the owner, or under an older epoch, is ignored everywhere
   (`takes_motion`). A player who leaves loses their props to the host
   (`orphaned`).

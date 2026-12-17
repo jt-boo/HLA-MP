@@ -243,8 +243,9 @@ start its own copy beside desktop ones). The ignored test
   control characters inside, at most `NOTICE_MAX` 60 characters). The lines themselves are described in
   [the addon](../../addon/README.md).
 - `world.rs`: the world lines (`WENT`, `WLIST`, `WREADY` and the reports) and
-  world commands by id, each kept under the console's 480-character limit.
-  What they are for is the [Shared world](shared-world.md).
+  world commands by id, each kept under the console's 480-character limit
+  (HM-377: `refused_own_command` is `hlamp_wown` ending in `refused`, for a
+  claim the host refused). What they are for is the [Shared world](shared-world.md).
 - `maps.rs`: a map's entities read from its own `.vpk` (the `.vents_c`
   lumps: a VPK directory, LZ4 blocks, binary KeyValues3 and hashed key
   names), the same reader as `tools/entlump.py` (the map tools on

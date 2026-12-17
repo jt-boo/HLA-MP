@@ -1564,6 +1564,16 @@ Convars:RegisterCommand("hlamp_wown", function(_, idText, mode, ...)
     -- HM-74: "tied" after the rest: the host's prop still hangs on its
     -- constraints there (it swung, it didn't come loose).
     local hostTied = select(7, ...) == "tied"
+    -- HM-377: "refused" last: the host refused our claim (our player is out
+    -- of reach; a board it shot fell, and the fall counted as its doing).
+    -- Ours lets go and follows the host's: never claimed again from where
+    -- it is (HM-362), nor for that shot (its cause is forgotten), only once
+    -- our player really touches or takes it.
+    local nargs = select("#", ...)
+    local refused = nargs > 0 and select(nargs, ...) == "refused"
+    if refused and w.cause then
+        w.cause[id] = nil
+    end
     local now = Time()
     local old = p.mode
     p.mode = mode
@@ -1578,7 +1588,7 @@ Convars:RegisterCommand("hlamp_wown", function(_, idText, mode, ...)
             -- ours is elsewhere now (or in a hand). Set back at the old
             -- rest, it jumped several units from where the push left it,
             -- in our game only. Claimed again instead, from where it is.
-            if w.role == "client" and old == "mine" and mode == "host" and not p.frozen
+            if w.role == "client" and old == "mine" and mode == "host" and not refused and not p.frozen
                 and not S.stillTied(p) and (p.held or offRest(transformOf(e), rest)) then
                 p.rest = rest
                 p.fixes = 0

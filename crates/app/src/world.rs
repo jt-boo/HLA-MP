@@ -109,6 +109,10 @@ pub struct WorldStats {
     /// (HM-31), and claims the host refused (another player was first).
     pub claims: u64,
     pub lost_claims: u64,
+    /// Client (HM-377): claims our game made again right after the host
+    /// refused one on the same prop and epoch, not sent (its copy went back
+    /// to following the host's).
+    pub quiet_claims: u64,
     /// Rests of props our game simulated, sent (HM-31).
     pub rests: u64,
     /// Client: tied props our player swung, asked of the host (HM-74).
@@ -588,6 +592,10 @@ pub struct WorldLink {
     /// Client: claims sent and not answered yet, with the epoch the host
     /// will give if it grants them.
     claims: BTreeMap<u32, u16>,
+    /// Client (HM-377): props whose claim the host refused, with the epoch
+    /// it was refused on and when (ms). Our game asking again on that epoch
+    /// within `CLAIM_QUIET_MS` is not sent: its copy follows the host's.
+    refused_claims: BTreeMap<u32, (u16, f64)>,
     /// Who simulates each prop and where it rests, as last told to our game.
     modes: BTreeMap<u32, (Mode, Option<QTransform>)>,
     /// The hold last told to our game per prop riding another's hand.
@@ -656,6 +664,11 @@ pub struct WorldLink {
 
 /// How soon a look is taken again when a door was still on its way.
 pub const RECHECK_MS: f64 = 800.0;
+
+/// HM-377: after the host refused our claim on a prop, how long a claim our
+/// game makes again on the same epoch is not sent (a player out of reach
+/// can't come within reach in that time; one that did claims after it).
+pub const CLAIM_QUIET_MS: f64 = 1000.0;
 
 /// After a state is written to our game, its look isn't compared for this
 /// long (a door still swinging, a prop being placed).
@@ -731,6 +744,7 @@ impl WorldLink {
         self.stats.refused = keep.refused;
         self.stats.claims = keep.claims;
         self.stats.lost_claims = keep.lost_claims;
+        self.stats.quiet_claims = keep.quiet_claims;
         self.stats.rests = keep.rests;
         self.stats.prop_sent = keep.prop_sent;
         self.stats.prop_written = keep.prop_written;
@@ -786,6 +800,7 @@ impl WorldLink {
         self.clock.reset();
         self.shown.clear();
         self.claims.clear();
+        self.refused_claims.clear();
         self.modes.clear();
         self.rides.clear();
         self.loosed.clear();
@@ -1192,6 +1207,13 @@ impl WorldLink {
     /// rests, told to our game when that changed, and whether it rides
     /// another player's hand. Returns the commands for our game.
     pub fn prop_state(&mut self, id: u32, state: &EntState) -> Vec<String> {
+        self.prop_state_as(id, state, false)
+    }
+
+    /// `prop_state`; `refused`: the host refused our claim (HM-377), so our
+    /// game lets go of its copy for good (`refused` on `hlamp_wown`) rather
+    /// than claiming it again from where it is.
+    fn prop_state_as(&mut self, id: u32, state: &EntState, refused: bool) -> Vec<String> {
         let Some(me) = self.me else {
             return Vec::new();
         };
@@ -1231,20 +1253,20 @@ impl WorldLink {
                 self.shown.remove(&id);
             }
             let tied = state.has(flags::TIED);
-            cmds.push(wl::own_command(
-                id,
-                mode,
-                // Back to the host (a claim refused): at its rest. Taking a
-                // prop over (granted) keeps it where our game has it, and
-                // another player's follows their samples: setting the old
-                // rest would undo a throw.
-                if new_rest || (had.map(|h| h.0) != Some(mode) && mode == Mode::Host) {
-                    rest.as_ref()
-                } else {
-                    None
-                },
-                tied,
-            ));
+            // Back to the host (a claim refused): at its rest. Taking a
+            // prop over (granted) keeps it where our game has it, and
+            // another player's follows their samples: setting the old
+            // rest would undo a throw.
+            let at = if new_rest || (had.map(|h| h.0) != Some(mode) && mode == Mode::Host) {
+                rest.as_ref()
+            } else {
+                None
+            };
+            cmds.push(if refused && mode != Mode::Mine {
+                wl::refused_own_command(id, mode, at, tied)
+            } else {
+                wl::own_command(id, mode, at, tied)
+            });
         }
         let ride = match (&state.hold, mode) {
             (Some(h), Mode::Player) => Some((state.owner, *h)),
@@ -1610,6 +1632,22 @@ impl WorldLink {
                 let s = c.world().state_of(id);
                 if self.our_epoch(c.world(), id).is_some() || !self.is_prop(c.world(), id) {
                     return Vec::new();
+                }
+                // HM-377: the host refused our claim on this epoch a moment
+                // ago (our player is out of reach: a board it shot fell, and
+                // our game counted the fall as its doing). Asked again, the
+                // host refuses again, 30 times a second, while our copy fell
+                // by its own physics. Not sent: our game lets go again and
+                // follows the host's; a claim after the quiet time (our
+                // player came and took it) goes out as usual.
+                let now = self.now_ms();
+                if let Some(&(e, at)) = self.refused_claims.get(&id) {
+                    if e == s.epoch && now - at < CLAIM_QUIET_MS {
+                        self.stats.quiet_claims += 1;
+                        self.modes.remove(&id);
+                        return self.prop_state_as(id, &s, true);
+                    }
+                    self.refused_claims.remove(&id);
                 }
                 self.claims.insert(id, s.epoch.wrapping_add(1));
                 self.follow.remove(&id);
@@ -2315,11 +2353,17 @@ impl WorldLink {
     pub fn restated(&mut self, world: &World, id: u32, state: &EntState) -> Vec<String> {
         let mut cmds = self.restore(id, state);
         if self.is_prop(world, id) && self.stats.ready && self.ids.contains(&id) {
-            if self.claims.remove(&id).is_some() {
+            let refused = self.claims.remove(&id).is_some();
+            if refused {
                 self.stats.lost_claims += 1;
+                // HM-377: our game is told the claim was refused, so it
+                // follows the host's copy instead of claiming it again, and
+                // a claim it still makes on this epoch soon is not sent.
+                let now = self.now_ms();
+                self.refused_claims.insert(id, (state.epoch, now));
             }
             self.modes.remove(&id);
-            cmds.extend(self.prop_state(id, state));
+            cmds.extend(self.prop_state_as(id, state, refused));
         }
         cmds
     }

@@ -860,6 +860,14 @@ pub fn own_command(id: u32, mode: Mode, rest: Option<&QTransform>, tied: bool) -
     }
 }
 
+/// `own_command` ending in ` refused` (HM-377): the host refused this game's
+/// claim on the prop. The game lets go of its copy and follows the host's,
+/// without claiming it again from where it is (HM-362's re-claim is for a
+/// rest that came back late) or from the player's shot that was refused.
+pub fn refused_own_command(id: u32, mode: Mode, rest: Option<&QTransform>, tied: bool) -> String {
+    format!("{} refused", own_command(id, mode, rest, tied))
+}
+
 /// `hlamp_wride <id> <slot> <hand> <x y z pitch yaw roll>` or `hlamp_wride
 /// <id> -` (HM-31): a prop held by another player rides that player's
 /// avatar hand at this place in it, or stops riding.
