@@ -3586,3 +3586,15 @@ a2_train_yard` passed with a soldier's own AI shooting it (5 hits) and
 throwing a grenade at it (`.board/tmp/HM-349-enemies.out`,
 `HM-349-grunts.out`). Not measured: a VR player's hands against a stand-in,
 and the VR teleport onto one; both are for the tester.
+
+In VR the owner rule is not enough: the tester's body and hands still met
+the stand-in as a solid box (a VR session, the host in VR, a desktop client
+standing still). Nothing found makes a live NPC pass-through for a VR body,
+so the stand-in now steps aside instead: while the host's eyes or either VR
+hand (`GetHMDAvatar():GetVRHand(i)`) come within 40 units of it along the
+floor, it is set 1000 units below the player's feet, and it comes back once
+all are beyond 56 (`SIN.DODGE`, `DODGE_BACK`, `DODGE_DOWN`; a `STANDIN
+what=dodge|back` line each time). The tester then walked and reached
+through the client freely. The trade: while the host stands that close, an
+enemy can't target the stand-in, so the client's player is safe from
+enemies only at arm's length from the host; the tester accepted that.

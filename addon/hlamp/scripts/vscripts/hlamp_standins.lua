@@ -44,6 +44,14 @@ S.SIN_PREFIX = "hlamp_sin_"
 local SIN = {
     PAD = 100000,
     KEPT_EVERY = 5,     -- seconds between kept lines
+    -- HM-349: owned by the host's player the stand-in is walked through on
+    -- the desktop, but a VR player's body and hands still met it as a box.
+    -- So while the host's eyes or a hand come within DODGE units of it
+    -- (along the floor) it waits DODGE_DOWN units below its feet, out of
+    -- reach, and comes back once all are beyond DODGE_BACK.
+    DODGE = 40,
+    DODGE_BACK = 56,
+    DODGE_DOWN = 1000,
     PAINT_EVERY = 1,    -- seconds between rendermode passes over children
     AGAIN_AFTER = 1,    -- seconds before a stand-in that went is made again
     EYE = 64,           -- an avatar's eyes above its feet (no-VR players)
@@ -242,6 +250,38 @@ local function v3(p)
         return "-"
     end
     return string.format("%.1f,%.1f,%.1f", p.x, p.y, p.z)
+end
+
+-- HM-349: the host's eyes and hands, where its player can touch things.
+local function hostReach()
+    local p = Entities:GetLocalPlayer()
+    if p == nil then
+        return {}
+    end
+    local spots = {}
+    local okE, eye = pcall(function() return p:EyePosition() end)
+    table.insert(spots, okE and eye or p:GetAbsOrigin())
+    local okA, avatar = pcall(function() return p:GetHMDAvatar() end)
+    if okA and avatar ~= nil then
+        for i = 0, 1 do
+            local okH, hand = pcall(function() return avatar:GetVRHand(i) end)
+            if okH and hand ~= nil then
+                table.insert(spots, hand:GetAbsOrigin())
+            end
+        end
+    end
+    return spots
+end
+
+-- Whether the stand-in at feet `f` should be out of the way: the nearest of
+-- the host's eyes and hands along the floor, against DODGE (or DODGE_BACK
+-- while it is already out of the way, so it doesn't flicker).
+local function inReach(f, dodging)
+    local near = math.huge
+    for _, at in ipairs(hostReach()) do
+        near = math.min(near, Vector(at.x - f.x, at.y - f.y, 0):Length())
+    end
+    return near < (dodging and SIN.DODGE_BACK or SIN.DODGE), near
 end
 
 -- Where a slot's player stands: the floor under its avatar's head (the
@@ -681,8 +721,15 @@ S.sinThink = function(now)
                 end
             end
             if f ~= nil then
-                pcall(function() s.e:SetAbsOrigin(f) end)
-                s.lastSet = f
+                local dodge, near = inReach(f, s.dodging)
+                if dodge ~= (s.dodging == true) then
+                    s.dodging = dodge
+                    emit("STANDIN", { { "what", dodge and "dodge" or "back" }, { "slot", slot },
+                        { "near", string.format("%.1f", near) } })
+                end
+                local at = dodge and Vector(f.x, f.y, f.z - SIN.DODGE_DOWN) or f
+                pcall(function() s.e:SetAbsOrigin(at) end)
+                s.lastSet = at
             end
             local okH, errH = pcall(readHits, slot, s, now)
             if not okH then
