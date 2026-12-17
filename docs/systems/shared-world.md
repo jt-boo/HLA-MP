@@ -275,8 +275,13 @@ with an eraser model, so they're shared too, HM-359):
   through it. HM-323: headcrabs (all four kinds) are only walked to within
   80 units, then left to leap at the stand-in until beyond 160; a manhack
   gets one scripted flight to the avatar, then its own AI for good. Neither
-  has a scripted attack or hit any more. Jeff keeps the scripted chase and
-  hits.
+  has a scripted attack or hit any more. Jeff (`npc_zombie_blind`) is a
+  passive kind of his own (HM-369): never sent after another player, no
+  scripted attack or hit, and a client's shot is never dealt to him (no
+  damage hurts him in the game either). His own AI hunts only the host's
+  game's noises; a client's player's noises don't reach it yet. A
+  client's puppet plays his model's own wander, aware and kill
+  animations, never a zombie's.
 - **Stand-ins for other players** (P-8, HM-319; `hlamp_standins.lua`): the
   host's game keeps one awake `npc_vr_citizen_male`, named
   `hlamp_sin_<slot>`, at the feet of every other player in the map (a

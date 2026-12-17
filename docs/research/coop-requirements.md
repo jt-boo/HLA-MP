@@ -7685,8 +7685,9 @@ a cough, a dropped bottle) needs a person in VR.
   silent to him, and touching or coughing near the host's Jeff does
   nothing from a client's game. The map's holds, flags and remakes are
   host-only logic (rule 4), and a client's game would remake its own
-  copy from the same makers (map data). Today's addon shares him as an
-  ordinary zombie by class prefix (campaign.md's table; RQ-36).
+  copy from the same makers (map data). The addon shared him as an
+  ordinary zombie by class prefix until HM-369 gave him a kind of his own
+  (RQ-36; "Built" below).
 - **Need:** Shared, host decides: one Jeff, his place, animation, state
   and the map's holds. A noise a client's player makes (a cough, a
   thrown or dropped object, a shot, a door, a touch) is Shared, a player
@@ -7697,11 +7698,14 @@ a cough, a dropped bottle) needs a person in VR.
   client's game keeps a sleeping copy and only the host's Jeff thinks
   (HM-32), and his makers and template are the host's (`env_entity_maker`
   and `point_template` in `CLIENT_REMOVE`), so his remakes reach a client
-  as spawns. But he is drawn as an ordinary zombie: the `npc_zombie` kind
-  takes him by prefix only (`KINDS` in hlamp_npcs.lua; tools/campaign.py
-  prints him as `UNTRIED`), whose 7 animations his model lacks, and the
-  addon would send him after the nearest avatar and play a 10-damage
-  swipe, not his scripted kill. Not built: a client's noises, coughs and
+  as spawns. HM-369: he has a kind of his own (`npc_zombie_blind` in
+  `KINDS`, hlamp_npcs.lua, before the zombie's): passive, so the addon
+  never sends him after an avatar or plays a zombie's swipe on him;
+  `unhurt`, so a client's shot is never dealt to him; and a client's
+  puppet plays his model's own names (wander idle and walk, aware idle
+  and walk, `blind_zombie_kill_player_0` while `b_kill_player` is set,
+  `temp_object_melee` while `b_melee` is), with no flinch. Not built: a
+  client's noises, coughs and
   touches never reach the host's noise system (nothing sends them), and
   his kill of a client's player.
 - **Question (new):** two players making two noises at once: Jeff goes

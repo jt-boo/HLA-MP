@@ -206,10 +206,36 @@ local KINDS = {
     },
     -- (HM-361: a generic_actor of GRAPH_ACTORS is drawn by a client's own
     -- copy instead; see S.graphActor.)
+    -- HM-369: Jeff (npc_zombie_blind, a3_distillery), before the zombie's
+    -- entry, which would take him by prefix. He is blind and hunts by
+    -- sound, his only attack is a grab that ends the player (no damage
+    -- number), and nothing hurts him (s144, s145; coop-requirements.md,
+    -- "npc_zombie_blind"). So he is passive: the host never sends him
+    -- after another player's avatar and he never plays a zombie's swipe
+    -- (his own AI hunts the host's game's noises), and a map Kill (it
+    -- remakes him 14 times) leaves no ragdoll on a client. unhurt: a
+    -- client's shot is never dealt to him, as the game deals none. His
+    -- puppet plays his model's own names (blind-zombie-sequences.txt) by
+    -- his graph's parameters; no flinch, as nothing hurts him.
+    {
+        prefix = "npc_zombie_blind", passive = true, unhurt = true, attack = "b_kill_player",
+        params = {
+            { "b_kill_player", A_ATTACK }, { "b_melee", A_ATTACK2 },
+            { "b_alert", A_THREAT, "still" },
+        },
+        anims = {
+            [A_IDLE] = "blind_zombie_wander_idle_base",
+            [A_WALK] = "blind_zombie_wander_walk_n_base",
+            [A_RUN] = "blind_zombie_aware_walk_n_base",
+            [A_ATTACK] = "blind_zombie_kill_player_0",
+            [A_ATTACK2] = "temp_object_melee",
+            [A_THREAT] = "blind_zombie_aware_idle_01",
+        },
+    },
     {
         prefix = "npc_zombie", reach = 72, dmg = 10, attack = "b_melee",
         -- HM-322: npc_zombie's scripted walk stops this near the avatar (its
-        -- own AI swiped a stand-in 48 units off, s163); Jeff keeps `reach`.
+        -- own AI swiped a stand-in 48 units off, s163).
         near = 40,
         -- HM-53: the attachments that mark its head and body, and the skill
         -- value the game scales a head shot by (bodyScale, a body shot's:
@@ -1896,7 +1922,8 @@ end, "HLA-MP: the host's enemy throws a grenade (checks)", 0)
 -- asleep, not deaf: the game runs no thinking for an enemy out of the
 -- host's player's view, and the scripted walk is what wakes it
 -- (docs/research/enemies.md). Exact classes, not prefixes: Jeff
--- (npc_zombie_blind) takes no stand-in and keeps the whole chase.
+-- (npc_zombie_blind) takes no stand-in, and (HM-369) is a passive kind of
+-- his own, never chased.
 -- It stays in reach until beyond `far` (else `reach`), then is walked again.
 -- HM-323: headcrabs are "near" too (walked to 80 units, left to leap until
 -- 160; HM-332: to 120 short of it, left until 320, but the fast one):
@@ -2979,6 +3006,9 @@ end
     -- then put where it should be, and a blow that should have killed it is
     -- dealt again on the next look.
     S.npcHurt = function(w, n, e, amount, pos, dir, from)
+        if n.kind.unhurt then
+            return -- HM-369: Jeff; the game deals nothing to him either
+        end
         local hp = health(e) or 0
         local world = Entities:FindByClassname(nil, "worldent")
         local by = from or (valid(world) and world or e)

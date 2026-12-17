@@ -1152,6 +1152,11 @@ nothing. It only calls an entity's `Get*` methods; it never changes one.
   the avatars it drew beside the new script's own; at start the addon now
   removes them (`LEFTOVER`). Removing an avatar with no weapon in its hand
   left its name tag behind; it no longer does.
+- HM-369 (2026-12-17): Jeff (`npc_zombie_blind`) is a puppet kind of his
+  own, no longer the zombie's by prefix: passive (never sent after another
+  player's avatar, no zombie swipe), `unhurt` (a client's shot or damage
+  is never dealt to him, as the game deals none), and his puppet plays his
+  model's own wander, aware and kill animations.
 
 ## License
 

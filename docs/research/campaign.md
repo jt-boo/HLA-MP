@@ -263,7 +263,7 @@ gravity-glove training, putting on a headset, hands up): HM-93.
 | Runner headcrab | `npc_headcrab_runner` | 5 | puppet by prefix only. HM-289: this *is* the Reviver (model `headcrab_reviver.vmdl`, none of the headcrab's sequence names); in depth in [coop-requirements.md](coop-requirements.md), chapters 4 to 6 |
 | Reviver | `prop_reviver_heart` (the heart it carries) | 5 | no. HM-289: the heart is what `npc_headcrab_runner` (the Reviver) drops when it dies |
 | Combine suppressor | `npc_combine_s` (`combine_suppressor`) | 6 | shared as the grunt's kind (HM-96); its model has 4 of the grunt puppet's 6 animation names; its own (windup, sweep fire, run) are in [combine-sequences.txt](combine-sequences.txt) (HM-288), in depth in [coop-requirements.md](coop-requirements.md), chapters 4 to 6 |
-| Jeff | `npc_zombie_blind` | 7 | puppet by prefix only (a zombie's animations; it isn't one). HM-307: his model has none of the zombie puppet's names (all 129 in [blind-zombie-sequences.txt](blind-zombie-sequences.txt)); he hunts by sound, kills on reaching a player, and no damage hurts him (probes s144, s145); in depth, with the hearing flowers and his wander and sound areas, in [coop-requirements.md](coop-requirements.md), chapters 7 to 11 |
+| Jeff | `npc_zombie_blind` | 7 | a passive puppet kind of his own (HM-369; before, a zombie's by prefix). HM-307: his model has none of the zombie puppet's names (all 129 in [blind-zombie-sequences.txt](blind-zombie-sequences.txt)); he hunts by sound, kills on reaching a player, and no damage hurts him (probes s144, s145); in depth, with the hearing flowers and his wander and sound areas, in [coop-requirements.md](coop-requirements.md), chapters 7 to 11 |
 | Antlion (and antlion spawners) | `npc_antlion`, many template makers | 8 | no. HM-308: two models, the ordinary antlion (95 health) and the worker that spits (spawn flag `0x40000`, 400 health, probe s147); nearly all come from 73 makers, emerging by scripted sequence or at spawn destinations; all sequence names in [antlion-turret-sequences.txt](antlion-turret-sequences.txt); in depth, with `info_npc_spawn_destination`, in [coop-requirements.md](coop-requirements.md), chapters 7 to 11 |
 | Combine turret | `npc_turret_floor` | 8 | no. HM-308: every one here likes the player and shoots antlions; damage doesn't hurt it, and the maps blow it up when it is tipped (probes s148, s149); in depth in [coop-requirements.md](coop-requirements.md), chapters 7 to 11 |
 | Strider | `npc_strider` | 10 (`a4_c17_parking_garage`) | no. HM-309: an AI enemy (not chapter 1's `npc_furniture` actor) whose every move is one of the map's 12 scripted scenes; 8000 health, and only the truck gun's bomb hurts it (probes s151, s152); all sequence names in [strider-sequences.txt](strider-sequences.txt); in depth, with the truck gun's shield (`combine_attached_armor_prop`) and `logic_navigation`, in [coop-requirements.md](coop-requirements.md), chapters 7 to 11 |
@@ -4006,8 +4006,8 @@ outside: stand in its box); checkpoints are mostly distance autosaves
 is far), which a client's game doesn't remove. 29 doors (15 of them
 `prop_animinteractable`), 3 wire puzzles, a wheel, 6 handles, 5 physical
 buttons, 6 batteries, 10 Combine fences, 6 trains (carts), 36
-`point_teleport`s. **Enemies:** Jeff (`npc_zombie_blind`, a puppet kind by
-prefix only; it hunts by sound, through 43 wander and 26 sound areas,
+`point_teleport`s. **Enemies:** Jeff (`npc_zombie_blind`, a passive puppet
+kind of his own since HM-369; it hunts by sound, through 43 wander and 26 sound areas,
 `trigger_blind_zombie_*`), 5
 headcrabs, 5 barnacles, 2 Xen bloaters. 53 scenes.
 
