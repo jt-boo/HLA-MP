@@ -267,7 +267,8 @@ pub fn action_fits(class: &str, action: &Action) -> Result<(), String> {
                 "a {class} runs only in the host's game, as a result of what the player did"
             ))
         }
-        Action::Progress(_) if wl::puzzle_kind(class) != Some("handle") => {
+        // HM-361: an aim (the tripod camera's grab point) turns as a handle.
+        Action::Progress(_) if !matches!(wl::puzzle_kind(class), Some("handle" | "aim")) => {
             Err(format!("a {class} is never turned by a player"))
         }
         Action::Resin(_) if !hlamp_net::resin::is_resin(class) => {
@@ -3582,6 +3583,7 @@ mod tests {
         // HM-33: only a wheel or handle is turned.
         assert!(action_fits("prop_animinteractable", &Action::Progress(500)).is_ok());
         assert!(action_fits("func_door", &Action::Progress(500)).is_err());
+        assert!(action_fits("point_grabbable", &Action::Progress(722)).is_ok()); // HM-361
         assert_eq!(reach(&Action::Event("OnPowerOn".into())), REACH_PATH);
         assert_eq!(reach(&Action::Event("OnHackSuccess".into())), REACH_USE);
         // HM-63: a nailed board's hit, from a gun across a room.

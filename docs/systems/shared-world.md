@@ -431,7 +431,13 @@ and the tests.
   choreographed scene's gestures on a citizen, scanner or Olga, and a
   sequence's own effects (its particles, its sounds' timing), are each
   game's own or not shown; the scene kind's idle is the client entity's
-  own when the host's plays no sequence.
+  own when the host's plays no sequence. HM-361: an actor only its
+  animgraph drives (`a1_intro_world`'s snark) is the exception: a client's
+  game keeps its own, awake and drawn (a puppet can't run the graph), and
+  the host's map logic's inputs to it come as story cues.
+- **Only the aim's yaw is shared.** A `point_grabbable` that steers a
+  `point_aimat` (the refuge's tripod camera) is a turning puzzle whose turn
+  is the aimer's yaw; its pitch stays each game's own.
 - **A client's entities must match the host's map.** Leftovers from
   matching are reported, never guessed, and stay unshared.
 - **Removals can't be undone by force.** A thing gone in a client's game
@@ -585,3 +591,7 @@ shared world in the real game.
   skyboxes' wiring is read too, and `npc_proxy` is never listed.
 - HM-360 (2026-12-17): doors open the same way in every game: the way a
   door turned goes with its state and with a client's request.
+- HM-361 (2026-12-17): the snark in its jar is one snark in every game
+  (a client's own, driven by the host's cues: woken, tapped, fed), and
+  turning the refuge's tripod camera turns it in every game (`point_grabbable`
+  is a puzzle of kind `aim`).

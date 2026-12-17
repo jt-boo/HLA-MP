@@ -719,15 +719,20 @@ pub fn press_output(class: &str) -> Option<&'static str> {
 
 /// The puzzle kind of a class (HM-33), if it is one: `hack` (a holo
 /// hacking plug), `console` (the Combine console), `path` (a wire puzzle's
-/// path) or `handle` (a wheel or handle, `prop_animinteractable`). Each is
-/// shared as state (solved, powered, how far turned); a plug next to a
-/// crafting station is per player (the addon leaves it alone).
+/// path), `handle` (a wheel or handle, `prop_animinteractable`) or `aim`
+/// (HM-361: a `point_grabbable` steering a `point_aimat`). Each is shared
+/// as state (solved, powered, how far turned); a plug next to a crafting
+/// station is per player, and a grab point that steers nothing is each
+/// game's own (the addon leaves them alone).
 pub fn puzzle_kind(class: &str) -> Option<&'static str> {
     match class {
         "info_hlvr_holo_hacking_plug" => Some("hack"),
         "item_combine_console" => Some("console"),
         "info_hlvr_toner_path" => Some("path"),
         "prop_animinteractable" => Some("handle"),
+        // HM-361: a grab point steering a point_aimat (the tripod camera);
+        // its turn is the aim's yaw, in thousandths of a whole turn.
+        "point_grabbable" => Some("aim"),
         _ => None,
     }
 }
@@ -1313,6 +1318,7 @@ mod tests {
         assert_eq!(output_flags("OnCompletionA"), (flags::SOLVED, 0));
         assert_eq!(puzzle_kind("info_hlvr_holo_hacking_plug"), Some("hack"));
         assert_eq!(puzzle_kind("prop_physics"), None);
+        assert_eq!(puzzle_kind("point_grabbable"), Some("aim")); // HM-361
         assert_eq!(
             do_command(4, &Action::Progress(250), Some(1)),
             "hlamp_wdo 4 progress 250"

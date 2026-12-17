@@ -136,7 +136,9 @@ prefix templates add (`randomlogic.clean`).
   to an animated prop (`anim`: sequence, skin, body group, colour, on or
   off, never a parent or `Kill`), particles and sparks (`particle`), wired
   lights (`light`), `func_brush` (`brush`), `func_rotating` (`mover`) and
-  `env_shake` (`shake`). A source that
+  `env_shake` (`shake`), and (HM-361) a graph actor's graph parameters and
+  forced look (`anim`: a `generic_actor` with a `GRAPH_ACTORS` model, the
+  snark). A source that
   is a `logic_auto` is marked `load` (it runs in each game at its own load).
   `--counts` prints how many of each kind per map. In the `--lua` table
   each wiring is one line, `source output target input param delay times
@@ -415,3 +417,7 @@ What the tables feed: `addon/hlamp/scripts/vscripts/hlamp_world.lua`
   props, particles, lights, `func_brush`, `func_rotating`, `env_shake`),
   and it and `randomlogic.py` read each map's 3D skybox; tests in
   `tools/test_storycues.py`.
+- HM-361 (2026-12-17): `storycues.py` also lists the graph parameters and
+  forced look of a scripted actor only its animgraph drives
+  (`GRAPH_ACTORS`: the snark in `a1_intro_world`); a test checks the
+  addon names the same models.

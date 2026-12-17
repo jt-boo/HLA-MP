@@ -88,9 +88,28 @@ CUE_CLASSES = {
 }
 LOAD_CLASSES = ('logic_auto',)
 
+# HM-361: scripted actors (generic_actor) that only their animgraph drives:
+# no scripted sequence moves them, only map logic setting graph parameters
+# and looks (a1_intro_world's snark in its jar: asleep, awake, tapped, fed).
+# A client's game keeps its own such actor, drawn as it is (the puppet of
+# HM-120 can't run the graph), and plays the host's inputs to it as cues.
+# The addon's GRAPH_ACTORS (hlamp_npcs.lua) names the same models (a test
+# checks).
+GRAPH_ACTORS = ('models/creatures/snark/snark.vmdl',)
+# Not DisableRandomLookAts: the snark's is wired to its trigger's OnTrigger,
+# which fires every frame a player is near (20 cues a second in the
+# two-game run); its forced look on OnStartTouch is what shows.
+ACTOR_INPUTS = ('SetAnimGraphParameter', 'ForceLookAtTarget', 'ClearForcedLookAtTarget')
 
-def kind_of(cls, name):
-    kind = CUE_CLASSES[cls][0]
+
+def cue_spec(cls, model):
+    """(kind, inputs) for a target of class cls with this model, or None."""
+    if cls == 'generic_actor' and model in GRAPH_ACTORS:
+        return ('anim', ACTOR_INPUTS)
+    return CUE_CLASSES.get(cls)
+
+
+def kind_of(kind, name):
     if kind == 'sound' and 'music' in name.lower():
         return 'music'
     return kind
@@ -124,23 +143,25 @@ def scan(path):
 def rows_from(ents):
     """The cue wirings among ents ([(props, connections)]), sorted."""
     cls = {}
+    spec = {}
     for props, _ in ents:
         n = clean(props.get('targetname'))
-        if n:
-            cls.setdefault(n, props.get('classname', '?'))
+        if n and n not in cls:
+            cls[n] = props.get('classname', '?')
+            spec[n] = cue_spec(cls[n], props.get('model'))
     rows = []
     for props, conns in ents:
         sc = props.get('classname', '?')
         for cn in conns:
             t = clean(cn.get('m_targetName'))
             tc = cls.get(t)
-            if tc not in CUE_CLASSES or cn.get('m_inputName') not in CUE_CLASSES[tc][1]:
+            if spec.get(t) is None or cn.get('m_inputName') not in spec[t][1]:
                 continue
             # Percent-encoded: the console splits a command's arguments at
             # spaces and at ":" (speech:barnacle_warning).
             param = urllib.parse.quote(str(cn.get('m_overrideParam') or '').strip(), safe='._-@!') or '-'
             rows.append({
-                'kind': kind_of(tc, t), 'target': t, 'tclass': tc,
+                'kind': kind_of(spec[t][0], t), 'target': t, 'tclass': tc,
                 'input': cn.get('m_inputName'), 'param': param,
                 'sclass': sc, 'source': source_spec(props), 'output': cn.get('m_outputName'),
                 'delay': num(cn.get('m_flDelay')), 'times': int(num(cn.get('m_nTimesToFire') or -1)),

@@ -387,6 +387,7 @@ trigger_alley_olga OnTrigger lcs_olga_alley_events Start - 0 -1 scene
 trigger_alley_olga OnTrigger lcs_olga_alley_main Start - 0 -1 scene
 trigger_cancel_klaxon_siren_alarm OnTrigger sound_city_alert_loop StopSound - 0 -1 sound
 trigger_cancel_olga_window OnTrigger lcs_olga_intro Cancel - 0 -1 scene
+trigger_cantouch OnStartTouch snark SetAnimGraphParameter b_hungry%3Dtrue 0 -1 anim
 trigger_disable_citizen_spawners OnTrigger lcs_idle_cop_01 Cancel - 0 -1 scene
 trigger_disable_citizen_spawners OnTrigger lcs_idle_cop_02 Cancel - 0 -1 scene
 trigger_disable_citizen_spawners OnTrigger lcs_idle_cop_03 Cancel - 0 -1 scene
@@ -396,6 +397,9 @@ trigger_multiple@-6,1962,12 OnTrigger anim_helper_cat_chair DisableCollision - 0
 trigger_multiple@-6,1962,12 OnTrigger anim_helper_cat_chair SetAnimation anim_parent_helper_cube 0 1 anim
 trigger_multiple@-6,1962,12 OnTrigger cat_startle Alpha 0 2.83 -1 anim
 trigger_multiple@-6,1962,12 OnTrigger cat_startle SetAnimation %5BPR%23%5Dcat_startle 0 1 anim
+trigger_multiple@-780,1934,111 OnEndTouch snark SetAnimGraphParameter b_sleeping%3Dtrue 0 -1 anim
+trigger_multiple@-780,1934,111 OnStartTouch snark ForceLookAtTarget !player 0 -1 anim
+trigger_multiple@-780,1934,111 OnStartTouch snark SetAnimGraphParameter b_sleeping%3Dfalse 0 -1 anim
 trigger_multiple@1184,-944,-348 OnTrigger @fx_laundry_roaches_1 Start - 2 1 particle
 trigger_multiple@1184,-944,-348 OnTrigger @fx_laundry_roaches_1 Stop - 5 1 particle
 trigger_multiple@1260,-1372,-344 OnEndTouch 4768_fx_ambient_olga_gate Stop - 0 -1 particle
@@ -419,6 +423,7 @@ trigger_once@749,-1784,-174 OnTrigger 51_pigeon_bread_table_b SetAnimation intro
 trigger_patio_guy_door_sound OnStartTouch snd_door_open_patio_guy StartSound - 0 -1 sound
 trigger_start_olga_scene OnTrigger lcs_hi_window_olga Start - 0.5 -1 scene
 trigger_start_olga_scene OnTrigger lcs_olga_intro Cancel - 0 -1 scene
+trigger_tapglass OnStartTouch snark SetAnimGraphParameter b_glass_tap%3Dtrue 0 -1 anim
 trigger_tapglass OnStartTouch sound_glass_tap StartSound - 0 -1 sound
 tv_apartment_decoy_door OnClose patio_guy_clip Disable - 0 -1 brush
 vcd_eli_hallway OnTrigger3 particle_scan Start - 0 -1 particle

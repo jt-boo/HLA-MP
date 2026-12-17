@@ -94,6 +94,33 @@ class Wirings(unittest.TestCase):
                 continue  # once, or state by input (HM-51)
             self.assertIn(kind, named, cls)
 
+    def test_a_graph_actor_is_an_anim_cue_and_other_actors_are_not(self):
+        # HM-361: the snark's graph parameters and look are cues; Olga's
+        # (a scene puppet, HM-120) stay hers to the shared world.
+        snark = 'models/creatures/snark/snark.vmdl'
+        got = rows([
+            ent('generic_actor', 'snark', model=snark),
+            ent('generic_actor', 'olga', model='models/characters/olga/olga.vmdl'),
+            ent('trigger_multiple', 'trigger_cantouch', [
+                conn('OnStartTouch', 'snark', 'SetAnimGraphParameter', 'b_hungry=true'),
+                conn('OnStartTouch', 'snark', 'ForceLookAtTarget', '!player'),
+                conn('OnStartTouch', 'snark', 'Kill'),
+                conn('OnStartTouch', 'olga', 'SetAnimGraphParameter', 'b_wave=true'),
+            ]),
+        ])
+        self.assertEqual(sorted((r[0], r[1], r[2], r[3]) for r in got), [
+            ('anim', 'snark', 'ForceLookAtTarget', '!player'),
+            ('anim', 'snark', 'SetAnimGraphParameter', 'b_hungry%3Dtrue'),
+        ])
+
+    def test_the_addon_names_the_same_graph_actors(self):
+        npcs = os.path.join(os.path.dirname(STORY_LUA), 'hlamp_npcs.lua')
+        with open(npcs, encoding='utf-8') as f:
+            lua = f.read()
+        body = lua[lua.index('local GRAPH_ACTORS = {'):]
+        body = body[:body.index('\n}')]
+        self.assertEqual(set(re.findall(r'\["([^"]+)"\] = true', body)), set(storycues.GRAPH_ACTORS))
+
 
 class SubMaps(unittest.TestCase):
     def test_a_skybox_reference_names_its_sub_map(self):

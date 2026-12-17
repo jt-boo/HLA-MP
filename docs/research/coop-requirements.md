@@ -1336,10 +1336,14 @@ achievement (`achievement_snark`, under `logic_achievement`).
 - **Question:** the snark watches `!player`, the host's player: whom
   should it watch in each game, and does a client's tap wake it for
   everyone?
-- **Built:** partly built: shared as a scene puppet (HM-120); its triggers
-  run in the host's game, where only the host's player's hands pass the hand
-  filters, so a client's tap isn't known to count (not tried), and it
-  watches the host's player.
+- **Built:** partly built: HM-361: a client's game keeps its own snark,
+  drawn and awake (the HM-120 puppet stood upright beside the hidden copy
+  and can't run the snark's graph), and its triggers' inputs to it (asleep,
+  awake, tapped, fed, the forced look) are story cues from the host's game,
+  so feeding it in either game shows in every game. Its triggers run in the
+  host's game, where only the host's player's hands pass the hand filters,
+  so a client's tap isn't known to count (not tried); in each game it looks
+  at that game's own player.
 
 #### Background walkers, scene cops and scanners (`npc_furniture`, `generic_actor`)
 
@@ -1638,9 +1642,13 @@ the same alone only if nothing but the map's start decides it.
 - **State:** held by a hand or not.
 - **Changed by:** a player's hand only; it has no outputs and nothing
   sends it inputs (map data).
-- **Alone:** yes: nothing in either game reads it (map data).
-- **Need:** Per player.
-- **Built:** built: nothing to send.
+- **Alone:** no: the `point_aimat` beside it turns the tripod camera
+  toward a target riding it (map data; probe in HM-361: moving it turned
+  the camera).
+- **Need:** Shared, a player causes it (where the camera points).
+- **Built:** built (HM-361): a puzzle of kind `aim` when a `point_aimat` is
+  within 64 units: the aimer's yaw is shared as a handle's turn, set by
+  turning the grab point about the aimer; the pitch isn't shared.
 
 #### `func_dry_erase_board`, `prop_dry_erase_marker`
 
@@ -3532,8 +3540,8 @@ brushes, the hallway's shove back).
   (HM-51).
 - Refuge switches and the tripod camera: a player's hand; the camera
   aims itself. Shared, a player causes it (`prop_handpose`).
-  **Built:** not built: the switches are hand poses (`prop_handpose`); the
-  camera needs nothing.
+  **Built:** partly built: the switches are hand poses (`prop_handpose`),
+  not built; the camera's turn is shared (HM-361, `point_grabbable`).
 - Balcony door: a look or a timeout. Shared, host decides (`trigger_look`,
   `prop_animinteractable`).
   **Built:** built (HM-48's looks, HM-33's handles).
@@ -9124,10 +9132,11 @@ entities, so what they do is read from the names in the game's
   where it points.
 - **Built:** partly built: the pump is shared as `prop_animinteractable`
   (HM-33), so a client's load and fire are requests the host replays.
-  Not built: the aim. `grab_gun` is a `point_grabbable`, which nothing
-  shares (`point_grabbable`'s entry), and the `point_aimat`s follow the
-  hand in their own game, so the host's gun points where the host's hand
-  holds it. Not tried (no chapter route reaches chapters 7 to 11).
+  Not built: the aim. `grab_gun` is a `point_grabbable`, which HM-361
+  shares as an aim (the yaw of the nearest `point_aimat` within 64 units),
+  but the gun has two aimers (`aim_gun`, `aim_gun_yaw`) and a pitch, which
+  that doesn't cover. Not tried (no chapter route reaches chapters 7 to
+  11).
 - **Question (new):** the gun turns toward `grab_gun`, which only a hand in
   that game can hold, so in the host's game it follows only the host's
   hand: a client's aim needs a new kind of request (a hand that steers a

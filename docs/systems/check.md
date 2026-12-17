@@ -454,3 +454,5 @@ Workshop Tools, running quietly), and the plan in [P-1](../projects/P-1.md).
   history points at a line of `hlamp_main.lua`.
 - HM-339 (2026-12-15): `world.rs` reads `WBLAST` (a client's own grenade
   exploded) and writes `hlamp_wblast` for the host's blast.
+- HM-361 (2026-12-17): `world::puzzle_kind` names `point_grabbable` as
+  `aim` (a grab point steering a `point_aimat`, such as the tripod camera).

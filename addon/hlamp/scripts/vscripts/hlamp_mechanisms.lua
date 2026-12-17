@@ -66,6 +66,7 @@ local PUZZLES = {
     info_hlvr_toner_path = { kind = "path", outs = { "OnPowerOn", "OnPowerOff" } },
     prop_animinteractable = { kind = "handle", outs = { "OnCompletionA" } },
     func_combine_barrier = { kind = "fence", outs = {} }, -- HM-92
+    point_grabbable = { kind = "aim", outs = {} }, -- HM-361
 }
 local SOLVED_OUT = { hack = "OnHackSuccess", console = "OnCompleted", handle = "OnCompletionA" }
 local CRAFTING_NEAR = 256 -- units: a hacking plug this close to a crafting station is the station's (per player)
@@ -90,6 +91,95 @@ local function handleProg(e, puz)
 end
 S.handleProg = handleProg
 
+-- HM-361: a grab point that aims something (a1_intro_world's tripod
+-- camera: a hand moves the point_grabbable `205_2724_grabcam`, and the
+-- point_aimat beside it turns the camera toward a target that rides the
+-- grab point). Its "turn" is the aimer's yaw, 0 to 1 of a whole turn, and
+-- it is set by turning the grab point about the aimer (probe: moving the
+-- grab point turned the aimer and the camera within a second). Only the
+-- yaw is shared; a grab point with no point_aimat within AIM_NEAR is left
+-- each game's own.
+local AIM_NEAR = 64 -- units: the point_aimat a grab point steers
+
+local function aimerOf(e)
+    -- Every point_aimat by class (a search within a radius found none in
+    -- the two-game run: a point entity has no bounds to search by).
+    local best, bestD = nil, nil
+    local a = Entities:FindByClassname(nil, "point_aimat")
+    while a ~= nil do
+        local d = (a:GetAbsOrigin() - e:GetAbsOrigin()):Length()
+        if d <= AIM_NEAR and (bestD == nil or d < bestD) then
+            best, bestD = a, d
+        end
+        a = Entities:FindByClassname(a, "point_aimat")
+    end
+    return best
+end
+
+-- The yaw (degrees) as a turn, 0 to 1 (1 itself reads 0).
+local function yawTurn(yaw)
+    return ((yaw % 360) + 360) % 360 / 360
+end
+S.yawTurn = yawTurn
+
+-- How far apart two turns are; an aim wraps round (0.99 is next to 0.01).
+local function turnGap(p, a, b)
+    local d = math.abs((a or 0) - (b or 0))
+    if p.kind == "aim" then
+        d = math.min(d, 1 - d)
+    end
+    return d
+end
+S.turnGap = turnGap
+
+local function aimProg(p)
+    local a = p.aimer
+    local ok, ang = pcall(function() return a:GetAnglesAsVector() end)
+    if not valid(a) or not ok or ang == nil then
+        return p.prog
+    end
+    return yawTurn(ang.y)
+end
+
+-- Turns grab point e about its aimer so the aimer turns to v (0 to 1).
+local function turnAim(e, p, v)
+    local a = p.aimer
+    local cur = aimProg(p)
+    if not valid(a) or not valid(e) or cur == nil then
+        return
+    end
+    local deg = ((v - cur) * 360 + 540) % 360 - 180
+    if math.abs(deg) < 0.01 then
+        return
+    end
+    local r = math.rad(deg)
+    local c, s = math.cos(r), math.sin(r)
+    local pivot = a:GetAbsOrigin()
+    local o = e:GetAbsOrigin()
+    local dx, dy = o.x - pivot.x, o.y - pivot.y
+    e:SetAbsOrigin(Vector(pivot.x + dx * c - dy * s, pivot.y + dx * s + dy * c, o.z))
+    local ang = e:GetAnglesAsVector()
+    e:SetAngles(ang.x, ang.y + deg, ang.z)
+end
+
+-- A turning puzzle's turn now, 0 to 1: a handle's or an aim's.
+local function turnOf(e, p)
+    if p.kind == "aim" then
+        return aimProg(p)
+    end
+    return handleProg(e, p)
+end
+S.turnOf = turnOf
+
+-- Turns a turning puzzle to v in this game, as a hand would.
+local function turnTo(e, p, v, act)
+    if p.kind == "aim" then
+        turnAim(e, p, v)
+    else
+        S.turnHandle(e, v, act)
+    end
+end
+
 -- HM-119: the turn WINFO gives, in thousandths: a handle's as its game
 -- shows it now (HM-118), another puzzle's last recorded one, and the cycle
 -- of every prop_animinteractable the addon keeps no puzzle for, so the
@@ -97,7 +187,7 @@ S.handleProg = handleProg
 function S.winfoProg(w, id, e)
     local p = w.puz and w.puz[id]
     if p then
-        local v = (p.kind == "handle" and valid(e)) and handleProg(e, p) or nil
+        local v = ((p.kind == "handle" or p.kind == "aim") and valid(e)) and turnOf(e, p) or nil
         if type(v) ~= "number" then
             v = p.prog or 0
         end
@@ -348,8 +438,21 @@ S.setupPuzzle = function(w, id, e, stations, counts)
         counts.own = counts.own + 1 -- the crafting station's: per player
         return
     end
-    local p = { kind = spec.kind, solved = false, on = false, prog = 0, grace = 0 }
+    local aimer = nil
+    if spec.kind == "aim" then
+        aimer = aimerOf(e)
+        if aimer == nil then
+            return -- HM-361: it steers nothing: each game's own
+        end
+    end
+    local p = { kind = spec.kind, solved = false, on = false, prog = 0, grace = 0, aimer = aimer }
     w.puz[id] = p
+    if spec.kind == "aim" then
+        -- HM-361: where it aims at load is the host's state from the start,
+        -- or a client would turn its camera to 0 (as HM-118's levers).
+        p.prog = aimProg(p) or 0
+        p.start = w.role == "host"
+    end
     if spec.kind == "handle" then
         p.prog = handleProg(e, p)
         holdHandle(w, e)
@@ -373,13 +476,13 @@ end
 local function setupPuzzles(w)
     w.puz = {}
     local stations = S.craftingStations(w)
-    local counts = { hack = 0, console = 0, path = 0, handle = 0, fence = 0, own = 0 }
+    local counts = { hack = 0, console = 0, path = 0, handle = 0, fence = 0, aim = 0, own = 0 }
     for id, e in pairs(w.byId) do
         S.setupPuzzle(w, id, e, stations, counts)
     end
     emit("WPUZZLES", { { "hacks", counts.hack }, { "consoles", counts.console },
         { "paths", counts.path }, { "handles", counts.handle }, { "fences", counts.fence },
-        { "per_player", counts.own } })
+        { "aims", counts.aim }, { "per_player", counts.own } })
 end
 S.setupPuzzles = setupPuzzles
 
@@ -397,7 +500,7 @@ S.setupLate = function(w, id, e)
     w.setUp[e] = true
     local n = { doors = 0, buttons = 0, triggers = 0, feeds = 0 }
     S.setupKind(w, id, e, S.feedOutputs(w), n)
-    local counts = { hack = 0, console = 0, path = 0, handle = 0, fence = 0, own = 0 }
+    local counts = { hack = 0, console = 0, path = 0, handle = 0, fence = 0, aim = 0, own = 0 }
     if w.puz ~= nil then
         w.puz[id] = nil
         S.setupPuzzle(w, id, e, S.craftingStations(w), counts)
@@ -421,6 +524,7 @@ local function turnHandle(e, v, act)
     fire(e, "SetCompletionValue", string.format("%.3f", math.min(v, HANDLE_MAX)))
     S.fireOut(e, "Position", act, string.format("%.3f", v))
 end
+S.turnHandle = turnHandle
 
 -- Applies the host's state of a puzzle here, only where ours differs.
 local function applyPuzzle(w, id, e, flags, count, force)
@@ -453,25 +557,27 @@ local function applyPuzzle(w, id, e, flags, count, force)
     -- state either way: before, a done handle kept the 1 its solve gave it
     -- here while the host's ran back (the lift's 900, the shotgun bar's
     -- wheel's 2 to 7), and the repair could not put it right.
-    if p.kind == "handle" then
-        holdHandle(w, e)
+    if p.kind == "handle" or p.kind == "aim" then -- HM-361: an aim turns as a handle does
+        if p.kind == "handle" then
+            holdHandle(w, e)
+        end
         local v = math.max(0, math.min(1000, count or 0)) / 1000
         if not force and p.want ~= nil and Time() < (p.wantUntil or 0) then
             -- A client keeps the turn its player made until the host's state
             -- has it: the host's game turns there in steps, and its earlier
             -- steps must not turn ours back.
-            if math.abs(v - p.want) <= PROG_STEP then
+            if turnGap(p, v, p.want) <= PROG_STEP then
                 p.want = nil
             end
             return
         end
         p.want = nil
-        if force or math.abs(v - (p.prog or 0)) > PROG_STEP / 2 then
+        if force or turnGap(p, v, p.prog) > PROG_STEP / 2 then
             p.prog = v
             p.grace = Time() + PROG_GRACE
             p.turns = (p.turns or 0) + 1
             p.lastTurn = string.format("%.3f%s@%.1f", v, force and "f" or "", Time())
-            turnHandle(e, v, nil)
+            turnTo(e, p, v, nil)
         end
     end
 end
@@ -485,15 +591,15 @@ local function puzzleLook(w, id, e, p)
         S.fenceLook(w, id, e, p)
         return
     end
-    if p.kind ~= "handle" then
+    if p.kind ~= "handle" and p.kind ~= "aim" then
         return
     end
     if p.start then
         p.start = nil
-        emit("WPROG", { { "id", id }, { "value", math.floor((p.prog or 0) * 1000 + 0.5) }, { "by", "world" } })
+        emit("WPROG", { { "id", id }, { "value", math.floor((p.prog or 0) * 1000 + 0.5) % 1000 }, { "by", "world" } })
     end
-    local v = handleProg(e, p)
-    if math.abs(v - (p.prog or 0)) < PROG_STEP then
+    local v = turnOf(e, p)
+    if v == nil or turnGap(p, v, p.prog) < PROG_STEP then
         return
     end
     if Time() < (p.grace or 0) then
@@ -501,7 +607,7 @@ local function puzzleLook(w, id, e, p)
     end
     p.prog = v
     local who = puzzleBy(w, id, e, nil)
-    if who ~= "player" then
+    if who ~= "player" and p.kind == "handle" then
         holdHandle(w, e) -- a client's copy moved by itself: its return back on?
     end
     if w.role == "client" and who == "player" then
@@ -519,7 +625,7 @@ local function puzzleRequest(w, id, e, what, arg, slot)
     local p = w.puz[id]
     if what == "progress" then
         local v = math.max(0, math.min(1000, tonumber(arg) or 0)) / 1000
-        turnHandle(e, v, S.standIn(slot))
+        turnTo(e, p, v, S.standIn(slot))
         return
     end
     S.fireFor(w, e, arg, slot)

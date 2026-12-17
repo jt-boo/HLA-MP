@@ -232,7 +232,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 WLOST id=<id> class=<class> name=<name\|-> bound=<0\|1>` | Client, during `hlamp_wids`: listed entity `id` went before its id came (this game's own logic removed it). `bound=1`: its own unbound copy of the same class and name within 16 units took the id. `bound=0`: the id keeps the class, model, name and place the listing saw, so every `hlamp_wobs` reports it gone (`ok=0`) and the desync repair makes it again. |
 | `HLAMP 3 WDESYNC id=<id> what=<what> ok=<0\|1>` | Answer to `hlamp_wdesync` (checks). |
 | `HLAMP 3 WINFO id=<id> valid=<0\|1> known=<flags> hp=<n\|-> class=<class> stripped=<0\|1> cues=<n> shattered=<0\|1> shatterby=<by:class\|-> door=<state\|-> at=<t\|none> count=<n\|-> opens=<n\|-> mode=<m\|-> frozen=<0\|1> rest=<t\|none> fixes=<n\|-> moving=<0\|1> held=<0\|1> tied=<0\|1> swing=<ours\|other\|-> tfix=<n> thold=<0\|1> tslip=<n> puz=<kind\|-> solved=<0\|1> on=<0\|1> prog=<n\|-> stopped=<0\|1> seq=<name\|->` | Answer to `hlamp_winfo`. For checks. `door` is a door's own state as its outputs said (`closed`, `opening`, `open`, `closing`, `+locked` when a player found it locked), `at` where the entity is, `stripped` whether this game removed it at load (rule 4), `shattered` whether this window (`func_shatterglass`) broke in this game (its own `OnBroken` fired) and `shatterby` how its break was told (`player` or `world`) and the class `OnBroken` named as its activator (`none` when it named none), `count` the host's presses a button was given (a client) or `0` (the host), `opens` how many times the door started opening; for a prop its `mode` (`mine`, `host`, `player`), whether we froze it, the rest it has, how many times it was put back there, whether this game is sending it as moving, whether our player holds it and whether a constraint still holds it, and for a tied one who is swinging it now and how many times it was set back at the host's rest; for a puzzle its kind (`hack`, `console`, `path`, `handle`), whether this game's puzzle is solved or powered, a handle's turn in thousandths and whether a hacking plug's trigger was taken away here; `seq` the model's animation. |
-| `HLAMP 3 WPUZZLES hacks=<n> consoles=<n> paths=<n> handles=<n> fences=<n> per_player=<n>` | The puzzles set up when the addon became ready; `per_player` hacking plugs next to a crafting station, left alone; `fences` Combine fences. |
+| `HLAMP 3 WPUZZLES hacks=<n> consoles=<n> paths=<n> handles=<n> fences=<n> aims=<n> per_player=<n>` | The puzzles set up when the addon became ready; `per_player` hacking plugs next to a crafting station, left alone; `fences` Combine fences; `aims` (HM-361) grab points that steer a `point_aimat`. |
 | `HLAMP 3 WPROG id=<id> value=<0-1000> by=<player\|world>` | A wheel or handle in this game turned (by at least 10 thousandths), not by a replay. The host: every change. A client: a request when `by=player`. |
 | `HLAMP 3 WNAMED name=<name> valid=<0\|1> at=<t\|none> seq=<name\|->` | Answer to `hlamp_wnamed` (checks). |
 | `HLAMP 3 WKINDS doors=<n> buttons=<n> triggers=<n> feeds=<n>` | The addon set up this many doors, buttons and touch triggers once ready; and (a client) this many outputs of props that make a random picker pick, reported when its player did it. |
@@ -718,7 +718,12 @@ page; this is the addon's part of them.
   in `WOBS` and `WINFO` is the turn the handle shows now, not the last one
   recorded. `WINFO` gives `prog` for every `prop_animinteractable`,
   also one the addon keeps no puzzle for (its cycle), so the chapter run
-  compares every shared handle's turn. A hacking plug whose solve was replayed
+  compares every shared handle's turn. HM-361: a `point_grabbable` with a
+  `point_aimat` within 64 units (the refuge's tripod camera) is an aim, a
+  turning puzzle like a handle: its turn is the aimer's yaw (thousandths of
+  a whole turn, wrapping round), sent from the host's game at its first
+  look, and set by turning the grab point about the aimer, whose target
+  rides it. A hacking plug whose solve was replayed
   (in a client, or on the host for a client's solve) has its trigger
   (`<plug>_trigger`) disabled and removed, so it can't be hacked again. A
   plug within 256 units of a crafting station is per player: not hooked.
@@ -1131,6 +1136,13 @@ nothing. It only calls an entity's `Get*` methods; it never changes one.
 - HM-359 (2026-12-16): checked against the map data: the whiteboard
   erasers in `a1_intro_world` are `prop_dry_erase_marker` with an eraser
   model, so HM-358's entry in `SHARED` shares them too; no code change.
+- HM-361 (2026-12-17): a scripted actor only its animgraph drives
+  (`GRAPH_ACTORS`: `a1_intro_world`'s snark) stays a client's own, awake
+  and drawn, its puppet hidden (`hlamp_pup_hidden_<id>`), and the host's
+  inputs to it (graph parameters, its forced look) are story cues: one
+  snark in every game, which wakes, is tapped and is fed as the host's is.
+  A grab point that steers a `point_aimat` (the tripod camera) is a puzzle
+  of kind `aim` (`WPUZZLES aims=`).
 
 ## License
 

@@ -204,6 +204,8 @@ local KINDS = {
     {
         prefix = "generic_actor", passive = true, scene = true, params = {}, anims = {},
     },
+    -- (HM-361: a generic_actor of GRAPH_ACTORS is drawn by a client's own
+    -- copy instead; see S.graphActor.)
     {
         prefix = "npc_zombie", reach = 72, dmg = 10, attack = "b_melee",
         -- HM-322: npc_zombie's scripted walk stops this near the avatar (its
@@ -338,6 +340,30 @@ local function kindOf(class)
     return nil
 end
 S.kindOf = kindOf
+
+-- HM-361: scripted actors only their animgraph drives (no scripted
+-- sequence; map logic sets graph parameters and looks): a1_intro_world's
+-- snark in its jar. A puppet can't show one: a prop_dynamic_override of
+-- the snark has no graph parameters (probe: GetGraphParameter gave nil and
+-- b_hungry changed nothing) and stood upright in the jar beside the hidden
+-- copy, where the host's lay curled up asleep. So a client's game keeps its
+-- own actor awake and drawn, and the host's inputs to it come as story cues
+-- (tools/storycues.py's GRAPH_ACTORS, the same models: a test checks). Its
+-- puppet is still made, hidden, so it is listed and followed as any scene
+-- kind is.
+local GRAPH_ACTORS = {
+    ["models/creatures/snark/snark.vmdl"] = true,
+}
+S.GRAPH_ACTORS = GRAPH_ACTORS
+
+function S.graphActor(e)
+    local okC, class = pcall(function() return e:GetClassname() end)
+    if not okC or class ~= "generic_actor" then
+        return false
+    end
+    local okM, model = pcall(function() return e:GetModelName() end)
+    return okM and GRAPH_ACTORS[model] == true
+end
 
 local function graphBool(e, name)
     local ok, v = pcall(function() return e:GetGraphParameter(name) end)
@@ -904,21 +930,34 @@ local function newNpc(w, id, e)
     -- and the copy goes where the host's enemy walks).
     S.guard(e)
     S.barnaclesIgnore(w, e:GetClassname())
-    pcall(function() e:SetRenderAlpha(0) end)
+    -- HM-361: a graph actor (the snark) is drawn by our own copy, the
+    -- puppet hidden.
+    local graph = S.graphActor(e)
+    n.graph = graph or nil
+    if not graph then
+        pcall(function() e:SetRenderAlpha(0) end)
+    end
     local p = e:GetAbsOrigin()
     local a = e:GetAnglesAsVector()
     -- HM-120: a scene kind's puppet is a prop_dynamic_override: a
     -- prop_dynamic of a1_intro_world's slat blinds removed itself within
     -- 0.2 s, whatever its key values (probes s84, s85).
     local ok, pup = pcall(SpawnEntityFromTableSynchronous, kind.scene and "prop_dynamic_override" or "prop_dynamic", {
-        targetname = "hlamp_pup_" .. id,
+        -- HM-361: a graph actor's hidden puppet is named apart, so the
+        -- chapter run's track compare sees our own drawn actor, not it.
+        targetname = (graph and "hlamp_pup_hidden_" or "hlamp_pup_") .. id,
         model = e:GetModelName(),
         origin = string.format("%.3f %.3f %.3f", p.x, p.y, p.z),
         angles = string.format("%.3f %.3f %.3f", a.x, a.y, a.z),
-        solid = "2", -- HM-53: its hitboxes take this player's shots
+        solid = graph and "0" or "2", -- HM-53: its hitboxes take this player's shots
+        rendermode = graph and "10" or nil,
         health = tostring(HP_PAD),
         DefaultAnim = kind.anims[A_IDLE],
     })
+    if ok and valid(pup) and graph then
+        pcall(function() pup:SetRenderAlpha(0) end)
+        pcall(function() pup:AddEffects(32) end) -- EF_NODRAW
+    end
     if ok and valid(pup) then
         n.puppet = pup
         n.anim = A_IDLE
@@ -3317,7 +3356,9 @@ Convars:RegisterCommand("hlamp_wnpc", function(_, idText, x, y, z, p, yw, r, ani
         local at = Vector(t[1], t[2], t[3])
         for _, e in ipairs({ n.copy, n.puppet }) do
             -- A copy bone merged onto the puppet goes with it (HM-53).
-            if valid(e) and not (e == n.copy and n.merged) then
+            -- HM-361: a graph actor's copy (the snark) is our own, left where
+            -- its own game keeps it.
+            if valid(e) and not (e == n.copy and (n.merged or n.graph)) then
                 e:SetAbsOrigin(at)
                 e:SetAngles(t[4], t[5], t[6])
             end

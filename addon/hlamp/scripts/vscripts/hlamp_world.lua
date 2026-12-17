@@ -87,6 +87,9 @@ local SHARED = {
     -- HM-120: scripted stand-ins (Olga, the van's scanner), shared as a
     -- scene kind (KINDS), as npc_furniture is
     "generic_actor",
+    -- HM-361: a grab point that steers a point_aimat (the tripod camera),
+    -- shared as a puzzle (hlamp_mechanisms.lua, kind "aim")
+    "point_grabbable",
 }
 
 -- What a client's game must not run by itself (rule 4): triggers that move
@@ -3700,6 +3703,10 @@ function S.listWorld(role)
             UTIL_Remove(ent)
             stripped = stripped + 1
             randoms = randoms + 1
+        elseif S.kindOf ~= nil and S.kindOf(class) ~= nil and S.graphActor(ent) then
+            -- HM-361: a graph actor (the snark) stays our own, awake and
+            -- drawn; the host's inputs to it come as story cues.
+            w.graphKept = (w.graphKept or 0) + 1
         elseif S.kindOf ~= nil and S.kindOf(class) ~= nil then
             -- HM-32: enemies think only in the host's game.
             local copy = S.sleepCopy(ent)
