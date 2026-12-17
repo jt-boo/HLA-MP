@@ -543,14 +543,16 @@ fn host_changes_reach_the_client_and_nothing_comes_back() {
         "WHP id=5 hp=40".into()
     });
     // A moving prop is sampled every beat; samples go unreliably, so on
-    // this lossy network one alone may never arrive.
-    for _ in 0..3 {
-        a.change(7, |_| {
-            "WMOVE list=7:100.00,20.00,30.00,0.00,90.00,0.00".into()
-        });
-        thread::sleep(Duration::from_millis(40));
-    }
+    // this lossy network a few may never arrive. Like a game, keep sampling
+    // it until the client has it, rather than sending a fixed three (HM-371).
+    let mut next_sample = Instant::now();
     wait_until("the client follows", || {
+        if Instant::now() >= next_sample {
+            a.change(7, |_| {
+                "WMOVE list=7:100.00,20.00,30.00,0.00,90.00,0.00".into()
+            });
+            next_sample = Instant::now() + Duration::from_millis(40);
+        }
         let e3 = b.ent(3).unwrap();
         let e5 = b.ent(5).unwrap();
         let e7 = b.ent(7).unwrap();

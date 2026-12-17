@@ -68,7 +68,7 @@ impl Sim {
     }
 
     fn until(&mut self, what: &str, mut done: impl FnMut(&Sim) -> bool) {
-        let end = Instant::now() + Duration::from_secs(10);
+        let end = Instant::now() + Duration::from_secs(20);
         while !done(self) {
             assert!(Instant::now() < end, "timed out waiting for: {what}");
             self.pump();
@@ -130,7 +130,30 @@ impl Sim {
 
     /// Everyone sends a pose for `round`; waits until everyone has everyone
     /// else's.
+    ///
+    /// Poses are unreliable and a game sends one every frame, so like a game
+    /// everyone sends theirs again now and then until all have arrived,
+    /// rather than counting on the first one (HM-371).
     fn exchange_poses(&mut self, round: f32) {
+        let end = Instant::now() + Duration::from_secs(30);
+        let mut next_send = Instant::now();
+        loop {
+            if Instant::now() >= next_send {
+                self.send_poses(round);
+                next_send = Instant::now() + Duration::from_millis(250);
+            }
+            if self.poses_arrived(round) {
+                return;
+            }
+            assert!(
+                Instant::now() < end,
+                "timed out waiting for: every pose to arrive"
+            );
+            self.pump();
+        }
+    }
+
+    fn send_poses(&mut self, round: f32) {
         self.host.set_pose(pose(0.0, round));
         for b in &mut self.bots {
             if let Some(s) = b.c.slot() {
@@ -139,21 +162,24 @@ impl Sim {
                 }
             }
         }
-        self.until("every pose to arrive", |sim| {
-            let host_ok =
-                sim.host.players().iter().all(|(s, _, p)| {
-                    p.is_some_and(|p| p.head.pos == [*s as f32 * 100.0, round, 64.0])
-                });
-            host_ok
-                && sim.live().all(|b| {
-                    b.c.players().iter().all(|(s, p)| {
-                        p.pose.is_some_and(|p| {
-                            p.head.pos == [*s as f32 * 100.0, round, 64.0]
-                                && p.right.unwrap().pos[0] == *s as f32 * 100.0 + 10.0
-                        })
+    }
+
+    fn poses_arrived(&self, round: f32) -> bool {
+        let sim = self;
+        let host_ok = sim
+            .host
+            .players()
+            .iter()
+            .all(|(s, _, p)| p.is_some_and(|p| p.head.pos == [*s as f32 * 100.0, round, 64.0]));
+        host_ok
+            && sim.live().all(|b| {
+                b.c.players().iter().all(|(s, p)| {
+                    p.pose.is_some_and(|p| {
+                        p.head.pos == [*s as f32 * 100.0, round, 64.0]
+                            && p.right.unwrap().pos[0] == *s as f32 * 100.0 + 10.0
                     })
                 })
-        });
+            })
     }
 }
 

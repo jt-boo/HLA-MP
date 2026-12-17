@@ -188,6 +188,14 @@ tests fail about one run in four):
   desktop uses a desktop of its own (`own_desktop()` in `check/src/game.rs`),
   never the checks' `hlamp_check` one, which other tests and real quiet runs
   open and close at the same time.
+- **Wait for the condition, not a fixed time** (HM-371): pump and check
+  until what the test expects has happened, with a generous deadline (20 s or
+  more), instead of sleeping 100 ms and hoping. Something sent unreliably
+  (poses, prop motion) is sent again every few beats while waiting, as a game
+  sends one every frame, rather than counting on one copy arriving
+  (`exchange_poses` in `net/tests/session.rs`, "the client follows" in
+  `app/tests/world.rs`). A short sleep after the wait is fine for "nothing
+  else arrives" checks.
 
 No binary needs to run on its own: the fixes are in the tests, not in
 retries or a separate pass in the runner.

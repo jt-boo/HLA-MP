@@ -589,6 +589,26 @@ fn owner_motion_goes_through_the_host_only_from_the_owner() {
             }
         }
     }
+    // The non-owner's and the stale samples may reach the host after the
+    // owner's one got through: keep the host pumping until it has dropped
+    // both, rather than trusting a fixed sleep (HM-371).
+    let end = Instant::now() + Duration::from_secs(20);
+    while sim.host.stale_motion() < 2 {
+        assert!(
+            Instant::now() < end,
+            "timed out waiting for: the host to drop both stale samples"
+        );
+        let ev = sim.host.pump(Duration::from_millis(1));
+        sim.host_events.extend(ev);
+        for (k, c) in sim.clients.iter_mut().enumerate() {
+            for e in c.pump(Duration::ZERO) {
+                if let ClientEvent::Motion { list, .. } = e {
+                    seen.extend(list.into_iter().map(|m| (k, m)));
+                }
+            }
+        }
+    }
+    // Then a short quiet spell, so a wrongly relayed sample would show.
     std::thread::sleep(Duration::from_millis(100));
     for (k, c) in sim.clients.iter_mut().enumerate() {
         for e in c.pump(Duration::ZERO) {
