@@ -96,6 +96,20 @@ every 5 s). A VR game loaded by a console map command waits paused behind its
 session (HM-350). A game held still for a level change (`frozen_at`) is left
 alone.
 
+**A game that runs no commands.** The SteamVR dashboard pauses the game so
+fully that it runs no console commands, so the ping goes unanswered. A game
+that closed or crashed drops the console link, so a ping that goes unanswered
+on a link that never dropped means the same game, with the addon still in its
+map: the app logs "our game doesn't answer but is still there (paused,
+perhaps by the SteamVR dashboard); waiting for it" and loads nothing. It
+stays `Running` and waits (`unanswered`): no more pings and no pose writes
+pile up in the frozen game. The addon's next line carries on as after an
+answered ping (the avatars brought back in line, the newest poses written)
+and the app logs "our game answers again after Ns". Before HM-351 the app
+loaded the map again mid-play, throwing everyone's place away. A game hung
+for good is waited for too (a reload wouldn't run either); closing it drops
+the link and the map loads as for any new game.
+
 **When the addon is running** (`running`): every avatar is added
 (`hlamp_add`), and after a reconnect every slot not in the session is
 removed first; every player's newest pose is marked to be written; on the
@@ -232,3 +246,7 @@ The shared world's and level changes' own tests (`crates/app/tests/world.rs`,
   (`WBLAST`) becomes a blast request to the host (`client_blast`,
   `Action::Blast`, protocol 19); the host checks it (`check_blast`) and
   never restates a refused one that names no entity.
+- HM-351 (2026-12-17): a ping that goes unanswered on a console link that
+  never dropped (a game paused by the SteamVR dashboard) no longer loads the
+  map again: the app waits for the game's next line. Checked with two desktop
+  games, the host's game frozen for 60 s: neither game reloaded.

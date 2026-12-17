@@ -39,7 +39,9 @@
 //! removed, every one in it added again); no answer means the game is fresh,
 //! so the map is loaded again and the avatars added once the addon says
 //! `HELLO`. When the addon goes quiet while it should be printing poses, the
-//! app asks again.
+//! app asks again; when that goes unanswered on a link that never dropped,
+//! the game is paused (the SteamVR dashboard runs no commands), so nothing is
+//! loaded and the app waits for its next line (HM-351).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
@@ -234,8 +236,14 @@ pub struct App<T: Transport> {
     menu_seen: bool,
     /// HM-350: when to ask the game (`MENU_ASK`) whether it has a map loaded.
     menu_ask_at: Option<Instant>,
-    /// HM-350: the probe running checks on an addon that went quiet.
-    stale_probe: bool,
+    /// HM-350: the probe running checks on an addon that went quiet, and
+    /// (HM-351) the map it was running in.
+    stale_probe: Option<String>,
+    /// HM-351: since when our game hasn't answered a probe on a console link
+    /// that never dropped (a game paused by the SteamVR dashboard runs no
+    /// commands). It is still the same game with the addon in its map, so
+    /// nothing is loaded; the first line it prints again carries on.
+    unanswered: Option<Instant>,
     /// HM-350: our player's newest POSE line (or when the addon started).
     last_pose: Instant,
     retry_at: Option<Instant>,
@@ -361,7 +369,8 @@ impl<T: Transport> App<T> {
             until: now,
             menu_seen: false,
             menu_ask_at: None,
-            stale_probe: false,
+            stale_probe: None,
+            unanswered: None,
             last_pose: now,
             retry_at: None,
             last_line: now,
@@ -638,9 +647,11 @@ impl<T: Transport> App<T> {
                 // loaded is seen again (its JOINED line, or MENU_ASK).
                 self.menu_seen = false;
                 self.menu_ask_at = None;
+                self.unanswered = None;
                 self.start_probe(now);
             }
             Event::Disconnected { reason } => {
+                self.unanswered = None;
                 if self.state != GameState::Offline {
                     self.say(&format!("lost the game's console ({reason}); reconnecting"));
                     self.state = GameState::Offline;
@@ -742,8 +753,14 @@ impl<T: Transport> App<T> {
             ));
             return;
         }
-        if matches!(self.state, GameState::Running(_)) {
+        if let GameState::Running(map) = &self.state {
             self.last_line = now;
+            if self.unanswered.is_some() {
+                // HM-351: the game runs again (the dashboard closed). Bring
+                // the avatars back in line, as after an answered probe.
+                let map = map.clone();
+                self.running(map, true, now);
+            }
         }
         match t.tag.as_str() {
             "HELLO" => {
@@ -768,7 +785,7 @@ impl<T: Transport> App<T> {
                 if self.state == GameState::Probing {
                     let map = t.get("map").unwrap_or("").to_string();
                     self.say(&format!("the addon is running in {map}"));
-                    if std::mem::take(&mut self.stale_probe) {
+                    if self.stale_probe.take().is_some() {
                         // HM-350: it answers but said nothing for a while:
                         // the game is paused (a VR game's loading screen
                         // after a console `map`, a menu), and a paused game
@@ -1141,7 +1158,7 @@ impl<T: Transport> App<T> {
 
     fn start_probe(&mut self, now: Instant) {
         self.probes += 1;
-        self.stale_probe = false;
+        self.stale_probe = None;
         self.state = GameState::Probing;
         self.until = now + self.cfg.probe_timeout;
         let probe = format!("hlamp_ping app{}", self.probes);
@@ -1152,6 +1169,12 @@ impl<T: Transport> App<T> {
     /// it may draw slots the session no longer has.
     fn running(&mut self, map: String, resync: bool, now: Instant) {
         self.state = GameState::Running(map.clone());
+        if let Some(t) = self.unanswered.take() {
+            let secs = now.duration_since(t).as_secs();
+            self.say(&format!(
+                "our game answers again after {secs}s; carrying on in {map}"
+            ));
+        }
         self.level_load = false;
         self.menu_seen = true;
         self.last_line = now;
@@ -2233,7 +2256,25 @@ impl<T: Transport> App<T> {
             }
             GameState::Probing => {
                 if now >= self.until {
-                    self.state = GameState::Idle;
+                    if let Some(map) = self.stale_probe.take() {
+                        // HM-351: no answer, but the console link never
+                        // dropped, so this is the same game with the addon
+                        // still in its map, only running no commands (paused
+                        // by the SteamVR dashboard). Loading the map again
+                        // would throw the players' place away: wait for it.
+                        // A game that closed or crashed drops the link, and
+                        // the probe on the new link decides as before.
+                        self.say(
+                            "our game doesn't answer but is still there (paused, perhaps by \
+                             the SteamVR dashboard); waiting for it",
+                        );
+                        self.unanswered = Some(now);
+                        self.state = GameState::Running(map);
+                        self.last_line = now;
+                        self.last_pose = now;
+                    } else {
+                        self.state = GameState::Idle;
+                    }
                 }
             }
             GameState::Loading(_) => {
@@ -2248,7 +2289,10 @@ impl<T: Transport> App<T> {
                     }
                 }
             }
-            GameState::Running(_) => {
+            // HM-351: a game that doesn't answer is waited for: its first
+            // line carries on.
+            GameState::Running(_) if self.unanswered.is_some() => {}
+            GameState::Running(map) => {
                 // A held game says nothing (its script waits too).
                 if self.frozen_at.is_none() && now.duration_since(self.last_line) >= self.cfg.stale
                 {
@@ -2257,7 +2301,7 @@ impl<T: Transport> App<T> {
                         "no word from the addon for {secs}s; checking on it"
                     ));
                     self.start_probe(now);
-                    self.stale_probe = true;
+                    self.stale_probe = Some(map);
                 } else if self.frozen_at.is_none()
                     && now.duration_since(self.last_pose) >= self.cfg.stale
                 {
@@ -2344,7 +2388,10 @@ impl<T: Transport> App<T> {
                 self.send(&cmd);
             }
         }
+        // HM-351: a game that runs no commands gets no poses to pile up; the
+        // newest ones go out when it answers again.
         if matches!(self.state, GameState::Running(_))
+            && self.unanswered.is_none()
             && (!self.dirty.is_empty() || self.world.has_props())
             && now >= self.next_flush
         {

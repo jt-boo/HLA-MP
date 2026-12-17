@@ -25,6 +25,8 @@ const WAIT: Duration = Duration::from_secs(10);
 struct GameState {
     map: Option<String>,
     running: bool,
+    /// HM-351: paused by the SteamVR dashboard: it runs no commands.
+    paused: bool,
     avatars: BTreeMap<u8, String>,
 }
 
@@ -53,6 +55,9 @@ impl FakeGame {
                 let mut s = st.lock().unwrap();
                 let words: Vec<&str> = cmd.split_whitespace().collect();
                 let arg = |i: usize| words.get(i).copied().unwrap_or("");
+                if s.paused {
+                    return None;
+                }
                 match arg(0) {
                     // As the game answers it (HM-350), the menu included.
                     "status" => Some(vec![
@@ -134,6 +139,12 @@ impl FakeGame {
              left={x:.2},-10.00,40.00,0.00,0.00,0.00 right=none"
         );
         let _ = self.fake.print(&line);
+    }
+
+    /// HM-351: the SteamVR dashboard pauses the game (it runs no commands)
+    /// or closes again.
+    fn set_paused(&self, on: bool) {
+        self.state.lock().unwrap().paused = on;
     }
 
     /// The game closed and starts again: back at the main menu, no addon.
@@ -430,6 +441,42 @@ fn a_quiet_addon_is_asked_again() {
     // game's loading screen): the app unpauses it.
     assert!(a.count(|c| c == "unpause") >= 1);
     assert!(host.logged("the game seems paused; unpausing it"));
+}
+
+#[test]
+fn a_game_that_stops_answering_is_waited_for_not_reloaded() {
+    // HM-351: the SteamVR dashboard pauses the game so fully that it runs no
+    // commands, so the probe goes unanswered. The console link never dropped,
+    // so it is the same game with the addon in its map: nothing is loaded.
+    let a = FakeGame::start(None);
+    let mut cfg = config(&a, "alice");
+    cfg.map = Some(MAP.into());
+    cfg.stale = Duration::from_millis(300);
+    let transport = LocalHost::bind("127.0.0.1:0").unwrap();
+    let host = Running::spawn(move |log| App::host(transport, cfg, log));
+    wait_until("addon running", || a.map().as_deref() == Some(MAP));
+    a.set_paused(true);
+    wait_until("waiting for the paused game", || {
+        host.logged("our game doesn't answer but is still there")
+    });
+    // Well past several probe timeouts: still no load, and no more pings
+    // piling up in the paused game.
+    let pings = a.count(|c| c.starts_with("hlamp_ping"));
+    thread::sleep(Duration::from_millis(1500));
+    assert_eq!(a.count(|c| c.starts_with("addon_play")), 1);
+    assert_eq!(a.count(|c| c.starts_with("hlamp_ping")), pings);
+    // The dashboard closes: the addon's next line carries on in the same map.
+    a.set_paused(false);
+    a.print_pose(1, 1.0);
+    wait_until("carrying on", || {
+        host.logged("our game answers again after")
+    });
+    assert_eq!(a.count(|c| c.starts_with("addon_play")), 1);
+    // A game that really closed still gets the map again.
+    a.restart();
+    wait_until("map loaded again after a restart", || {
+        a.count(|c| c.starts_with("addon_play")) == 2 && a.map().as_deref() == Some(MAP)
+    });
 }
 
 #[test]
