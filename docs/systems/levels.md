@@ -103,7 +103,12 @@ with `host_timescale 1` (`unfreeze_command`); anyone still loading joins as a
 late joiner does. A client already loaded before the host's game was listed
 isn't waited for, and a player who leaves while loading no longer counts. A
 held client goes on by itself 30 s past the hold limit (`HOLD_SPARE`) if the
-host's word never comes.
+host's word never comes. Each held game's notice panel (HM-374) says so:
+`Waiting for <names> to load` (without our own name), `Still waiting for
+<names>` when the list changes, then `Everyone has loaded`, `Going on
+without <names>` (the host's limit) or `No word from the host: going on`.
+The game's loading screen runs no scripts, so nothing shows during the
+load itself.
 
 **Checkpoints.** When the host's game prints `ExecuteSave( autosave )`
 (`is_autosave`; the save of the map being left and quick saves don't count),
@@ -231,3 +236,5 @@ checkpoints and respawn (HM-34)", from the measurements in
   `a2_drainage` into `a2_train_yard` carries what it should.
 - HM-363 (2026-12-17): a console `map` or `changelevel` on the host moves the
   session; `Changelevel to <map>` is no longer read as the map "to".
+- HM-374 (2026-12-17): the level change hold shows on each game's notice
+  panel: who it waits for, and when everyone goes.

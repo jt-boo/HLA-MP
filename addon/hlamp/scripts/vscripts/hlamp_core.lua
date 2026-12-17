@@ -192,15 +192,15 @@ end
 -- them (a second ent_create in the same map does the same). The new script
 -- has its own HLAMP (docs/research/lua-modules.md), so it never sees those:
 -- the other player was drawn twice and the old script kept thinking. So at
--- start every other hlamp_main and every avatar part, fingertip probe and
--- stand-in this script doesn't hold is removed, and LEFTOVER removed=<n>
+-- start every other hlamp_main and every avatar part, fingertip probe,
+-- stand-in and notice line (HM-374) this script doesn't hold is removed, and LEFTOVER removed=<n>
 -- is printed when there were any. Other hlamp_* entities (copies of world
 -- entities, relationships) belong to the shared world and are left alone.
 S.LEFTOVER = {
     "hlamp_main",
     "hlamp_head_*", "hlamp_left_*", "hlamp_right_*", "hlamp_lglove_*",
     "hlamp_rglove_*", "hlamp_gun_*", "hlamp_tag_*", "hlamp_tipprobe_*",
-    "hlamp_sin_*",
+    "hlamp_sin_*", "hlamp_note_*",
 }
 
 local function entIndex(e)

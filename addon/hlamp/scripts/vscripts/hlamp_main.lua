@@ -117,4 +117,7 @@ S.include("hlamp_wtrack")
 -- Side-by-side hits for checks, idle until used (P-8 m3, HM-336).
 S.include("hlamp_hits")
 
+-- The notice panel: joins, leaves and level changes (HM-374).
+S.include("hlamp_notices")
+
 S.emit("HELLO", { { "version", HLAMP_VERSION }, { "map", S.mapName() } })

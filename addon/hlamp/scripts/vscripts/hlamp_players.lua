@@ -844,6 +844,12 @@ local function think()
             emit("ERROR", { { "where", "hits" }, { "what", errH } })
         end
     end
+    if S.noteThink ~= nil then
+        local okN, errN = pcall(S.noteThink, now)
+        if not okN then
+            emit("ERROR", { { "where", "notices" }, { "what", errN } })
+        end
+    end
     return 0
 end
 

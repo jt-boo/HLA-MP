@@ -356,6 +356,11 @@ fn join_and_leave_add_and_remove_slots() {
         c.avatars()
     );
     assert_eq!(a.count(|c| c == "hlamp_remove 2"), 1);
+    // HM-374: each game's notice panel told its player.
+    assert_eq!(a.count(|c| c == "hlamp_notice \"bob joined\""), 1);
+    assert_eq!(a.count(|c| c == "hlamp_notice \"carol left\""), 1);
+    assert_eq!(b.count(|c| c == "hlamp_notice \"alice is here\""), 1);
+    assert_eq!(b.count(|c| c == "hlamp_notice \"carol left\""), 1);
 
     // Dave gets the freed slot.
     let _dave = join(&d, "dave", addr);

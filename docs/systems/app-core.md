@@ -157,6 +157,16 @@ avatar was last given, and is emptied whenever the avatars are made again).
 A fresh avatar has open hands and no weapon, so a player without VR never
 needs one.
 
+**Notices (HM-374).** The app also tells its own player what happens, on
+the game's notice panel (`hlamp_notice`, built by
+`protocol::notice_command`; the addon's side is in `addon/README.md`, "The
+notice panel"): `<name> joined` on the host, `<name> is here` on a client
+(everyone already there included), `<name> left` (the name read before the
+avatar goes), and the level change hold's lines (see
+[Level changes](levels.md)). A line that comes while the addon isn't
+running is kept, the newest three (`NOTICES_KEPT`), and sent when it next
+starts (`running`).
+
 **Console drops and game restarts.** On every (re)connect the app pings the
 addon. A `PONG` means only the link dropped: the addon survived, so the
 avatars are put back in line and the shared world kept. No answer means the
@@ -272,3 +282,5 @@ The shared world's and level changes' own tests (`crates/app/tests/world.rs`,
 - HM-357 (2026-12-16): the other players' fingers and held weapon are drawn:
   they ride on the pose (protocol 20) and go to the game as `hlamp_gear`
   when they change.
+- HM-374 (2026-12-17): the app sends its own game notice lines (`hlamp_notice`):
+  players joining and leaving, and the level change hold.

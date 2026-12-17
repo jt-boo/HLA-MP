@@ -493,6 +493,12 @@ fn a_player_who_never_loads_is_left_after_the_time_limit() {
     });
     assert!(host.logged("gave up waiting for bob (slot 1)"));
     assert!(host.logged("they join as late joiners do"));
+    // HM-374: the host's notice panel said who it waited for, then went on.
+    assert_eq!(
+        a.count(|c| c == "hlamp_notice \"Waiting for bob to load\""),
+        1
+    );
+    assert_eq!(a.count(|c| c == "hlamp_notice \"Going on without bob\""), 1);
     assert_eq!(b.count(|c| c.starts_with("hlamp_follow")), 0);
     drop(client);
 }

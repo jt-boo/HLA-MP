@@ -354,6 +354,40 @@ pub fn remove_command(slot: u8) -> String {
     format!("hlamp_remove {slot}")
 }
 
+/// Longest notice line sent to the game, in characters.
+pub const NOTICE_MAX: usize = 60;
+
+/// The command that shows a line on the game's notice panel (HM-374):
+/// `hlamp_notice "<text>"`. Quotes, `;` and control characters become
+/// spaces (they would end the text or the command), runs of spaces become
+/// one, and the line is cut at [`NOTICE_MAX`] characters. None for a line
+/// with nothing left.
+pub fn notice_command(text: &str) -> Option<String> {
+    let cleaned: String = text
+        .chars()
+        .map(|c| {
+            if c == '"' || c == ';' || c.is_control() {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    let safe: String = cleaned
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(NOTICE_MAX)
+        .collect();
+    let safe = safe.trim_end();
+    if safe.is_empty() {
+        None
+    } else {
+        Some(format!("hlamp_notice \"{safe}\""))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -617,5 +651,20 @@ mod tests {
             "hlamp_add 4 ".len() + 32
         );
         assert_eq!(remove_command(5), "hlamp_remove 5");
+    }
+
+    #[test]
+    fn notice_commands_are_safe() {
+        assert_eq!(
+            notice_command("alice joined").as_deref(),
+            Some("hlamp_notice \"alice joined\"")
+        );
+        assert_eq!(
+            notice_command("a\"b;quit\n  c").as_deref(),
+            Some("hlamp_notice \"a b quit c\"")
+        );
+        assert_eq!(notice_command(" ;\" "), None);
+        let long = notice_command(&"x".repeat(100)).unwrap();
+        assert_eq!(long.len(), "hlamp_notice \"\"".len() + NOTICE_MAX);
     }
 }

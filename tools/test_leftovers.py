@@ -99,7 +99,7 @@ class Leftovers(unittest.TestCase):
         # What the save brought back: the old script and slot 1's avatar.
         old = ['hlamp_main', 'hlamp_head_1', 'hlamp_left_1', 'hlamp_right_1',
                'hlamp_lglove_1', 'hlamp_rglove_1', 'hlamp_gun_1', 'hlamp_tag_1',
-               'hlamp_tipprobe_hand_1', 'hlamp_sin_1']
+               'hlamp_tipprobe_hand_1', 'hlamp_sin_1', 'hlamp_note_3']
         for name in old:
             self.g.ent(name)
         self.start()

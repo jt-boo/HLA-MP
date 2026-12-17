@@ -76,6 +76,8 @@ const DROPPED: [&str; 2] = ["Command buffer full", "Command too long"];
 /// (its `has joined the game` line was before the link, or out of the
 /// replayed buffer). Its answer names the loaded map, the menu's `startup`
 /// included: `loaded spawngroup(  1)  : SV:  [1: startup | main lump | mapload]`.
+/// HM-374: notice panel lines kept while the addon isn't running.
+const NOTICES_KEPT: usize = 3;
 const MENU_ASK: &str = "status";
 const MENU_ASK_EVERY: Duration = Duration::from_secs(3);
 
@@ -318,6 +320,9 @@ pub struct App<T: Transport> {
     go_gen: Option<u32>,
     /// Who the host's level change waits for, by slot.
     hold_waiting: Vec<u8>,
+    /// HM-374: notice panel lines waiting for the addon to run, oldest
+    /// first (at most [`NOTICES_KEPT`]).
+    notices: Vec<String>,
     /// The game speed to go back to after a hold (`host_timescale`).
     play_scale: f32,
     /// When our game was last held, and last let go (for checks).
@@ -412,6 +417,7 @@ impl<T: Transport> App<T> {
             level_from: None,
             go_gen: None,
             hold_waiting: Vec::new(),
+            notices: Vec::new(),
             play_scale: 1.0,
             held_at: None,
             released_at: None,
@@ -1220,6 +1226,10 @@ impl<T: Transport> App<T> {
         if !cmds.is_empty() {
             self.send(&cmds.join(";"));
         }
+        // HM-374: notices that came while the addon wasn't running.
+        for line in std::mem::take(&mut self.notices) {
+            self.notice(&line);
+        }
         // Everyone's newest pose goes to the fresh avatars at the next write.
         self.dirty = self.latest.keys().copied().collect();
         self.gear_sent.clear();
@@ -1613,6 +1623,8 @@ impl<T: Transport> App<T> {
                     "our game is held still until everyone has loaded {map}: waiting for {names} (at most {}s)",
                     self.cfg.hold_limit.as_secs()
                 ));
+                let plain = self.plain_names(&waiting);
+                self.notice(&format!("Waiting for {plain} to load"));
             }
         }
     }
@@ -1633,6 +1645,8 @@ impl<T: Transport> App<T> {
             }
             let names = self.names_of(&waiting);
             self.say(&format!("still waiting for {names} to load the map"));
+            let plain = self.plain_names(&waiting);
+            self.notice(&format!("Still waiting for {plain}"));
             self.hold_waiting = waiting;
         }
     }
@@ -1650,8 +1664,11 @@ impl<T: Transport> App<T> {
         }
         self.autosave_back = Some(now + levels::ARRIVAL_SAVE_BACK);
         let line = if late.is_empty() {
+            self.notice("Everyone has loaded");
             format!("everyone has loaded the map after {secs:.1}s: our game goes on")
         } else {
+            let plain = self.plain_names(&late);
+            self.notice(&format!("Going on without {plain}"));
             let names = self.names_of(&late);
             format!(
                 "gave up waiting for {names} after {secs:.0}s: our game goes on, and they join as late joiners do once their games have loaded"
@@ -1682,6 +1699,8 @@ impl<T: Transport> App<T> {
         self.say(&format!(
             "our game is held still until everyone has loaded the map (waiting for {who})"
         ));
+        let plain = self.plain_names(&self.hold_waiting.clone());
+        self.notice(&format!("Waiting for {plain} to load"));
     }
 
     fn freeze(&mut self, now: Instant) {
@@ -1719,6 +1738,53 @@ impl<T: Transport> App<T> {
         } else {
             names.join(", ")
         }
+    }
+
+    /// HM-374: players by slot as plain names for the notice panel, without
+    /// our own; "the others" when nobody else is named.
+    fn plain_names(&self, slots: &[u8]) -> String {
+        let me = self.slot();
+        let names: Vec<String> = slots
+            .iter()
+            .filter(|s| Some(**s) != me)
+            .map(|s| {
+                self.avatars
+                    .get(s)
+                    .cloned()
+                    .unwrap_or_else(|| format!("player {s}"))
+            })
+            .collect();
+        if names.is_empty() {
+            "the others".to_string()
+        } else {
+            names.join(", ")
+        }
+    }
+
+    /// HM-374: shows a line on the game's notice panel, or keeps it until
+    /// the addon runs (the newest [`NOTICES_KEPT`]).
+    fn notice(&mut self, text: &str) {
+        let Some(cmd) = protocol::notice_command(text) else {
+            return;
+        };
+        if matches!(self.state, GameState::Running(_)) {
+            self.send(&cmd);
+        } else {
+            self.notices.push(text.to_string());
+            if self.notices.len() > NOTICES_KEPT {
+                self.notices.remove(0);
+            }
+        }
+    }
+
+    /// HM-374: "<name> left", before the slot's avatar (and name) goes.
+    fn notice_left(&mut self, slot: u8) {
+        let name = self
+            .avatars
+            .get(&slot)
+            .cloned()
+            .unwrap_or_else(|| format!("Player {slot}"));
+        self.notice(&format!("{name} left"));
     }
 
     /// HM-46: while a level change holds the games, what the window shows:
@@ -1919,10 +1985,12 @@ impl<T: Transport> App<T> {
         match ev {
             HostEvent::Joined { slot, name } => {
                 self.say(&format!("{name} joined (slot {slot})"));
+                self.notice(&format!("{name} joined"));
                 self.add_avatar(slot, name);
             }
             HostEvent::Left { slot } => {
                 self.say(&format!("slot {slot} left"));
+                self.notice_left(slot);
                 self.with_game.remove(&slot);
                 if self.hold.as_mut().is_some_and(|h| h.left(slot)) {
                     self.say(&format!(
@@ -2078,10 +2146,12 @@ impl<T: Transport> App<T> {
             }
             ClientEvent::Joined { slot, name } => {
                 self.say(&format!("{name} is here (slot {slot})"));
+                self.notice(&format!("{name} is here"));
                 self.add_avatar(slot, name);
             }
             ClientEvent::Left { slot } => {
                 self.say(&format!("slot {slot} left"));
+                self.notice_left(slot);
                 self.remove_avatar(slot);
             }
             ClientEvent::Pose { slot, pose } => self.got_pose(slot, pose),
@@ -2233,6 +2303,7 @@ impl<T: Transport> App<T> {
                     if self.level_from.is_some_and(|from| gen > from) {
                         self.level_from = None;
                         if self.frozen_at.is_some() {
+                            self.notice("Everyone has loaded");
                             self.unfreeze("everyone has loaded the map: our game goes on");
                         }
                     }
@@ -2377,6 +2448,7 @@ impl<T: Transport> App<T> {
                 && now.duration_since(t) >= self.cfg.hold_limit + levels::HOLD_SPARE
             {
                 self.level_from = None;
+                self.notice("No word from the host: going on");
                 self.unfreeze("no word from the host about the level change: our game goes on");
             }
         }

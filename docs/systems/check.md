@@ -238,7 +238,9 @@ start its own copy beside desktop ones). The ignored test
   (`LocalPose`, with each hand's fingers and the held weapon when the line
   has them, HM-357), `AVATAR` lines from `hlamp_dump`, and the `hlamp_pose`,
   `hlamp_gear`, `hlamp_add` and `hlamp_remove` commands (up to 3 slots per
-  `hlamp_pose`, one slot per `hlamp_gear`, slots 0 to 15). The lines themselves are described in
+  `hlamp_pose`, one slot per `hlamp_gear`, slots 0 to 15), and
+  `hlamp_notice` for the notice panel (HM-374: quoted, no quotes, `;` or
+  control characters inside, at most `NOTICE_MAX` 60 characters). The lines themselves are described in
   [the addon](../../addon/README.md).
 - `world.rs`: the world lines (`WENT`, `WLIST`, `WREADY` and the reports) and
   world commands by id, each kept under the console's 480-character limit.
@@ -456,3 +458,5 @@ Workshop Tools, running quietly), and the plan in [P-1](../projects/P-1.md).
   exploded) and writes `hlamp_wblast` for the host's blast.
 - HM-361 (2026-12-17): `world::puzzle_kind` names `point_grabbable` as
   `aim` (a grab point steering a `point_aimat`, such as the tripod camera).
+- HM-374 (2026-12-17): `protocol::notice_command` builds `hlamp_notice` for
+  the addon's notice panel.
