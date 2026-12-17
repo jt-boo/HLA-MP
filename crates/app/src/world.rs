@@ -1832,13 +1832,20 @@ impl WorldLink {
                 changed(self, id, s);
             }
             Report::Door {
-                id, flags: f, at, ..
+                id,
+                flags: f,
+                at,
+                side,
+                ..
             } => {
                 // The host's game is the truth: its open, moving and locked
                 // bits replace ours, and where it stopped once settled.
+                // HM-360: which way it turned rides in `count`, unused by a
+                // door, so a client's opens the same way.
                 let mask = flags::OPEN | flags::MOVING | flags::LOCKED;
                 let mut s = world_state(id);
                 s.flags = (s.flags & !mask) | (f & mask);
+                s.count = u32::from(side);
                 s.rest = if f & flags::MOVING == 0 {
                     at.as_ref().map(QTransform::from_transform)
                 } else {
@@ -2331,16 +2338,24 @@ impl WorldLink {
                 None => None,
             },
             Report::Door {
-                id, flags: f, by, ..
+                id,
+                flags: f,
+                by,
+                side,
+                ..
             } => {
                 // A door our player pushed, or our game moved by itself:
                 // only open or closed is asked for (the host's game decides
-                // the rest).
+                // the rest), and HM-360: an opening the way ours turned.
                 let open = f & flags::OPEN != 0;
                 if open == host(id).has(flags::OPEN) {
                     None
                 } else {
-                    let out = if open { "OnOpen" } else { "OnClose" };
+                    let out = if open {
+                        wl::door_open_output(side)
+                    } else {
+                        "OnClose"
+                    };
                     let what = format!("door {}", if open { "opened" } else { "closed" });
                     Some((id, Some(Action::Event(out.into())), what, by))
                 }
@@ -3520,6 +3535,7 @@ mod tests {
             flags,
             at,
             by: Cause::Player,
+            side: wl::DOOR_CW,
         };
         report(
             &mut link,
@@ -3528,6 +3544,8 @@ mod tests {
         );
         assert_eq!(states[&1].flags, flags::OPEN | flags::MOVING);
         assert_eq!(states[&1].rest, None);
+        // HM-360: which way it turns goes with it, so a client's opens so.
+        assert_eq!(states[&1].count, u32::from(wl::DOOR_CW));
         report(&mut link, door(flags::OPEN, Some(at)), &mut states);
         assert_eq!(states[&1].flags, flags::OPEN);
         assert_eq!(states[&1].rest, Some(QTransform::from_transform(&at)));

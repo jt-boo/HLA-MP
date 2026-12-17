@@ -746,10 +746,13 @@ fn doors_buttons_and_triggers() {
     let (a, b, host, client) = start_pair(Conditions::bad(30));
     stand(&b, &a, 300.0);
 
-    // The host's door 8 (x = 320) opens: moving, then settled.
-    a.change(8, |_| "WDOOR id=8 flags=130 at=none by=player".into());
-    wait_until("the client is told it opens", || {
-        b.count(|c| c == "hlamp_wset 8 130 - 0 -") == 1
+    // The host's door 8 (x = 320) opens: moving, then settled. HM-360:
+    // which way it turns goes with it (as the state's count).
+    a.change(8, |_| {
+        "WDOOR id=8 flags=130 at=none by=player side=2".into()
+    });
+    wait_until("the client is told it opens, and which way", || {
+        b.count(|c| c == "hlamp_wset 8 130 - 2 -") == 1
     });
     a.change(8, |_| {
         "WDOOR id=8 flags=2 at=320.00,10.00,0.00,0.00,-20.00,0.00 by=world".into()
@@ -762,10 +765,13 @@ fn doors_buttons_and_triggers() {
         "WDOOR id=8 flags=2 at=320.00,10.00,0.00,0.00,-20.00,0.00 by=player".into()
     });
 
-    // The client's player pushes door 12 (x = 480) open: a request.
-    b.change(12, |_| "WDOOR id=12 flags=130 at=none by=player".into());
-    wait_until("the host's game opens it", || {
-        a.count(|c| c == "hlamp_wdo 12 fire OnOpen 1") == 1
+    // The client's player pushes door 12 (x = 480) open: a request, the
+    // way it turned there (HM-360).
+    b.change(12, |_| {
+        "WDOOR id=12 flags=130 at=none by=player side=1".into()
+    });
+    wait_until("the host's game opens it that way", || {
+        a.count(|c| c == "hlamp_wdo 12 fire OnOpenCcw 1") == 1
     });
 
     // The client's player walks into trigger 37: a touch request.
@@ -796,7 +802,7 @@ fn doors_buttons_and_triggers() {
     assert_eq!(
         asked,
         vec![
-            "hlamp_wdo 12 fire OnOpen 1",
+            "hlamp_wdo 12 fire OnOpenCcw 1",
             "hlamp_wdo 37 fire OnStartTouch 1"
         ]
     );

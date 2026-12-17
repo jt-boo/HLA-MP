@@ -380,7 +380,7 @@ S.setupKind = function(w, id, e, feed, n)
         -- spawn: where the map put it, in every game (HM-122: base moves
         -- to where the door last closed, spawn never does).
         w.door[id] = { base = t, spawn = t, last = t, away = 0, still = DOOR_STILL,
-            dir = 0, inner = "closed", locked = false, sent = 0, sentAt = t }
+            dir = 0, inner = "closed", locked = false, sent = 0, sentAt = t, sentSide = 0 }
         for _, out in ipairs(DOOR_OUTPUTS) do
             hookOut(w, e, out, function(params) doorOutput(w, id, out, params) end)
         end
@@ -454,20 +454,94 @@ local function setupKinds(w)
 end
 S.setupKinds = setupKinds
 
+-- HM-360: which way a door turned from where it stood closed: 1 when its
+-- yaw grew (it turned counter-clockwise, seen from above), 2 when it
+-- shrank, 0 when it hasn't turned enough to tell (or turns about another
+-- axis). Doors that open either way pick a side from where the player
+-- stands; a plain Open in the other game picked its own (the door the
+-- tester pushed open inward swung outward there, then snapped back).
+local DOOR_SIDE_MIN = 0.25
+local function doorSide(d, t)
+    if t == nil or d.base == nil then
+        return 0
+    end
+    local turn = wrap(t[5] - d.base[5])
+    if turn > DOOR_SIDE_MIN then
+        return 1
+    elseif turn < -DOOR_SIDE_MIN then
+        return 2
+    end
+    return 0
+end
+
+-- HM-360: opens door e (id) turning to `side` (doorSide's numbers). A
+-- door's origin is its hinge, so a yaw that grows moves the leaf's centre
+-- towards the hinge-to-centre line turned 90 degrees counter-clockwise;
+-- the door is opened away from a helper placed on the other side
+-- (OpenAwayFrom, as the maps' own logic does). With no side, or a door
+-- whose centre can't be read, it is a plain Open.
+local function openToward(w, id, e, side)
+    if side ~= 1 and side ~= 2 then
+        fire(e, "Open")
+        return
+    end
+    local ok, o, c = pcall(function() return e:GetAbsOrigin(), e:GetCenter() end)
+    local lx, ly = 0, 0
+    if ok and o ~= nil and c ~= nil then
+        lx, ly = c.x - o.x, c.y - o.y
+    end
+    local len = math.sqrt(lx * lx + ly * ly)
+    if len < 1 then
+        fire(e, "Open")
+        return
+    end
+    -- Measured where it stands closed: a door already ajar is turned back
+    -- (sides are told from the closed door).
+    local d = w.door[id]
+    local t = transformOf(e)
+    if d ~= nil and d.base ~= nil and t ~= nil then
+        local a = math.rad(-wrap(t[5] - d.base[5]))
+        lx, ly = lx * math.cos(a) - ly * math.sin(a), lx * math.sin(a) + ly * math.cos(a)
+    end
+    -- The leaf's way for a growing yaw, as a unit vector.
+    local nx, ny = -ly / len, lx / len
+    local k = (side == 1) and -64 or 64
+    c = Vector(o.x + lx, o.y + ly, c.z)
+    local name = "hlamp_door_away_" .. id
+    w.doorAway = w.doorAway or {}
+    local h = w.doorAway[id]
+    if not valid(h) then
+        h = SpawnEntityFromTableSynchronous("info_target", { targetname = name, origin = "0 0 0" })
+        w.doorAway[id] = h
+    end
+    if not valid(h) then
+        fire(e, "Open")
+        return
+    end
+    h:SetAbsOrigin(Vector(c.x + nx * k, c.y + ny * k, c.z))
+    fire(e, "OpenAwayFrom", name)
+end
+S.doorSide = doorSide
+S.openToward = openToward
+
 -- Applies the host's door state in a client's game, so it converges from
 -- any start: Unlock and Open when the host's is open or opening (a door
 -- that opened isn't locked), Close when closed or closing, Lock when the
 -- host's is locked. An Open or Close is fired only when the door isn't
 -- already that way (the game ignores it anyway: docs/research/chapter.md),
 -- or with `force`. Where the host's door stopped is placed by doorLook once
--- ours has settled too.
-local function applyDoor(w, id, e, flags, old, rest, force)
+-- ours has settled too. HM-360: `side` (the state's count for a door) is
+-- which way the host's door turned, and ours opens that way too.
+local function applyDoor(w, id, e, flags, old, rest, force, side)
     local d = w.door[id]
     local open = has(flags, WF_OPEN)
+    if side ~= nil then
+        d.side = side
+    end
     if open then
         if force or not (d.inner == "open" or d.inner == "opening") then
             fire(e, "Unlock")
-            fire(e, "Open")
+            openToward(w, id, e, d.side)
             d.locked = false
             d.grace = Time() + DOOR_GRACE
         end
@@ -545,11 +619,14 @@ local function doorLook(w, id, e, d)
     end
     local now = Time()
     local who = (d.cause ~= nil and now - d.cause <= CAUSE_WINDOW) or nearDoor(e)
+    -- HM-360: which way it turned, sent with every report.
+    local side = doorSide(d, t)
     if w.role == "host" then
-        if flags ~= d.sent or (settled and apart(t, d.sentAt) > DOOR_PLACE) then
-            d.sent, d.sentAt = flags, t
+        if flags ~= d.sent or side ~= d.sentSide or (settled and apart(t, d.sentAt) > DOOR_PLACE) then
+            d.sent, d.sentAt, d.sentSide = flags, t, side
             emit("WDOOR", { { "id", id }, { "flags", flags },
-                { "at", settled and fmt(t) or "none" }, { "by", who and "player" or "world" } })
+                { "at", settled and fmt(t) or "none" }, { "by", who and "player" or "world" },
+                { "side", side } })
         end
         return
     end
@@ -562,12 +639,12 @@ local function doorLook(w, id, e, d)
         if d.asked == nil then
             d.asked = now
             emit("WDOOR", { { "id", id }, { "flags", flags }, { "at", fmt(t) },
-                { "by", who and "player" or "world" } })
+                { "by", who and "player" or "world" }, { "side", side } })
         elseif now - d.asked > DOOR_ANSWER then
             -- The host never changed its door (locked there, or refused):
             -- ours goes back to the host's.
             emit("WBACK", { { "id", id }, { "why", "no_answer" } })
-            applyDoor(w, id, e, known, known, d.rest, true)
+            applyDoor(w, id, e, known, known, d.rest, true, nil)
         end
         return
     end

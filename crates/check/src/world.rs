@@ -208,11 +208,14 @@ pub enum Report {
     /// door's state as this game sees it: open, moving and locked bits, and
     /// where it stopped once settled (`none` while it moves). On the host
     /// every change; on a client only when it differs from the host's.
+    /// HM-360: `side=<0|1|2>` is which way it turned from closed (see
+    /// [`DOOR_CCW`]); 0, or no field, when it can't tell.
     Door {
         id: u32,
         flags: u16,
         at: Option<Transform>,
         by: Cause,
+        side: u8,
     },
     /// `WMOVE list=<id>:<x,y,z,p,y,r>[,<vx,vy,vz>,<fast>]|...`: where the
     /// props this game simulates are, with the velocity the addon measured
@@ -320,6 +323,11 @@ impl Report {
                 flags: num(t, "flags")?,
                 at: parse_transform(field(t, "at")?)?,
                 by: Cause::from_tagged(t),
+                side: match t.get("side") {
+                    Some("1") => DOOR_CCW,
+                    Some("2") => DOOR_CW,
+                    _ => 0,
+                },
             },
             "WMOVE" => Report::Move(
                 field(t, "list")?
@@ -678,6 +686,25 @@ pub fn is_door(class: &str) -> bool {
     class.starts_with("prop_door_rotating") || class.starts_with("func_door")
 }
 
+/// HM-360: a door that turned from closed with its yaw growing
+/// (counter-clockwise seen from above). Kept in a door's state as its
+/// `count`, which a door doesn't otherwise use, so the other game opens it
+/// the same way.
+pub const DOOR_CCW: u8 = 1;
+/// HM-360: a door that turned from closed with its yaw shrinking.
+pub const DOOR_CW: u8 = 2;
+
+/// HM-360: the request a client's door opened by its player asks of the
+/// host's: open, the way it turned (`OnOpenCcw`, `OnOpenCw`), or just
+/// `OnOpen` when that isn't known.
+pub fn door_open_output(side: u8) -> &'static str {
+    match side {
+        DOOR_CCW => "OnOpenCcw",
+        DOOR_CW => "OnOpenCw",
+        _ => "OnOpen",
+    }
+}
+
 /// The output a press of a button of this class fires (HM-30), if it is
 /// one: a press is shared as a count, each new press replayed once.
 pub fn press_output(class: &str) -> Option<&'static str> {
@@ -948,7 +975,7 @@ pub fn info_command(id: u32) -> String {
 /// `OnPressed`) is counted, not a flag (HM-30): a button pops back out.
 pub fn output_flags(out: &str) -> (u16, u16) {
     match out {
-        "OnOpen" | "OnFullyOpen" => (flags::OPEN, 0),
+        "OnOpen" | "OnFullyOpen" | "OnOpenCcw" | "OnOpenCw" => (flags::OPEN, 0),
         "OnClose" | "OnFullyClosed" => (0, flags::OPEN),
         "OnLockedUse" => (flags::LOCKED, 0),
         "OnBreak" => (flags::BROKEN, 0),
@@ -1032,18 +1059,35 @@ mod tests {
                 id: 5,
                 flags: 130,
                 at: None,
-                by: Cause::Player
+                by: Cause::Player,
+                side: 0,
             })
         );
         match r("HLAMP 3 WDOOR id=5 flags=2 at=1.00,2.00,3.00,0.00,-20.00,0.00").unwrap() {
             Report::Door {
-                at: Some(t), by, ..
+                at: Some(t),
+                by,
+                side,
+                ..
             } => {
                 assert_eq!(t.ang[1], -20.0);
                 assert_eq!(by, Cause::World);
+                assert_eq!(side, 0, "an older addon's line has no side");
             }
             other => panic!("{other:?}"),
         }
+        // HM-360: which way it turned.
+        for (text, want) in [("1", DOOR_CCW), ("2", DOOR_CW), ("0", 0), ("x", 0)] {
+            let line = format!("HLAMP 3 WDOOR id=5 flags=130 at=none by=player side={text}");
+            match r(&line).unwrap() {
+                Report::Door { side, .. } => assert_eq!(side, want, "{line}"),
+                other => panic!("{other:?}"),
+            }
+        }
+        assert_eq!(door_open_output(DOOR_CCW), "OnOpenCcw");
+        assert_eq!(door_open_output(DOOR_CW), "OnOpenCw");
+        assert_eq!(door_open_output(0), "OnOpen");
+        assert_eq!(output_flags("OnOpenCw"), (flags::OPEN, 0));
         match r("HLAMP 3 WMOVE list=1:1.00,2.00,3.00,0.00,90.00,0.00|2:0,0,0,0,0,0,5,-6,7.5,1")
             .unwrap()
         {

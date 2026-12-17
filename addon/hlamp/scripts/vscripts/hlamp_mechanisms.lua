@@ -618,7 +618,7 @@ Convars:RegisterCommand("hlamp_wset", function(_, idText, flagsText, hpText, cou
             end
         end
         if w.door[id] ~= nil then
-            S.applyDoor(w, id, e, flags, old.flags, rest, force)
+            S.applyDoor(w, id, e, flags, old.flags, rest, force, count) -- HM-360: count is its side
         else
             if force or has(flags, WF_OPEN) ~= has(old.flags, WF_OPEN) then
                 fire(e, has(flags, WF_OPEN) and "Open" or "Close")
@@ -956,7 +956,8 @@ end, "HLA-MP: make an entity the host's game made", 0)
 -- <thousandths>: the host
 -- applies a client's request in its own game. Not a replay: what changes is
 -- reported as usual, and goes to everyone. A door's OnOpen or OnClose is
--- done with its Open or Close input (a locked door stays shut); a touch on
+-- done with its Open or Close input (a locked door stays shut; HM-360:
+-- OnOpenCcw and OnOpenCw open it the way the client's turned); a touch on
 -- a trigger is checked first (touchRequest); anything else fires the output
 -- with the asking player's stand-in as its activator (HM-30, HM-110).
 Convars:RegisterCommand("hlamp_wdo", function(_, idText, what, arg, slotText, a5, a6)
@@ -979,6 +980,9 @@ Convars:RegisterCommand("hlamp_wdo", function(_, idText, what, arg, slotText, a5
         elseif what == "fire" and arg ~= nil and w.door[id] ~= nil then
             if arg == "OnOpen" then
                 fire(e, "Open")
+            elseif arg == "OnOpenCcw" or arg == "OnOpenCw" then
+                -- HM-360: the way the client's door turned
+                S.openToward(w, id, e, arg == "OnOpenCcw" and 1 or 2)
             elseif arg == "OnClose" then
                 fire(e, "Close")
             end

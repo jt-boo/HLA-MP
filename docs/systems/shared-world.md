@@ -59,7 +59,8 @@ what the desync digest hashes.
 - **State, not events.** `EntState` holds the flags (`REMOVED`, `OPEN`,
   `LOCKED`, `FIRED`, `SOLVED`, `BROKEN`, `ON`, `MOVING`, `TIED`, `LOOSE`; the
   addon uses the same numbers), the owner and epoch of a prop, health, the
-  rest transform, a spawn, a press count or a wheel's turn (`count`), a held
+  rest transform, a spawn, a press count, a wheel's turn or which way a door
+  turned (`count`), a held
   prop's hand, and an enemy's look, scripted animation and story cue. Every
   STATE message carries all of it with the version the host bumped. A game
   takes it only when the version is newer than the one it has, so a
@@ -114,6 +115,16 @@ it writes every state the host has into its game (`hlamp_wset`,
   any other. A refused one is logged with the reason, and the asking client
   is sent the host's state for that entity again.
 - A trigger's output aimed at the activator reaches only that player's game.
+- **Doors open the same way in every game** (HM-360). A door that opens
+  either way picks its side from where the player stands, so a plain `Open`
+  in the other game could swing it the other way, and the placement once
+  both had settled snapped it across. Every `WDOOR` says which way the door
+  turned from closed (`side`: its yaw grew or shrank). The host's goes into
+  the door's state as its `count` (a door has no other use for it), and a
+  client opens its own that way; a client's player's push asks the host for
+  `OnOpenCcw` or `OnOpenCw` instead of `OnOpen`. The addon turns the door
+  with `OpenAwayFrom` a helper placed on the other side of the leaf
+  (`openToward` in `hlamp_doors.lua`).
 
 ### Physics props
 
@@ -572,3 +583,5 @@ shared world in the real game.
   every game: animated props, particles and sparks, wired lights,
   `func_brush`, `func_rotating` and `env_shake` are story cues, the 3D
   skyboxes' wiring is read too, and `npc_proxy` is never listed.
+- HM-360 (2026-12-17): doors open the same way in every game: the way a
+  door turned goes with its state and with a client's request.
