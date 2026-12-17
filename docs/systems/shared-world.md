@@ -151,7 +151,12 @@ with an eraser model, so they're shared too, HM-359):
   like the held one.
 - **Rest is the truth.** The owner keeps a thrown prop until it settles,
   then sends where it came to rest; ownership goes back to the host and
-  every game sets exactly that transform.
+  every game sets exactly that transform. HM-362: a push or grab never
+  loses to a rest. A client whose player moves or takes its prop again
+  before its rest comes back claims it anew from where it is, instead of
+  being set back at that rest; and a touch or the player's own input
+  claims a copy even in the second after a rest was set, which otherwise
+  only lets the copy settle by itself and puts it back once still.
 - **Tied props** (held by constraints, such as a hinged lid or a nailed
   board) are never claimed. A swing is sent as where it settled and the
   host's game sets its own there (`TIED`). Only the host's `LOOSE` unties a

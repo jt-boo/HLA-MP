@@ -625,7 +625,8 @@ end
 
 -- HM-101 (client): logs what this game decided about a local move of a
 -- prop it doesn't own: WSTIR id=<id> by=<cause> did=<claim|frozen|back|
--- parked|swing> at=<where it was>. Counted per cause in w.stirs.
+-- parked|swing> at=<where it was>. Counted per cause in w.stirs. HM-362:
+-- by=own did=claim: ours moved again after we sent its rest, claimed anew.
 S.stir = function(w, id, by, did, t)
     w.stirs = w.stirs or {}
     w.stirs[by] = (w.stirs[by] or 0) + 1
@@ -1449,10 +1450,14 @@ local function propsLook(w, now)
                         setMotion(e, true)
                         p.grace = now + GRACE
                     end
-                elseif now < p.grace then
-                    -- settling by itself after being set at its rest
-                elseif not isStill and drifting(p, t, now) and not S.causedBy(id) then
-                    -- settling after its rest was set: put back once still
+                elseif (now < p.grace and isStill)
+                    or ((now < p.grace or drifting(p, t, now)) and not isStill
+                        and not select(2, S.stirCause(w, id, e))) then
+                    -- settling by itself after being set at its rest: put
+                    -- back once still. HM-362: unless our player moves it
+                    -- (its input or a touch): a push in the second after a
+                    -- rest was set wasn't claimed, and once still it was set
+                    -- back at that rest, units from where the push left it.
                 elseif not isStill then
                     -- HM-101: claimed only for an explicit cause of our
                     -- player's (its input, or its body or hands touching
@@ -1556,6 +1561,27 @@ Convars:RegisterCommand("hlamp_wown", function(_, idText, mode, ...)
         if rest ~= nil then
             if p.riding then
                 unride(e, p)
+            end
+            -- HM-362: our game simulated it and sent where it rested, and
+            -- our player pushed or took it again before that came back:
+            -- ours is elsewhere now (or in a hand). Set back at the old
+            -- rest, it jumped several units from where the push left it,
+            -- in our game only. Claimed again instead, from where it is.
+            if w.role == "client" and old == "mine" and mode == "host" and not p.frozen
+                and not S.stillTied(p) and (p.held or offRest(transformOf(e), rest)) then
+                p.rest = rest
+                p.fixes = 0
+                p.backs = 0
+                p.parked = false
+                p.followT = nil
+                p.holdOff = nil -- a held one's place in the hand goes out again
+                p.taken = false
+                S.stir(w, id, "own", "claim", transformOf(e))
+                takeProp(w, id, true)
+                if not p.held then
+                    p.releasedAt = Time()
+                end
+                return
             end
             -- HM-50: a copy that wouldn't stay at the host's last rest here
             -- (put back, or parked), given a new rest close by: the host's
