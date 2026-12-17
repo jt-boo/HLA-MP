@@ -52,6 +52,34 @@ local function feet()
     return { o.x, o.y, o.z, 0, yaw, 0 }
 end
 
+-- HM-354: can a player stand at (x, y, z)? Inside the map (Source 2's
+-- world ends at 16384 units on every axis), not inside a wall, and with a
+-- floor under it: traced from SAFE.UP above it down to SAFE.DROP below
+-- (the world mask hlamp_npcs.lua's floor traces use). The trace starts
+-- above the place because a place worked out from a crouching VR player's
+-- head can be a little under the floor. Gives the floor there, lifted a
+-- little, or nil.
+local SAFE = { LIMIT = 16384, UP = 48, DROP = 96, LIFT = 4, LOOK = 0.5, MASK = 33570827 }
+local function standable(x, y, z)
+    if x == nil or y == nil or z == nil then
+        return nil
+    end
+    for _, v in ipairs({ x, y, z }) do
+        if v ~= v or math.abs(v) > SAFE.LIMIT then
+            return nil
+        end
+    end
+    local tr = { startpos = Vector(x, y, z + SAFE.UP), endpos = Vector(x, y, z - SAFE.DROP), mask = SAFE.MASK }
+    local p = localPlayer()
+    if p ~= nil then
+        tr.ignore = p
+    end
+    if pcall(TraceLine, tr) and tr.hit == true and tr.startsolid ~= true and tr.pos ~= nil then
+        return { x, y, tr.pos.z + SAFE.LIFT }
+    end
+    return nil
+end
+
 -- Puts our player's feet at (x, y, z) facing yaw. In VR the play space
 -- (the HMD anchor) moves by the same amount, so the player stays where they
 -- stand in their room; without VR the player entity moves.
@@ -190,17 +218,39 @@ Convars:RegisterCommand("hlamp_mapcmd", function(_, map)
 end, "HLA-MP: follow the host's map logic loading a map", 0)
 
 -- hlamp_respawn [x y z yaw]: our player was down; back to full health, and
--- moved there when given. Answers RESPAWN.
+-- moved there when given. Answers RESPAWN, with place=given (where we were
+-- told), safe (HM-354: nobody can stand there, so our player's last safe
+-- place), stay (left where it is) or none (nowhere to stand, no safe place).
 Convars:RegisterCommand("hlamp_respawn", function(_, x, y, z, yaw)
     local p = localPlayer()
     if p == nil then
         return
     end
     local moved = false
+    local place = "stay"
     -- HM-353: a barnacle holding our player lets go, or it goes on biting.
     local letGo = S.barnLetGo ~= nil and S.barnLetGo()
+    -- HM-354: the place we're told, else where our player is, must be one a
+    -- player can stand on; if not, our player's last safe place.
+    local to, from = nil, nil
     if tonumber(x) ~= nil then
-        moved = teleport(tonumber(x), tonumber(y) or 0, tonumber(z) or 0, tonumber(yaw))
+        from = { tonumber(x), tonumber(y) or 0, tonumber(z) or 0 }
+    else
+        from = feet()
+    end
+    if from ~= nil then
+        to = standable(from[1], from[2], from[3])
+    end
+    if to ~= nil then
+        if tonumber(x) ~= nil then
+            place = "given"
+            moved = teleport(to[1], to[2], to[3], tonumber(yaw))
+        end
+    elseif S.safeAt ~= nil then
+        place = "safe"
+        moved = teleport(S.safeAt[1], S.safeAt[2], S.safeAt[3], S.safeAt[5])
+    else
+        place = "none"
     end
     local max = 100
     pcall(function() max = p:GetMaxHealth() end)
@@ -210,7 +260,7 @@ Convars:RegisterCommand("hlamp_respawn", function(_, x, y, z, yaw)
     pcall(function() p:SetHealth(max) end)
     S.downAt = nil
     emit("RESPAWN", { { "hp", health(p) or "-" }, { "moved", moved and 1 or 0 }, { "at", fmt(feet()) },
-        { "letgo", letGo and 1 or 0 } })
+        { "letgo", letGo and 1 or 0 }, { "place", place } })
 end, "HLA-MP: bring our player back after going down", 0)
 
 local function levelThink(now)
@@ -226,6 +276,18 @@ local function levelThink(now)
         end
     elseif S.downAt ~= nil then
         S.downAt = nil
+    end
+    -- HM-354: our player's last safe place (up, with a floor under it), in
+    -- this map, for a respawn that is sent where nobody can stand.
+    if S.safeMap ~= mapName() then
+        S.safeAt, S.safeMap = nil, mapName()
+    end
+    if (hp == nil or hp > DOWN_AT) and now >= (S.nextSafeLook or 0) then
+        S.nextSafeLook = now + SAFE.LOOK
+        local f = feet()
+        if f ~= nil and standable(f[1], f[2], f[3]) ~= nil then
+            S.safeAt = f
+        end
     end
     -- A client's level changes are off (rule 4): its player who walks into
     -- one waits there for the host's player. Said once per visit.

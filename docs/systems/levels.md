@@ -106,7 +106,9 @@ host's word never comes.
 its app asks the addon where its player stands (`hlamp_spot`) and sends that
 place as the map's `Checkpoint`. Every other game moves its player there
 with `hlamp_tp X Y Z YAW <why>` (`tp_command`). A client arriving in a map is
-put at the checkpoint, or next to the host's player when there is none yet.
+put at the checkpoint, or next to the host's player when there is none yet
+(not while the host is out of the map, `in_map`: it is put there once the
+host is back).
 Player feet are worked out from the head pose without VR (`feet_of_head`:
 64 units below the eyes, then lifted 4 so the player drops onto the floor).
 
@@ -119,6 +121,28 @@ went down in a barnacle's grip and came back elsewhere was still held, and
 bitten 17 every 3 s wherever it stood, going down again and again. The
 `RESPAWN` answer then says `letgo=1`, and the app's line adds "the
 barnacle holding it let go".
+
+**Only somewhere a player can stand (HM-354).** In a VR session the
+desktop host had flown out of the world, and a client that went down came
+back next to it, out of the world too (at about -23829, 19637, -11343).
+Now the app's `respawn_place` passes over a checkpoint or a player whose
+feet are outside the map (`in_map`: every axis within `MAP_LIMIT`, 16384
+units, Source 2's world edge) and goes to the next player in the map; with
+none, it sends a plain `hlamp_respawn`. The addon then checks the place
+itself (`standable` in `hlamp_levels.lua`): inside the map, not inside a
+wall, with a floor traced from 48 units above it to 96 below. A place that
+passes is used with the feet put on that floor (+4); one that fails sends
+our player to its last safe place instead (`S.safeAt`: where it last stood
+with a floor under it, looked at every 0.5 s while it is up, forgotten on a
+new map). With no place given, the player stays where it is unless there
+is no floor there. `RESPAWN` says `place=given|safe|stay|none`, and the
+app's line adds "nobody could stand there, so at its last safe place".
+Measured (2026-12-17, two desktop games on one PC, a2_pistol, no
+checkpoint): the host moved to -23829, 19637, -11343, the client went down
+and stayed where it stood (`place=stay`); the host in the air 5,700 units
+above the floor: the client went back to its last safe place
+(`place=safe`); the host back on the floor: the client came back next to
+it, on the floor (`place=given`).
 
 ## Limits
 
@@ -139,7 +163,7 @@ barnacle holding it let go".
 
 | File | What's in it |
 | --- | --- |
-| `crates/app/src/levels.rs` | the console line readers (`parse_changelevel`, `parse_transitioning`, `is_autosave`), the addon commands (`follow_command`, `map_command`, `tp_command`, `respawn_command`, `save_folder_command`), the game settings (`NO_DEATH`, `FREEZE`, `NO_ARRIVAL_SAVE`, `ARRIVAL_SAVE`), the timings (`HOLD_LIMIT`, `HOLD_SPARE`, `FOLLOW_AFTER`, `ARRIVAL_SAVE_BACK`), `LevelHold` and `ChangeLock`, with unit tests for each |
+| `crates/app/src/levels.rs` | the console line readers (`parse_changelevel`, `parse_transitioning`, `is_autosave`), the addon commands (`follow_command`, `map_command`, `tp_command`, `respawn_command`, `save_folder_command`), where a player comes back (`respawn_place`, `in_map`, `MAP_LIMIT`; HM-354), the game settings (`NO_DEATH`, `FREEZE`, `NO_ARRIVAL_SAVE`, `ARRIVAL_SAVE`), the timings (`HOLD_LIMIT`, `HOLD_SPARE`, `FOLLOW_AFTER`, `ARRIVAL_SAVE_BACK`), `LevelHold` and `ChangeLock`, with unit tests for each |
 | `crates/app/tests/levels.rs` | a host app and a client app, each on a fake game console, over the local transport |
 | `addon/hlamp/scripts/vscripts/hlamp_levels.lua` | the addon's side: `DOWN`, `hlamp_spot`, `hlamp_tp`, `hlamp_follow`, `hlamp_mapcmd`, `hlamp_respawn` and `levelThink` (`WAITLEVEL`), a module of `hlamp_main.lua` (P-5) |
 

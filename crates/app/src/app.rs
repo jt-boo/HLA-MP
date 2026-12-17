@@ -858,8 +858,14 @@ impl<T: Transport> App<T> {
                 } else {
                     ""
                 };
+                // HM-354: nobody could stand where it was sent.
+                let safe = match t.get("place") {
+                    Some("safe") => "; nobody could stand there, so at its last safe place",
+                    Some("none") => "; nobody could stand there, and it had no safe place yet",
+                    _ => "",
+                };
                 self.say(&format!(
-                    "our player is back with {hp} health at {at}{freed}"
+                    "our player is back with {hp} health at {at}{freed}{safe}"
                 ));
             }
             "TP" => {
@@ -1763,7 +1769,9 @@ impl<T: Transport> App<T> {
             None => self
                 .latest
                 .get(&0)
-                .map(|p| (levels::feet_of_head(&p.head), "arrive")),
+                .map(|p| (levels::feet_of_head(&p.head), "arrive"))
+                // HM-354: not next to a host that is out of the map.
+                .filter(|(at, _)| levels::in_map(at)),
         };
         if let Some((at, why)) = place {
             self.placed_gen = Some(gen);
@@ -1779,27 +1787,13 @@ impl<T: Transport> App<T> {
             Session::Client(c) if self.in_host_map() => c.world().checkpoint().cloned(),
             Session::Client(_) => None,
         };
-        let (at, said) = match cp {
-            Some(cp) => (
-                Some(cp.at.to_transform()),
-                format!("at the checkpoint {}", cp.name),
-            ),
-            None => {
-                // Next to another player: the host first, then anyone.
-                match self
-                    .latest
-                    .iter()
-                    .find(|(s, _)| **s == 0)
-                    .or_else(|| self.latest.iter().next())
-                {
-                    Some((slot, p)) => (
-                        Some(levels::feet_of_head(&p.head)),
-                        format!("next to slot {slot}"),
-                    ),
-                    None => (None, "where it is (nobody else to go to)".to_string()),
-                }
-            }
-        };
+        // HM-354: never next to a player who is out of the map; the addon
+        // also checks the floor and falls back to our last safe place.
+        let (at, said) = levels::respawn_place(
+            cp.as_ref()
+                .map(|cp| (cp.at.to_transform(), cp.name.as_str())),
+            self.latest.iter().map(|(s, p)| (*s, &p.head)),
+        );
         self.say(&format!(
             "our player went down: back with full health {said}; no game reloads"
         ));

@@ -324,6 +324,49 @@ pub fn tp_command(at: &Transform, why: &str) -> String {
     )
 }
 
+/// HM-354: how far from the map's centre, on any axis, a place can be and
+/// still be in the map. Source 2's world ends at 16384 units; a player past
+/// that (a desktop host that flew out, at about -23829, 19637, -11343) is
+/// out of the map, and nobody can stand next to it.
+pub const MAP_LIMIT: f32 = 16384.0;
+
+/// HM-354: is `at` inside the map (every axis within [`MAP_LIMIT`], and a
+/// real number)? Whether there is a floor under it only the game knows:
+/// `hlamp_respawn` checks that and falls back to our player's last safe
+/// place.
+pub fn in_map(at: &Transform) -> bool {
+    at.pos.iter().all(|v| v.is_finite() && v.abs() <= MAP_LIMIT)
+}
+
+/// HM-354: where our player comes back after going down, with words for
+/// the log. The checkpoint first; else next to another player whose feet
+/// are in the map (the host, slot 0, first); else no place, and the addon
+/// keeps our player where it is, or takes it to its last safe place when
+/// there is no floor there.
+pub fn respawn_place<'a>(
+    checkpoint: Option<(Transform, &str)>,
+    players: impl IntoIterator<Item = (u8, &'a Transform)>,
+) -> (Option<Transform>, String) {
+    if let Some((at, name)) = checkpoint {
+        if in_map(&at) {
+            return (Some(at), format!("at the checkpoint {name}"));
+        }
+    }
+    let mut others: Vec<(u8, Transform)> = players
+        .into_iter()
+        .map(|(s, head)| (s, feet_of_head(head)))
+        .filter(|(_, feet)| in_map(feet))
+        .collect();
+    others.sort_by_key(|(s, _)| *s);
+    match others.into_iter().next() {
+        Some((slot, at)) => (Some(at), format!("next to slot {slot}")),
+        None => (
+            None,
+            "where it is, or its last safe place (nobody else in the map to go to)".to_string(),
+        ),
+    }
+}
+
 /// `hlamp_respawn`: full health, and moved to `at` when given.
 pub fn respawn_command(at: Option<&Transform>) -> String {
     match at {
@@ -505,6 +548,51 @@ mod tests {
     fn the_lock_sits_next_to_the_games_saves() {
         let p = change_lock_path(std::path::Path::new("Half-Life Alyx"));
         assert!(p.ends_with("game/hlvr/save/hlamp_levelchange.lock"));
+    }
+
+    fn head(x: f32, y: f32, z: f32) -> Transform {
+        Transform {
+            pos: [x, y, z],
+            ang: [0.0, 90.0, 0.0],
+        }
+    }
+
+    /// HM-354: the 2026-12-16 VR session: the host had flown out of the map
+    /// (about -23829, 19637, -11343) and the client came back next to it.
+    #[test]
+    fn a_respawn_never_goes_next_to_a_player_out_of_the_map() {
+        let out = head(-23829.0, 19637.0, -11343.0);
+        assert!(!in_map(&out));
+        assert!(in_map(&head(-16384.0, 16384.0, 0.0)));
+        assert!(!in_map(&head(f32::NAN, 0.0, 0.0)));
+
+        // Only the host, out of the map: no place; the addon decides
+        // (where it is, or its last safe place).
+        let (at, said) = respawn_place(None, [(0u8, &out)]);
+        assert_eq!(at, None);
+        assert!(said.contains("last safe place"), "{said}");
+
+        // The host out, another player in: next to that one.
+        let other = head(100.0, 200.0, 364.0);
+        let (at, said) = respawn_place(None, [(0u8, &out), (2u8, &other)]);
+        assert_eq!(at, Some(feet_of_head(&other)));
+        assert_eq!(said, "next to slot 2");
+
+        // The host in the map comes first.
+        let host = head(5.0, 6.0, 64.0);
+        let (at, said) = respawn_place(None, [(2u8, &other), (0u8, &host)]);
+        assert_eq!(at, Some(feet_of_head(&host)));
+        assert_eq!(said, "next to slot 0");
+
+        // The checkpoint comes before anyone.
+        let cp = head(835.0, 413.75, 336.0);
+        let (at, said) = respawn_place(Some((cp.clone(), "autosave")), [(0u8, &host)]);
+        assert_eq!(at, Some(cp));
+        assert_eq!(said, "at the checkpoint autosave");
+
+        // A checkpoint out of the map is passed over too.
+        let (at, _) = respawn_place(Some((out.clone(), "bad")), [(0u8, &host)]);
+        assert_eq!(at, Some(feet_of_head(&host)));
     }
 
     #[test]
