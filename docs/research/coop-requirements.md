@@ -82,8 +82,8 @@ install folder; with no folder the tool uses Steam's usual one.
 **What counts as an entry:** a heading that starts with the class in
 backticks (several classes may share one heading, for example
 `` #### `prop_physics`, `prop_physics_override` ``), or a list item that
-starts with it. So each placeholder below already counts, and a ticket that
-replaces a placeholder with a full entry keeps the check passing. A class
+starts with it. So a one-line list item already counts, and a ticket that
+grows one into a full entry keeps the check passing. A class
 moved to the "Nothing to replicate" list counts too. The check passes once
 every class in the batch has one, and every ticket that edits this page
 keeps it passing.
@@ -189,8 +189,8 @@ maps script it.
 
 HM-276 covers headcrabs, zombies, barnacles and the AI helpers; HM-277
 covers manhacks, Combine soldiers (grunts) and their grenades, and the
-navigation markup and nodes every enemy walks on. With those, no enemy
-class first seen in chapters 1 to 3 is a placeholder.
+navigation markup and nodes every enemy walks on. With those, every enemy
+class first seen in chapters 1 to 3 has its full entry.
 
 **Enemy-like things that aren't enemies.** Chapter 1's gunships,
 helicopters, striders and dropship are scripted flybys and scene actors
@@ -7380,9 +7380,9 @@ the player's own systems, and 146 one-off events in the seven maps.
 This section adds to the earlier batches' entries and never rewrites them:
 a class used here the way its entry already says needs nothing new; one
 used in a new way gets a variant entry here, or a line under its old entry
-saying what is new, marked with the ticket. Each kind below lists its new
-classes and variants as placeholders (the class or variant and the map it
-first appears in); the ticket named with each turns it into an entry.
+saying what is new, marked with the ticket. Each kind below has one entry
+for each of its new classes and variants (some share one), researched by
+the ticket named with it.
 
 **Kinds of the new classes (HM-304).** The variants list names new values
 of old classes only; a class first seen here has one entry, and that entry
