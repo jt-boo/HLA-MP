@@ -137,7 +137,11 @@ client's is N+1), `--show`, `--quiet`, `--keep-addon`, `--net NET`,
 
 **`--world`** (HM-29) adds the shared world after step 2: both games must
 list the map's shared entities and the client must match them to the host's
-list; then a prop both games have is removed in the host's game (`ent_fire
+list; every physics prop the host's game made after load and shared as a
+spawn (a template's) must then be in the client's game too, and the tool
+names them ("spawned props the host shared, all in the client's game": on
+`a2_headcrabs_tunnel`, the shotgun bar for the wheel, HM-370); then a prop
+both games have is removed in the host's game (`ent_fire
 <name> kill` when it has a name only it has, otherwise `hlamp_wdo <id>
 remove`), and the client's game must lose it (`hlamp_winfo`), with nothing
 coming back: no request from the client for that entity, and the entity

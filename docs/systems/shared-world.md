@@ -416,6 +416,12 @@ removed there when they are enemies or physics objects (`unknown_goes`),
 except what is each game's own: break pieces, gibs and ragdolls. For the
 same reason the host doesn't share those as spawns either (`spawn_shared`):
 each game breaks its own copy and keeps its own pieces and ragdolls.
+A break piece is told by its model's file name only (piece, gib, chunk,
+shard, debris, broken), never by its folders (HM-370): a whole prop in a
+`misc_debris` folder, such as the shotgun bar a template makes for the
+wheel in `a2_headcrabs_tunnel`
+(`models/props/misc_debris/vort_winch_pipe.vmdl`), is shared as a spawn
+like any other prop.
 
 Clothing a model attaches by itself (a zombie's jacket) is never a shared
 entity: the addon leaves it out of the list, the spawns and the unknowns

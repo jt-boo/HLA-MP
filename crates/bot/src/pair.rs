@@ -11357,6 +11357,57 @@ impl Rig<'_> {
             m.matched, m.client_left, m.host_left, m.ties
         ));
 
+        // HM-370: every physics prop the host's game made after load and
+        // shared as a spawn (a template's, like a2_headcrabs_tunnel's
+        // shotgun bar in a misc_debris folder) must be in the client's game.
+        let spawned: Vec<(u32, String, String)> = self.players[0]
+            .app
+            .world()
+            .entries()
+            .iter()
+            .filter(|(_, e)| !e.state.has(flags::REMOVED))
+            .filter_map(|(id, e)| {
+                e.state
+                    .spawn
+                    .as_ref()
+                    .filter(|s| s.class.starts_with("prop_physics"))
+                    .map(|s| (*id, s.name.clone(), s.model.clone()))
+            })
+            .collect();
+        let mut seen = Vec::new();
+        for (id, name, model) in &spawned {
+            let until = Instant::now() + opts.reply;
+            loop {
+                let (has, known) = self.winfo(1, *id, step, opts.reply)?;
+                if has || known & flags::REMOVED != 0 {
+                    break;
+                }
+                if Instant::now() >= until {
+                    return Err(fail(
+                        step,
+                        format!("the host shared prop {id} {name} ({model}) as a spawn, but the client's game never made it"),
+                    ));
+                }
+                self.run(step, Duration::from_millis(200))?;
+            }
+            seen.push(format!(
+                "{id} {}",
+                if name.is_empty() {
+                    model.as_str()
+                } else {
+                    name
+                }
+            ));
+        }
+        self.say(&format!(
+            "spawned props the host shared, all in the client's game: {}",
+            if seen.is_empty() {
+                "none".to_string()
+            } else {
+                seen.join(", ")
+            }
+        ));
+
         // A prop both games have, best with a name only it has, so the host
         // game can remove it the way a map does (`ent_fire <name> kill`).
         let list = self.players[0].app.world().list().to_vec();

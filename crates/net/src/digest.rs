@@ -204,8 +204,17 @@ pub fn ids_in(world: &World, buckets: &[u8]) -> BTreeSet<u32> {
         .collect()
 }
 
-/// Words in a model's path that make an entity a break piece or gib.
+/// Words in a model's file name that make an entity a break piece or gib.
 const DEBRIS_WORDS: &[&str] = &["piece", "gib", "chunk", "shard", "debris", "broken"];
+
+/// Whether a model is a break piece or gib, by its file name only. Its
+/// folders don't count (HM-370): a whole prop in a `misc_debris` folder,
+/// such as the shotgun bar of `a2_headcrabs_tunnel`, is no break piece.
+fn break_piece(model: &str) -> bool {
+    let m = model.to_ascii_lowercase();
+    let name = m.rsplit(['/', '\\']).next().unwrap_or(&m);
+    DEBRIS_WORDS.iter().any(|w| name.contains(w))
+}
 
 /// Classes a client's game may not make by itself (HM-40): enemies (only
 /// the host's game runs AI) and physics objects (only the host's game makes
@@ -222,8 +231,7 @@ pub fn unknown_goes(class: &str, model: &str) -> bool {
     if !UNKNOWN_GOES.iter().any(|p| class.starts_with(p)) {
         return false;
     }
-    let m = model.to_ascii_lowercase();
-    !DEBRIS_WORDS.iter().any(|w| m.contains(w))
+    !break_piece(model)
 }
 
 /// Whether an entity the host's game made after the map loaded is shared
@@ -238,8 +246,7 @@ pub fn spawn_shared(class: &str, model: &str) -> bool {
     if class.starts_with("npc_") {
         return true;
     }
-    let m = model.to_ascii_lowercase();
-    !DEBRIS_WORDS.iter().any(|w| m.contains(w))
+    !break_piece(model)
 }
 
 /// Repairs made in one map, by entity: how many times each was put back.
@@ -412,5 +419,30 @@ mod tests {
             "prop_door_rotating_physics",
             "models/props/doors/door_01.vmdl"
         ));
+    }
+
+    #[test]
+    fn only_the_file_name_makes_a_break_piece() {
+        // HM-370: a whole prop in a misc_debris folder is shared.
+        let bar = "models/props/misc_debris/vort_winch_pipe.vmdl";
+        assert!(spawn_shared("prop_physics", bar));
+        assert!(unknown_goes("prop_physics", bar));
+        assert!(spawn_shared(
+            "prop_physics",
+            "models\\props\\misc_debris\\vort_winch_pipe.vmdl"
+        ));
+        // Real break pieces stay each game's own, wherever they are.
+        for piece in [
+            "models/props/misc_debris/crate_gib01.vmdl",
+            "models/props/glass/window_shard_03.vmdl",
+            "models/props/concrete/wall_chunk_02.vmdl",
+            "models/props/misc_debris/Pallet_Broken_01.vmdl",
+            "models/props/industrial_board_01/piece_01.vmdl",
+            "models/props/wood_debris_01.vmdl",
+            "models\\props\\crate_gib02.vmdl",
+        ] {
+            assert!(!spawn_shared("prop_physics", piece), "{piece}");
+            assert!(!unknown_goes("prop_physics", piece), "{piece}");
+        }
     }
 }
