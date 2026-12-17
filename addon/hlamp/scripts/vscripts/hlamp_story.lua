@@ -389,8 +389,10 @@ local function pollWorld(w)
                 S.puzzleLook(w, id, e, pz) -- HM-33
             end
             local hp = health(e)
-            -- A client's copy of an enemy reports hits as WHIT (HM-32).
-            if hp ~= w.hp[id] and not (w.role == "client" and w.npc[id] ~= nil) then
+            -- A client's copy of an enemy reports hits as WHIT (HM-32), and
+            -- so does its padded barnacle (HM-353, hlamp_barnacles.lua).
+            if hp ~= w.hp[id] and not (w.role == "client"
+                and (w.npc[id] ~= nil or w.classOf[id] == "npc_barnacle")) then
                 w.hp[id] = hp
                 if hp ~= nil and hp ~= k.hp then
                     emit("WHP", { { "id", id }, { "hp", hp },

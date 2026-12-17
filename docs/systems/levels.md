@@ -113,7 +113,12 @@ Player feet are worked out from the head pose without VR (`feet_of_head`:
 **Nobody dies.** Every game runs `NO_DEATH` (`sv_cheats 1;buddha 1`). At 1
 health the addon says `DOWN`, and the app sends `hlamp_respawn` (full
 health, moved to the checkpoint or next to another player, host first;
-`respawn_command`).
+`respawn_command`). HM-353: a barnacle holding the player lets go first
+(its `LetGo` input, `hlamp_barnacles.lua`'s `S.barnLetGo`): a player who
+went down in a barnacle's grip and came back elsewhere was still held, and
+bitten 17 every 3 s wherever it stood, going down again and again. The
+`RESPAWN` answer then says `letgo=1`, and the app's line adds "the
+barnacle holding it let go".
 
 ## Limits
 

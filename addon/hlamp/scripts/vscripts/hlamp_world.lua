@@ -3036,6 +3036,9 @@ local function listable(e)
     if class == "prop_dynamic" and S.worn ~= nil and S.worn(e) then
         return false -- HM-114: clothing is part of whoever wears it
     end
+    if class == "npc_barnacle_tongue_tip" then
+        return false -- HM-353: part of its barnacle, gone with its death
+    end
     return true
 end
 

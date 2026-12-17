@@ -106,6 +106,9 @@ S.include("hlamp_levels")
 -- Resin and weapons found in the world (HM-43, HM-91).
 S.include("hlamp_items")
 
+-- Barnacles: the host decides which live, each game's own grab (HM-353).
+S.include("hlamp_barnacles")
+
 -- The whole-world track recorder for checks, off until asked (P-7, HM-261).
 S.include("hlamp_wtrack")
 

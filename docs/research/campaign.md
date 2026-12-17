@@ -238,7 +238,8 @@ triggers and map logic, physics objects and breakables, the enemies with a
 puppet kind (`npc_zombie`, `npc_headcrab`), the puzzle kinds of chapter 2
 (holo hacks, the multitool wire puzzle, the Combine console, crank wheels
 and handles, the winch buttons), resin, checkpoints and level changes.
-Barnacles keep their own AI in each game. Any other `npc_` class is listed
+Barnacles keep their own AI in each game, but the host decides which live
+(HM-353, [shared-world.md](../systems/shared-world.md), "Barnacles"). Any other `npc_` class is listed
 and compared, but a client's own copy keeps thinking (only puppet kinds
 are made still, `hlamp_mechanisms.lua`'s `spawnAs`), so each game fights its
 own.
@@ -254,7 +255,7 @@ gravity-glove training, putting on a headset, hands up): HM-93.
 | Kind | Class (model) | First in | Shared? |
 | --- | --- | --- | --- |
 | Headcrab, zombie | `npc_headcrab`, `npc_zombie` | 2 | yes |
-| Barnacle | `npc_barnacle` | 2 | each game's own (as designed) |
+| Barnacle | `npc_barnacle` | 2 | its grab each game's own; whether it lives the host's (HM-353) |
 | Armored, poison and fast headcrabs | `npc_headcrab_armored`, `npc_headcrab_black`, `npc_headcrab_fast` | 3 (`a2_headcrabs_tunnel`) | yes, each its own kind (HM-94; the armored one's shell isn't modelled) |
 | Manhack | `npc_manhack` | 3 (`a2_drainage`, 7) | yes, flying, broken into each game's own pieces (HM-95) |
 | Combine soldier (grunt) | `npc_combine_s` (`combine_grunt`) | 3 (`a2_train_yard`, 8) | yes: firing seen and heard, shots at other players (HM-96); its grenades too (HM-113) |

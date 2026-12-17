@@ -615,8 +615,10 @@ game files.
   (`is_enemy` is false, crates/net/src/enemies.rs;
   [campaign.md](campaign.md), "Enemy kinds"), and a client's barnacles are
   told to leave the host's enemies alone (HM-49, `S.barnaclesIgnore` in
-  hlamp_npcs.lua). Its health, its tongue and what hangs on it aren't the
-  host's, and it holds only its own game's player.
+  hlamp_npcs.lua). HM-353: its life is the host's (a client's hit goes to the
+  host, the host's death kills the client's; its tongue tips aren't
+  shared), and a player who goes down in its grip is let go. It holds only
+  its own game's player, and what hangs on it isn't the host's.
 
 #### `npc_manhack`
 

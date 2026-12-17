@@ -197,6 +197,8 @@ Convars:RegisterCommand("hlamp_respawn", function(_, x, y, z, yaw)
         return
     end
     local moved = false
+    -- HM-353: a barnacle holding our player lets go, or it goes on biting.
+    local letGo = S.barnLetGo ~= nil and S.barnLetGo()
     if tonumber(x) ~= nil then
         moved = teleport(tonumber(x), tonumber(y) or 0, tonumber(z) or 0, tonumber(yaw))
     end
@@ -207,7 +209,8 @@ Convars:RegisterCommand("hlamp_respawn", function(_, x, y, z, yaw)
     end
     pcall(function() p:SetHealth(max) end)
     S.downAt = nil
-    emit("RESPAWN", { { "hp", health(p) or "-" }, { "moved", moved and 1 or 0 }, { "at", fmt(feet()) } })
+    emit("RESPAWN", { { "hp", health(p) or "-" }, { "moved", moved and 1 or 0 }, { "at", fmt(feet()) },
+        { "letgo", letGo and 1 or 0 } })
 end, "HLA-MP: bring our player back after going down", 0)
 
 local function levelThink(now)

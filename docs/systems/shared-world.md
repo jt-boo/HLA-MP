@@ -285,6 +285,26 @@ it writes every state the host has into its game (`hlamp_wset`,
   world, triggers or other NPCs are dropped, and so is a soldier's hit of 2
   or less that isn't its gun's: its grenade bouncing off the stand-in
   (HM-322).
+- **Barnacles** (HM-353; `hlamp_barnacles.lua`) keep their own AI in every
+  game: each game's barnacle grabs, lifts and bites its own player, and
+  nobody else. Whether one lives is the host's. A client's barnacle is kept
+  100,000 health above the host's, so nothing in its game kills it: a hit
+  by its own player is sent as a plain hit (`WHIT`, `Action::Damage`) and
+  the padding goes back; any other hit there is dropped. The host deals it
+  as the game's damage (`S.barnHurt`; `SetHealth` alone kills nothing),
+  dealing a dropped killing blow again, and the new health is the entity's
+  state as for any entity. When that health is 0 or less, the client's
+  barnacle is killed too (`S.barnState`), so it lets go of its player and
+  what hung on it in that game as well. Its tongue tips
+  (`npc_barnacle_tongue_tip`, two per barnacle) are its own parts, never
+  shared: shared, a client's kill left the host's tips listed and the
+  client's gone, reported stuck for the rest of the map (the 2026-12-16 VR
+  session). A player who goes down held by a barnacle is let go when it
+  comes back ([Levels](levels.md)). Measured in a desktop pair on
+  `a2_pistol`: the client's player grabbed, its three 8-damage hits killed
+  both games' barnacle and freed it; the host's kill of another barnacle
+  holding the client's player killed the client's and freed the player at
+  the health it had.
 
 ### Story cues
 
@@ -421,6 +441,7 @@ and the tests.
 | `addon/hlamp/scripts/vscripts/hlamp_cause.lua` | who caused a change (`byPlayer`, `watchCauses`, `localPlayer`) and the commands that act as the player or the world (`hlamp_wtest`, `hlamp_wout`, `hlamp_wnamed`, `hlamp_wturn`), a module of `hlamp_main.lua` (P-5) |
 | `addon/hlamp/scripts/vscripts/hlamp_props.lua` | the addon's physics props (modes, `WCLAIM`, `WMOVE`, `WREST`, `hlamp_wown`, `hlamp_wride`, `hlamp_wthrow`, `hlamp_wpush`, `hlamp_wbreak`, `hlamp_wprops`, drift, ties and glass), a module of `hlamp_main.lua` (P-5) |
 | `addon/hlamp/scripts/vscripts/hlamp_npcs.lua` | the addon's enemies (`WNPC`, `hlamp_wnpc`, `KINDS`, puppets and copies, looks, what they carry, grenades, shots and throws on them), a module of `hlamp_main.lua` (P-5) |
+| `addon/hlamp/scripts/vscripts/hlamp_barnacles.lua` | the addon's barnacles (HM-353): the client's padding and hits (`S.barnThink`), the host's damage (`S.barnHurt`), the host's death on a client (`S.barnState`), letting go on respawn (`S.barnLetGo`) and `hlamp_wbarnacle`, a module of `hlamp_main.lua` |
 | `addon/hlamp/scripts/vscripts/hlamp_items.lua` | the addon's resin (`hlamp_resin_add`, `hlamp_resinq`, `hlamp_wresin`) and weapons found in the world (`S.WEAPON`, `hlamp_wtake`, `hlamp_wvanish`, `hlamp_wweapons`), a module of `hlamp_main.lua` (P-5) |
 | `addon/hlamp/scripts/vscripts/hlamp_core.lua`, `hlamp_players.lua`, `hlamp_commands.lua` | the helpers and state every module uses, the avatars and the think (which runs `S.worldThink`), and the check commands; see [The addon](../../addon/README.md), "Modules", for every module |
 

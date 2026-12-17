@@ -852,7 +852,15 @@ impl<T: Transport> App<T> {
             "RESPAWN" => {
                 let hp = t.get("hp").unwrap_or("-").to_string();
                 let at = t.get("at").unwrap_or("-").to_string();
-                self.say(&format!("our player is back with {hp} health at {at}"));
+                // HM-353: a barnacle that held it let go.
+                let freed = if t.get("letgo") == Some("1") {
+                    "; the barnacle holding it let go"
+                } else {
+                    ""
+                };
+                self.say(&format!(
+                    "our player is back with {hp} health at {at}{freed}"
+                ));
             }
             "TP" => {
                 let why = t.get("why").unwrap_or("-").to_string();

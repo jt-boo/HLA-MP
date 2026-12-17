@@ -635,6 +635,8 @@ Convars:RegisterCommand("hlamp_wset", function(_, idText, flagsText, hpText, cou
         end
         if hp ~= nil and w.npc[id] ~= nil and w.role == "client" then
             S.npcHealth(w, id, hp) -- kept above the host's (HM-32)
+        elseif hp ~= nil and w.role == "client" and S.barnState ~= nil and S.isBarnacle(w, id) then
+            S.barnState(w, id, e, hp) -- HM-353: padded, or dead as the host's
         elseif w.npcDead ~= nil and w.npcDead[id] then
             -- Its death showed already (HM-53): the copy waits, padded, for
             -- the host's removal.
@@ -1005,6 +1007,8 @@ Convars:RegisterCommand("hlamp_wdo", function(_, idText, what, arg, slotText, a5
         elseif what == "shot" and w.npc[id] ~= nil then
             -- HM-53: shot <n> <part> <x,y,z> <dx,dy,dz>
             S.npcShot(w, id, e, tonumber(arg) or 0, slotText, a5, a6)
+        elseif what == "damage" and S.barnHurt ~= nil and S.isBarnacle(w, id) then
+            S.barnHurt(w, id, e, tonumber(arg) or 0) -- HM-353: the game's damage
         elseif what == "damage" then
             local n = tonumber(arg) or 0
             local hp = health(e)
