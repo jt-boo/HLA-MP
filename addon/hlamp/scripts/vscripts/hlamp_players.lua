@@ -141,7 +141,7 @@ local function addAvatar(slot, name)
             color = "255 255 255 255",
             justify_horizontal = "1",
             justify_vertical = "1",
-            reorient_mode = "1",
+            reorient_mode = "0",
             enabled = "1",
         }),
         target = nil,
@@ -208,6 +208,40 @@ local function place(e, t)
     e:SetAbsAngles(t[4], t[5], t[6])
 end
 
+-- Where our player sees from: the headset in VR, the eyes without.
+local function viewerEye()
+    local p = Entities:GetLocalPlayer()
+    if not valid(p) then
+        return nil
+    end
+    local okA, avatar = pcall(function() return p:GetHMDAvatar() end)
+    if okA and valid(avatar) then
+        return avatar:GetAbsOrigin()
+    end
+    local okE, eye = pcall(function() return p:EyePosition() end)
+    if okE then
+        return eye
+    end
+    return nil
+end
+
+-- HM-356: a name tag is turned (yaw only, so it stays upright) to face our
+-- player every frame. The worldtext's own reorient_mode left it facing one
+-- way, so it read mirrored from behind. S.TAG_TURN (hlamp_tagturn) turns it
+-- further, for checking which way the text faces.
+local function turnTag(tag, at)
+    local eye = viewerEye()
+    if eye == nil then
+        return
+    end
+    local dx, dy = eye.x - at.x, eye.y - at.y
+    if dx * dx + dy * dy < 1 then
+        return
+    end
+    local yaw = math.deg(math.atan2(dy, dx)) + (S.TAG_TURN or 0)
+    pcall(function() tag:SetAbsAngles(0, yaw, 0) end)
+end
+
 local function draw(av)
     local c = av.current
     if c == nil then
@@ -217,7 +251,9 @@ local function draw(av)
     place(av.left, c.left)
     place(av.right, c.right)
     if valid(av.tag) then
-        av.tag:SetAbsOrigin(Vector(c.head[1], c.head[2], c.head[3] + 14))
+        local at = Vector(c.head[1], c.head[2], c.head[3] + 14)
+        av.tag:SetAbsOrigin(at)
+        turnTag(av.tag, at)
     end
 end
 

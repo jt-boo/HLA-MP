@@ -77,6 +77,14 @@ Convars:RegisterCommand("hlamp_rate", function(_, n)
     emit("RATE", { { "rate", S.rate } })
 end, "HLA-MP: set how many POSE lines a second (0 = off)", 0)
 
+-- hlamp_tagturn <degrees>: for checks, turns every name tag this much past
+-- facing our player (0 normally; 180 if the text faces away). Answers
+-- TAGTURN deg=<n>.
+Convars:RegisterCommand("hlamp_tagturn", function(_, deg)
+    S.TAG_TURN = tonumber(deg) or 0
+    emit("TAGTURN", { { "deg", S.TAG_TURN } })
+end, "HLA-MP: turn the name tags past facing us (checks)", 0)
+
 -- hlamp_add <slot> <name>: draws another player in a slot (replacing what was
 -- there). Answers SLOT slot=<n> state=added|broken|bad name=<name>. In the
 -- first HOLD seconds after the script starts the avatar waits (poses sent
