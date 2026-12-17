@@ -23,7 +23,7 @@ It measures five parts (`--only PART` runs one of them):
 | `lines` | The longest line one command can be (payloads from 100 to 60,000 characters, finely around 488 to 500) and the most arguments it can take (8 to 200). |
 | `poses` | Player poses (19 numbers each) for 1 to 10 players, sent as separate arguments, packed with commas in one argument, or one command per player joined with `;`, at rising rates. |
 | `print` | How many lines a think function can print: 1 to 200 lines on each of 90 thinks, counting how many reach the tool. |
-| `props` | What moving 30 props costs (`SetAbsOrigin`, with and without `SetAbsAngles`), for spawned `prop_dynamic` and `prop_physics` props and for physics props the map already has. |
+| `props` | What moving 30 props costs (`SetAbsOrigin`, with and without `SetAbsAngles`), for spawned `prop_dynamic` props and for physics props the map already has. |
 
 The results, and what the app does with them (the pose line format, the pose
 rate and the command budget), are written up in
@@ -109,8 +109,11 @@ parts that talk to the game run only against the real game.
   `--attach` is used, and it leaves the measuring script's commands
   registered in an attached game.
 - **Prop models must be loaded in the map.** Props spawned with a model the
-  map doesn't use print errors, and physics ones are removed; the second
-  `props` row shows this on purpose.
+  map doesn't use print errors, physics ones are removed, and the game
+  writes a crash file to Steam's dumps folder ("SetModel to nonresident
+  asset") while it keeps running. The `props` part used to spawn such a
+  model on purpose; it no longer does (HM-373), so a full run leaves no
+  crash file.
 
 ## Where it lives
 

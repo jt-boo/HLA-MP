@@ -353,8 +353,8 @@ fn measure(client: &Client, args: &Args) -> Result<(), String> {
                 "prop_dynamic",
                 "models/props/choreo_office/headset_prop.vmdl",
             ),
-            // A model this map has not loaded: the game removes the props.
-            ("prop_physics", "models/props_junk/wood_crate001a.vmdl"),
+            // No model the map hasn't loaded (HM-373): the game writes a
+            // crash file for it ("SetModel to nonresident asset").
             // Physics props the map already has.
             ("prop_physics", "map"),
         ] {
