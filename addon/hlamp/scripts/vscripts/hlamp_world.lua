@@ -96,12 +96,15 @@ local SHARED = {
 -- the story are disabled, and autosaves, makers and templates are removed.
 -- HM-48: trigger_look too (its outputs start scenes, relays and templates;
 -- a fired one removes itself, in that game only).
+-- HM-368: logic_distance_autosave too (the distillery's saves for Jeff: a
+-- battery's OnPlayerUse fires one in the game of the player who takes it).
 local CLIENT_DISABLE = {
     trigger_changelevel = true, trigger_once = true, trigger_multiple = true,
     trigger_autosave = true, trigger_look = true,
 }
 local CLIENT_REMOVE = {
-    logic_autosave = true, npc_maker = true, npc_template_maker = true,
+    logic_autosave = true, logic_distance_autosave = true,
+    npc_maker = true, npc_template_maker = true,
     point_template = true, env_entity_maker = true,
 }
 

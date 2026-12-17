@@ -1183,6 +1183,7 @@ struct LatePlay {
 /// `CLIENT_REMOVE`): gone there by design, so not compared.
 const CLIENT_REMOVES: &[&str] = &[
     "logic_autosave",
+    "logic_distance_autosave",
     "npc_maker",
     "npc_template_maker",
     "point_template",

@@ -9637,8 +9637,9 @@ player' means in the host's game": a volume with the "clients" flag
 player. For each one: who sets it off today, and who should. Rule 4
 disables only `trigger_once`, `trigger_multiple`, `trigger_look`,
 `trigger_autosave` and `trigger_changelevel` in a client's game, and
-removes `logic_autosave` (hlamp_world.lua's `CLIENT_DISABLE` and
-`CLIENT_REMOVE`); every class below runs in every game.
+removes `logic_autosave` and `logic_distance_autosave` (hlamp_world.lua's
+`CLIENT_DISABLE` and `CLIENT_REMOVE`); every other class below runs in
+every game.
 
 #### `logic_distance_autosave`
 
@@ -9664,20 +9665,21 @@ removes `logic_autosave` (hlamp_world.lua's `CLIENT_DISABLE` and
   which is that game's own player.
 - **Alone:** no. In the host's game it measures Jeff against the host's
   player only: a save can be taken while the client's player stands next
-  to Jeff, or coughs. A client's copy isn't removed (rule 4 removes
-  `logic_autosave` only), and most of its callers are host-only (rule 4's
+  to Jeff, or coughs. Most of its callers are host-only (rule 4's
   triggers, the story's relays), but the batteries' `OnPlayerUse` fires in
-  the game of the player who takes one, so a client's game may try a save
-  of its own there (map data and hlamp_world.lua).
+  the game of the player who takes one, so a client's copy would try a
+  save of its own there (map data); HM-368 removes a client's copies
+  (`CLIENT_REMOVE` in hlamp_world.lua).
 - **Need:** Shared, host decides: the host's save is the checkpoint, as
   `logic_autosave`'s entry says. **Which player:** the save should wait
   until Jeff is far from every player, and no player is coughing; today
   it waits for the host's player only.
 - **Built:** partly built: the host's save is the checkpoint (HM-34), and
-  it waits for the host's player only. A client's copy isn't removed
-  (`CLIENT_REMOVE` in hlamp_world.lua names `logic_autosave` only), so a
-  battery taken by a client's player may start a save in the client's
-  game: not tried (no chapter route reaches chapters 7 to 11).
+  it waits for the host's player only. A client's game removes its copies
+  at load (`CLIENT_REMOVE` in hlamp_world.lua, HM-368), so a battery taken
+  by a client's player fires nothing there: checked by a quiet pair run on
+  `a3_distillery` (the three are gone in the client's game, and its
+  batteries' `OnPlayerUse` saved nothing there).
 - **Question (new):** the distillery's saves wait until Jeff is far from
   "the player". With two players, should a save wait until Jeff is far
   from both (it may then not happen for a long time while one player is

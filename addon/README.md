@@ -470,8 +470,9 @@ page; this is the addon's part of them.
   reach (4,096 units).
 - **Clients don't run shared logic** (rule 4). A client's `hlamp_wlist`
   disables its `trigger_changelevel`, `trigger_once`, `trigger_multiple`,
-  `trigger_autosave` and `trigger_look`, and removes its `logic_autosave`, `npc_maker`,
-  `npc_template_maker`, `point_template` and `env_entity_maker` (after they
+  `trigger_autosave` and `trigger_look`, and removes its `logic_autosave`,
+  `logic_distance_autosave` (the distillery's saves, which a battery taken
+  by a client's player would fire there), `npc_maker`, `npc_template_maker`, `point_template` and `env_entity_maker` (after they
   are listed, so the ids still match, and never reported as gone). The
   host's game runs them, and what they do comes as state. It also
   removes the map's random pickers (`RANDOM_LOGIC` in `hlamp_world.lua`,
