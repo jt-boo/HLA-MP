@@ -89,7 +89,11 @@ gives the addon the host's ids (`hlamp_wid`) and sends the host a
 `MatchReport` (matched, leftovers on each side, ties, up to 8 samples), so a
 mismatch shows in the host's log at load instead of later as a desync. Then
 it writes every state the host has into its game (`hlamp_wset`,
-`hlamp_wspawn`) and keeps writing new ones.
+`hlamp_wspawn`) and keeps writing new ones. That first write can be
+hundreds of commands, more than the game runs in a frame, so it goes out in
+chunks the game confirms (HM-375, [App core](app-core.md)): before that,
+the game dropped the end of it, and an entity the host made between its
+listing and the join (Jeff on `a3_distillery`) never reached the client.
 
 ### Changes: who may cause what
 
@@ -613,3 +617,8 @@ shared world in the real game.
   (a client's own, driven by the host's cues: woken, tapped, fed), and
   turning the refuge's tripod camera turns it in every game (`point_grabbable`
   is a puzzle of kind `aim`).
+- HM-375 (2026-12-17): a client that joins just after the host's map
+  loaded gets every entity the host made since its listing: the host
+  states written as its game becomes ready go out in chunks the game
+  confirms, so none are dropped. `crates/app/tests/world.rs` checks it
+  with a client game that runs 250 commands a frame.

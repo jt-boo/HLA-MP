@@ -43,7 +43,7 @@
 //! the game is paused (the SteamVR dashboard runs no commands), so nothing is
 //! loaded and the app waits for its next line (HM-351).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -71,6 +71,32 @@ pub const ADDON_VERSION: &str = "0.9.0";
 /// Lines the game prints when it drops commands (`docs/research/hla-modding.md`,
 /// "Console throughput"). They are reported, never hidden.
 const DROPPED: [&str; 2] = ["Command buffer full", "Command too long"];
+
+/// HM-375: the most commands, and characters, sent to the game before it
+/// says it ran them. A client's game made ready wrote about 750 host states
+/// at once; the game's command buffer dropped half of them ("Command buffer
+/// full"), a spawn the host made just before the join among them, and
+/// nothing ever sent that spawn again. Bigger sends go out a chunk at a
+/// time, each followed by `hlamp_ping burst<n>`, and the next chunk only
+/// once its `PONG` is back, so one game frame never holds more than this.
+const BURST_COMMANDS: usize = 200;
+const BURST_CHARS: usize = 10_000;
+/// How long a chunk waits for its `PONG` before the next goes anyway (a game
+/// that stopped answering is handled by the probe, HM-351).
+const BURST_WAIT: Duration = Duration::from_secs(2);
+
+/// HM-375: how many of `cmds`, from the first, make one chunk: at most
+/// [`BURST_COMMANDS`] commands and [`BURST_CHARS`] characters, never none.
+fn burst_len(cmds: &[String]) -> usize {
+    let mut chars = 0;
+    for (i, c) in cmds.iter().enumerate() {
+        chars += c.len() + 1;
+        if i > 0 && (i >= BURST_COMMANDS || chars > BURST_CHARS) {
+            return i;
+        }
+    }
+    cmds.len()
+}
 
 /// HM-350: asked while the game's console is linked but no map load was seen
 /// (its `has joined the game` line was before the link, or out of the
@@ -268,6 +294,13 @@ pub struct App<T: Transport> {
     warned: BTreeSet<String>,
     last_drop_report: Option<Instant>,
     ended: Option<String>,
+    /// HM-375: commands waiting for the game to run the chunk before them
+    /// (see [`BURST_COMMANDS`]), in order.
+    backlog: VecDeque<String>,
+    /// The chunk the game hasn't confirmed yet: its ping number and when it
+    /// went.
+    backlog_wait: Option<(u32, Instant)>,
+    bursts: u32,
     log: Box<dyn FnMut(&str) + Send>,
     stats: ConsoleStats,
     tap: Option<ConsoleTap>,
@@ -392,6 +425,9 @@ impl<T: Transport> App<T> {
             warned: BTreeSet::new(),
             last_drop_report: None,
             ended: None,
+            backlog: VecDeque::new(),
+            backlog_wait: None,
+            bursts: 0,
             log,
             stats: ConsoleStats::default(),
             tap: None,
@@ -659,10 +695,12 @@ impl<T: Transport> App<T> {
                 self.menu_seen = false;
                 self.menu_ask_at = None;
                 self.unanswered = None;
+                self.clear_backlog();
                 self.start_probe(now);
             }
             Event::Disconnected { reason } => {
                 self.unanswered = None;
+                self.clear_backlog();
                 if self.state != GameState::Offline {
                     self.say(&format!("lost the game's console ({reason}); reconnecting"));
                     self.state = GameState::Offline;
@@ -782,6 +820,8 @@ impl<T: Transport> App<T> {
         }
         match t.tag.as_str() {
             "HELLO" => {
+                // HM-375: what was queued for the map before is not sent.
+                self.clear_backlog();
                 let map = t.get("map").unwrap_or("").to_string();
                 let version = t.get("version").unwrap_or("").to_string();
                 if version != ADDON_VERSION {
@@ -800,6 +840,13 @@ impl<T: Transport> App<T> {
                 self.running(map, false, now);
             }
             "PONG" => {
+                // HM-375: the game ran a chunk of the backlog: the next goes.
+                if let Some(n) = t.get("id").and_then(|id| id.strip_prefix("burst")) {
+                    if self.backlog_wait.is_some_and(|(w, _)| n == w.to_string()) {
+                        self.backlog_wait = None;
+                        self.drain_backlog(now);
+                    }
+                }
                 if self.state == GameState::Probing {
                     let map = t.get("map").unwrap_or("").to_string();
                     self.say(&format!("the addon is running in {map}"));
@@ -1013,10 +1060,47 @@ impl<T: Transport> App<T> {
 
     /// Sends commands to the game, at most [`crate::world::COMMANDS_PER_PACKET`]
     /// to a packet.
+    /// HM-375: more than one chunk ([`BURST_COMMANDS`], [`BURST_CHARS`]), or
+    /// anything while a chunk is still unconfirmed, waits its turn, in order.
     fn send_all(&mut self, cmds: &[String]) {
-        for p in packets(cmds) {
+        if self.backlog.is_empty() && self.backlog_wait.is_none() && burst_len(cmds) == cmds.len() {
+            for p in packets(cmds) {
+                self.send(&p);
+            }
+            return;
+        }
+        self.backlog.extend(cmds.iter().cloned());
+        self.drain_backlog(Instant::now());
+    }
+
+    /// HM-375: sends the next chunk of the backlog once the game has run
+    /// the one before (its `PONG`), or after [`BURST_WAIT`].
+    fn drain_backlog(&mut self, now: Instant) {
+        if let Some((_, since)) = self.backlog_wait {
+            if now.duration_since(since) < BURST_WAIT {
+                return;
+            }
+            self.backlog_wait = None;
+        }
+        if self.backlog.is_empty() {
+            return;
+        }
+        let n = burst_len(self.backlog.make_contiguous());
+        let chunk: Vec<String> = self.backlog.drain(..n).collect();
+        for p in packets(&chunk) {
             self.send(&p);
         }
+        self.bursts += 1;
+        let ping = format!("hlamp_ping burst{}", self.bursts);
+        self.send(&ping);
+        self.backlog_wait = Some((self.bursts, now));
+    }
+
+    /// A game link that dropped or a map that started again: nothing queued
+    /// for the old one is sent.
+    fn clear_backlog(&mut self) {
+        self.backlog.clear();
+        self.backlog_wait = None;
     }
 
     /// Our addon finished listing the shared entities.
@@ -2360,6 +2444,7 @@ impl<T: Transport> App<T> {
     // ---- timers ----
 
     fn tick(&mut self, now: Instant) {
+        self.drain_backlog(now);
         match self.state.clone() {
             GameState::Offline => {}
             GameState::Idle => {
@@ -2567,6 +2652,20 @@ impl<T: Transport> App<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// HM-375: a chunk holds at most `BURST_COMMANDS` commands and
+    /// `BURST_CHARS` characters, and never none, even for one long command.
+    #[test]
+    fn chunks_stay_under_a_frame_s_worth() {
+        let short: Vec<String> = (0..450).map(|i| format!("c{i}")).collect();
+        assert_eq!(burst_len(&short), BURST_COMMANDS);
+        assert_eq!(burst_len(&short[..10]), 10);
+        let long: Vec<String> = (0..300).map(|_| "x".repeat(99)).collect();
+        assert_eq!(burst_len(&long), BURST_CHARS / 100);
+        let huge = vec!["y".repeat(BURST_CHARS * 2), "z".into()];
+        assert_eq!(burst_len(&huge), 1);
+        assert_eq!(burst_len(&[]), 0);
+    }
 
     /// The app and the addon must agree on the addon version, or the host
     /// would turn players away for the wrong reason.

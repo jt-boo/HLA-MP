@@ -157,6 +157,16 @@ avatar was last given, and is emptied whenever the avatars are made again).
 A fresh avatar has open hands and no weapon, so a player without VR never
 needs one.
 
+**Big writes go out in chunks (HM-375).** The game runs only so many
+console commands a frame and drops the rest ("Command buffer full"). A
+write of more than one chunk (`BURST_COMMANDS` commands or `BURST_CHARS`
+characters; a client's game made ready gets every host state at once, about
+750 on `a3_distillery`) goes into `backlog`: one chunk is sent, then
+`hlamp_ping burst<n>`, and the next chunk only when that `PONG` is back (or
+after `BURST_WAIT`). Anything sent while a chunk is unconfirmed waits behind
+it, so the order holds. A dropped or new console link, or a new `HELLO`,
+empties the backlog.
+
 **Notices (HM-374).** The app also tells its own player what happens, on
 the game's notice panel (`hlamp_notice`, built by
 `protocol::notice_command`; the addon's side is in `addon/README.md`, "The
@@ -284,3 +294,7 @@ The shared world's and level changes' own tests (`crates/app/tests/world.rs`,
   when they change.
 - HM-374 (2026-12-17): the app sends its own game notice lines (`hlamp_notice`):
   players joining and leaving, and the level change hold.
+- HM-375 (2026-12-17): big writes to the game go out in chunks the game
+  confirms. A client that joined a second after the host's map loaded had
+  about 750 host states written at once; the game dropped half, Jeff's
+  spawn on `a3_distillery` among them, and the client never had him.

@@ -54,6 +54,14 @@ struct FakeWorld {
     /// HM-119: whether this game can make a lost entity again
     /// (`hlamp_wrevive` answers `WREVIVED ok=1` or `ok=0`).
     revive_fails: bool,
+    /// HM-375: like the real game, at most this many commands run in one
+    /// frame and the rest are dropped ("Command buffer full"). A frame ends
+    /// when the game answers a ping or 100 ms after it began.
+    frame_limit: Option<usize>,
+    frame: (usize, Option<Instant>),
+    dropped: usize,
+    /// HM-375: entities the app made here (`hlamp_wspawn`): id -> class.
+    spawned: BTreeMap<u32, String>,
 }
 
 impl FakeWorld {
@@ -82,7 +90,26 @@ impl FakeGame {
                 let mut s = st.lock().unwrap();
                 let words: Vec<&str> = cmd.split_whitespace().collect();
                 let arg = |i: usize| words.get(i).copied().unwrap_or("");
+                if let Some(limit) = s.frame_limit {
+                    let now = Instant::now();
+                    let (n, began) = s.frame;
+                    let fresh = began.map_or(true, |b| now.duration_since(b).as_millis() >= 100);
+                    let n = if fresh { 0 } else { n };
+                    if n >= limit {
+                        s.dropped += 1;
+                        return Some(vec!["WARNING: Command buffer full... ignoring!".into()]);
+                    }
+                    s.frame = if arg(0) == "hlamp_ping" {
+                        (0, None)
+                    } else {
+                        (n + 1, if fresh { Some(now) } else { began })
+                    };
+                }
                 match arg(0) {
+                    "hlamp_wspawn" => {
+                        s.spawned.insert(arg(1).parse().ok()?, arg(2).to_string());
+                        Some(vec![])
+                    }
                     "addon_enable" => Some(vec![format!("Addon '{}' enabled", arg(1))]),
                     "addon_play" => {
                         s.map = Some(arg(1).to_string());
@@ -1153,4 +1180,82 @@ fn a_repair_the_client_s_game_refuses_is_stuck_and_named() {
         );
     }
     assert_eq!(client.stats().stuck_log.len(), 2);
+}
+
+/// HM-375: a client that joins just after the host's map loaded gets every
+/// entity the host's game made since its listing, even when the host's
+/// states written as its game becomes ready are more than the game runs in
+/// one frame. On a3_distillery Jeff (`npc_zombie_blind`) is made from his
+/// template a second after the listing; a client joining a second later
+/// had about 750 states written at once, the game dropped the rest of them
+/// ("Command buffer full"), his spawn among them, and nothing sent it
+/// again. The client's fake game here runs at most 250 commands a frame.
+#[test]
+fn a_spawn_made_before_a_client_joins_reaches_its_game() {
+    let relays: BTreeMap<u32, Ent> = (1..=300)
+        .map(|k| {
+            (
+                k,
+                Ent {
+                    class: "logic_relay".into(),
+                    name: format!("relay_{k}"),
+                    pos: [k as f32 * 40.0, 10.0, 0.0],
+                    alive: true,
+                    hp: 0,
+                    moved_to: None,
+                },
+            )
+        })
+        .collect();
+    let a = FakeGame::start(relays.clone());
+    let b = FakeGame::start(relays);
+    b.state.lock().unwrap().frame_limit = Some(250);
+    let transport = LocalHost::bind("127.0.0.1:0").unwrap();
+    let addr = transport.local_addr();
+    let mut cfg = config(&a, "alice");
+    cfg.map = Some(MAP.into());
+    let host = Running::spawn(move |log| App::host(transport, cfg, log));
+    wait_until("the host's world listed", || {
+        a.ready() && host.stats().ready
+    });
+    // The host's map fires its relays, then a template makes an enemy.
+    for k in 1..=300 {
+        a.fake
+            .print(&line(&format!("WGONE id={k} by=world")))
+            .unwrap();
+    }
+    a.fake
+        .print(&line(
+            "WSPAWN n=1000001 i=999 class=npc_zombie_blind name=@blind_zombie \
+             model=models/creatures/zombie_blind/zombie_blind.vmdl \
+             at=26.22,87.34,258.01,0.00,7.21,0.00",
+        ))
+        .unwrap();
+    wait_until("the host has them all", || {
+        host.stats().changes >= 301 && a.count(|c| c.starts_with("hlamp_wid ")) >= 1
+    });
+    // Only now does the client join.
+    let ct = LocalClient::connect(addr).unwrap();
+    let ccfg = config(&b, "bob");
+    let client = Running::spawn(move |log| App::join(ct, ccfg, log));
+    wait_until("the client's world ready", || {
+        b.ready() && client.stats().ready
+    });
+    wait_until("the spawn reaches the client's game", || {
+        b.state
+            .lock()
+            .unwrap()
+            .spawned
+            .values()
+            .any(|c| c == "npc_zombie_blind")
+    });
+    wait_until("every relay gone in the client's game", || {
+        (1..=300).all(|id| b.ent(id).is_some_and(|e| !e.alive))
+    });
+    assert_eq!(
+        b.state.lock().unwrap().dropped,
+        0,
+        "the client's game dropped commands"
+    );
+    assert!(!client.logged("the game dropped commands"));
 }
