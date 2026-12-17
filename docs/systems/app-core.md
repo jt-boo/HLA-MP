@@ -77,6 +77,25 @@ from, and a client takes the host's map from the session. When the host's
 game loads a map by itself (a save from its menu, a reload), the host starts
 the addon again there and that map becomes everyone's.
 
+**Has the game finished starting?** The app knows from the "has joined the
+game" line, new or in the console's replay at connect. Every new console link
+forgets it (it may be a new game, still starting). A game that sat in its
+menu before the link can have that line before the replay's start (a VR game
+fills the buffer fast), and the link can drop and come back once as the app
+starts: so while `Idle`, with a map to load and no such line seen, the app
+asks `status` every 3 s. Its `loaded spawngroup(...) : SV: [1: <map> | main
+lump | mapload]` line names the loaded map (`startup` for the menu), and the
+app logs "the game has <map> loaded" and goes on (HM-350).
+
+**A paused game.** While `Running`, an addon that says nothing for 5 s is
+pinged; if it answers, the game is paused (its script waits), so the app
+sends `unpause`. An addon that keeps answering commands while its `POSE`
+lines stopped for 5 s is paused too, and gets `unpause` as well (at most once
+every 5 s). A VR game loaded by a console map command waits paused behind its
+"press the trigger" screen, and a paused game falls out of step with the
+session (HM-350). A game held still for a level change (`frozen_at`) is left
+alone.
+
 **When the addon is running** (`running`): every avatar is added
 (`hlamp_add`), and after a reconnect every slot not in the session is
 removed first; every player's newest pose is marked to be written; on the

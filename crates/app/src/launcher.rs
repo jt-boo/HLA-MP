@@ -500,21 +500,40 @@ impl Started {
 pub enum GameChoice {
     /// No game is running: start one.
     Start,
-    /// Use the running game (its console answers on our port, or it is a
-    /// VR player's own game).
+    /// Use the running game: its console answers on our port.
     UseRunning,
-    /// A game is running but not on our console port, and this launch is
-    /// without VR: let a second copy start and start it (a desktop test
-    /// player beside a game someone plays).
+    /// A VR launch, and a game that may be the player's own VR game is
+    /// running without a console on our port: use it, and say plainly that
+    /// the app waits for its console and what to do (HM-350).
+    WaitForRunning,
+    /// A game is running but not on our console port, and either this launch
+    /// is without VR, or every running copy is a desktop (`-novr`) copy: let a
+    /// second copy start and start it (a desktop test player beside a game
+    /// someone plays in VR, or a VR player beside a desktop test player).
     StartSecondCopy,
 }
 
-pub fn choose_game(running: bool, console_answers: bool, vr: bool) -> GameChoice {
+/// `all_desktop`: every running copy was started with `-novr`.
+pub fn choose_game(
+    running: bool,
+    console_answers: bool,
+    vr: bool,
+    all_desktop: bool,
+) -> GameChoice {
     match (running, console_answers, vr) {
         (false, _, _) => GameChoice::Start,
-        (true, true, _) | (true, false, true) => GameChoice::UseRunning,
+        (true, true, _) => GameChoice::UseRunning,
         (true, false, false) => GameChoice::StartSecondCopy,
+        (true, false, true) if all_desktop => GameChoice::StartSecondCopy,
+        (true, false, true) => GameChoice::WaitForRunning,
     }
+}
+
+/// Whether every running copy's command line was seen and is a desktop copy.
+fn all_desktop_copies() -> bool {
+    let lines = game::running_command_lines();
+    let pids = game::running_pids();
+    !lines.is_empty() && lines.len() >= pids.len() && lines.iter().all(|l| game::is_desktop_copy(l))
 }
 
 /// Whether something takes connections on the game's console port.
@@ -540,7 +559,9 @@ fn prepare_game(plan: &Plan, report: &Reporter) -> Result<(PathBuf, Option<Start
         .or_else(|| setup::addon_source(exe_dir.as_deref()))
         .ok_or("the addon was not found next to hlamp (addon/hlamp)")?;
     let running = game::already_running();
-    let choice = choose_game(running, running && console_answers(plan.port), plan.vr);
+    let answers = running && console_answers(plan.port);
+    let all_desktop = running && !answers && plan.vr && all_desktop_copies();
+    let choice = choose_game(running, answers, plan.vr, all_desktop);
     let did = setup::ensure_addon(&src, &game_dir, running)
         .map_err(|e| format!("could not put the addon into the game: {e}"))?;
     report.game(did.describe());
@@ -556,9 +577,24 @@ fn prepare_game(plan: &Plan, report: &Reporter) -> Result<(PathBuf, Option<Start
             ));
             return Ok((game_dir, None));
         }
-        GameChoice::StartSecondCopy => {
+        GameChoice::WaitForRunning => {
+            let p = plan.port;
             report.game(format!(
-                "another copy is running, not on console port {}: starting a second copy",
+                "a game is running in VR but its console doesn't answer on port {p}: \
+                 using it and waiting for its console. If it was started from Steam, \
+                 add -vconsole -vconport {p} to its launch options, or close it and \
+                 launch again"
+            ));
+            return Ok((game_dir, None));
+        }
+        GameChoice::StartSecondCopy => {
+            let what = if plan.vr {
+                "only desktop copies are running"
+            } else {
+                "another copy is running"
+            };
+            report.game(format!(
+                "{what}, not on console port {}: starting a second copy",
                 plan.port
             ));
             for pid in game::running_pids() {
@@ -743,15 +779,19 @@ mod tests {
     fn which_game_a_launch_uses() {
         use GameChoice::*;
         // Nothing running: start one, VR or not.
-        assert_eq!(choose_game(false, false, true), Start);
-        assert_eq!(choose_game(false, false, false), Start);
+        assert_eq!(choose_game(false, false, true, false), Start);
+        assert_eq!(choose_game(false, false, false, false), Start);
         // A game on our console port is used.
-        assert_eq!(choose_game(true, true, true), UseRunning);
-        assert_eq!(choose_game(true, true, false), UseRunning);
+        assert_eq!(choose_game(true, true, true, false), UseRunning);
+        assert_eq!(choose_game(true, true, false, false), UseRunning);
+        assert_eq!(choose_game(true, true, true, true), UseRunning);
         // HM-348: a desktop test player beside someone's VR game gets its own.
-        assert_eq!(choose_game(true, false, false), StartSecondCopy);
-        // A VR player's game started without the link is still theirs to use.
-        assert_eq!(choose_game(true, false, true), UseRunning);
+        assert_eq!(choose_game(true, false, false, false), StartSecondCopy);
+        // A VR player's game started without the link is still theirs to
+        // use, and the launch says why it waits (HM-350).
+        assert_eq!(choose_game(true, false, true, false), WaitForRunning);
+        // HM-350: a VR launch beside only desktop copies gets its own.
+        assert_eq!(choose_game(true, false, true, true), StartSecondCopy);
     }
 
     #[test]

@@ -280,6 +280,40 @@ pub fn running_pids() -> Vec<u32> {
         .unwrap_or_default()
 }
 
+/// The command lines of the running copies of the game (Windows only;
+/// elsewhere none). A copy whose command line Windows won't show is left out.
+pub fn running_command_lines() -> Vec<String> {
+    if !cfg!(windows) {
+        return Vec::new();
+    }
+    Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Get-CimInstance Win32_Process -Filter \"Name='hlvr.exe'\" | \
+             ForEach-Object { $_.CommandLine }",
+        ])
+        .output()
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Whether a game command line is a copy started without VR (`-novr`), as
+/// the checks and desktop test players start it (HM-350).
+pub fn is_desktop_copy(command_line: &str) -> bool {
+    command_line
+        .split_whitespace()
+        .any(|a| a.eq_ignore_ascii_case("-novr"))
+}
+
 /// The pids in `tasklist /FO CSV /NH` output for hlvr.exe.
 pub fn parse_tasklist_pids(out: &str) -> Vec<u32> {
     out.lines()
@@ -896,6 +930,31 @@ mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_copies_are_told_by_novr() {
+        let exe = r#""C:\Program Files (x86)\Steam\steamapps\common\Half-Life Alyx\game\bin\win64\hlvr.exe""#;
+        assert!(is_desktop_copy(&format!(
+            "{exe} -novr -console -vconsole -vconport 29010 -novid"
+        )));
+        assert!(!is_desktop_copy(&format!(
+            "{exe} -vr -console -vconsole -vconport 29000 -novid"
+        )));
+        // Steam's own launch: VR, no console link.
+        assert!(!is_desktop_copy(&format!("{exe} -vr")));
+        assert!(!is_desktop_copy(&format!("{exe} +map -novrx")));
+    }
+
+    /// Live: with copies of the game running, their command lines are read.
+    #[test]
+    #[ignore]
+    fn running_command_lines_live() {
+        let lines = running_command_lines();
+        assert_eq!(lines.len(), running_pids().len(), "{lines:?}");
+        for l in &lines {
+            println!("desktop={} {}", is_desktop_copy(l), l.contains("hlvr.exe"));
+        }
+    }
 
     #[test]
     fn tasklist_pids() {

@@ -70,6 +70,23 @@ pub const ADDON_VERSION: &str = "0.9.0";
 /// "Console throughput"). They are reported, never hidden.
 const DROPPED: [&str; 2] = ["Command buffer full", "Command too long"];
 
+/// HM-350: asked while the game's console is linked but no map load was seen
+/// (its `has joined the game` line was before the link, or out of the
+/// replayed buffer). Its answer names the loaded map, the menu's `startup`
+/// included: `loaded spawngroup(  1)  : SV:  [1: startup | main lump | mapload]`.
+const MENU_ASK: &str = "status";
+const MENU_ASK_EVERY: Duration = Duration::from_secs(3);
+
+/// The map a `status` answer line says is loaded, if it is that line.
+pub fn parse_mapload(line: &str) -> Option<&str> {
+    if !line.contains("loaded spawngroup") || !line.contains("| mapload]") {
+        return None;
+    }
+    let inside = line.rsplit_once('[')?.1;
+    let map = inside.split_once(':')?.1.split('|').next()?.trim();
+    (!map.is_empty()).then_some(map)
+}
+
 /// How the app runs.
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -215,6 +232,12 @@ pub struct App<T: Transport> {
     until: Instant,
     /// The game has loaded a map (the main menu counts) since connecting.
     menu_seen: bool,
+    /// HM-350: when to ask the game (`MENU_ASK`) whether it has a map loaded.
+    menu_ask_at: Option<Instant>,
+    /// HM-350: the probe running checks on an addon that went quiet.
+    stale_probe: bool,
+    /// HM-350: our player's newest POSE line (or when the addon started).
+    last_pose: Instant,
     retry_at: Option<Instant>,
     /// Last tagged line from the running addon.
     last_line: Instant,
@@ -337,6 +360,9 @@ impl<T: Transport> App<T> {
             step: LoadStep::Enable,
             until: now,
             menu_seen: false,
+            menu_ask_at: None,
+            stale_probe: false,
+            last_pose: now,
             retry_at: None,
             last_line: now,
             probes: 0,
@@ -608,7 +634,10 @@ impl<T: Transport> App<T> {
         match ev {
             Event::Connected => {
                 self.say("connected to the game's console");
+                // A new link may be a new game, still starting: what it has
+                // loaded is seen again (its JOINED line, or MENU_ASK).
                 self.menu_seen = false;
+                self.menu_ask_at = None;
                 self.start_probe(now);
             }
             Event::Disconnected { reason } => {
@@ -659,6 +688,14 @@ impl<T: Transport> App<T> {
                 _ => {}
             }
             return;
+        }
+        if !buffered && !self.menu_seen {
+            if let Some(map) = parse_mapload(text) {
+                // HM-350: the game answered MENU_ASK with a loaded map.
+                self.say(&format!("the game has {map} loaded"));
+                self.menu_seen = true;
+                return;
+            }
         }
         if matches!(self.state, GameState::Loading(_))
             && self.step == LoadStep::Enable
@@ -731,6 +768,14 @@ impl<T: Transport> App<T> {
                 if self.state == GameState::Probing {
                     let map = t.get("map").unwrap_or("").to_string();
                     self.say(&format!("the addon is running in {map}"));
+                    if std::mem::take(&mut self.stale_probe) {
+                        // HM-350: it answers but said nothing for a while:
+                        // the game is paused (a VR game's loading screen
+                        // after a console `map`, a menu), and a paused game
+                        // falls out of step with the session.
+                        self.say("the game seems paused; unpausing it");
+                        self.send("unpause");
+                    }
                     self.running(map, true, now);
                 }
             }
@@ -738,6 +783,7 @@ impl<T: Transport> App<T> {
                 if matches!(self.state, GameState::Running(_)) {
                     match LocalPose::from_tagged(&t) {
                         Ok(lp) => {
+                            self.last_pose = now;
                             self.own = Some(lp.pose);
                             self.world.set_hands(&lp.pose);
                             self.send_own_pose(lp.pose)
@@ -1095,6 +1141,7 @@ impl<T: Transport> App<T> {
 
     fn start_probe(&mut self, now: Instant) {
         self.probes += 1;
+        self.stale_probe = false;
         self.state = GameState::Probing;
         self.until = now + self.cfg.probe_timeout;
         let probe = format!("hlamp_ping app{}", self.probes);
@@ -1108,6 +1155,7 @@ impl<T: Transport> App<T> {
         self.level_load = false;
         self.menu_seen = true;
         self.last_line = now;
+        self.last_pose = now;
         self.retry_at = None;
         let mut cmds = Vec::new();
         if resync {
@@ -2171,7 +2219,18 @@ impl<T: Transport> App<T> {
 
     fn tick(&mut self, now: Instant) {
         match self.state.clone() {
-            GameState::Offline | GameState::Idle => {}
+            GameState::Offline => {}
+            GameState::Idle => {
+                // HM-350: a map to load, but no sign yet that the game has
+                // finished starting (its menu loaded): ask it.
+                if !self.menu_seen
+                    && self.wanted_map().is_some()
+                    && self.menu_ask_at.map_or(true, |t| now >= t)
+                {
+                    self.menu_ask_at = Some(now + MENU_ASK_EVERY);
+                    self.send(MENU_ASK);
+                }
+            }
             GameState::Probing => {
                 if now >= self.until {
                     self.state = GameState::Idle;
@@ -2198,6 +2257,17 @@ impl<T: Transport> App<T> {
                         "no word from the addon for {secs}s; checking on it"
                     ));
                     self.start_probe(now);
+                    self.stale_probe = true;
+                } else if self.frozen_at.is_none()
+                    && now.duration_since(self.last_pose) >= self.cfg.stale
+                {
+                    // HM-350: the addon answers commands but its player's
+                    // poses stopped: the game is paused (a VR game's loading
+                    // screen after a console `map`, a pause menu), and a
+                    // paused game falls out of step with the session.
+                    self.last_pose = now;
+                    self.say("no pose from our game for a while, so it seems paused; unpausing it");
+                    self.send("unpause");
                 }
             }
         }

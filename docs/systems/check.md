@@ -221,7 +221,11 @@ puts them back when the last copy closes.
 copy's instance lock is closed: `game::close_instance_lock` runs
 `tools/close_instance_lock.py` (see [bots and chapter runs](bots.md)) with
 `python`, or the program `HLAMP_PYTHON` names, every half second until it
-works.
+works. `game::running_command_lines` reads the running copies' command lines
+through PowerShell (`Get-CimInstance Win32_Process`), and `is_desktop_copy`
+tells a copy started with `-novr` (HM-350: the launcher lets a VR launch
+start its own copy beside desktop ones). The ignored test
+`running_command_lines_live` checks it against copies that are running.
 
 **The shared library parts:**
 - `lib.rs`: `repo_root` finds the top of the repo when the program runs

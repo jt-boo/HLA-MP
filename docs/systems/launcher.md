@@ -128,8 +128,17 @@ launch whose console port nothing answers on starts its own copy beside the
 running one, closing that copy's one-copy lock first as the bots do
 (`tools/close_instance_lock.py`, so Python is needed). That is a desktop test
 player joining someone who plays in VR on the same PC: before, it took the
-VR game for its own and waited for a console that was never opened. A VR
-launch still uses a running game, whatever its port (`choose_game`).
+VR game for its own and waited for a console that was never opened.
+
+A VR launch whose console port nothing answers on (HM-350) reads the running
+copies' command lines (`Get-CimInstance Win32_Process` through PowerShell,
+`hlamp_check::game::running_command_lines`). If every copy was started with
+`-novr` (desktop test players), it starts its own VR copy beside them the
+same way. Otherwise the running game may be the player's own VR game,
+started from Steam without the link: the launch uses it and says so plainly
+("a game is running in VR but its console doesn't answer on port N: using it
+and waiting for its console", with what to do), instead of waiting without a
+word (`choose_game`, `GameChoice::WaitForRunning`).
 
 ### The window (`window.rs`)
 

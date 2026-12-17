@@ -36,6 +36,11 @@ struct FakeGame {
 impl FakeGame {
     /// A game at the main menu, or with the addon already running in `map`.
     fn start(running_in: Option<&str>) -> FakeGame {
+        FakeGame::start_with(running_in, &["Player has joined the game"])
+    }
+
+    /// As `start`, with `buffered` as the console's replayed output.
+    fn start_with(running_in: Option<&str>, buffered: &[&str]) -> FakeGame {
         let state = Arc::new(Mutex::new(GameState {
             map: running_in.map(String::from),
             running: running_in.is_some(),
@@ -43,12 +48,21 @@ impl FakeGame {
         }));
         let st = state.clone();
         let fake = FakeConsole::builder()
-            .buffered(["Player has joined the game"])
+            .buffered(buffered.iter().map(|s| s.to_string()))
             .respond(move |cmd| {
                 let mut s = st.lock().unwrap();
                 let words: Vec<&str> = cmd.split_whitespace().collect();
                 let arg = |i: usize| words.get(i).copied().unwrap_or("");
                 match arg(0) {
+                    // As the game answers it (HM-350), the menu included.
+                    "status" => Some(vec![
+                        "----- Status -----".to_string(),
+                        format!(
+                            "loaded spawngroup(  1)  : SV:  [1: {} | main lump | mapload]",
+                            s.map.as_deref().unwrap_or("startup")
+                        ),
+                        "#end".to_string(),
+                    ]),
                     "addon_enable" => Some(vec![format!("Addon '{}' enabled", arg(1))]),
                     "addon_play" => {
                         s.map = Some(arg(1).to_string());
@@ -412,6 +426,76 @@ fn a_quiet_addon_is_asked_again() {
     });
     assert!(host.logged("no word from the addon"));
     assert_eq!(a.count(|c| c.starts_with("addon_play")), 1);
+    // HM-350: it answers but says nothing, so the game is paused (a VR
+    // game's loading screen): the app unpauses it.
+    assert!(a.count(|c| c == "unpause") >= 1);
+    assert!(host.logged("the game seems paused; unpausing it"));
+}
+
+#[test]
+fn a_game_whose_poses_stop_is_unpaused() {
+    // HM-350: a paused game's addon still answers commands (its lines keep
+    // coming) but prints no poses.
+    let a = FakeGame::start(None);
+    let mut cfg = config(&a, "alice");
+    cfg.map = Some(MAP.into());
+    cfg.stale = Duration::from_millis(300);
+    let transport = LocalHost::bind("127.0.0.1:0").unwrap();
+    let host = Running::spawn(move |log| App::host(transport, cfg, log));
+    wait_until("addon running", || a.map().as_deref() == Some(MAP));
+    a.print_pose(1, 1.0);
+    let end = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < end && a.count(|c| c == "unpause") == 0 {
+        let _ = a.fake.print("HLAMP 3 WOBSEND count=0 unknown=0");
+        thread::sleep(Duration::from_millis(50));
+    }
+    assert!(a.count(|c| c == "unpause") >= 1);
+    assert!(host.logged("no pose from our game for a while"));
+    assert!(!host.logged("no word from the addon"));
+}
+
+#[test]
+fn a_menu_game_whose_menu_line_was_missed_still_loads_the_hosts_map() {
+    // HM-350: the client's game sits in its menu, but the console's replay
+    // has no "has joined the game" line (it was before the link, or out of
+    // the buffer), and the link drops and comes back once at the start.
+    let a = FakeGame::start(None);
+    let b = FakeGame::start_with(None, &["Some older line"]);
+    let (_host, addr) = host(&a, "alice", Some(MAP));
+    wait_until("host's map", || a.map().as_deref() == Some(MAP));
+    let client = join(&b, "bob", addr);
+    wait_until("client linked", || b.fake.connections() >= 1);
+    b.fake.kick();
+    wait_until("client relinked", || b.fake.connections() >= 2);
+
+    // The app asks the game what it has loaded, sees the menu, and loads
+    // the host's map with no hand commands.
+    wait_until("client in the host's map", || {
+        b.map().as_deref() == Some(MAP)
+    });
+    assert!(b.count(|c| c == "status") >= 1);
+    assert!(client.logged("the game has startup loaded"));
+    assert_eq!(b.count(|c| c.starts_with("addon_play")), 1);
+    assert_eq!(
+        a.count(|c| c == "status"),
+        0,
+        "the host's menu line was seen"
+    );
+}
+
+#[test]
+fn the_map_a_status_line_names() {
+    use hlamp_app::app::parse_mapload;
+    assert_eq!(
+        parse_mapload("loaded spawngroup(  1)  : SV:  [1: startup | main lump | mapload]"),
+        Some("startup")
+    );
+    assert_eq!(
+        parse_mapload("loaded spawngroup(  1)  : SV:  [1: a1_intro_world | main lump | mapload]"),
+        Some("a1_intro_world")
+    );
+    assert_eq!(parse_mapload("---------spawngroups----"), None);
+    assert_eq!(parse_mapload("Map: \"startup\""), None);
 }
 
 #[test]
