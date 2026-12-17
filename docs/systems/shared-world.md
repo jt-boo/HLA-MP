@@ -155,7 +155,12 @@ with an eraser model, so they're shared too, HM-359):
   like the held one.
 - **Rest is the truth.** The owner keeps a thrown prop until it settles,
   then sends where it came to rest; ownership goes back to the host and
-  every game sets exactly that transform. HM-362: a push or grab never
+  every game sets exactly that transform. A prop no constraint holds that
+  settles more than 0.04 units or degrees off its rest (`REST_HOLD`,
+  HM-376; a tied one 0.1, `REST_TOL`) is put back there, up to three
+  times, then kept frozen there (a client's copy) or given a new rest (the
+  host's own, unless it only creeps), so any two games have it within 0.1
+  of each other. HM-362: a push or grab never
   loses to a rest. A client whose player moves or takes its prop again
   before its rest comes back claims it anew from where it is, instead of
   being set back at that rest; and a touch or the player's own input
@@ -413,9 +418,16 @@ whoever stores an item keeps it.
 5. An entity put back `REPAIR_TRIES` (3) times in one map is left as it is
    and named once as stuck; a stuck one that still differs is reported again
    about every 30 s, not every pass. One our game can't make again is stuck
-   at once, and its ERROR line says why when the addon gave a reason
+   once a look `REPAIR_GRACE_MS` after the first that found it gone still
+   finds it so, and its ERROR line says why when the addon gave a reason
    (HM-114: "knows nothing to make it from" when it has no class, model or
-   place for it).
+   place for it). HM-376: logic gone here waits that grace for the host's
+   removal, since our game's own wiring that follows the host's (a board's
+   constraints broken on the host's `LOOSE` fire its fire-once
+   `relay_removed_board`) can remove it a moment before the host's removal
+   of its own arrives; in `pair --late --map a2_pistol` the client's look
+   came between the two in 1 run of 25 and named `5824_relay_removed_board`
+   stuck.
 
 Entities a client's game made by itself that the host doesn't know are
 removed there when they are enemies or physics objects (`unknown_goes`),
@@ -622,3 +634,7 @@ shared world in the real game.
   states written as its game becomes ready go out in chunks the game
   confirms, so none are dropped. `crates/app/tests/world.rs` checks it
   with a client game that runs 250 commands a frame.
+- HM-376 (2026-12-17): logic our game lost by itself waits the repair
+  grace for the host's removal before it is named stuck, and a prop no
+  constraint holds is kept within 0.04 of its rest in every game (was 0.1,
+  so two games could sit 0.2 apart).

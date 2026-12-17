@@ -10770,8 +10770,19 @@ impl Rig<'_> {
                             // HM-122: with the angles, since a door differs
                             // by its turn alone.
                             (None, None) => format!(
-                                "{d:.2} apart (host {:?} {:?}, client {:?} {:?})",
-                                x.pos, x.ang, y.pos, y.ang
+                                "{d:.2} apart (host {:?} {:?}, client {:?} {:?}{})",
+                                x.pos,
+                                x.ang,
+                                y.pos,
+                                y.ang,
+                                // HM-376: which game is off the host's rest.
+                                host_rest.map_or(String::new(), |r| format!(
+                                    "; host's rest {:?} {:?}: host {:.2}, client {:.2} from it",
+                                    r.pos,
+                                    r.ang,
+                                    apart(&x, &r),
+                                    apart(&r, &y)
+                                ))
                             ),
                         });
                         if prop && host_rest.is_some_and(|r| apart(&x, &r) > LATE_SAME) {

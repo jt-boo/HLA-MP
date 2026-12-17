@@ -624,6 +624,14 @@ pub struct WorldLink {
     /// Client: how long after a write a look isn't compared (HM-224:
     /// [`REPAIR_GRACE_MS`] unless set shorter for tests).
     grace_ms: f64,
+    /// Client (HM-376): when (our clock, ms) a look first found an entity
+    /// that can't be made again (logic, a door) gone from our game while the
+    /// host's state still has it. It is named stuck only when a look
+    /// `grace_ms` or more after that still finds it so: our game's own
+    /// wiring that follows the host's (a board's constraints broken on the
+    /// host's word fire its fire-once `relay_removed_board`) can remove it a
+    /// moment before the host's removal of its own reaches us.
+    lost_since: BTreeMap<u32, f64>,
     /// Client: how each entity looked in our game at the last `WOBS`.
     obs: BTreeMap<u32, Obs>,
     /// Client: a look pass asked of our addon and not finished: when.
@@ -759,6 +767,7 @@ impl WorldLink {
 
     fn forget_desync(&mut self) {
         self.written_ms.clear();
+        self.lost_since.clear();
         self.obs.clear();
         self.obs_asked = None;
         self.obs_passes = 0;
@@ -2031,6 +2040,7 @@ impl WorldLink {
                 .is_some_and(|(_, m)| m.epoch == state.epoch);
             let diffs = desync::compare(&class, &state, moving, o);
             if diffs.is_empty() {
+                self.lost_since.remove(&id);
                 if desync::unsettled(&class, &state, o) {
                     self.again_at = Some(now + RECHECK_MS);
                 }
@@ -2039,6 +2049,18 @@ impl WorldLink {
             // Lost here and can't be made again (logic, a door): the host
             // is asked nothing, only its bucket reported.
             let lost = !o.there && !desync::revivable(&class);
+            if !lost {
+                self.lost_since.remove(&id);
+            } else if !self.stats.stuck.contains_key(&id) {
+                // HM-376: the host's removal may be on its way; looked at
+                // again once the grace is over, and stuck if still so.
+                let since = *self.lost_since.entry(id).or_insert(now);
+                if now - since < self.grace_ms {
+                    let at = since + self.grace_ms;
+                    self.again_at = Some(self.again_at.map_or(at, |t| t.min(at)));
+                    continue;
+                }
+            }
             if self.stats.stuck.contains_key(&id) {
                 // HM-119: never given up silently. Still reported in the
                 // digest reply, at a slower rate, and asked for again
@@ -3026,6 +3048,8 @@ mod tests {
         look(&mut link, "id=2 ok=0");
         look(&mut link, "id=4 ok=1");
         look(&mut link, "id=1 ok=0");
+        // HM-376: as if a look a grace ago had found the door gone already.
+        link.lost_since.insert(1, -REPAIR_GRACE_MS);
         let found = link.obs_done(&client);
         // The lost door can't be made again: not asked for, logged once.
         assert_eq!(found.reply.unwrap().1, vec![2, 4]);
@@ -3054,6 +3078,61 @@ mod tests {
         assert!(link.host_digest(&client, &digest::digest(&host)).is_some());
         let found = link.obs_done(&client);
         assert!(found.say.is_empty(), "{:?}", found.say);
+    }
+
+    /// HM-376: a fire-once relay our game's own wiring used up (a board's
+    /// constraints broken on the host's word) a moment before the host's
+    /// removal of its relay reached us is not stuck: looked at again after
+    /// the grace. One the host still has then is stuck as before.
+    #[test]
+    fn a_logic_entity_gone_here_waits_a_grace_for_the_host_s_removal() {
+        let host = host_world();
+        let mut client = World::new();
+        client.enter(host.gen(), "m");
+        client.take_list_part(host.gen(), 0, 1, host.list().to_vec());
+        for (id, e) in host.entries() {
+            client.apply(host.gen(), *id, e.ver, e.state.clone());
+        }
+        let mut link = ready_client();
+        assert!(link.host_digest(&client, &digest::digest(&host)).is_some());
+        look(&mut link, "id=3 ok=0");
+        let found = link.obs_done(&client);
+        assert!(found.say.is_empty(), "{:?}", found.say);
+        assert!(link.stats().stuck.is_empty());
+        assert!(link.again_at.is_some(), "looked at again after the grace");
+        // The host's removal arrives: nothing differs, nothing stuck.
+        let ver = client.get(3).map_or(1, |e| e.ver + 1);
+        let mut gone = client.clone();
+        gone.apply(
+            host.gen(),
+            3,
+            ver,
+            EntState {
+                flags: flags::REMOVED,
+                ..EntState::default()
+            },
+        );
+        assert!(link.host_digest(&gone, &digest::digest(&gone)).is_some());
+        look(&mut link, "id=3 ok=0");
+        let found = link.obs_done(&gone);
+        assert!(found.say.is_empty(), "{:?}", found.say);
+        assert!(!link.lost_since.contains_key(&3));
+        // The host's still has it a grace after our first look: stuck.
+        assert!(link.host_digest(&client, &digest::digest(&host)).is_some());
+        look(&mut link, "id=3 ok=0");
+        assert!(link.obs_done(&client).say.is_empty());
+        link.lost_since.insert(3, -REPAIR_GRACE_MS); // as if the grace had passed
+        assert!(link.host_digest(&client, &digest::digest(&host)).is_some());
+        look(&mut link, "id=3 ok=0");
+        let found = link.obs_done(&client);
+        assert!(
+            found.say.iter().any(|l| l
+                .starts_with("ERROR desync: entity 3 (logic_relay -) is stuck")
+                && l.contains("can't be made again here")),
+            "{:?}",
+            found.say
+        );
+        assert!(link.stats().stuck.contains_key(&3));
     }
 
     /// HM-82: a host id our game has no entity for (its own logic removed

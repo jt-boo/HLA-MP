@@ -731,7 +731,8 @@ Once its world is ready, every shared entity of the host's list and every
 entity the host made is asked for in both games (`hlamp_winfo`, as many to a
 command line as fit) and must be the same: there or gone, a door's state and
 place, a button's presses, a puzzle's state and turn, a prop's place (the
-knocked one within 0.1 units of the host's rest, others within 1), and the
+knocked one within 0.1 units of the host's; HM-376: a failure names how far
+each game's is from the host's rest), others within 1), and the
 flags the client has from the host; every living enemy must be drawn by a
 puppet where the host's stands, wearing its look (HM-65: material group,
 body parts and clothing, as in step 1b of `--enemies`), and every dead one

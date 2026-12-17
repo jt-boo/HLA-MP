@@ -2984,6 +2984,13 @@ local SETTLE_MAX = 5.0  -- a thrown prop counts as settled at the latest this lo
 local STILL_STEP = 0.1  -- units a look may move (5x that in degrees) and still count as still
 local REST_TOL = 0.1    -- units off its rest (REST_ANG degrees) before a prop is put back
 local REST_ANG = 0.1
+-- HM-376: how close (units, and degrees) a prop no constraint holds is kept
+-- to its rest. Each game held one within REST_TOL, so the two could sit 0.2
+-- apart: the late join's knocked prop was 0.11 apart, the host's 0.03 and
+-- the client's 0.08 from the rest. Within this in both, they are within 0.1
+-- of each other. Tied props keep REST_TOL (setting a tied one back more
+-- often risks breaking its constraints, HM-44).
+local REST_HOLD = 0.04
 local REST_FIXES = 3    -- times a still prop is put back at one rest before we leave it
 local DRIFT_TIME = 3    -- seconds after a rest is set when a small slide is only settling
 local DRIFT_UNITS = 16  -- how far such a slide may go before it counts as a real move
@@ -3867,6 +3874,7 @@ S.SETTLE_MAX = SETTLE_MAX
 S.STILL_STEP = STILL_STEP
 S.REST_TOL = REST_TOL
 S.REST_ANG = REST_ANG
+S.REST_HOLD = REST_HOLD
 S.REST_FIXES = REST_FIXES
 S.DRIFT_TIME = DRIFT_TIME
 S.DRIFT_UNITS = DRIFT_UNITS

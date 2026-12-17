@@ -35,6 +35,7 @@ local SETTLE_MAX = S.SETTLE_MAX
 local STILL_STEP = S.STILL_STEP
 local REST_TOL = S.REST_TOL
 local REST_ANG = S.REST_ANG
+local REST_HOLD = S.REST_HOLD
 local REST_FIXES = S.REST_FIXES
 local DRIFT_TIME = S.DRIFT_TIME
 local DRIFT_UNITS = S.DRIFT_UNITS
@@ -112,6 +113,16 @@ local function offRest(t, r)
         return true
     end
     return turnApart(t, r) > REST_ANG
+end
+
+-- HM-376: off its rest by more than REST_HOLD (units or degrees), the
+-- closer hold for a prop no constraint holds, in every game.
+local function offHold(t, r)
+    if t == nil or r == nil then
+        return false
+    end
+    local d = math.sqrt((t[1] - r[1]) ^ 2 + (t[2] - r[2]) ^ 2 + (t[3] - r[3]) ^ 2)
+    return d > REST_HOLD or turnApart(t, r) > REST_HOLD
 end
 
 -- HM-50: whether the host's new rest r is a creep from the last one t (a
@@ -1394,7 +1405,7 @@ local function propsLook(w, now)
                         emit("WREST", { { "id", id }, { "at", fmt(t) } })
                     end
                 elseif not p.moving and isStill and now >= p.grace and p.fixes < REST_FIXES
-                    and offRest(t, p.rest) then
+                    and offHold(t, p.rest) then
                     -- Settled a little off its exact rest: put it back asleep.
                     setMotion(e, false)
                     setAt(e, p.rest)
@@ -1403,7 +1414,7 @@ local function propsLook(w, now)
                     w.corrected = w.corrected + 1
                     t = p.rest
                 elseif not p.moving and isStill and now >= p.grace and p.rest ~= nil
-                    and offRest(t, p.rest) and p.mode == "mine" then
+                    and offHold(t, p.rest) and p.mode == "mine" then
                     if w.role == "host" and S.creptTo(p.rest, t) and not nearPlayer(t) then
                         -- HM-77: put back REST_FIXES times and it still
                         -- creeps off (a bottle on its end rocks, a can
@@ -1490,14 +1501,14 @@ local function propsLook(w, now)
                             t = p.rest
                         end
                     end
-                elseif p.fixes < REST_FIXES and offRest(t, p.rest) then
+                elseif p.fixes < REST_FIXES and offHold(t, p.rest) then
                     setMotion(e, false)
                     setAt(e, p.rest)
                     p.enableAt = now + 2 * PROP_FAST
                     p.fixes = p.fixes + 1
                     w.corrected = w.corrected + 1
                     t = p.rest
-                elseif offRest(t, p.rest) and not S.touchesUs(e) then
+                elseif offHold(t, p.rest) and not S.touchesUs(e) then
                     -- It won't stay at the host's rest in this game: kept
                     -- frozen there (parked) until the host moves it or our
                     -- player touches it (HM-101: not merely near).
