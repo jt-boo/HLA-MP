@@ -345,7 +345,7 @@ end
 S.setupKind = function(w, id, e, feed, n)
     local class = w.classOf[id] or ""
     local outs = {}
-    for _, o in ipairs(feed[e:GetName()] or {}) do
+    for _, o in ipairs(feed[S.cueBase(e:GetName())] or {}) do -- HM-355: a cue's base name
         outs[o] = true
     end
     if w.role == "client" then

@@ -420,13 +420,20 @@ page; this is the addon's part of them.
   with `hlamp_wids`.
 - **Story cues.** The host's addon hooks every output this map
   wires to a scene, sound, music cue, radio line, fade, moving part or
-  teleport (`hlamp_storycues.lua`, made by `tools/storycues.py`), and each
+  teleport, or (HM-355) a background event: an animated prop's sequence
+  or look, a particle or spark, a wired light, a `func_brush`, a
+  `func_rotating`, a shake, its 3D skybox's included
+  (`hlamp_storycues.lua`, made by `tools/storycues.py`), and each
   scene's own `OnStart` and `OnCanceled`, and reports each cue as `WCUE`.
   A client's addon renames its cue entities (`<name>_hlampcue`) when it
   lists the map, so its own logic, even an input already queued, can't
   start one, and lists them under their map names; `hlamp_wcue` plays the
-  host's cue on one by handle. See [Shared world](../docs/systems/shared-world.md),
-  "Story cues".
+  host's cue on one by handle. A hand pose's cue plays in the game whose
+  player posed it too (`CUE_OWN`, HM-355). See
+  [Shared world](../docs/systems/shared-world.md), "Story cues". Lookups by
+  a map name (damage rows, fences, feeds, a grab's name) use the name
+  without `_hlampcue` (`S.cueBase`, HM-355). `npc_proxy`, an engine helper
+  each game makes, is never listed (HM-355).
 - **Windows.** A `func_shatterglass` ignores `Break`, so the
   break is shared through its `OnBroken`, reported as `WEVENT ... out=OnBreak`
   in either game. The host's sets the window's broken state for everyone,
@@ -1075,6 +1082,10 @@ nothing. It only calls an entity's `Get*` methods; it never changes one.
   `hlamp_main.lua` is only the entry point (P-5).
 - HM-182 (2026-12-13): `cargo test` checks every module's header and that
   the file list above names every Lua file here (P-5).
+- HM-355 (2026-12-16): background events are story cues (`anim`,
+  `particle`, `light`, `brush`, `shake`, and `func_rotating` as a mover),
+  the skyboxes' wiring and random logic are in the tables, hand poses
+  are a player's own cue source, and `npc_proxy` is never listed.
 
 ## License
 

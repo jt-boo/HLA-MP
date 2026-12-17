@@ -15,7 +15,8 @@ The Shared world keeps the things in a map the same in every player's game:
   place, what they are doing, how they look, their scripted animations,
   their health and their death;
 - story cues: scenes, sounds, music, speech and radio lines, fades, moving
-  parts and teleports the story starts;
+  parts and teleports the story starts, and background events (a pigeon
+  flying off, a skybox flyby, sparks, lights; HM-355);
 - resin: by default every player gets all the resin anyone finds.
 
 The host's game is the only one that runs the shared logic. Every other game
@@ -322,6 +323,17 @@ old; music plays from its start while younger than `MUSIC_KEEP_MS`
 (3 minutes); what leaves something set (`Kind::State`: a moving part's last
 input, a teleport on or off, a sound stopped) is always applied.
 
+**Background events** (HM-355) are story cues too: what the host's logic
+does to an animated prop (`prop_dynamic`: a pigeon flying off, a skybox
+flyby, a footstep prop cracking, a skin, a body group, on or off),
+particles and sparks, wired lights, `func_brush`, `func_rotating` and
+`env_shake` (`anim`, `particle`, `light`, `brush`, `shake` in
+`tools/storycues.py`; each still travels as once, music or state). Each
+map's 3D skybox is read with it, since its logic runs in the same game.
+Parenting, `Kill` (the shared `REMOVED` instead), trains and idle loops are
+not cues. What is matched, what stays each game's own and why:
+[background events](../research/background-events.md).
+
 ### Resin
 
 `crates/net/src/resin.rs`, with the host's `--resin everyone|first` (see the
@@ -419,6 +431,10 @@ and the tests.
   (an enemy's clothing is shared through its look).
 - **A late joiner's music starts from its beginning,** since the game can't
   seek a sound.
+- **Background scenery nothing wires stays each game's own** (HM-355): idle
+  loops play out of phase, flocks and cats on paths are startled by each
+  game's own player, and a cue target's parent isn't replayed. A late
+  joiner gets only each entity's last cue.
 
 ## Where it lives
 
@@ -544,3 +560,7 @@ shared world in the real game.
   Windows: the bad-network test went from 19 s to 2 s, the good one from
   9 s to under 1 s. The bad-network test also checks that packets were
   lost and reordered.
+- HM-355 (2026-12-16): background events play from the host's logic in
+  every game: animated props, particles and sparks, wired lights,
+  `func_brush`, `func_rotating` and `env_shake` are story cues, the 3D
+  skyboxes' wiring is read too, and `npc_proxy` is never listed.

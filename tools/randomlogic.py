@@ -60,8 +60,42 @@ def read_map(path):
     return ents, scripts
 
 
-def scan(path):
+def sub_maps(ents, folder):
+    """The .vpk paths of the sub-maps a map loads with it (HM-355): its 3D
+    skybox, named by its skybox_reference ("maps/<folder>/<name>.vmap").
+    The skybox's own logic is part of the map at run time: a1_intro_world's
+    skybox dropships and a1_intro_world_2's helicopter flybys are wired
+    there, and the main map's relays call into it."""
+    out = []
+    for props, _ in ents:
+        if props.get('classname') != 'skybox_reference':
+            continue
+        for v in props.values():
+            if isinstance(v, str) and v.lower().startswith('maps/') and v.lower().endswith('.vmap'):
+                p = os.path.normpath(os.path.join(folder, v[5:-5] + '.vpk'))
+                if os.path.exists(p) and p not in out:
+                    out.append(p)
+    return out
+
+
+def read_map_all(path):
+    """read_map, with the entities and scripts of its sub-maps added (a
+    sub-map that can't be read is left out)."""
     ents, scripts = read_map(path)
+    for sub in sub_maps(ents, os.path.dirname(path)):
+        try:
+            more, more_scripts = read_map(sub)
+        except Exception as e:
+            print('-- %s: %s' % (os.path.basename(sub), e), file=sys.stderr)
+            continue
+        ents.extend(more)
+        for k, v in more_scripts.items():
+            scripts.setdefault(k, v)
+    return ents, scripts
+
+
+def scan(path):
+    ents, scripts = read_map_all(path)
     cls = {}
     for props, _ in ents:
         n = clean(props.get('targetname'))

@@ -118,7 +118,7 @@ local function grabbed(class, name)
         if ok and list then
             for _, e in ipairs(list) do
                 local okN, n = pcall(function() return e:GetName() end)
-                if name == nil or name == "" or (okN and n == name) then
+                if name == nil or name == "" or (okN and S.cueBase(n) == name) then -- HM-355
                     local d = (e:GetAbsOrigin() - at):Length()
                     if d <= bestD and S.world.idOf[e] then
                         best, bestD, bestHand = e, d, spot.hand

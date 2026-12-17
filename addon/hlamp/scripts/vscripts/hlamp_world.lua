@@ -109,7 +109,8 @@ local CLIENT_REMOVE = {
 -- player hits that make one pick (a2_pistol's nailed boards: OnTakeDamage),
 -- which a client reports when its player did it, so the host's game picks.
 -- What the host's pick changes in shared entities arrives as state.
--- Generated from the maps' entity lumps by
+-- Generated from the maps' entity lumps (HM-355: with their 3D skybox's,
+-- whose logic runs in the same game) by
 -- `python tools/randomlogic.py "<game>/game/hlvr/maps" --lua`
 -- (docs/research/chapter.md, "Random map logic").
 local RANDOM_CLASSES = { logic_case = true, logic_timer = true, logic_random_outputs = true }
@@ -124,8 +125,9 @@ local RANDOM_LOGIC = {
     },
     a1_intro_world_2 = {
         choose = [[
-            case_figure_nag russell_gg_sparks_timer russell_out_of_ammo_case timer_get_moving
-            timer_headset_nag timer_headset_nag_end timer_rumblers traincar_move_timer
+            case_figure_nag case_skybox_heli_flyby2_loop russell_gg_sparks_timer
+            russell_out_of_ammo_case timer_get_moving timer_headset_nag timer_headset_nag_end
+            timer_rumblers timer_skybox_heli_flyby2_loop traincar_move_timer
         ]],
     },
     a2_drainage = {
@@ -3039,6 +3041,12 @@ local function listable(e)
     if class == "npc_barnacle_tongue_tip" then
         return false -- HM-353: part of its barnacle, gone with its death
     end
+    if class == "npc_proxy" then
+        -- HM-355: an engine helper each game makes for itself (after a save
+        -- load the host's game made 9, which a client's had no partner for
+        -- and reported stuck); nothing a player sees
+        return false
+    end
     return true
 end
 
@@ -3246,7 +3254,7 @@ end
 -- e's S.MAP_KEYS.fences row, or nil.
 S.fenceRow = function(e)
     local rows = S.fenceRows()
-    local name = e:GetName()
+    local name = S.cueBase(e:GetName()) -- HM-355: a client's cue has _hlampcue
     if name ~= nil and name ~= "" then
         return rows.named[name]
     end
@@ -3267,7 +3275,7 @@ S.damageRow = function(e)
         return nil
     end
     local rows = S.damageRows()
-    local name = e:GetName()
+    local name = S.cueBase(e:GetName()) -- HM-355: a client's cue has _hlampcue
     if name ~= nil and name ~= "" then
         return rows.named[name]
     end

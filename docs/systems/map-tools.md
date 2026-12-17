@@ -1,6 +1,6 @@
 # Map tools
 
-covers: tools/entlump.py, tools/mapkeys.py, tools/test_mapkeys.py, tools/routedraft.py, tools/test_routedraft.py, tools/storycues.py, tools/randomlogic.py, tools/campaign.py, tools/modelseqs.py, tools/inventory.py, tools/test_inventory.py
+covers: tools/entlump.py, tools/mapkeys.py, tools/test_mapkeys.py, tools/routedraft.py, tools/test_routedraft.py, tools/storycues.py, tools/test_storycues.py, tools/randomlogic.py, tools/campaign.py, tools/modelseqs.py, tools/inventory.py, tools/test_inventory.py
 
 ## What it does
 
@@ -15,8 +15,8 @@ model names and numbers come out.
 |---|---|---|
 | `entlump.py` | one map's entities (class, name, origin, named key values) and every output connection | finding which outputs a puzzle or scene fires; the reader the other tools share |
 | `mapkeys.py` | per map: looks, crates, damage, ties, triggers, fences, wires and (HM-328) the physics props a template makes (`made`, which the host never lists at load: they go out as spawns) | `--lua`: the addon's `S.MAP_KEYS` table in `hlamp_world.lua` |
-| `randomlogic.py` | per map: random choosers, what feeds them, random timers, map scripts | `--lua`: the addon's `RANDOM_LOGIC` table in `hlamp_world.lua` |
-| `storycues.py` | per map: every output wired to a story cue (scene, sound, music, speech, fade, mover, teleport) | `--lua`: the whole of `hlamp_storycues.lua` |
+| `randomlogic.py` | per map, with its 3D skybox: random choosers, what feeds them, random timers, map scripts | `--lua`: the addon's `RANDOM_LOGIC` table in `hlamp_world.lua` |
+| `storycues.py` | per map, with its 3D skybox: every output wired to a story cue (scene, sound, music, speech, fade, mover, teleport) or, since HM-355, a background event (anim, particle, light, brush, shake) | `--lua`: the whole of `hlamp_storycues.lua` |
 | `campaign.py` | per map: starts, level changes, saves, counts of doors, puzzles, enemies, and classes the addon doesn't share yet | the tables in [docs/research/campaign.md](../research/campaign.md) |
 | `inventory.py` | every entity class in every campaign map: its count per map, the map and chapter it first appears in, its kind; each map's one-off scripted entities; `--variants`: old classes' new models and kinds; `--check` names the classes and variants the requirements page has no entry for | "everything" being a finite list for [What co-op needs to replicate](../research/coop-requirements.md) (P-7) |
 | `routedraft.py` | a draft chapter route in the bots' route format | a starting point for a route in `crates/bot/routes/` |
@@ -124,11 +124,19 @@ prefix templates add (`randomlogic.clean`).
   outputs that make them pick (feeds), `logic_timer`s with a random interval,
   and map scripts, marked random when the map's VPK holds the script and it
   calls `Random*`. A client's game removes the choosers; the host's pick
-  arrives as state.
+  arrives as state. HM-355: it reads each map's 3D skybox too
+  (`read_map_all`: the sub-map its `skybox_reference` names, under
+  `maps/<map>/`), whose logic runs in the same game; `storycues.py` uses
+  the same reader.
 - **`storycues.py`** finds every output wired to an entity whose effect a
   player sees or hears in their own game: a choreographed scene, a sound or
   music cue, a radio or speech line, a screen fade, a `func_movelinear`
-  part of a scene, or a `trigger_teleport` a scene turns on. A source that
+  part of a scene, or a `trigger_teleport` a scene turns on; and (HM-355,
+  [background events](../research/background-events.md)) what logic does
+  to an animated prop (`anim`: sequence, skin, body group, colour, on or
+  off, never a parent or `Kill`), particles and sparks (`particle`), wired
+  lights (`light`), `func_brush` (`brush`), `func_rotating` (`mover`) and
+  `env_shake` (`shake`). A source that
   is a `logic_auto` is marked `load` (it runs in each game at its own load).
   `--counts` prints how many of each kind per map. In the `--lua` table
   each wiring is one line, `source output target input param delay times
@@ -403,3 +411,7 @@ What the tables feed: `addon/hlamp/scripts/vscripts/hlamp_world.lua`
   for [What co-op needs to replicate](../research/coop-requirements.md).
 - HM-285 (2026-12-14): `inventory.py --variants` (old classes' new models
   and kinds) and the variant check, for chapters 4 to 6; tests for both.
+- HM-355 (2026-12-16): `storycues.py` lists background events (animated
+  props, particles, lights, `func_brush`, `func_rotating`, `env_shake`),
+  and it and `randomlogic.py` read each map's 3D skybox; tests in
+  `tools/test_storycues.py`.

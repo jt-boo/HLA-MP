@@ -35,8 +35,11 @@ local prefixed = S.prefixed
 --
 -- A client's game doesn't run the story (rule 4), so a scene, sound, music
 -- cue, radio line, fade, moving part or teleport that only the host's logic
--- starts would play in the host's game only, and one a client's own map
--- logic starts (its trigger fired at load before rule 4 turned it off)
+-- starts would play in the host's game only (HM-355: and a background
+-- event: an animated prop's sequence or look, a particle, a spark, a wired
+-- light, a func_brush, a shake; docs/research/background-events.md),
+-- and one a client's own map logic starts (its trigger fired at load
+-- before rule 4 turned it off)
 -- would play there by itself. hlamp_storycues.lua (tools/storycues.py)
 -- lists, by map, every output wired to such an entity ("source output
 -- target input param delay times kind").
@@ -60,8 +63,10 @@ S.CUE_RETRY = 2.0 -- seconds between looks for sources not found yet (host)
 -- own player and is never the host's to decide): a cue they start in a
 -- client's game plays there too (WCUEOWN), as before HM-51 (the radio's
 -- line when this player first uses a health station, runs out of ammo...).
+-- HM-355: a hand pose too (a lever or horn a player's hand works; the
+-- host's game never sees a client's hand there).
 S.CUE_OWN = { "item_healthcharger", "trigger_detect_bullet_fire", "trigger_player_out_of_ammo",
-    "trigger_xen_flora_intercept", "trigger_resource_analyzer", "item_hlvr_" }
+    "trigger_xen_flora_intercept", "trigger_resource_analyzer", "item_hlvr_", "prop_handpose" }
 
 -- This map's wiring, parsed once a map: {lines = {...}, targets = {name = true}}.
 function S.cueWiring()
@@ -110,9 +115,21 @@ function S.isCue(e)
 end
 
 -- once, music or state: what a late joiner does with it (hlamp_net::cues).
+-- HM-355: a light, a brush and a mover's last input leave it set; an
+-- animated prop's or a particle's too, but for what plays once and ends (a
+-- sequence, a fade, one spark) and a shake.
 function S.cueKind(kind, input)
-    if kind == "mover" or kind == "teleport" then
+    if kind == "mover" or kind == "teleport" or kind == "light" or kind == "brush" then
         return "state"
+    end
+    if kind == "shake" then
+        return input == "StopShake" and "state" or "once"
+    end
+    if kind == "anim" then
+        return (input == "SetAnimation" or input == "Start" or input == "SetPlaybackRate") and "once" or "state"
+    end
+    if kind == "particle" then
+        return input == "SparkOnce" and "once" or "state"
     end
     if input == "StopSound" or input == "Cancel" or input == "Pause" or input == "Resume"
         or input == "ToggleSound" then

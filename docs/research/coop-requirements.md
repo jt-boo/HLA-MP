@@ -2033,6 +2033,12 @@ choreographed scenes, scripted sequences, furniture and actors, and the
 animated props the logic drives. Each map's one-off scripted entities are
 in the inventory's `SCRIPTED` lines.
 
+**Since HM-355** ([background-events.md](background-events.md)) what the
+host's logic does to animated props, particles and sparks, wired lights,
+`func_brush`, `func_rotating` and `env_shake`, and the 3D skyboxes' own
+wiring, are story cues: the "not sent" and "not built" lines below for
+those inputs are history. Parenting, trains and idle loops are as below.
+
 **Evidence used.** As for the kinds above: "map data" is the eight maps'
 entity lumps, templates included (`tools/inventory.py`'s reader, run on
 2026-12-14; counts, key values and which classes send which inputs);
