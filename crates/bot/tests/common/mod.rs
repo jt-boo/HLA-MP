@@ -105,7 +105,7 @@ impl FakeGame {
                             let left = read_transform(&w, &mut i)?;
                             let right = read_transform(&w, &mut i)?;
                             if let Some(a) = s.avatars.get_mut(&slot) {
-                                a.1 = Some(Pose { seq: 0, head, left, right });
+                                a.1 = Some(Pose { seq: 0, head, left, right, ..Default::default() });
                             }
                         }
                         Some(vec![])

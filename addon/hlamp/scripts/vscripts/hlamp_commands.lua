@@ -2,7 +2,7 @@
 --
 -- What it holds: the commands for checks and players (hlamp_ping,
 -- hlamp_time, hlamp_testnpc, hlamp_rate, hlamp_add, hlamp_remove,
--- hlamp_pose, hlamp_dump) and hlamp_entdump for research. The systems'
+-- hlamp_pose, hlamp_gear, hlamp_dump) and hlamp_entdump for research. The systems'
 -- own commands are in their modules.
 --
 -- hlamp_main.lua loads it with DoIncludeScript into its own scope, every
@@ -16,6 +16,7 @@ local emit = S.emit
 local mapName = S.mapName
 local fmt = S.fmt
 local transformOf = S.transformOf
+local valid = S.valid
 local slotNumber = S.slotNumber
 local removeAvatar = S.removeAvatar
 local spawnSlot = S.spawnSlot
@@ -185,6 +186,74 @@ Convars:RegisterCommand("hlamp_pose", function(_, ...)
     end
 end, "HLA-MP: set other players' poses", 0)
 
+-- HM-357: reads five finger curls (0 to 1) from args starting at i, or "-"
+-- for none (an open hand). Returns them, the next index and whether it read.
+local function readFingers(args, i)
+    if args[i] == "-" then
+        return nil, i + 1, true
+    end
+    local f = {}
+    for j = 0, 4 do
+        local v = tonumber(args[i + j])
+        if v == nil or v ~= v then
+            return nil, i, false
+        end
+        f[j + 1] = math.max(0, math.min(1, v))
+    end
+    return f, i + 5, true
+end
+
+-- hlamp_gear <slot> <left: 5 numbers or -> <right: 5 numbers or ->
+--            <held: kind l|r and 6 numbers, or ->
+-- HM-357: sets a slot's fingers (thumb, index, middle, ring, pinky; 0 open
+-- to 1 closed) and the weapon in its hand (kind as the session's codes, the
+-- hand, and its place relative to that hand). The desktop app sends it when
+-- they change. Silent when all is well; a broken one prints GEAR_BAD. A
+-- slot with no avatar is ignored.
+Convars:RegisterCommand("hlamp_gear", function(_, ...)
+    local args = { ... }
+    local slot = slotNumber(args[1])
+    local lf, rf, held, i, ok
+    if slot ~= nil then
+        lf, i, ok = readFingers(args, 2)
+        if ok then
+            rf, i, ok = readFingers(args, i)
+        end
+        if ok then
+            if args[i] == "-" then
+                i = i + 1
+            else
+                local kind = tonumber(args[i])
+                local hand = args[i + 1]
+                local at
+                at, i = readTransform(args, i + 2)
+                if kind == nil or (hand ~= "l" and hand ~= "r") or at == nil then
+                    ok = false
+                else
+                    held = { kind = kind, hand = hand, at = at }
+                end
+            end
+        end
+    end
+    if slot == nil or not ok or i <= #args then
+        emit("GEAR_BAD", { { "args", #args } })
+        return
+    end
+    local gear = { lf = lf, rf = rf, held = held }
+    if S.waiting[slot] ~= nil then
+        S.waiting[slot].gear = gear
+        return
+    end
+    local av = S.slots[slot]
+    if av ~= nil then
+        av.gear = gear
+        local okD, err = pcall(S.drawGear, av)
+        if not okD then
+            emit("ERROR", { { "where", "gear" }, { "what", err } })
+        end
+    end
+end, "HLA-MP: set other players' fingers and held weapons", 0)
+
 -- hlamp_dump: prints one AVATAR line per slot with where its parts are drawn
 -- now, then DUMP count=<n>.
 Convars:RegisterCommand("hlamp_dump", function()
@@ -214,6 +283,11 @@ Convars:RegisterCommand("hlamp_dump", function()
             { "head", fmt(head) },
             { "left", fmt(left) },
             { "right", fmt(right) },
+            { "lfing", S.fmtFingers(av.gear and av.gear.lf) },
+            { "rfing", S.fmtFingers(av.gear and av.gear.rf) },
+            { "held", S.fmtHeld(av.gear and av.gear.held) },
+            { "gun", valid(av.gun) and av.gun:GetModelName() or "none" },
+            { "gunat", fmt(transformOf(av.gun)) },
         })
         count = count + 1
     end

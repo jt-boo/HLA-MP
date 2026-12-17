@@ -119,7 +119,8 @@ the game is set up for play (nobody dies, its own save folder
 `save/hlamp_<slot>`, the autosave rules), as Level changes says.
 
 **Poses out.** The addon prints a `POSE` line for this player's head and
-hands about 30 times a second. The app reads it and gives it to the session:
+hands about 30 times a second; in VR it also carries each hand's fingers and
+the weapon in a hand (HM-357). The app reads it and gives it to the session:
 the host sets its own pose, a client sends it once it has a slot.
 
 **Poses in and avatars.** A player joining (`Joined`) adds an avatar slot and
@@ -137,6 +138,11 @@ shared world's moving props for that beat (at most
 interval after the last one was due, so a late wake-up doesn't lower the
 rate; after a gap longer than an interval the beat starts again from now
 instead of catching up in a burst. A player who didn't move isn't written.
+In the same beat a player whose fingers or held weapon changed since the
+last write gets a `hlamp_gear` command (HM-357; `gear_sent` keeps what each
+avatar was last given, and is emptied whenever the avatars are made again).
+A fresh avatar has open hands and no weapon, so a player without VR never
+needs one.
 
 **Console drops and game restarts.** On every (re)connect the app pings the
 addon. A `PONG` means only the link dropped: the addon survived, so the
@@ -250,3 +256,6 @@ The shared world's and level changes' own tests (`crates/app/tests/world.rs`,
   never dropped (a game paused by the SteamVR dashboard) no longer loads the
   map again: the app waits for the game's next line. Checked with two desktop
   games, the host's game frozen for 60 s: neither game reloaded.
+- HM-357 (2026-12-16): the other players' fingers and held weapon are drawn:
+  they ride on the pose (protocol 20) and go to the game as `hlamp_gear`
+  when they change.

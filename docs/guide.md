@@ -80,8 +80,8 @@ Keep the HLA-MP window open while you play. Closing it, or clicking
    and loads the host's map (for example `Game: playing a1_intro_world`).
    Joining after the host has started playing is fine: you get the world
    as it is now.
-6. Put on the headset. You see the host's head and hands, and they see
-   yours.
+6. Put on the headset. You see the host's head and hands (their fingers
+   and the weapon in their hand too), and they see yours.
 
 Keep the HLA-MP window open while you play. **Leave** takes you out of the
 game; Half-Life: Alyx stays open.

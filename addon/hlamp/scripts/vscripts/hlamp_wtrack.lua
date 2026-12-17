@@ -40,7 +40,8 @@ local TRK_SKIP = { "logic_", "info_", "point_", "trigger_", "env_", "light_",
 local TRK_KEEP = { skybox_reference = true }
 
 -- Our own drawing of the other players is not world.
-local TRK_AVATAR = { "hlamp_head_", "hlamp_left_", "hlamp_right_", "hlamp_tag_" }
+local TRK_AVATAR = { "hlamp_head_", "hlamp_left_", "hlamp_right_", "hlamp_tag_",
+    "hlamp_lglove_", "hlamp_rglove_", "hlamp_gun_" }
 
 local function trkClean(value)
     local s = string.gsub(tostring(value or ""), "[%s=]", "_")

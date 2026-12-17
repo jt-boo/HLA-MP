@@ -1,10 +1,11 @@
 -- HLA-MP: players and avatars, a module of hlamp_main.lua (P-5).
 --
--- What it holds: the local player's pose (localPose), other players'
--- avatars in numbered slots (a headset, two gloves and a name tag: the
--- models, adding, removing and spawning them), moving them smoothly
--- towards their newest pose, and the think (smoothing every frame, a
--- POSE line at the set rate, and the world, level and resin thinks).
+-- What it holds: the local player's pose (localPose, with each hand's
+-- fingers and the weapon in a hand, HM-357), other players' avatars in
+-- numbered slots (a headset, two hands in gloves, the weapon held and a
+-- name tag: the models, adding, removing and spawning them), moving them
+-- smoothly towards their newest pose, and the think (smoothing every frame,
+-- a POSE line at the set rate, and the world, level and resin thinks).
 -- hlamp_main.lua starts the think (S.think) right after loading it.
 --
 -- hlamp_main.lua loads it with DoIncludeScript into its own scope, every
@@ -26,6 +27,34 @@ local transformOf = S.transformOf
 local MODEL_HEAD = "models/props/choreo_office/headset_prop.vmdl"
 local MODEL_LEFT = "models/hands/alyx_glove_left.vmdl"
 local MODEL_RIGHT = "models/hands/alyx_glove_right.vmdl"
+
+-- HM-357: an avatar's hand is Alyx's hand model (the one the game draws for
+-- our own hands), with the glove above following its bones. The hand model
+-- bends its fingers by pose parameters, each 0 (open) to 1 (closed); a
+-- glove has no animation of its own. Probed in a desktop game: finger_index
+-- at 1 brings the glove's index_finger_tip from about 4.3 units ahead of
+-- the hand to 0.3, at 0.5 halfway; the others alike.
+local MODEL_HAND_LEFT = "models/hands/alyx_hand_left.vmdl"
+local MODEL_HAND_RIGHT = "models/hands/alyx_hand_right.vmdl"
+local FINGERS = { "finger_thumb", "finger_index", "finger_middle", "finger_ring", "finger_pinky" }
+
+-- HM-357: what a hand can hold, by the class of the hand's attachment (the
+-- weapon_switch event's names; an empty hand's is hand_use_controller), as
+-- the session's codes (hlamp_net::held), and the model drawn for each.
+-- These models aren't loaded in every map, so they are made with
+-- S.spawnReady (HM-268): made at once when loaded, else a moment later.
+local HELD_KIND = {
+    hlvr_weapon_energygun = 1,
+    hlvr_weapon_shotgun = 2,
+    hlvr_weapon_rapidfire = 3,
+    hlvr_multitool = 4,
+}
+local HELD_MODEL = {
+    [1] = "models/weapons/vr_alyxgun/vr_alyxgun.vmdl",
+    [2] = "models/weapons/vr_shotgun/vr_shotgun.vmdl",
+    [3] = "models/weapons/vr_ipistol/vr_ipistol.vmdl",
+    [4] = "models/weapons/vr_alyxtool/alyx_tool.vmdl",
+}
 
 -- Where hidden parts wait: far outside any map's playable space.
 local PARK = Vector(16128, 16128, 16128)
@@ -62,9 +91,108 @@ local function handEntity(controller)
     return controller
 end
 
--- Returns head, left, right (transforms; hands nil without VR) and whether
--- VR is on, or nil when there is no player yet. Never errors: a missing VR
--- part only means that part is reported as none.
+-- HM-357: Source's axes of angles (pitch, yaw, roll in degrees): forward,
+-- left and up, each a direction in the world (AngleMatrix's columns).
+local function axes(p, y, r)
+    p, y, r = math.rad(p), math.rad(y), math.rad(r)
+    local sp, cp = math.sin(p), math.cos(p)
+    local sy, cy = math.sin(y), math.cos(y)
+    local sr, cr = math.sin(r), math.cos(r)
+    return { cp * cy, cp * sy, -sp },
+        { sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, sr * cp },
+        { cr * sp * cy + sr * sy, cr * sp * sy - sr * cy, cr * cp }
+end
+
+local function dot(a, b)
+    return a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
+end
+
+-- HM-357: transform `t` as seen from transform `base` (a held weapon from
+-- its hand): the place and angles that, given to an entity parented to
+-- `base` (SetLocalOrigin, SetLocalAngles), put it at `t`. Rounded to 0.1
+-- units and 1 degree, so a weapon held still reports the same each time.
+local function relative(base, t)
+    local bf, bl, bu = axes(base[4], base[5], base[6])
+    local tf, tl, tu = axes(t[4], t[5], t[6])
+    local d = { t[1] - base[1], t[2] - base[2], t[3] - base[3] }
+    local f = { dot(bf, tf), dot(bl, tf), dot(bu, tf) }
+    local l = { dot(bf, tl), dot(bl, tl), dot(bu, tl) }
+    local u = { dot(bf, tu), dot(bl, tu), dot(bu, tu) }
+    local xy = math.sqrt(f[1] * f[1] + f[2] * f[2])
+    local pitch = math.deg(math.atan2(-f[3], xy))
+    local yaw, roll
+    if xy > 0.001 then
+        yaw = math.deg(math.atan2(f[2], f[1]))
+        roll = math.deg(math.atan2(l[3], u[3]))
+    else
+        yaw = math.deg(math.atan2(-l[1], l[2]))
+        roll = 0
+    end
+    local function r1(v) return math.floor(v * 10 + 0.5) / 10 end
+    local function r0(v) return math.floor(v + 0.5) end
+    return { r1(dot(bf, d)), r1(dot(bl, d)), r1(dot(bu, d)), r0(pitch), r0(yaw), r0(roll) }
+end
+
+local function clamp01(v)
+    if type(v) ~= "number" or v ~= v then
+        return 0
+    end
+    return math.max(0, math.min(1, v))
+end
+
+-- HM-357: a hand's fingers (thumb, index, middle, ring, pinky; 0 open to 1
+-- closed), or nil. VScript can't read the fingers themselves; it reads the
+-- controller's two analog actions: Hand Curl (the grip: middle, ring and
+-- pinky, and the thumb with them) and Trigger Pull (the index). Rounded to
+-- tenths, so a hand held still reports the same each time.
+local function fingersOf(player, controller)
+    if not valid(controller) then
+        return nil
+    end
+    local okT, lit = pcall(function() return controller:GetLiteralHandType() end)
+    if not okT or lit == nil then
+        return nil
+    end
+    local okG, g = pcall(function() return player:GetAnalogActionPositionForHand(lit, 0) end)
+    local okI, i = pcall(function() return player:GetAnalogActionPositionForHand(lit, 1) end)
+    if not okG or not okI or g == nil or i == nil then
+        return nil
+    end
+    local grip = math.floor(clamp01(g.x) * 10 + 0.5) / 10
+    local trigger = math.floor(clamp01(i.x) * 10 + 0.5) / 10
+    return { grip, trigger, grip, grip, grip }
+end
+
+-- HM-357: the code of what a controller holds and the entity, or nil: the
+-- hand's attachment, else a weapon among the controller's children.
+local function heldBy(controller)
+    if not valid(controller) then
+        return nil
+    end
+    local okA, a = pcall(function() return controller:GetHandAttachment() end)
+    if okA and valid(a) then
+        local kind = HELD_KIND[a:GetClassname()]
+        if kind ~= nil then
+            return kind, a
+        end
+    end
+    local okC, children = pcall(function() return controller:GetChildren() end)
+    if okC and children then
+        for _, child in ipairs(children) do
+            local kind = HELD_KIND[child:GetClassname()]
+            if kind ~= nil then
+                return kind, child
+            end
+        end
+    end
+    return nil
+end
+
+-- Returns head, left, right (transforms; hands nil without VR), whether VR
+-- is on, and the gear (HM-357: {lf, rf, held}; fingers nil when unknown,
+-- held nil or {kind, hand "l"|"r", at: the weapon relative to that hand}),
+-- or nil when there is no player yet. Never errors: a missing VR part only
+-- means that part is reported as none.
 local function localPose()
     local player = Entities:GetLocalPlayer()
     if not valid(player) then
@@ -74,16 +202,29 @@ local function localPose()
     if okAvatar and valid(avatar) then
         local head = transformOf(avatar)
         local left, right
+        local gear = {}
         local okL, l = pcall(function() return avatar:GetVRHand(0) end)
         if okL then
             left = transformOf(handEntity(l))
+            gear.lf = fingersOf(player, l)
         end
         local okR, r = pcall(function() return avatar:GetVRHand(1) end)
         if okR then
             right = transformOf(handEntity(r))
+            gear.rf = fingersOf(player, r)
+        end
+        -- One weapon is reported: the right hand's, else the left's.
+        for _, h in ipairs({ { okR and r, right, "r" }, { okL and l, left, "l" } }) do
+            if gear.held == nil and h[1] and h[2] ~= nil then
+                local kind, e = heldBy(h[1])
+                local at = transformOf(e)
+                if kind ~= nil and at ~= nil then
+                    gear.held = { kind = kind, hand = h[3], at = relative(h[2], at) }
+                end
+            end
         end
         if head ~= nil then
-            return head, left, right, true
+            return head, left, right, true, gear
         end
     end
     -- Without VR: the eyes, no hands.
@@ -96,7 +237,23 @@ local function localPose()
     if okA and ang ~= nil then
         head[4], head[5], head[6] = ang.x, ang.y, ang.z
     end
-    return head, nil, nil, false
+    return head, nil, nil, false, {}
+end
+
+-- HM-357: fingers as the POSE line and hlamp_dump write them.
+local function fmtFingers(f)
+    if f == nil then
+        return "none"
+    end
+    return string.format("%.2f,%.2f,%.2f,%.2f,%.2f", f[1], f[2], f[3], f[4], f[5])
+end
+
+-- HM-357: a held weapon as the POSE line writes it: kind,l|r,six numbers.
+local function fmtHeld(h)
+    if h == nil then
+        return "none"
+    end
+    return h.kind .. "," .. h.hand .. "," .. fmt(h.at)
 end
 
 local function park(e)
@@ -116,21 +273,50 @@ local function spawnProp(model, name)
 end
 
 local function removeAvatar(av)
-    for _, e in ipairs({ av.head, av.left, av.right, av.tag }) do
+    av.removed = true
+    for _, e in ipairs({ av.head, av.left, av.right, av.lglove, av.rglove, av.gun, av.tag }) do
         if valid(e) then
             UTIL_Remove(e)
         end
     end
 end
 
--- An avatar's parts: head, left, right; `target` and `current` hold the
--- newest pose and the drawn one ({head=t, left=t|nil, right=t|nil}).
+-- HM-357: a hand model in its open pose. Its finger pose parameters only
+-- bend the fingers once it plays a sequence: probed, they did nothing on a
+-- hand left as spawned, and worked after SetSequence("idle").
+local function spawnHand(model, name)
+    local h = spawnProp(model, name)
+    if valid(h) then
+        pcall(function() h:SetSequence("idle") end)
+    end
+    return h
+end
+
+-- HM-357: a glove that follows a hand model's bones, fingers and all.
+local function spawnGlove(model, name, hand)
+    local g = spawnProp(model, name)
+    if valid(g) and valid(hand) then
+        pcall(function() g:FollowEntity(hand, true) end)
+    end
+    return g
+end
+
+-- An avatar's parts: head, left, right (hand models, each with its glove:
+-- lglove, rglove), gun (the weapon held, HM-357: made when needed); `target`
+-- and `current` hold the newest pose and the drawn one ({head=t,
+-- left=t|nil, right=t|nil}); `gear` the newest fingers and weapon
+-- ({lf, rf, held}, set by hlamp_gear).
 local function addAvatar(slot, name)
+    local left = spawnHand(MODEL_HAND_LEFT, "hlamp_left_" .. slot)
+    local right = spawnHand(MODEL_HAND_RIGHT, "hlamp_right_" .. slot)
     local av = {
+        slot = slot,
         name = name,
         head = spawnProp(MODEL_HEAD, "hlamp_head_" .. slot),
-        left = spawnProp(MODEL_LEFT, "hlamp_left_" .. slot),
-        right = spawnProp(MODEL_RIGHT, "hlamp_right_" .. slot),
+        left = left,
+        right = right,
+        lglove = spawnGlove(MODEL_LEFT, "hlamp_lglove_" .. slot, left),
+        rglove = spawnGlove(MODEL_RIGHT, "hlamp_rglove_" .. slot, right),
         tag = SpawnEntityFromTableSynchronous("point_worldtext", {
             origin = "16128 16128 16128",
             targetname = "hlamp_tag_" .. slot,
@@ -146,17 +332,89 @@ local function addAvatar(slot, name)
         }),
         target = nil,
         current = nil,
+        gear = {},
     }
     return av
 end
 
 local function partsOk(av)
     return valid(av.head) and valid(av.left) and valid(av.right) and valid(av.tag)
+        and valid(av.lglove) and valid(av.rglove)
+end
+
+-- HM-357: puts the avatar's weapon in its hand: parented to the hand model
+-- drawn, at the place the holder's game reported relative to that hand,
+-- so it moves (and hides) with the hand.
+local function attachGun(av)
+    local h = av.gear.held
+    local hand = (h.hand == "l") and av.left or av.right
+    if not valid(av.gun) or not valid(hand) then
+        return
+    end
+    pcall(function()
+        av.gun:SetParent(hand, "")
+        av.gun:SetLocalOrigin(Vector(h.at[1], h.at[2], h.at[3]))
+        av.gun:SetLocalAngles(h.at[4], h.at[5], h.at[6])
+    end)
+end
+
+-- HM-357: draws an avatar's gear: bends each hand's fingers (open when
+-- unknown) and makes, moves or removes the weapon in its hand.
+local function drawGear(av)
+    local g = av.gear or {}
+    for _, side in ipairs({ { av.left, g.lf }, { av.right, g.rf } }) do
+        local hand, f = side[1], side[2]
+        if valid(hand) then
+            for i, param in ipairs(FINGERS) do
+                local v = (f ~= nil) and f[i] or 0
+                pcall(function() hand:SetPoseParameter(param, v) end)
+            end
+        end
+    end
+    local h = g.held
+    local model = h and HELD_MODEL[h.kind]
+    if model == nil or av.gunKind ~= h.kind then
+        if valid(av.gun) then
+            UTIL_Remove(av.gun)
+        end
+        av.gun = nil
+        av.gunKind = nil
+    end
+    if model == nil then
+        return
+    end
+    if av.gunKind == nil then
+        av.gunKind = h.kind
+        local kind = h.kind
+        -- prop_dynamic_override: these are physics models, and a plain
+        -- prop_dynamic of one is never made (probed: its async spawn never
+        -- called back; HM-121 saw the same for the shotgun's).
+        S.spawnReady("prop_dynamic_override", {
+            origin = "16128 16128 16128",
+            targetname = "hlamp_gun_" .. av.slot,
+            model = model,
+            solid = "0",
+            disableshadows = "1",
+        }, function(e)
+            if e == nil then
+                return
+            end
+            if av.removed or av.gunKind ~= kind or valid(av.gun) then
+                UTIL_Remove(e)
+                return
+            end
+            av.gun = e
+            attachGun(av)
+        end)
+        return
+    end
+    attachGun(av)
 end
 
 -- Spawns a slot's avatar (replacing what was there), gives it `target` as
--- its newest pose and answers SLOT added|broken.
-local function spawnSlot(slot, name, target)
+-- its newest pose and `gear` as its fingers and weapon, and answers SLOT
+-- added|broken.
+local function spawnSlot(slot, name, target, gear)
     if S.slots[slot] ~= nil then
         removeAvatar(S.slots[slot])
         S.slots[slot] = nil
@@ -164,6 +422,13 @@ local function spawnSlot(slot, name, target)
     local av = addAvatar(slot, name)
     av.target = target
     S.slots[slot] = av
+    if gear ~= nil then
+        av.gear = gear
+        local ok, err = pcall(drawGear, av)
+        if not ok then
+            emit("ERROR", { { "where", "gear" }, { "what", err } })
+        end
+    end
     emit("SLOT", {
         { "slot", slot },
         { "state", partsOk(av) and "added" or "broken" },
@@ -181,7 +446,7 @@ local function spawnWaiting()
     for _, slot in ipairs(slots) do
         local w = S.waiting[slot]
         S.waiting[slot] = nil
-        spawnSlot(slot, w.name, w.target)
+        spawnSlot(slot, w.name, w.target, w.gear)
     end
 end
 
@@ -300,10 +565,11 @@ end
 -- The think: smoothing every frame, a POSE line at the set rate.
 
 local function reportPose()
-    local head, left, right, vr = localPose()
+    local head, left, right, vr, gear = localPose()
     if head == nil then
         return
     end
+    gear = gear or {}
     S.seq = S.seq + 1
     emit("POSE", {
         { "seq", S.seq },
@@ -311,6 +577,9 @@ local function reportPose()
         { "head", fmt(head) },
         { "left", fmt(left) },
         { "right", fmt(right) },
+        { "lfing", fmtFingers(gear.lf) },
+        { "rfing", fmtFingers(gear.rf) },
+        { "held", fmtHeld(gear.held) },
     })
 end
 
@@ -392,6 +661,13 @@ end
 S.MODEL_HEAD = MODEL_HEAD
 S.MODEL_LEFT = MODEL_LEFT
 S.MODEL_RIGHT = MODEL_RIGHT
+S.MODEL_HAND_LEFT = MODEL_HAND_LEFT
+S.MODEL_HAND_RIGHT = MODEL_HAND_RIGHT
+S.relative = relative
+S.drawGear = drawGear
+S.fmtFingers = fmtFingers
+S.fmtHeld = fmtHeld
+S.HELD_MODEL = HELD_MODEL
 S.think = think
 S.slotNumber = slotNumber
 S.removeAvatar = removeAvatar

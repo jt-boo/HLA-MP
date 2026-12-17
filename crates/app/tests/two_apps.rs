@@ -286,6 +286,47 @@ fn a_pose_on_one_console_becomes_a_pose_command_on_the_other() {
     assert!(writes <= 40, "{writes} pose writes for 40 poses");
 }
 
+/// HM-357: a VR player's fingers and held weapon ride on the pose and reach
+/// the other game as one `hlamp_gear`, written again only when they change.
+#[test]
+fn fingers_and_the_held_weapon_reach_the_other_game_once_per_change() {
+    let a = FakeGame::start(None);
+    let b = FakeGame::start(None);
+    let (_host, addr) = host(&a, "alice", Some(MAP));
+    let _client = join(&b, "bob", addr);
+    wait_until("avatars", || {
+        a.avatars() == names(&[(1, "bob")]) && b.avatars() == names(&[(0, "alice")])
+    });
+    let gear_line = |seq: u32, x: f32, index: &str| {
+        format!(
+            "HLAMP 3 POSE seq={seq} vr=1 head={x:.2},2.00,64.00,0.00,90.00,0.00 \
+             left=none right={x:.2},10.00,40.00,0.00,0.00,0.00 lfing=none \
+             rfing=1.00,{index},1.00,1.00,1.00 held=1,r,3.00,-1.00,2.00,10.00,-40.00,15.00"
+        )
+    };
+    // A fist holding the pistol, held still for several poses: one command.
+    for seq in 1..=5 {
+        let _ = a.fake.print(&gear_line(seq, seq as f32, "1.00"));
+    }
+    let want = "hlamp_gear 0 - 1.00 1.00 1.00 1.00 1.00 1 r 3.00 -1.00 2.00 10.00 -40.00 15.00";
+    wait_until("gear on B", || b.count(|c| c == want) == 1);
+    wait_until("the newest pose on B", || {
+        b.count(|c| c.starts_with("hlamp_pose 0 5.00 ")) == 1
+    });
+    assert_eq!(b.count(|c| c.starts_with("hlamp_gear ")), 1);
+    // The index finger opens (pointing): one more.
+    let _ = a.fake.print(&gear_line(6, 6.0, "0.00"));
+    wait_until("pointing on B", || {
+        b.count(|c| c.starts_with("hlamp_gear 0 - 1.00 0.00 1.00 ")) == 1
+    });
+    // A player without VR never gets one.
+    b.print_pose(1, -5.5);
+    wait_until("client pose on A", || {
+        a.count(|c| c.starts_with("hlamp_pose 1 -5.50 ")) == 1
+    });
+    assert_eq!(a.count(|c| c.starts_with("hlamp_gear ")), 0);
+}
+
 #[test]
 fn join_and_leave_add_and_remove_slots() {
     let a = FakeGame::start(None);

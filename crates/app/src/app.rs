@@ -255,6 +255,10 @@ pub struct App<T: Transport> {
     latest: BTreeMap<u8, Pose>,
     /// Slots whose newest pose isn't written to the game yet.
     dirty: BTreeSet<u8>,
+    /// HM-357: the fingers and held weapon last written to each slot's
+    /// avatar (`hlamp_gear`), so they go out only when they change. Emptied
+    /// whenever the avatars are made again.
+    gear_sent: BTreeMap<u8, protocol::Gear>,
     /// When the next pose write is due. Writes keep a steady beat: each is
     /// due one `pose_interval` after the previous one was due, not after it
     /// happened, so a loop that wakes late doesn't slow the rate down.
@@ -378,6 +382,7 @@ impl<T: Transport> App<T> {
             avatars: BTreeMap::new(),
             latest: BTreeMap::new(),
             dirty: BTreeSet::new(),
+            gear_sent: BTreeMap::new(),
             next_flush: now,
             warned: BTreeSet::new(),
             last_drop_report: None,
@@ -1210,6 +1215,7 @@ impl<T: Transport> App<T> {
         }
         // Everyone's newest pose goes to the fresh avatars at the next write.
         self.dirty = self.latest.keys().copied().collect();
+        self.gear_sent.clear();
         let follow = self.cfg.map.as_deref().map_or(true, |w| w == map);
         let mut list = true;
         match &mut self.session {
@@ -2219,6 +2225,8 @@ impl<T: Transport> App<T> {
         }
         let cmd = protocol::add_command(slot, &name);
         self.avatars.insert(slot, name);
+        // A fresh avatar has empty hands: its gear goes out with its next pose.
+        self.gear_sent.remove(&slot);
         if matches!(self.state, GameState::Running(_)) {
             self.send(&cmd);
         }
@@ -2228,6 +2236,7 @@ impl<T: Transport> App<T> {
         let had = self.avatars.remove(&slot).is_some();
         self.latest.remove(&slot);
         self.dirty.remove(&slot);
+        self.gear_sent.remove(&slot);
         if had && matches!(self.state, GameState::Running(_)) {
             self.send(&protocol::remove_command(slot));
         }
@@ -2417,6 +2426,17 @@ impl<T: Transport> App<T> {
             self.next_flush = now + self.cfg.pose_interval;
         }
         let mut cmds = protocol::pose_commands(&poses);
+        // HM-357: fingers and the held weapon, only for slots where they
+        // changed since the last write. A fresh avatar has none (open hands,
+        // no weapon), so a desktop player's poses never need one.
+        for (slot, pose) in &poses {
+            let gear = protocol::gear_of(pose);
+            let had = self.gear_sent.get(slot).copied().unwrap_or_default();
+            if *slot <= MAX_SLOT && had != gear {
+                self.gear_sent.insert(*slot, gear);
+                cmds.push(protocol::gear_command(*slot, pose));
+            }
+        }
         // Other games' props go in the same beat (HM-31), and ours go out.
         let (moves, send) = self.world.prop_beat();
         cmds.extend(moves);

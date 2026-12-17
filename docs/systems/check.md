@@ -235,9 +235,10 @@ start its own copy beside desktop ones). The ignored test
   is `addon/hlamp` there.
 - `protocol.rs`: the addon's tagged lines, `HLAMP <protocol> <TAG>
   key=value ...` (protocol 3), parsed into `Tagged`; the player's `POSE` lines
-  (`LocalPose`), `AVATAR` lines from `hlamp_dump`, and the `hlamp_pose`,
-  `hlamp_add` and `hlamp_remove` commands (up to 3 slots per command, slots 0
-  to 15). The lines themselves are described in
+  (`LocalPose`, with each hand's fingers and the held weapon when the line
+  has them, HM-357), `AVATAR` lines from `hlamp_dump`, and the `hlamp_pose`,
+  `hlamp_gear`, `hlamp_add` and `hlamp_remove` commands (up to 3 slots per
+  `hlamp_pose`, one slot per `hlamp_gear`, slots 0 to 15). The lines themselves are described in
   [the addon](../../addon/README.md).
 - `world.rs`: the world lines (`WENT`, `WLIST`, `WREADY` and the reports) and
   world commands by id, each kept under the console's 480-character limit.

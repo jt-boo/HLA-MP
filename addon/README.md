@@ -88,8 +88,8 @@ and line), and the rest of the addon keeps running without it.
 | Module | What it holds |
 |---|---|
 | `hlamp_core.lua` | The helpers every file uses (`clean`, `emit` for the tagged lines, `mapName`, `wrap`, `fmt`, `valid`, `transformOf`, and `resident` and `spawnReady`, which load a model before it is used: see "Models load first") and the state in `HLAMP` (`S`): the avatar slots, the POSE rate and counter, the hold after the script starts (`HOLD`) and the world listing's wait. |
-| `hlamp_players.lua` | The local player's pose (`localPose`), other players' avatars in numbered slots (the models `hlamp_main.lua` precaches, adding, removing and spawning them), moving them smoothly, and the think (`S.think`: smoothing, `POSE` lines at the set rate, and the world, level and resin thinks). |
-| `hlamp_commands.lua` | The console commands for checks and players: `hlamp_ping`, `hlamp_time`, `hlamp_testnpc`, `hlamp_rate`, `hlamp_add`, `hlamp_remove`, `hlamp_pose`, `hlamp_dump`, `hlamp_tagturn`, and `hlamp_entdump` for research. |
+| `hlamp_players.lua` | The local player's pose (`localPose`, with each hand's fingers and the weapon in a hand), other players' avatars in numbered slots (the models `hlamp_main.lua` precaches, adding, removing and spawning them; their fingers and held weapon, `S.drawGear`), moving them smoothly, and the think (`S.think`: smoothing, `POSE` lines at the set rate, and the world, level and resin thinks). |
+| `hlamp_commands.lua` | The console commands for checks and players: `hlamp_ping`, `hlamp_time`, `hlamp_testnpc`, `hlamp_rate`, `hlamp_add`, `hlamp_remove`, `hlamp_pose`, `hlamp_gear`, `hlamp_dump`, `hlamp_tagturn`, and `hlamp_entdump` for research. |
 | `hlamp_world.lua` | The shared world (HM-29): the flag bits (`WF_*`), the classes HLA-MP shares (`SHARED`) and what a client's game must not run by itself (`CLIENT_DISABLE`, `CLIENT_REMOVE`, `RANDOM_LOGIC`), the per-map key tables (`S.MAP_KEYS`), the world state (`S.world`, `W`, `assign`), listing the shared entities (`hlamp_wlist`, `WENT`, `WLIST`), a client's guards and held constraints, and the commands that give ids and start the reports (`hlamp_wids`, `hlamp_wready`, `hlamp_wid`); at its end, the constants and helpers the later modules take from it. |
 | `hlamp_doors.lua` | Doors, buttons and triggers (HM-30): which entities count (`DOORS`, `PRESS`, `TOUCH`), what their outputs say happened, a door's state, a button's presses and a trigger's touch put right in the other game (`applyDoor`, `applyPress`, `touchRequest`), the trigger stand-ins, and the helpers the later modules share (`hookOut`, `by`, `within`, `playerPoints`). |
 | `hlamp_mechanisms.lua` | Puzzles (HM-33): holo hacking plugs, the Combine console, the wire puzzle's paths, wheels and handles, and Combine fences (HM-92), each one state the host owns; and the per-entity commands that followed them: `hlamp_wset` (the host's state replayed), `hlamp_wmove`, `hlamp_wspawn` (with `spawnAs` and a copy's template wiring, HM-116, HM-117), `hlamp_wdo`, `hlamp_whook` and `hlamp_winfo`. `hlamp_puzzles.lua` is a research probe, not this. |
@@ -158,18 +158,19 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 PONG id=<id> map=<map>` | Answer to `hlamp_ping <id>`. |
 | `HLAMP 3 TIME t=<game time> thinks=<n> npc=<x,y,z\|none>` | Answer to `hlamp_time`. For checks: the game time, how many times the script's think has run, and where the test enemy made by `hlamp_testnpc` is. |
 | `HLAMP 3 TESTNPC ok=<0\|1>` | Answer to `hlamp_testnpc`. |
-| `HLAMP 3 POSE seq=<n> vr=<0\|1> head=<t> left=<t> right=<t>` | The local player's head and hands, 30 times a second (see `hlamp_rate`). `seq` counts up from 1. In VR: the headset (`GetHMDAvatar`) and each hand's glove (`GetVRHand(0)` left, `GetVRHand(1)` right). Without VR: `vr=0`, the head is the eyes (`EyePosition`, `EyeAngles`) and both hands are `none`. A VR part that is missing is `none`; the script never stops on one. |
+| `HLAMP 3 POSE seq=<n> vr=<0\|1> head=<t> left=<t> right=<t>` | The local player's head and hands, 30 times a second (see `hlamp_rate`). `seq` counts up from 1. In VR: the headset (`GetHMDAvatar`) and each hand's glove (`GetVRHand(0)` left, `GetVRHand(1)` right). Without VR: `vr=0`, the head is the eyes (`EyePosition`, `EyeAngles`) and both hands are `none`. A VR part that is missing is `none`; the script never stops on one. Then (HM-357) `lfing=<f|none> rfing=<f|none> held=<kind,l\|r,t\|none>`: each hand's fingers as five numbers 0 (open) to 1 (closed), thumb, index, middle, ring, pinky, in tenths, and the weapon in a hand (the hand's attachment, `GetHandAttachment`: 1 `hlvr_weapon_energygun`, 2 `hlvr_weapon_shotgun`, 3 `hlvr_weapon_rapidfire`, 4 `hlvr_multitool`; the right hand's if both hold one), its hand and its place in that hand's axes (0.1 units, 1 degree). VScript can't read the fingers themselves: they come from the controller's Hand Curl (thumb, middle, ring and pinky) and Trigger Pull (index) actions (`GetAnalogActionPositionForHand`). Without VR all three are `none`. |
 | `HLAMP 3 RATE rate=<n>` | Answer to `hlamp_rate`. |
 | `HLAMP 3 TAGTURN deg=<n>` | Answer to `hlamp_tagturn`. |
 | `HLAMP 3 SLOT slot=<n> state=added name=<name>` | Answer to `hlamp_add`. `state=broken` if a prop could not be made. |
 | `HLAMP 3 SLOT slot=<n> state=removed\|missing` | Answer to `hlamp_remove` (`missing`: that slot had no avatar). |
 | `HLAMP 3 SLOT slot=<text> state=bad` | A slot that isn't a whole number from 0 to 15. |
-| `HLAMP 3 AVATAR slot=<n> name=<name> ok=<0\|1> head=<t> left=<t> right=<t>` | One per avatar from `hlamp_dump`, in slot order: where its props are drawn now (`none` before its first pose, and for a hand it has no pose for). `ok=0` if a prop is gone. |
+| `HLAMP 3 AVATAR slot=<n> name=<name> ok=<0\|1> head=<t> left=<t> right=<t> lfing=<f> rfing=<f> held=<h> gun=<model\|none> gunat=<t>` | One per avatar from `hlamp_dump`, in slot order: where its props are drawn now (`none` before its first pose, and for a hand it has no pose for), the fingers and weapon `hlamp_gear` last gave it, and the weapon prop drawn and where. `ok=0` if a prop is gone. |
 | `HLAMP 3 DUMP count=<n>` | Ends `hlamp_dump`'s answer. |
 | `HLAMP 3 ENT i=<index> n=<walk> class=<class> name=<name> model=<model> origin=<x,y,z> angles=<p,y,r> parent=<index> sg=<spawn group>` | One per entity from `hlamp_entdump`, in entity index order. `n` is the entity's place in the game's own walk (`Entities:First`/`Next`, the order entities were made), `-` stands for no name, model or parent. Names are cut at 128 characters, models at 160. |
 | `HLAMP 3 ENTDONE count=<n> map=<map> time=<game time>` | Ends `hlamp_entdump`'s answer. |
 | `HLAMP 3 POSE_BAD at=<i> args=<n>` | A `hlamp_pose` command didn't parse; the rest of it was skipped. |
-| `HLAMP 3 ERROR where=<smooth\|pose\|world\|wset\|wdo\|whook> what=<message>` | A Lua error inside the think or a world command, caught so the script keeps running. |
+| `HLAMP 3 GEAR_BAD args=<n>` | A `hlamp_gear` command didn't parse; nothing was changed. |
+| `HLAMP 3 ERROR where=<smooth\|pose\|gear\|world\|wset\|wdo\|whook> what=<message>` | A Lua error inside the think or a world command, caught so the script keeps running. |
 | `HLAMP 3 ERROR where=module name=<module> what=<not found\|message>` | At start, before `HELLO`: a module (see "Modules") didn't load; the addon runs on without it. |
 | `HLAMP 3 WENT n=<walk> id=<id\|-> i=<index> class=<class> name=<name\|-> pos=<x,y,z> [at=<x,y,z,pitch,yaw,roll>]` | One per shared entity from `hlamp_wlist`, in the game's walk order (`n` is the place in it). Clothing a model attaches by itself (a zombie's jacket, a `prop_dynamic` in its wearer's model folder) on an enemy, its puppet or copy, or a corpse of the map (`prop_ragdoll`) is never listed, spawned or reported unknown: each game picks it at random, so it is part of its wearer (`S.worn`, HM-114). On the host `id` is the entity's id (its `n`); on a client `-` until the app gives the host's ids. On the host a `prop_physics` also carries `at`, its exact place and angles: the app makes that its first rest; and `tied=1` when constraints hold it: that first rest is marked tied, as every later rest of a prop that still hangs is. |
 | `HLAMP 3 WTEMPLATED n=<walk> class=<class> name=<name>` | Host, during `hlamp_wlist` (HM-328): entity `n` is a physics prop of this map's templates (`MAP_KEYS.made`, `tools/mapkeys.py --lua`) whose template ran before the listing. It isn't listed (its `n` is still used up, so every other id stays) and the first scan shares it as a spawn (`WSPAWN`, with its model), as when the template runs after the listing, so a client, whose templates are removed, can make it. A prop an enemy carries is listed as before. |
@@ -283,9 +284,10 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_testnpc <class> <x> <y> <z>` | Makes an enemy there for a check and prints `TESTNPC`; `hlamp_time` then says where it is. |
 | `hlamp_rate <n>` | `POSE` lines a second, 0 to 90 (0 stops them; default 30, the rate the console measuring chose). Prints `RATE`. |
 | `hlamp_tagturn <degrees>` | For checks: turns every name tag this many degrees past facing this game's player (default 0; 180 would mean the text faces away from its forward side). Prints `TAGTURN`. |
-| `hlamp_add <slot> <name>` | Draws another player in slot 0-15: a headset prop, left and right glove props and a name tag above the head, all non-solid, parked far outside the map until the first pose. The name tag is turned every frame (yaw only) to face this game's player, the headset in VR and the eyes without, so it never reads mirrored; the worldtext's own `reorient_mode` didn't turn it (HM-356). Replaces what was in the slot. Prints `SLOT`. In the first second after the script starts (while its models finish loading) the avatar waits: poses sent for it are kept, and it is spawned, and `SLOT` printed, when that second is over. |
+| `hlamp_add <slot> <name>` | Draws another player in slot 0-15: a headset prop, left and right hands (Alyx's hand models, each with its glove following its bones, HM-357) and a name tag above the head, all non-solid, parked far outside the map until the first pose. The name tag is turned every frame (yaw only) to face this game's player, the headset in VR and the eyes without, so it never reads mirrored; the worldtext's own `reorient_mode` didn't turn it (HM-356). Replaces what was in the slot. Prints `SLOT`. In the first second after the script starts (while its models finish loading) the avatar waits: poses sent for it are kept, and it is spawned, and `SLOT` printed, when that second is over. |
 | `hlamp_remove <slot>` | Removes a slot's avatar. Prints `SLOT`. |
 | `hlamp_pose <slot> <head> <left> <right> [<slot> ...]` | Sets the newest pose of one or more slots; prints nothing when all is well. `<head>` is six numbers (`x y z pitch yaw roll`), each hand six numbers or `-` for no hand (a player without VR; that glove is parked out of sight). A full slot is 19 arguments, so one command takes up to 3 slots (the console keeps only 510 characters and 62 arguments of one command, `docs/research/hla-modding.md`). For more players, send several `hlamp_pose` commands joined with `;` in one console packet (`protocol::pose_commands` in Rust builds them). Slots with no avatar are ignored. |
+| `hlamp_gear <slot> <left> <right> <held>` | HM-357: sets a slot's fingers and the weapon in its hand; prints nothing when all is well, `GEAR_BAD` when it doesn't parse. Each hand is five numbers 0 to 1 (thumb, index, middle, ring, pinky; past 1 counts as 1) or `-` for an open hand; `<held>` is the kind (as in `POSE`), `l` or `r` and six numbers (its place in that hand's axes), or `-` for none. At most 19 arguments. The app sends it only when they change (`protocol::gear_command`). A slot still waiting out the first second keeps it for when it is spawned; a slot with no avatar is ignored. |
 | `hlamp_dump` | Prints an `AVATAR` line per avatar, then `DUMP`. For checks. |
 | `hlamp_wlist host\|client` | Lists the shared entities (`WENT` lines, then `WLIST`) and starts the world over for this map. Asked for in the first second of game time after the script started, it answers when that second is up: a game that was already at its menu runs the script before the map's `logic_auto` entities fire, and what they spawn would be missing from the list. The host's addon gives each its id and is ready (`WREADY`); a client's takes away the authority of shared logic (`WSTRIP`; each enemy is replaced by a sleeping, hidden copy, which is handed what the enemy carried, such as a zombie's clip; HM-120: so is a scripted prop or stand-in, `npc_furniture` or `generic_actor`, whose copy is moved with its puppet rather than bone merged onto it: merging `a1_intro_world`'s slat blinds closed the game) and waits for its ids. A physics prop an enemy holds (`a2_headcrabs_tunnel`'s leaning zombie's bottle) has no `at` on the host: it has no rest until it is let go. A client's copy hands it on to the enemy's puppet where it is, before the copy is bone merged onto the puppet (which turns the copy's own origin: the bottle hung 18 units off the hand, by the floor), and lets it go when the enemy dies. While the enemy holds it, the host's addon sends its pose as it moves with the hand (`WMOVE`, every 0.1 s once it is 0.25 units or degrees from the last pose sent, and every second regardless), and a client's copy in the puppet's hand is set at each (`hlamp_wmove`; a sample more than 16 units from where it was handed over means the host's enemy let go of it). Once the host's enemy lets go of it, the host's addon makes it a shared prop (moving, so its rest goes out when it settles), and a client's copy is let go and made one at the host's first word on it (`hlamp_wmove`, `hlamp_wown`, `hlamp_wpark`). `WINFO` says `carried=1` while an enemy or its puppet holds it. A moving prop the host's game makes after the map loaded riding anything else (not an enemy, not its player's hands or weapons; `a1_intro_world_2`'s van grenades and their handles on the scanner's animation) is sent the same way while it rides, with no sample every second: once it has gone 0.5 s without a sample, that pose goes out as its rest (`WREST`) when it is more than 0.1 off the last one. A client's copy, made standing alone, is a host prop that plays the samples and goes back to that rest; let go, the host's is a shared prop. |
 | `hlamp_wids <n>_<id>,<n>_<id>,...` | A client's ids, from the app's matching. Not `n:id`: the console splits arguments at `:`. At most about 480 characters a command; the app sends several. |
@@ -369,7 +371,19 @@ Angles take the short way round. A part's first pose, or a jump of more than
 `models/props/choreo_office/headset_prop.vmdl`,
 `models/hands/alyx_glove_left.vmdl` and `..._right.vmdl` (still in the game).
 The script precaches them (`Precache`), so they load in maps that don't use
-them; `hlamp-check` fails if the game says a model `is not loaded`. The
+them; `hlamp-check` fails if the game says a model `is not loaded`.
+HM-357 draws each hand with `models/hands/alyx_hand_left.vmdl` (`..._right`),
+the model the game draws our own hands with, also precached, and puts the
+glove on it (`FollowEntity`, bone merged). The hand bends its fingers by its
+pose parameters `finger_thumb`, `finger_index`, `finger_middle`,
+`finger_ring` and `finger_pinky`, 0 open to 1 closed, but only once it plays
+a sequence (`idle`, set when it is made): probed in a desktop game, the
+glove's `index_finger_tip` came from 4.3 units ahead of the hand to 0.3 at
+1, and nothing moved on a hand left as spawned. The weapon in a hand is a
+`prop_dynamic_override` (`vr_alyxgun`, `vr_shotgun`, `vr_ipistol`,
+`alyx_tool`; a plain `prop_dynamic` of these physics models was never
+made), made with `S.spawnReady` (below), parented to the hand
+(`SetParent`, local origin and angles), so it moves and hides with it. The
 precached models finish loading a moment after the script starts: a prop
 spawned with one in the first frames can print "requested is still pending
 and is not loaded", so `hlamp_add` holds avatars added in the script's first
@@ -395,7 +409,7 @@ Its users: `hlamp_wspawn` and `hlamp_wrevive` (a client's copy of the host's
 entity, through `spawnAs`, which answers `WSPAWNED` or `WREVIVED` once it is
 made and leaves a second ask for the same id unanswered for 5 s),
 `hlamp_wnpcspawn`, `hlamp_testnpc` and `hlamp_wdesync 0 spawn` (answered once
-made), an enemy's pieces and its clothing. A puppet takes its copy's model,
+made), an enemy's pieces and its clothing, and an avatar's weapon (HM-357). A puppet takes its copy's model,
 and a sleeping copy or ragdoll its enemy's, which are already loaded. The
 avatars keep `Precache` and the hold above. The probe's `hle_spawnabs` does
 the same, and `hle_spawnasync` always waits.
@@ -992,6 +1006,10 @@ nothing. It only calls an entity's `Get*` methods; it never changes one.
 - **Checks without VR stand in for hands:** grabbing, throwing, storing
   resin and picking up weapons are simulated by checks-only commands,
   since a game without VR has no hands or backpack.
+- **Fingers follow the controller's buttons, not the fingers themselves:**
+  VScript reads only the grip and the trigger, so the thumb, middle, ring
+  and pinky close together and the index on its own (HM-357). A weapon is
+  drawn with its plain model, without upgrades or a left-handed version.
 - **The research probes are for research runs only;** they need cheats and
   are never loaded in play.
 
@@ -1088,6 +1106,9 @@ nothing. It only calls an entity's `Get*` methods; it never changes one.
   `particle`, `light`, `brush`, `shake`, and `func_rotating` as a mover),
   the skyboxes' wiring and random logic are in the tables, hand poses
   are a player's own cue source, and `npc_proxy` is never listed.
+- HM-357 (2026-12-16): the other players' fingers and held weapon are
+  drawn: `POSE` carries them, `hlamp_gear` sets them, and avatar hands are
+  Alyx's hand models wearing the gloves.
 
 ## License
 

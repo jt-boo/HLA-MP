@@ -59,6 +59,8 @@ function Precache(context)
     PrecacheModel(S.MODEL_HEAD, context)
     PrecacheModel(S.MODEL_LEFT, context)
     PrecacheModel(S.MODEL_RIGHT, context)
+    PrecacheModel(S.MODEL_HAND_LEFT, context)
+    PrecacheModel(S.MODEL_HAND_RIGHT, context)
 end
 
 -- The helpers and the state.

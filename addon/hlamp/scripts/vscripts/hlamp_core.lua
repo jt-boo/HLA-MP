@@ -171,7 +171,7 @@ S.nextLevelLook = 0
 -- Avatars whose props are gone (the map changed) are forgotten.
 for slot, av in pairs(S.slots) do
     if not (valid(av.head) and valid(av.left) and valid(av.right) and valid(av.tag)) then
-        for _, e in ipairs({ av.head, av.left, av.right, av.tag }) do
+        for _, e in ipairs({ av.head, av.left, av.right, av.lglove, av.rglove, av.gun, av.tag }) do
             if valid(e) then
                 UTIL_Remove(e)
             end

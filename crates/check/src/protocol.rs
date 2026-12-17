@@ -13,8 +13,10 @@
 //! Poses go both ways: the addon prints the local player's as `POSE` lines
 //! ([`LocalPose`]) and draws other players from `hlamp_pose` commands
 //! ([`pose_commands`]); `hlamp_dump` prints `AVATAR` lines ([`Avatar`]).
+//! Fingers and the weapon in a hand (HM-357) ride on the `POSE` line and go
+//! to the game, when they change, as `hlamp_gear` ([`gear_command`]).
 
-use hlamp_net::{Pose, Transform};
+use hlamp_net::{Fingers, Hand, Held, Pose, Transform};
 
 /// The protocol version this side speaks. The addon's `HLAMP_PROTOCOL` must
 /// match. 2 added poses and avatars (HM-15); 3 the world lines and
@@ -127,7 +129,11 @@ fn transform_field(t: &Tagged, key: &str) -> Result<Option<Transform>, String> {
 }
 
 /// The local player's pose, from a
-/// `POSE seq=<n> vr=<0|1> head=<t> left=<t|none> right=<t|none>` line.
+/// `POSE seq=<n> vr=<0|1> head=<t> left=<t|none> right=<t|none>` line,
+/// which may also carry (HM-357) `lfing=` and `rfing=` (five numbers 0 to 1:
+/// thumb, index, middle, ring, pinky; or `none`) and `held=` (the weapon in
+/// a hand: `<kind>,<l|r>,` then six numbers, its place relative to the hand;
+/// or `none`). A missing one counts as `none`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LocalPose {
     /// Whether the game runs in VR (without VR: the eyes, and no hands).
@@ -157,8 +163,67 @@ impl LocalPose {
                 head,
                 left: transform_field(t, "left")?,
                 right: transform_field(t, "right")?,
+                left_fingers: fingers_field(t, "lfing")?,
+                right_fingers: fingers_field(t, "rfing")?,
+                held: held_field(t)?,
             },
         })
+    }
+}
+
+/// Five finger curls, each 0 (open) to 1 (closed), as one byte each.
+pub fn parse_fingers(text: &str) -> Result<Option<Fingers>, String> {
+    if text == "none" {
+        return Ok(None);
+    }
+    let nums: Vec<f32> = text
+        .split(',')
+        .map(|n| {
+            n.parse::<f32>()
+                .map_err(|_| format!("{n:?} is not a number"))
+        })
+        .collect::<Result<_, _>>()?;
+    if nums.len() != 5 || nums.iter().any(|n| !n.is_finite()) {
+        return Err(format!("{text:?} is not five numbers"));
+    }
+    let mut out = [0u8; 5];
+    for (o, n) in out.iter_mut().zip(nums) {
+        *o = (n.clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+    Ok(Some(out))
+}
+
+fn fingers_field(t: &Tagged, key: &str) -> Result<Option<Fingers>, String> {
+    match t.get(key) {
+        None => Ok(None),
+        Some(v) => parse_fingers(v).map_err(|e| format!("{} {key}: {e}", t.tag)),
+    }
+}
+
+/// `<kind>,<l|r>,x,y,z,pitch,yaw,roll` or `none`.
+pub fn parse_held(text: &str) -> Result<Option<Held>, String> {
+    if text == "none" {
+        return Ok(None);
+    }
+    let mut parts = text.splitn(3, ',');
+    let kind = parts
+        .next()
+        .and_then(|k| k.parse::<u8>().ok())
+        .ok_or_else(|| format!("{text:?} has no weapon code"))?;
+    let hand = match parts.next() {
+        Some("l") => Hand::Left,
+        Some("r") => Hand::Right,
+        _ => return Err(format!("{text:?} names no hand")),
+    };
+    let at = parse_transform(parts.next().unwrap_or("none"))?
+        .ok_or_else(|| format!("{text:?} has no place"))?;
+    Ok(Some(Held { kind, hand, at }))
+}
+
+fn held_field(t: &Tagged) -> Result<Option<Held>, String> {
+    match t.get("held") {
+        None => Ok(None),
+        Some(v) => parse_held(v).map_err(|e| format!("{} held: {e}", t.tag)),
     }
 }
 
@@ -245,6 +310,43 @@ pub fn add_command(slot: u8, name: &str) -> String {
         safe = format!("player{slot}");
     }
     format!("hlamp_add {slot} {safe}")
+}
+
+/// What `hlamp_gear` sets: a pose's fingers (left, right) and held weapon.
+pub type Gear = (Option<Fingers>, Option<Fingers>, Option<Held>);
+
+/// A pose's [`Gear`]. Two poses with the same gear need no second command.
+pub fn gear_of(pose: &Pose) -> Gear {
+    (pose.left_fingers, pose.right_fingers, pose.held)
+}
+
+/// The command that sets a slot's fingers and held weapon (HM-357):
+/// `hlamp_gear <slot> <left: 5 numbers 0-1 or -> <right: 5 numbers or ->
+/// <held: kind l|r and 6 numbers, or ->`. At most 19 arguments.
+pub fn gear_command(slot: u8, pose: &Pose) -> String {
+    let mut cmd = format!("hlamp_gear {slot}");
+    for f in [&pose.left_fingers, &pose.right_fingers] {
+        match f {
+            Some(f) => {
+                for v in f {
+                    cmd.push_str(&format!(" {:.2}", *v as f32 / 255.0));
+                }
+            }
+            None => cmd.push_str(" -"),
+        }
+    }
+    match &pose.held {
+        Some(h) => {
+            let hand = match h.hand {
+                Hand::Left => "l",
+                Hand::Right => "r",
+            };
+            cmd.push_str(&format!(" {} {hand}", h.kind));
+            push_transform(&mut cmd, &h.at);
+        }
+        None => cmd.push_str(" -"),
+    }
+    cmd
 }
 
 /// The command that removes a slot's avatar.
@@ -404,6 +506,7 @@ mod tests {
             head: t([-1234.56, 2345.67, -345.67], [-89.99, -179.99, 179.99]),
             left: Some(t([-1234.56, 2345.67, -345.67], [-89.99, -179.99, 179.99])),
             right: Some(t([-1234.56, 2345.67, -345.67], [-89.99, -179.99, 179.99])),
+            ..Default::default()
         }
     }
 
@@ -433,6 +536,7 @@ mod tests {
             head: t([1.0, 2.0, 3.0], [0.0, 90.0, 0.0]),
             left: None,
             right: Some(t([4.0, 5.0, 6.0], [1.0, 2.0, 3.0])),
+            ..Default::default()
         };
         assert_eq!(
             pose_commands(&[(2, p)]),
@@ -440,6 +544,67 @@ mod tests {
         );
         assert!(pose_commands(&[]).is_empty());
         assert!(pose_commands(&[(16, p)]).is_empty());
+    }
+
+    #[test]
+    fn pose_lines_carry_fingers_and_the_held_weapon() {
+        let line = "HLAMP 3 POSE seq=4 vr=1 head=1,2,3,4,5,6 left=7,8,9,10,11,12 \
+                    right=0,0,0,0,180,0 lfing=0.00,1.00,0.50,1.00,1.00 rfing=none \
+                    held=1,r,3.00,-1.00,2.00,10.00,-40.00,15.00";
+        let p = LocalPose::from_tagged(&parse(line).unwrap()).unwrap().pose;
+        assert_eq!(p.left_fingers, Some([0, 255, 128, 255, 255]));
+        assert_eq!(p.right_fingers, None);
+        let h = p.held.unwrap();
+        assert_eq!((h.kind, h.hand), (1, Hand::Right));
+        assert_eq!(h.at, t([3.0, -1.0, 2.0], [10.0, -40.0, 15.0]));
+        // Out of range curls are clamped; a line without the keys has none.
+        assert_eq!(
+            parse_fingers("-1,2,0,0,0").unwrap(),
+            Some([0, 255, 0, 0, 0])
+        );
+        let old = "HLAMP 3 POSE seq=1 vr=0 head=1,2,3,4,5,6 left=none right=none";
+        let p = LocalPose::from_tagged(&parse(old).unwrap()).unwrap().pose;
+        assert_eq!(
+            (p.left_fingers, p.right_fingers, p.held),
+            (None, None, None)
+        );
+        for bad in [
+            "HLAMP 3 POSE seq=1 vr=1 head=1,2,3,4,5,6 left=none right=none lfing=1,2,3",
+            "HLAMP 3 POSE seq=1 vr=1 head=1,2,3,4,5,6 left=none right=none rfing=1,1,1,1,x",
+            "HLAMP 3 POSE seq=1 vr=1 head=1,2,3,4,5,6 left=none right=none held=1,x,1,2,3,4,5,6",
+            "HLAMP 3 POSE seq=1 vr=1 head=1,2,3,4,5,6 left=none right=none held=1,l,1,2,3",
+            "HLAMP 3 POSE seq=1 vr=1 head=1,2,3,4,5,6 left=none right=none held=q,l,1,2,3,4,5,6",
+        ] {
+            let t = parse(bad).unwrap();
+            assert!(LocalPose::from_tagged(&t).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn gear_commands_write_fingers_and_the_held_weapon() {
+        let mut p = Pose {
+            left_fingers: Some([0, 255, 51, 255, 255]),
+            ..Default::default()
+        };
+        assert_eq!(
+            gear_command(3, &p),
+            "hlamp_gear 3 0.00 1.00 0.20 1.00 1.00 - -"
+        );
+        p.held = Some(Held {
+            kind: 2,
+            hand: Hand::Left,
+            at: t([3.0, -1.0, 2.0], [10.0, -40.0, 15.0]),
+        });
+        p.right_fingers = Some([0; 5]);
+        let cmd = gear_command(0, &p);
+        assert_eq!(
+            cmd,
+            "hlamp_gear 0 0.00 1.00 0.20 1.00 1.00 0.00 0.00 0.00 0.00 0.00 \
+             2 l 3.00 -1.00 2.00 10.00 -40.00 15.00"
+        );
+        // Within the console's 62 arguments and 510 characters, with room
+        // for a pose command beside it.
+        assert!(cmd.split_whitespace().count() <= 20 && cmd.len() < 200);
     }
 
     #[test]

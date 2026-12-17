@@ -2,7 +2,8 @@
 //!
 //! Every message is one transport packet: a tag byte, then its fields.
 //! Numbers are little-endian; strings are a length byte then UTF-8 (at most
-//! 255 bytes). A pose is 61 bytes at most. See `net/README.md` for the table.
+//! 255 bytes). A pose is 91 bytes at most (61 without fingers and a held
+//! weapon). See `net/README.md` for the table.
 //!
 //! Protocol 3 adds the world messages ([`crate::world`]): the host's
 //! load-time entity list, entity states, motion batches, a client's
@@ -17,7 +18,7 @@ use crate::world::{
 
 /// Session protocol version. A host refuses a hello carrying any other one.
 /// Bump it whenever the encoding of any message changes.
-pub const PROTOCOL: u16 = 19;
+pub const PROTOCOL: u16 = 20;
 
 /// Slots 0..MAX_PLAYERS. Slot 0 is always the host's own player.
 pub const MAX_PLAYERS: usize = 16;
@@ -83,6 +84,34 @@ pub enum Hand {
     Right,
 }
 
+/// How far one hand's fingers are closed (HM-357): thumb, index, middle,
+/// ring and pinky, each 0 (open) to 255 (closed).
+pub type Fingers = [u8; 5];
+
+/// What a weapon in a player's hand is (HM-357), as [`Held::kind`].
+pub mod held {
+    /// The pistol (`hlvr_weapon_energygun`).
+    pub const PISTOL: u8 = 1;
+    /// The shotgun (`hlvr_weapon_shotgun`).
+    pub const SHOTGUN: u8 = 2;
+    /// The SMG (`hlvr_weapon_rapidfire`).
+    pub const SMG: u8 = 3;
+    /// The multitool (`hlvr_multitool`).
+    pub const MULTITOOL: u8 = 4;
+}
+
+/// The weapon in a player's hand (HM-357): what it is, which hand holds it
+/// and where it sits relative to that hand (the hand's own axes), so it
+/// moves with the hand as drawn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Held {
+    /// A [`held`] code. Codes this build doesn't know travel unchanged; the
+    /// addon draws nothing for them.
+    pub kind: u8,
+    pub hand: Hand,
+    pub at: Transform,
+}
+
 /// One player's head and hands at one moment. Hands are `None` without VR.
 /// `seq` grows with every pose a player sends, so an older pose arriving late
 /// is ignored.
@@ -92,6 +121,11 @@ pub struct Pose {
     pub head: Transform,
     pub left: Option<Transform>,
     pub right: Option<Transform>,
+    /// Each hand's fingers (HM-357), `None` when the game reported none.
+    pub left_fingers: Option<Fingers>,
+    pub right_fingers: Option<Fingers>,
+    /// The weapon in a hand (HM-357), `None` for empty hands.
+    pub held: Option<Held>,
 }
 
 impl Pose {
@@ -603,7 +637,11 @@ impl Message {
                 w.u8(T_POSE);
                 w.u8(*slot);
                 w.u32(pose.seq);
-                let flags = (pose.left.is_some() as u8) | ((pose.right.is_some() as u8) << 1);
+                let flags = (pose.left.is_some() as u8)
+                    | ((pose.right.is_some() as u8) << 1)
+                    | ((pose.left_fingers.is_some() as u8) << 2)
+                    | ((pose.right_fingers.is_some() as u8) << 3)
+                    | ((pose.held.is_some() as u8) << 4);
                 w.u8(flags);
                 w.transform(&pose.head);
                 if let Some(t) = &pose.left {
@@ -611,6 +649,22 @@ impl Message {
                 }
                 if let Some(t) = &pose.right {
                     w.transform(t);
+                }
+                for f in [&pose.left_fingers, &pose.right_fingers]
+                    .into_iter()
+                    .flatten()
+                {
+                    for v in f {
+                        w.u8(*v);
+                    }
+                }
+                if let Some(h) = &pose.held {
+                    w.u8(h.kind);
+                    w.u8(match h.hand {
+                        Hand::Left => 0,
+                        Hand::Right => 1,
+                    });
+                    w.transform(&h.at);
                 }
             }
             Message::Map { gen, name } => {
@@ -905,6 +959,31 @@ impl Message {
                 } else {
                     None
                 };
+                let mut fingers = [None, None];
+                for (i, f) in fingers.iter_mut().enumerate() {
+                    if flags & (4 << i) != 0 {
+                        let mut v = [0u8; 5];
+                        for b in v.iter_mut() {
+                            *b = r.u8()?;
+                        }
+                        *f = Some(v);
+                    }
+                }
+                let held = if flags & 16 != 0 {
+                    let kind = r.u8()?;
+                    let hand = match r.u8()? {
+                        0 => Hand::Left,
+                        1 => Hand::Right,
+                        h => return Err(DecodeError::UnknownTag(h)),
+                    };
+                    Some(Held {
+                        kind,
+                        hand,
+                        at: r.transform()?,
+                    })
+                } else {
+                    None
+                };
                 Message::Pose {
                     slot,
                     pose: Pose {
@@ -912,6 +991,9 @@ impl Message {
                         head,
                         left,
                         right,
+                        left_fingers: fingers[0],
+                        right_fingers: fingers[1],
+                        held,
                     },
                 }
             }
@@ -1443,6 +1525,7 @@ mod tests {
             head: t(1.5),
             left: Some(t(2.0)),
             right: Some(t(-3.25)),
+            ..Default::default()
         };
         let bytes = Message::Pose { slot: 4, pose }.encode();
         assert_eq!(bytes.len(), 61);
@@ -1461,6 +1544,7 @@ mod tests {
             head: t(0.0),
             left: None,
             right: None,
+            ..Default::default()
         };
         let bytes = Message::Pose {
             slot: 0,
@@ -1472,6 +1556,69 @@ mod tests {
             Message::Pose { pose, .. } => assert!(pose.left.is_none() && pose.right.is_none()),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn pose_carries_fingers_and_the_held_weapon() {
+        let pose = Pose {
+            seq: 9,
+            head: t(1.0),
+            left: Some(t(2.0)),
+            right: Some(t(3.0)),
+            left_fingers: Some([0, 255, 128, 255, 1]),
+            right_fingers: Some([10, 20, 30, 40, 50]),
+            held: Some(Held {
+                kind: held::PISTOL,
+                hand: Hand::Right,
+                at: t(0.5),
+            }),
+        };
+        let bytes = Message::Pose { slot: 2, pose }.encode();
+        assert_eq!(bytes.len(), 91);
+        match Message::decode(&bytes).unwrap() {
+            Message::Pose { pose: p, .. } => {
+                assert_eq!(p.left_fingers, pose.left_fingers);
+                assert_eq!(p.right_fingers, pose.right_fingers);
+                let h = p.held.unwrap();
+                assert_eq!((h.kind, h.hand), (held::PISTOL, Hand::Right));
+                assert!(close(&h.at, &t(0.5)));
+            }
+            other => panic!("{other:?}"),
+        }
+        // One hand's fingers only, a left-hand weapon of a code this build
+        // doesn't know: both come back as sent.
+        let one = Pose {
+            seq: 1,
+            head: t(0.0),
+            right_fingers: Some([1, 2, 3, 4, 5]),
+            held: Some(Held {
+                kind: 200,
+                hand: Hand::Left,
+                at: t(1.0),
+            }),
+            ..Default::default()
+        };
+        let bytes = Message::Pose { slot: 0, pose: one }.encode();
+        assert_eq!(bytes.len(), 25 + 5 + 20);
+        match Message::decode(&bytes).unwrap() {
+            Message::Pose { pose: p, .. } => {
+                assert_eq!(
+                    (p.left_fingers, p.right_fingers),
+                    (None, Some([1, 2, 3, 4, 5]))
+                );
+                assert_eq!(p.held.map(|h| (h.kind, h.hand)), Some((200, Hand::Left)));
+            }
+            other => panic!("{other:?}"),
+        }
+        // A hand byte other than 0 or 1 is refused; so is a cut-off weapon.
+        let mut bad = bytes.clone();
+        let at = bad.len() - 19;
+        bad[at] = 7;
+        assert!(Message::decode(&bad).is_err());
+        assert_eq!(
+            Message::decode(&bytes[..bytes.len() - 1]),
+            Err(DecodeError::Truncated)
+        );
     }
 
     #[test]

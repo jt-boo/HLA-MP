@@ -39,7 +39,9 @@ pub mod world;
 pub use client::{Client, ClientEvent, Player};
 pub use conditions::Conditions;
 pub use host::{Host, HostEvent};
-pub use msg::{DecodeError, Hand, Message, Pose, Transform, MAX_PLAYERS, PROTOCOL};
+pub use msg::{
+    held, DecodeError, Fingers, Hand, Held, Message, Pose, Transform, MAX_PLAYERS, PROTOCOL,
+};
 pub use transport::{PeerId, Reliability, Transport, TransportEvent, HOST_PEER};
 pub use world::{
     Action, Applied, EntState, Hold, Listed, MatchReport, Moving, QTransform, Resin, Snapshot,

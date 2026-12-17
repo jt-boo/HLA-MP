@@ -116,6 +116,7 @@ impl Pattern {
                 pos: right,
                 ang: [20.0, wrap(yaw + 15.0), 0.0],
             }),
+            ..Default::default()
         }
     }
 }

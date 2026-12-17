@@ -34,6 +34,7 @@ fn pose(x: f32, round: f32) -> Pose {
         head: t(0.0),
         left: Some(t(-10.0)),
         right: Some(t(10.0)),
+        ..Default::default()
     }
 }
 
@@ -308,7 +309,7 @@ fn version_mismatches_are_refused_with_a_reason() {
     refused_hello(&mut sim, PROTOCOL + 1, b"fields from the future");
     assert_eq!(sim.host.players().len(), 2);
     // An older build: 17 is the protocol from before the `Act` message (HM-110).
-    assert_eq!(PROTOCOL, 19);
+    assert_eq!(PROTOCOL, 20);
     refused_hello(&mut sim, 17, b"");
     assert_eq!(sim.host.players().len(), 2);
     sim.assert_no_protocol_errors();

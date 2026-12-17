@@ -25,6 +25,7 @@ fn host_pose(seq: u32) -> Pose {
         },
         left: None,
         right: None,
+        ..Default::default()
     }
 }
 

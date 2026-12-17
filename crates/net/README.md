@@ -79,6 +79,11 @@ the one they have, so a late pose from a slot's previous player can't hide
 the new player's poses. A pose for a slot the client doesn't know (a late
 one from a player who left) is ignored.
 
+A pose also carries, in VR, each hand's fingers and the weapon in a hand
+(HM-357; `Pose::left_fingers`, `right_fingers`, `held`), so they travel and
+are relayed with the hands at no extra cost; `None` for a player without VR
+or an empty hand.
+
 ## Pings and the map
 
 About once a second (`host::PING_EVERY`) the host sends every client a
@@ -106,7 +111,7 @@ UTF-8 (at most 255). Bytes that don't read as a message are a `DecodeError`
 | 3 | `Refused` | host to a client it won't take | reason string |
 | 4 | `Joined` | host to everyone else | slot u8, name string |
 | 5 | `Left` | host to everyone else | slot u8 |
-| 6 | `Pose` | client to host, host to everyone else | slot u8, seq u32, hands u8 (bit 0 left, bit 1 right), head, then left and right if present |
+| 6 | `Pose` | client to host, host to everyone else | slot u8, seq u32, flags u8 (bit 0 left hand, bit 1 right hand, bit 2 left fingers, bit 3 right fingers, bit 4 a held weapon), head, then left and right if present, then the left and right fingers if present (5 x u8 each), then the held weapon if present (kind u8, hand u8: 0 left, 1 right, then a head-or-hand transform relative to that hand) |
 | 7 | `Map` | host to everyone | gen u32, map string |
 | 8 | `Bye` | client to host | none |
 | 9 | `Ping` | host to each client, once a second | id u32 |
@@ -141,7 +146,14 @@ is on the Shared world page; this table is only their form.
 - **A head or hand** is 18 bytes: position as three f32 (game units), then
   pitch, yaw and roll as three u16 (degrees times 65536/360; read back in
   (-180, 180], about 0.0055 degrees a step). A pose with both hands is 61
-  bytes; head only (no VR) is 25.
+  bytes; head only (no VR) is 25; with both hands' fingers and a held
+  weapon (HM-357) 91.
+- **Fingers** (`Fingers`, HM-357) are five bytes per hand: thumb, index,
+  middle, ring and pinky, each 0 (open) to 255 (closed).
+- **A held weapon** (`Held`, HM-357): its kind (`msg::held`: 1 the pistol,
+  2 the shotgun, 3 the SMG, 4 the multitool; a code a build doesn't know
+  travels unchanged), the hand holding it, and where it sits in that hand's
+  own axes, so it moves with the hand as drawn.
 - **A qtransform** is 18 bytes: position 3 x i32 (1/32 units), angles
   3 x i16 (hundredths of a degree).
 - **A moving entry** is 32 bytes: id u32, epoch u16, qtransform, velocity
@@ -174,7 +186,7 @@ is on the Shared world page; this table is only their form.
 
 ### The protocol number
 
-`PROTOCOL` is 19. A host refuses a hello carrying any other number, so both
+`PROTOCOL` is 20. A host refuses a hello carrying any other number, so both
 players need the same build. Raise it whenever any message's encoding
 changes, a new message or request action included, so an older peer is
 refused with a clear reason instead of failing on an unknown tag.
@@ -268,7 +280,8 @@ The shared world's tests (`tests/world.rs`) are on the Shared world page.
   (HM-51); 17 the `Loose` request and the `LOOSE` flag (HM-79); 18 the
   `Act` message (HM-110; HM-110 itself left the number at 17, and HM-167
   raised it, so a build from before `Act` is refused at the hello instead
-  of failing on tag 27).
+  of failing on tag 27); 20 each hand's fingers and the held weapon in
+  `Pose` (HM-357).
 - Network conditions came with HM-39; the shared-world sections that used
   to be on this page (the world, the desync digest, resin, story cues,
   level changes) moved to the Shared world page in the living docs project

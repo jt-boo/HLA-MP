@@ -21,6 +21,7 @@ fn pose(x: f32) -> Pose {
         head: t,
         left: Some(t),
         right: None,
+        ..Default::default()
     }
 }
 

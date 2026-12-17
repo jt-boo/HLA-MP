@@ -13782,6 +13782,7 @@ impl Rig<'_> {
                     })?,
                     left: a.left,
                     right: a.right,
+                    ..Default::default()
                 };
                 let (best, _) = best_match(b, &pose, sent - FOLLOW_WINDOW, got);
                 if best > FOLLOW_TOLERANCE {

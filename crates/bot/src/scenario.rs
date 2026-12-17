@@ -262,6 +262,7 @@ fn as_pose(a: &Avatar) -> Option<Pose> {
         head: a.head?,
         left: a.left,
         right: a.right,
+        ..Default::default()
     })
 }
 

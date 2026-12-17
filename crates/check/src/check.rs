@@ -429,6 +429,7 @@ pub fn test_pose(origin: [f32; 3], slot: u8, step: usize, hands: bool) -> Pose {
         head: at(0.0, 0.0, 0.0, 170.0),
         left: hands.then(|| at(5.0, -10.0, -20.0, 150.0)),
         right: hands.then(|| at(5.0, 10.0, -20.0, -170.0)),
+        ..Default::default()
     }
 }
 
