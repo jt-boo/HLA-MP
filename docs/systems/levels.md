@@ -39,7 +39,11 @@ side (`hlamp_follow`, `hlamp_spot`, `hlamp_tp`, `hlamp_respawn`, `DOWN`,
 **The host's level change.** The host's app reads two lines its game prints:
 `Transitioning -- setpos X Y Z;setang P Y R` (where its player stands,
 `parse_transitioning`) and `Changelevel <map> <landmark>`
-(`parse_changelevel`; the later `Changelevel (<map>)` lines are ignored). It
+(`parse_changelevel`; the later `Changelevel (<map>)` lines are ignored, and
+a console `changelevel`'s `Changelevel to <map>` is a new map for the
+session, not a level change: no trigger or landmark goes with it, so a
+client loads that map from scratch; see the [App core](app-core.md), "The
+host moves the session from its console", HM-363). It
 tells everyone at once with `LevelChange`. While its game changes level it
 turns the game's own arrival save off (`sv_autosave 0`) and turns it back on
 4 s after the go (`ARRIVAL_SAVE_BACK`): that save writes the new map's state
@@ -175,7 +179,9 @@ The tests (`cargo test -p hlamp`, no game or Steam needed) in
 - a map the host's map logic loads is followed with the same command (HM-90);
 - a player who never loads is left behind after the time limit;
 - a player leaving while loading no longer counts;
-- a level change that never arrives gives an ERROR line (HM-136).
+- a level change that never arrives gives an ERROR line (HM-136);
+- a console `map` or `changelevel` on the host moves the session to that map,
+  the client follows, and the host's `--map` is never loaded back (HM-363).
 
 Each test waits for conditions, never a fixed time, so it passes on a busy
 machine: 30 of 30 with 6 copies at once beside 16 CPU-burning processes
@@ -223,3 +229,5 @@ checkpoints and respawn (HM-34)", from the measurements in
 - HM-115 (2026-12-13): a client follows a level change whose trigger isn't
   where the host's player stood (the trigger nearest the landmark), so
   `a2_drainage` into `a2_train_yard` carries what it should.
+- HM-363 (2026-12-17): a console `map` or `changelevel` on the host moves the
+  session; `Changelevel to <map>` is no longer read as the map "to".

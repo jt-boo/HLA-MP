@@ -77,6 +77,19 @@ from, and a client takes the host's map from the session. When the host's
 game loads a map by itself (a save from its menu, a reload), the host starts
 the addon again there and that map becomes everyone's.
 
+**The host moves the session from its console (HM-363).** A `map <name>` or
+`changelevel <name>` typed in the host's game console, or sent through the
+launcher's command port, starts a load the host's app sees
+(`CHostStateMgr::QueueNewRequest( Loading (<map>), n )` or
+`Changelevel to <map>`; `levels::parse_map_loading`,
+`levels::parse_console_changelevel`). `game_loads_map` makes that map the
+wanted one at once, so the app never loads its `--map` back over it, as it
+did when the addon's script didn't start in the new map ("Script not
+found"): the app then loads the new map itself with the addon. Once the
+addon says `HELLO` there, every client loads it as for any new map. Only a
+map other than the one running and the menu's `startup` count; a client's
+game loads maps only when its app says so.
+
 **Has the game finished starting?** The app knows from the "has joined the
 game" line, new or in the console's replay at connect. Every new console link
 forgets it (it may be a new game, still starting). A game that sat in its

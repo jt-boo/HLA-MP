@@ -32,6 +32,9 @@ struct State {
     running: bool,
     /// Where `hlamp_spot` says our player stands.
     spot: String,
+    /// HM-363: a map the console loaded has no addon mounted: the next
+    /// script start fails.
+    no_script: bool,
 }
 
 struct FakeGame {
@@ -58,6 +61,10 @@ impl FakeGame {
                         s.map = Some(arg(1));
                         s.running = false;
                         Some(vec!["Player has joined the game".to_string()])
+                    }
+                    "ent_create" if cmd.contains("hlamp_main") && s.no_script => {
+                        s.no_script = false;
+                        Some(vec!["Script not found (scripts/vscripts/hlamp_main)".into()])
                     }
                     "ent_create" if cmd.contains("hlamp_main") => {
                         let map = s.map.clone()?;
@@ -417,6 +424,58 @@ fn a_map_the_hosts_map_logic_loads_is_followed_with_the_same_command() {
     assert_eq!(b.count(|c| c.starts_with("hlamp_follow")), 0);
     assert_eq!(b.count(|c| c == format!("addon_play {NEXT}")), 0);
     drop((host, client));
+}
+
+/// HM-363: the host's game loads `NEXT` by itself, from its console, with
+/// the lines the real game printed in the 2026-12-16 session; the client
+/// follows, and the host's app never loads its `--map` (`START`) over it.
+fn host_console_moves_the_session(lines: &[&str]) {
+    let (a, b, host, client) = pair(|c| c.hello_timeout = Duration::from_millis(300), |_| {});
+    {
+        // The game drops the addon's script with the old map, and the map
+        // the console loaded has no addon to start (the session's
+        // `Script not found (scripts/vscripts/hlamp_main)`).
+        let mut s = a.state.lock().unwrap();
+        s.map = Some(NEXT.into());
+        s.running = false;
+        s.no_script = true;
+    }
+    for line in lines {
+        a.print(line);
+    }
+    a.print("Player has joined the game");
+    wait_until("both games in the new map", || {
+        a.map().as_deref() == Some(NEXT) && b.map().as_deref() == Some(NEXT)
+    });
+    assert!(host.logged("our game loads a2_pistol by itself"));
+    // Time for a load over it to show (the retry is 300 ms here).
+    thread::sleep(Duration::from_millis(1000));
+    assert_eq!(a.map().as_deref(), Some(NEXT));
+    assert_eq!(b.map().as_deref(), Some(NEXT));
+    // The host's app loads the new map with the addon, never its --map.
+    assert_eq!(a.count(|c| c == format!("addon_play {START}")), 1);
+    assert_eq!(a.count(|c| c == format!("addon_play {NEXT}")), 1);
+    assert_eq!(b.count(|c| c == format!("addon_play {NEXT}")), 1);
+    assert_eq!(b.count(|c| c.starts_with("hlamp_follow")), 0);
+    assert_eq!(a.count(|c| c.starts_with("addon_play to")), 0);
+    drop((host, client));
+}
+
+#[test]
+fn a_console_map_on_the_host_moves_the_session() {
+    host_console_moves_the_session(&[
+        "CHostStateMgr::QueueNewRequest( Loading (a2_pistol), 5 )",
+        "SwitchToLoop levelload requested:  id [5] addons [hlamp]",
+    ]);
+}
+
+#[test]
+fn a_console_changelevel_on_the_host_moves_the_session() {
+    host_console_moves_the_session(&[
+        "Changelevel to a2_pistol",
+        "changelevel \"a2_pistol\"",
+        "CHostStateMgr::QueueNewRequest( Transition Return (a2_pistol [returning to :a2_pistol]), 4 )",
+    ]);
 }
 
 #[test]

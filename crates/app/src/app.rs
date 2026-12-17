@@ -744,6 +744,13 @@ impl<T: Transport> App<T> {
             self.level_change(map, landmark, now);
             return;
         }
+        if let Some(map) =
+            levels::parse_console_changelevel(text).or_else(|| levels::parse_map_loading(text))
+        {
+            let map = map.to_string();
+            self.game_loads_map(map, now);
+            return;
+        }
         if levels::is_autosave(text) {
             self.autosave();
             return;
@@ -1488,6 +1495,36 @@ impl<T: Transport> App<T> {
     }
 
     // ---- level changes, checkpoints and respawn (HM-34) ----
+
+    /// HM-363: the host's game started loading another map by itself, not
+    /// through a level change trigger: a console `map` or `changelevel`
+    /// (typed, or sent through the command port). That map is the session's
+    /// map from now on, so the app never loads the one it was launched with
+    /// (`--map`) over it, and every client loads it once the addon starts
+    /// there. A client's game loads maps only when its app says so.
+    fn game_loads_map(&mut self, map: String, now: Instant) {
+        if !matches!(self.session, Session::Host(_)) {
+            return;
+        }
+        // Our own loads (and a level change already under way) are not it.
+        let GameState::Running(here) = &self.state else {
+            return;
+        };
+        // The main menu, or the same map again (a reload): as before.
+        if map == "startup" || *here == map {
+            return;
+        }
+        self.say(&format!(
+            "our game loads {map} by itself (a console map or changelevel): the session moves there, and everyone follows"
+        ));
+        self.cfg.map = Some(map.clone());
+        self.trans_at = None;
+        self.world.host_moved();
+        self.level_load = false;
+        self.state = GameState::Loading(map);
+        self.step = LoadStep::Play;
+        self.until = now + self.cfg.map_timeout;
+    }
 
     /// Our game began a level change (`Changelevel <map> <landmark>`).
     fn level_change(&mut self, map: String, landmark: String, now: Instant) {

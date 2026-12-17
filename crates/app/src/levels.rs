@@ -267,15 +267,38 @@ pub fn save_folder_command(slot: u8) -> String {
 /// The game's line at the start of a level change: `Changelevel <map>
 /// <landmark>` gives (map, landmark). The later `Changelevel (<map>)` and
 /// the engine's `... Changelevel (<map>), 4 )` are not it.
+/// A console `changelevel` prints `Changelevel to <map>`: that is
+/// [`parse_console_changelevel`], never the map "to" (HM-363).
 pub fn parse_changelevel(line: &str) -> Option<(String, String)> {
     let rest = line.trim().strip_prefix("Changelevel ")?;
     let mut words = rest.split_whitespace();
     let map = words.next()?;
-    if map.starts_with('(') {
+    if map.starts_with('(') || map == "to" {
         return None;
     }
     let landmark = words.next().unwrap_or("");
     Some((map.to_string(), landmark.to_string()))
+}
+
+/// HM-363: a `changelevel <map>` typed in the game's console (or sent
+/// through the command port) prints `Changelevel to <map>`. No trigger and
+/// no landmark go with it, so a client can't follow it the way it follows a
+/// level change: the host's app treats it as a new map for the session.
+pub fn parse_console_changelevel(line: &str) -> Option<&str> {
+    let map = line.trim().strip_prefix("Changelevel to ")?.trim();
+    (!map.is_empty() && !map.contains(char::is_whitespace)).then_some(map)
+}
+
+/// HM-363: the game's line when it starts loading a map from scratch (a
+/// console `map`, the app's own `addon_play`, the main menu's `startup`):
+/// `CHostStateMgr::QueueNewRequest( Loading (<map>), <n> )` gives the map.
+/// A level change is `Transition ...` instead, and the menu `Idle ...`.
+pub fn parse_map_loading(line: &str) -> Option<&str> {
+    let rest = line
+        .trim()
+        .strip_prefix("CHostStateMgr::QueueNewRequest( Loading (")?;
+    let map = rest.split_once(')')?.0.trim();
+    (!map.is_empty() && !map.contains(char::is_whitespace)).then_some(map)
 }
 
 /// The game's line just before a level change, saying where the player
@@ -437,6 +460,39 @@ mod tests {
         assert_eq!(
             parse_changelevel("Changelevel a1_intro_world"),
             Some(("a1_intro_world".into(), String::new()))
+        );
+        // HM-363: a console `changelevel` (the 2026-12-16 session's line).
+        assert_eq!(parse_changelevel("Changelevel to a1_intro_world"), None);
+        assert_eq!(
+            parse_console_changelevel("Changelevel to a1_intro_world"),
+            Some("a1_intro_world")
+        );
+        assert_eq!(parse_console_changelevel("Changelevel to "), None);
+        assert_eq!(
+            parse_console_changelevel("Changelevel a2_pistol @tunnels_intro_landmark"),
+            None
+        );
+    }
+
+    #[test]
+    fn reads_a_map_load() {
+        assert_eq!(
+            parse_map_loading("CHostStateMgr::QueueNewRequest( Loading (a2_pistol), 5 )"),
+            Some("a2_pistol")
+        );
+        assert_eq!(
+            parse_map_loading("CHostStateMgr::QueueNewRequest( Loading (startup), 2 )"),
+            Some("startup")
+        );
+        assert_eq!(
+            parse_map_loading(
+                "CHostStateMgr::QueueNewRequest( Transition Return (a1_intro_world [returning to :a1_intro_world]), 4 )"
+            ),
+            None
+        );
+        assert_eq!(
+            parse_map_loading("CHostStateMgr::QueueNewRequest( Idle (mainmenu), 1 )"),
+            None
         );
     }
 
