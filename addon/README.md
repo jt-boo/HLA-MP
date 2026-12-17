@@ -1199,6 +1199,12 @@ nothing. It only calls an entity's `Get*` methods; it never changes one.
 - HM-374 (2026-12-17): the notice panel (`hlamp_notices.lua`,
   `hlamp_notice`): a player joining or leaving, and a level change waiting
   for someone to load, show as lines in front of the player.
+- HM-376 (2026-12-17): a prop no constraint holds is kept within 0.04
+  units and degrees of its rest (`REST_HOLD` in `hlamp_world.lua`, used by
+  `offHold` in `hlamp_props.lua`), in every game: put back up to three
+  times, then frozen there (a client's copy) or given a new rest (the
+  host's). It was 0.1 (`REST_TOL`, still used for tied props), so two
+  games could have one 0.2 apart.
 
 ## License
 
