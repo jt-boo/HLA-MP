@@ -72,6 +72,7 @@ HLAMP = {
     mapName = function() return "a1_intro_world" end,
     slots = {},
     waiting = {},
+    AVATAR_PARTS = { "head", "left", "right", "lglove", "rglove", "gun", "tag" },
     holdUntil = 0,
     -- As hlamp_core's: made at once when the model is loaded; this fake
     -- makes it at once.
@@ -189,6 +190,15 @@ class Gear(unittest.TestCase):
                 self.gear(bad)
                 self.assertEqual(self.emitted(), ['GEAR_BAD'])
         self.assertIsNone(self.av.gun)
+
+    def test_removing_an_avatar_with_no_weapon_removes_its_tag(self):
+        # HM-364: the list of parts stopped at the missing weapon, so the
+        # name tag after it stayed in the world.
+        av = self.av
+        self.assertIsNone(av.gun)
+        self.S.removeAvatar(av)
+        for part in ('head', 'left', 'right', 'lglove', 'rglove', 'tag'):
+            self.assertTrue(av[part].gone, part)
 
 
 if __name__ == '__main__':

@@ -168,10 +168,16 @@ S.downAt = nil                -- HM-34: when DOWN was last said
 S.atLevel = nil               -- HM-34: the level change our player stands in
 S.nextLevelLook = 0
 
+-- An avatar's parts, by name (hlamp_players.lua). Walked by name, since a
+-- list like { av.gun, av.tag } stops at the first nil: with no weapon held,
+-- the name tag was never removed (HM-364).
+S.AVATAR_PARTS = { "head", "left", "right", "lglove", "rglove", "gun", "tag" }
+
 -- Avatars whose props are gone (the map changed) are forgotten.
 for slot, av in pairs(S.slots) do
     if not (valid(av.head) and valid(av.left) and valid(av.right) and valid(av.tag)) then
-        for _, e in ipairs({ av.head, av.left, av.right, av.lglove, av.rglove, av.gun, av.tag }) do
+        for _, k in ipairs(S.AVATAR_PARTS) do
+            local e = av[k]
             if valid(e) then
                 UTIL_Remove(e)
             end
@@ -179,6 +185,64 @@ for slot, av in pairs(S.slots) do
         S.slots[slot] = nil
     end
 end
+
+-- HM-364: what an earlier hlamp_main left behind. A save keeps every
+-- entity, ours included, so loading one brings back the old logic_script
+-- and the avatars it drew, and the app then starts a new hlamp_main beside
+-- them (a second ent_create in the same map does the same). The new script
+-- has its own HLAMP (docs/research/lua-modules.md), so it never sees those:
+-- the other player was drawn twice and the old script kept thinking. So at
+-- start every other hlamp_main and every avatar part, fingertip probe and
+-- stand-in this script doesn't hold is removed, and LEFTOVER removed=<n>
+-- is printed when there were any. Other hlamp_* entities (copies of world
+-- entities, relationships) belong to the shared world and are left alone.
+S.LEFTOVER = {
+    "hlamp_main",
+    "hlamp_head_*", "hlamp_left_*", "hlamp_right_*", "hlamp_lglove_*",
+    "hlamp_rglove_*", "hlamp_gun_*", "hlamp_tag_*", "hlamp_tipprobe_*",
+    "hlamp_sin_*",
+}
+
+local function entIndex(e)
+    local ok, i = pcall(function() return e:entindex() end)
+    if ok then
+        return i
+    end
+    return e
+end
+
+local function clearLeftovers()
+    local keep = {}
+    if thisEntity ~= nil then
+        keep[entIndex(thisEntity)] = true
+    end
+    for _, av in pairs(S.slots) do
+        for _, k in ipairs(S.AVATAR_PARTS) do
+            local e = av[k]
+            if valid(e) then
+                keep[entIndex(e)] = true
+            end
+        end
+    end
+    local removed = 0
+    for _, pat in ipairs(S.LEFTOVER) do
+        local ok, list = pcall(Entities.FindAllByName, Entities, pat)
+        if ok and type(list) == "table" then
+            for _, e in ipairs(list) do
+                if valid(e) and not keep[entIndex(e)] then
+                    keep[entIndex(e)] = true
+                    UTIL_Remove(e)
+                    removed = removed + 1
+                end
+            end
+        end
+    end
+    if removed > 0 then
+        emit("LEFTOVER", { { "removed", removed } })
+    end
+    return removed
+end
+clearLeftovers()
 
 S.emit = emit
 S.valid = valid

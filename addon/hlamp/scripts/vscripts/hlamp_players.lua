@@ -20,6 +20,7 @@ local fmt = S.fmt
 local wrap = S.wrap
 local valid = S.valid
 local transformOf = S.transformOf
+local AVATAR_PARTS = S.AVATAR_PARTS
 
 -- Models of an avatar. KCOM used the same ones (docs/research/kcom.md);
 -- hlamp_main.lua precaches them, so they load even in maps that don't use
@@ -391,7 +392,8 @@ end
 
 local function removeAvatar(av)
     av.removed = true
-    for _, e in ipairs({ av.head, av.left, av.right, av.lglove, av.rglove, av.gun, av.tag }) do
+    for _, k in ipairs(AVATAR_PARTS) do
+        local e = av[k]
         if valid(e) then
             UTIL_Remove(e)
         end
