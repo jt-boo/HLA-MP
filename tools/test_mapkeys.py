@@ -54,6 +54,26 @@ class TriggerRows(unittest.TestCase):
         self.assertEqual(r, {'elev': 'act OnStartTouch,SetAnchorParent,elev%20base,0.25 '
                                      'OnEndTouch,ClearAnchorParent,-,0'})
 
+    def test_a_zombie_clip_s_teleport_moves_only_its_toucher(self):
+        # HM-366: a2_pistol's teleport clip fires a point_teleport aimed at
+        # !player; the elevator's scene teleport (design question 9) and a
+        # teleport of a named actor are not per toucher.
+        names = dict(NAMES)
+        names['5432_teleport_player_away_from_zombie'] = dict(
+            classname='point_teleport', target='!player')
+        names['elevator_teleport'] = dict(classname='point_teleport', target='!player')
+        names['gary_teleport_player_away_from_zombie'] = dict(
+            classname='point_teleport', target='gary')
+        r = mapkeys.trigger_rows([
+            ('clip', 4097, '', [
+                conn('OnTrigger', '[PR#]5432_teleport_player_away_from_zombie', 'Teleport', '', 0.1),
+                conn('OnTrigger', '[PR#]5432_fade_telport', 'Fade', '', 0.1)]),
+            ('elev', 4097, '', [conn('OnStartTouch', 'elevator_teleport', 'Teleport')]),
+            ('actor', 4097, '', [conn('OnTrigger', 'gary_teleport_player_away_from_zombie', 'Teleport')]),
+        ], names)
+        self.assertEqual(r, {'clip': 'act OnTrigger,HLAMP_Teleport,'
+                                     '5432_teleport_player_away_from_zombie,0.1'})
+
     def test_a_player_trigger_with_nothing_for_the_activator_is_left_out(self):
         r = self.rows(('plain', 1, '', [conn('OnTrigger', 'relay', 'Trigger')]),
                       ('player_filter', 1, 'f_player', []), ('either', 1, 'f_or', []))

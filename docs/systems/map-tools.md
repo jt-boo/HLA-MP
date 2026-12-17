@@ -104,7 +104,13 @@ prefix templates add (`randomlogic.clean`).
     a player can never set off (`no`: its spawnflags or its filter refuse a
     player, followed through `filter_multi`, in `passes_player`), and every
     one a player does set off whose outputs aim at `!activator`, with those
-    outputs (`trigger_rows`);
+    outputs (`trigger_rows`). HM-366: an output that fires a
+    `point_teleport` aimed at `!player` and named in
+    `PER_TOUCHER_TELEPORTS` (the zombie clips'
+    `teleport_player_away_from_zombie`) is listed as
+    `out,HLAMP_Teleport,<teleport>,delay`: the host holds its own teleport
+    and the touching client's game fires its own copy. A scene's teleports
+    (`elevator_teleport`) aren't listed: they wait on design question 9;
   - *fences*: every `func_combine_barrier`, whether it starts on, and every
     output of a named entity that turns it on, off or over (`fence_rows`);
   - *wires* (HM-116): every named puzzle or button a template makes (in an
@@ -292,7 +298,7 @@ headcrab kind's names this way.
 
 `test_mapkeys.py` checks `mapkeys.trigger_rows` on made-up entities and
 filters (object-only triggers refused, player filters, `filter_multi`, the
-`!activator` outputs), and `mapkeys.wire_rows` on a template's wheel and
+`!activator` outputs, HM-366's per-toucher teleports), and `mapkeys.wire_rows` on a template's wheel and
 its door (HM-116). `test_routedraft.py` checks `routedraft.py`'s point
 placing, ordering, level change and `load` lines on small made-up lumps.
 `test_inventory.py` checks `inventory.py`'s kinds, first appearance and
@@ -421,3 +427,5 @@ What the tables feed: `addon/hlamp/scripts/vscripts/hlamp_world.lua`
   forced look of a scripted actor only its animgraph drives
   (`GRAPH_ACTORS`: the snark in `a1_intro_world`); a test checks the
   addon names the same models.
+- HM-366 (2026-12-17): trigger rows list a zombie clip's teleport aimed at
+  `!player` (`HLAMP_Teleport`), so it moves only the player who walked in.

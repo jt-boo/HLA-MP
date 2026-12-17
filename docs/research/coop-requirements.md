@@ -170,8 +170,8 @@ animals, and 93 one-off events in the eight maps.
   numbers overlap: 86 entries need something shared (62 host decides, 30
   a player causes it), 17 name each game alone, 48 per player for at
   least a part, and 13 need a decision.
-- **Built today.** Entries: 62 built, 40 partly built, 18 not built. The 8
-  character notes: all partly built. Events: 54 built, 34 partly built, 5
+- **Built today.** Entries: 62 built, 41 partly built, 17 not built. The 8
+  character notes: all partly built. Events: 56 built, 32 partly built, 5
   not built.
 - **What is most often missing:** classes nothing shares yet (hand poses,
   `func_brush`, `point_teleport`, particles, shakes, screens), things only
@@ -2751,9 +2751,12 @@ gas-filled room's fail state). The player's own state is HM-275's.
   player (the elevator and van rides, the refuge), only the player who set
   it off (out of a zombie's way, off the moving car), or each game its own
   player at load (the title crawl)?
-- **Built:** not built: it runs in the host's game only and moves the host's
-  player; a client's player in a teleport clip would move the host's player
-  (RQ-31, open).
+- **Built:** partly built: the six zombie clips' teleports
+  (`teleport_player_away_from_zombie`) move only the player who walked in
+  (HM-366: the host holds its own teleport and the client's game fires its
+  own); every other one runs in the host's game only and moves the host's
+  player, `elevator_clip_trigger`'s `elevator_teleport` too when a client's
+  player sets it off (question 9).
 
 #### `trigger_teleport`
 
@@ -3715,8 +3718,8 @@ roller doors.
 - Train cars and their zombies: places, shots, damage. Shared, host
   decides (`scripted_sequence`, `npc_zombie`); the teleport clips as
   `point_teleport` (RQ-31).
-  **Built:** partly built: the zombies (HM-32, HM-55); the teleport clips
-  aren't (`point_teleport`, RQ-31).
+  **Built:** built: the zombies (HM-32, HM-55); the teleport clips move
+  only the player who walked in (HM-366).
 - Train doors' rebar: a player's shot or hands. Shared, a player causes
   it (`prop_animinteractable`).
   **Built:** built (HM-72).
@@ -3819,8 +3822,8 @@ shut behind.
   **Built:** built (HM-33, HM-92).
 - Two-handed lift and the zombie on the floor: a player's hands. Shared, a
   player causes it; the teleport clip as `point_teleport` (RQ-31).
-  **Built:** partly built: the lift (HM-31); the teleport clip isn't
-  (`point_teleport`, RQ-31).
+  **Built:** built: the lift (HM-31); the teleport clip moves only the
+  player who walked in (HM-366).
 - Flashlight and the swinging body: a place, a player's hands; random
   pushes. The body Shared, host decides; the flashlight design question 31
   (both parts).

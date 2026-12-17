@@ -13109,8 +13109,8 @@ impl Rig<'_> {
             // parts, and the story cues the host's game started meanwhile.
             for a in &st.actions {
                 match a {
-                    Action::Near(at, r) => {
-                        let (line, bad) = self.route_near(*at, *r);
+                    Action::Near(at, r, one) => {
+                        let (line, bad) = self.route_near(*at, *r, one.map(|w| w.index()));
                         did.push(line);
                         problems.extend(bad);
                     }
@@ -13453,11 +13453,14 @@ impl Rig<'_> {
     }
 
     /// HM-51 (`near X Y Z R` in a route): both players' feet within `r`
-    /// units of `at`.
-    fn route_near(&self, at: [f32; 3], r: f32) -> (String, Vec<String>) {
+    /// units of `at`; HM-366: only player `one` when given.
+    fn route_near(&self, at: [f32; 3], r: f32, one: Option<usize>) -> (String, Vec<String>) {
         let mut parts = Vec::new();
         let mut bad = Vec::new();
-        for p in &self.players {
+        for (i, p) in self.players.iter().enumerate() {
+            if one.is_some_and(|o| o != i) {
+                continue;
+            }
             match p.pose {
                 Some(q) => {
                     let h = q.pose.head.pos;
@@ -13465,7 +13468,10 @@ impl Rig<'_> {
                     let d =
                         ((f[0] - at[0]).powi(2) + (f[1] - at[1]).powi(2) + (f[2] - at[2]).powi(2))
                             .sqrt();
-                    parts.push(format!("{} {d:.0}", p.label));
+                    parts.push(format!(
+                        "{} {d:.0} (at {:.0} {:.0} {:.0})",
+                        p.label, f[0], f[1], f[2]
+                    ));
                     if d > r {
                         bad.push(format!(
                             "the {} player stands {d:.0} units from {:.0} {:.0} {:.0} (at {:.0} {:.0} {:.0}), more than {r:.0}",

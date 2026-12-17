@@ -38,7 +38,10 @@ tools/entlump.py does) and kept in the addon as tables:
   it; a `no` trigger it refuses (a2_headcrabs_tunnel's shotgun triggers,
   which take only the shotgun's cable and `!activator Kill` it), and an
   output aimed at !activator is sent to that client's game, for its own
-  player.
+  player. HM-366: an output that fires a point_teleport aimed at !player
+  that moves only the player who set it off (PER_TOUCHER_TELEPORTS: the
+  zombie clips) is listed too, as out,HLAMP_Teleport,<teleport>,delay: the
+  host holds its own teleport and that client's game fires its own.
 - fences (HM-92): every func_combine_barrier (an unnamed one by its place,
   @x,y,z): whether it starts on (not StartDisabled), and every output of a
   named entity that turns it on, off or over (Enable, Disable, Toggle),
@@ -94,6 +97,14 @@ LOOK_ONCE = 128  # trigger_look's "Fire Once" spawnflag
 # HM-110: the trigger spawnflags a player sets off: Clients, Everything.
 PLAYER_FLAGS = 1 | 64
 TRIGGERS = ('trigger_once', 'trigger_multiple', 'trigger_look')
+# HM-366: point_teleports aimed at !player that a trigger fires to move
+# only the player who walked into it (by the end of their name): the zombie
+# clips that put a player back out of a bursting zombie's way. A scene's
+# teleports (the elevator's) wait on the user's design question 9 (HM-284).
+PER_TOUCHER_TELEPORTS = ('teleport_player_away_from_zombie',)
+# HM-366: the act a trigger row gives such an output (the addon's
+# S.TELEPORT_ACT): the host's teleport is held, the client's fired.
+TELEPORT_ACT = 'HLAMP_Teleport'
 HAND = 'hl_prop_vr_hand'
 FENCE = 'func_combine_barrier'
 # HM-92: a fence's inputs that turn it on or off, as the addon names them.
@@ -186,10 +197,22 @@ def passes_player(fname, names, depth=0):
     return ok != negated(f)
 
 
+def per_toucher_teleport(target, inp, names):
+    """HM-366: whether a trigger's output to target (with input inp) fires a
+    point_teleport aimed at !player that moves only the player who set it
+    off (its name ends with one of PER_TOUCHER_TELEPORTS)."""
+    p = names.get(target)
+    return (inp == 'Teleport' and p is not None and p.get('classname') == 'point_teleport'
+            and clean(p.get('target')) == '!player'
+            and any(target.endswith(s) for s in PER_TOUCHER_TELEPORTS))
+
+
 def trigger_rows(found, names):
     """HM-110: model -> 'no', or the outputs aimed at !activator
-    ('out,input,param,delay' each) of a trigger a player sets off. A model
-    two triggers share with different rows is left out."""
+    ('out,input,param,delay' each) of a trigger a player sets off. HM-366:
+    and its outputs that fire a per-toucher teleport aimed at !player, as
+    'out,HLAMP_Teleport,teleport name,delay'. A model two triggers share
+    with different rows is left out."""
     rows = {}
     for model, sf, fname, conns in found:
         verdict = passes_player(fname, names) if fname else True
@@ -199,7 +222,12 @@ def trigger_rows(found, names):
             acts = []
             if verdict != 'hand':
                 for cn in conns:
-                    if clean(cn.get('m_targetName')) != '!activator':
+                    target = clean(cn.get('m_targetName'))
+                    if per_toucher_teleport(target, cn.get('m_inputName'), names):
+                        acts.append('%s,%s,%s,%s' % (cn.get('m_outputName'), TELEPORT_ACT, target,
+                                                     fmt(num(cn.get('m_flDelay'), 0))))
+                        continue
+                    if target != '!activator':
                         continue
                     param = urllib.parse.quote(clean(str(cn.get('m_overrideParam') or '')).strip(),
                                                safe='._-@!') or '-'

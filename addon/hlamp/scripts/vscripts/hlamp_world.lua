@@ -462,7 +462,9 @@ end
 -- when a player never sets it off (its spawnflags or its filter: the host
 -- refuses a client's touch of it), or "model act out,input,param,delay ..."
 -- for its outputs aimed at !activator (sent to the touching client's game,
--- S.fireFor).
+-- S.fireFor). HM-366: an act "out,HLAMP_Teleport,<teleport>,delay" is a
+-- zombie clip's teleport aimed at !player: the host holds its own and the
+-- touching client's game fires its own (S.holdTeleport, hlamp_wact).
 -- HM-92: S.MAP_KEYS.fences: each Combine fence (func_combine_barrier; an
 -- unnamed one by its place), "name|@x,y,z on|off feed ...", a feed being
 -- "source,output,on|off|toggle,delay": VScript can't read whether a fence
@@ -2363,6 +2365,7 @@ triggers = {
             van_street_trigger_11228_273 no
         ]],
     a2_drainage = [[
+            2678_5019_teleport_clip_in_front_of_zombies_2678_5019_12 act OnTrigger,HLAMP_Teleport,2678_5019_teleport_player_away_from_zombie,0.1
             trigger_socket_3338_2774_4 no
             trigger_socket_wheel2_2678_6013 no
             tutorial_wheel2_side_trigger_a_2678_6021 no
@@ -2383,6 +2386,7 @@ triggers = {
             12712_trigger_vort_wheel_inserted_12712_1431 no
             12712_trigger_vort_wheel_removed_12712_1428 no
             12712_upper_shotgun_ammo_trigger_12712_1728 no
+            8999_2020_teleport_clip_in_front_of_zombies_8999_2020_12 act OnTrigger,HLAMP_Teleport,8999_2020_teleport_player_away_from_zombie,0.1
             9658_118_powerunit_trigger_reviver_9658_118_63 no
             unnamed_12712_1711 no
             unnamed_12712_1712 no
@@ -2407,6 +2411,10 @@ triggers = {
             unnamed_2861_1542_974 no
         ]],
     a2_pistol = [[
+            5432_teleport_clip_in_front_of_zombies_5432_37 act OnTrigger,HLAMP_Teleport,5432_teleport_player_away_from_zombie,0.1
+            5434_teleport_clip_in_front_of_zombies_5434_37 act OnTrigger,HLAMP_Teleport,5434_teleport_player_away_from_zombie,0.1
+            5435_teleport_clip_in_front_of_zombies_5435_37 act OnTrigger,HLAMP_Teleport,5435_teleport_player_away_from_zombie,0.1
+            7836_teleport_clip_in_front_of_zombies_7836_37 act OnTrigger,HLAMP_Teleport,7836_teleport_player_away_from_zombie,0.1
             bsp_stair_animgraph_trigger_7604 no
             unnamed_5751_220 no
         ]],

@@ -80,6 +80,8 @@
 //! near -865 2452 400 96           HM-51: once the step settles, both players
 //!                                 stand within 96 units of the point
 //!                                 (where a scene leaves them)
+//! near client -228 1146 390 48    HM-366: only that player (a teleport that
+//!                                 moves one player)
 //! same @traincar_movelinear       HM-51: once the step settles, the shared
 //!                                 entities of that name stand at the same
 //!                                 place in both games (a scene's moving part)
@@ -153,8 +155,9 @@ pub enum Action {
     /// its world in a new map generation. An earlier action sets it off.
     Load(String),
     /// HM-51: when the step is compared, both players must stand within
-    /// this many units of the point (where a scene leaves them).
-    Near([f32; 3], f32),
+    /// this many units of the point (where a scene leaves them). HM-366:
+    /// with a player, only that one (a teleport that moves one player).
+    Near([f32; 3], f32, Option<Who>),
     /// HM-51: when the step is compared, the shared entities of this name
     /// must stand at the same place in both games (a scene's moving part).
     Same(String),
@@ -418,16 +421,22 @@ impl Route {
                     [m] if is_map_name(m) => Action::Load(m.to_string()),
                     _ => return Err(err("`load` takes one map name")),
                 },
-                "near" => match rest {
-                    [x, y, z, r] => Action::Near(
-                        point(&[x, y, z]).ok_or_else(|| err("`near` takes X Y Z UNITS"))?,
+                "near" => {
+                    let bad = || err("`near` takes [host|client] X Y Z UNITS");
+                    let (one, x, y, z, r) = match rest {
+                        [x, y, z, r] => (None, x, y, z, r),
+                        [w, x, y, z, r] => (Some(who(w)?), x, y, z, r),
+                        _ => return Err(bad()),
+                    };
+                    Action::Near(
+                        point(&[x, y, z]).ok_or_else(bad)?,
                         r.parse()
                             .ok()
                             .filter(|r: &f32| r.is_finite() && *r > 0.0)
-                            .ok_or_else(|| err("`near` takes X Y Z UNITS"))?,
-                    ),
-                    _ => return Err(err("`near` takes X Y Z UNITS")),
-                },
+                            .ok_or_else(bad)?,
+                        one,
+                    )
+                }
                 "same" => match rest {
                     [name] if is_map_name(name.trim_start_matches('@')) => {
                         Action::Same(name.to_string())
@@ -698,15 +707,25 @@ mod tests {
 
     #[test]
     fn reads_where_a_scene_leaves_things() {
-        let r = Route::parse("map a\nstep s\nnear -865 2452 400 96\nsame @traincar_movelinear\n")
-            .unwrap();
+        let r = Route::parse(
+            "map a\nstep s\nnear -865 2452 400 96\nsame @traincar_movelinear\nnear client -228 1146 390 48\n",
+        )
+        .unwrap();
         assert_eq!(
             r.steps[0].actions,
             vec![
-                Action::Near([-865.0, 2452.0, 400.0], 96.0),
+                Action::Near([-865.0, 2452.0, 400.0], 96.0, None),
                 Action::Same("@traincar_movelinear".into()),
+                Action::Near([-228.0, 1146.0, 390.0], 48.0, Some(Who::Client)),
             ]
         );
+        for bad in ["near both 1 2 3 4", "near client 1 2 3", "near 1 2 3 0"] {
+            let e = Route::parse(&format!("map a\nstep s\n{bad}\n")).unwrap_err();
+            assert!(
+                e.contains("near") || e.contains("host or client"),
+                "{bad:?}: {e}"
+            );
+        }
     }
 
     #[test]

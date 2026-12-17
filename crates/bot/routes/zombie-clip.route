@@ -1,0 +1,43 @@
+# HM-366: a2_pistol's first teleport clip (in front of the zombie that
+# bursts out by the first train car). Walking into it fires
+# 5432_teleport_player_away_from_zombie, a point_teleport aimed at !player,
+# which puts the player 42 units back, out of the zombie's way. A client's
+# player in it is fired for by the host's game: only that client's player
+# must move (its own game fires its own copy of the teleport), never the
+# host's player.
+# Run: hlamp-bot chapter --route crates/bot/routes/zombie-clip.route --bots 0
+map a2_pistol
+
+step arrival
+wait 5
+
+step the host in the crafting room, the client by the first train car
+# The clip is on only while its zombie bursts out (its scripted
+# sequence); turned on here by console in the host's game.
+host 190 1278 413
+client -128 1080 436
+fire host 5432_teleport_clip_in_front_of_zombies Enable
+wait 2
+near host 190 1278 413 32
+near client -128 1080 436 48
+
+step the client's player walks into the teleport clip
+# In short moves, from the side the teleport puts a player back on, so the
+# host's avatar of the client is already by the clip when the touch comes
+# (the clip starts about 1170). No move after the last: it would undo the
+# teleport.
+client -228 1140 392
+wait 1
+client -228 1160 392
+wait 0.5
+client -228 1178 392
+wait 3
+near client -228 1146 390 32
+near host 190 1278 413 32
+
+step the host's own teleport still works
+# Its name was held only until the client's teleport had passed: fired in
+# the host's game now, it moves the host's player.
+fire host 5432_teleport_player_away_from_zombie Teleport
+wait 2
+near host -228 1146 390 32

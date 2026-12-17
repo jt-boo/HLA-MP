@@ -343,6 +343,9 @@ end, "HLA-MP: play the host's story cue", 0)
 -- (S.fireFor): it is applied to our player, as the trigger would have in
 -- single player. The param is percent-encoded, "-" for none. Kill is never
 -- applied. Answers WACTED in= ok=.
+-- HM-366: input S.TELEPORT_ACT (HLAMP_Teleport) fires Teleport on our own
+-- copy of the point_teleport named by param, whose !player is our player:
+-- a zombie clip moves the player who walked into it, in that player's game.
 Convars:RegisterCommand("hlamp_wact", function(_, input, param, delayText)
     local p = Entities:GetLocalPlayer()
     if not valid(p) or input == nil or S.ACT_NEVER[string.lower(input)] then
@@ -350,7 +353,17 @@ Convars:RegisterCommand("hlamp_wact", function(_, input, param, delayText)
         return
     end
     local d = (tonumber(delayText) or 0) / 1000
-    local ok = pcall(DoEntFireByInstanceHandle, p, input, S.cueParam(param), d, p, p)
+    local ok
+    if input == S.TELEPORT_ACT then
+        local name = S.cueParam(param)
+        local okF, list = pcall(Entities.FindAllByName, Entities, name or "")
+        ok = false
+        for _, t in ipairs((okF and list) or {}) do
+            ok = pcall(DoEntFireByInstanceHandle, t, "Teleport", "", d, p, p) or ok
+        end
+    else
+        ok = pcall(DoEntFireByInstanceHandle, p, input, S.cueParam(param), d, p, p)
+    end
     emit("WACTED", { { "in", input }, { "p", param or "-", 200 }, { "ok", ok and 1 or 0 } })
 end, "HLA-MP: apply a trigger's output to our player", 0)
 
@@ -493,6 +506,9 @@ local function worldThink(now)
         if not ok then
             emit("ERROR", { { "where", "cueThink" }, { "what", err } })
         end
+    end
+    if w.heldTeleports ~= nil and S.heldThink ~= nil then
+        pcall(S.heldThink, w, now) -- HM-366: held teleports get their names back
     end
     for id, wait in pairs(w.pressWait) do
         if now >= wait.due then

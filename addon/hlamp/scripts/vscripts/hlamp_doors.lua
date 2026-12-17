@@ -264,12 +264,75 @@ S.triggerRow = function(e)
     return acts
 end
 
+-- HM-366: a trigger output that fires a point_teleport aimed at !player (a
+-- zombie clip's teleport_player_away_from_zombie) is a row act whose input
+-- is S.TELEPORT_ACT and whose param is the teleport's name. When the host's
+-- game fires such a trigger for a client's player, its own teleport is
+-- renamed until the queued Teleport has missed it (an input is delivered
+-- by name, so a queued one misses a renamed entity), so the host's player
+-- stays put; the client's game fires its own copy of the teleport, whose
+-- !player is its own player (hlamp_wact).
+S.TELEPORT_ACT = "HLAMP_Teleport"
+S.HELD_SUFFIX = "_hlamp_held"
+S.HELD_EXTRA = 0.25 -- seconds past the output's delay before the name is given back
+
+-- Host: renames each teleport named `name` until `delay` seconds (plus
+-- S.HELD_EXTRA) from now; S.heldThink gives the names back.
+S.holdTeleport = function(w, name, delay)
+    if name == nil or name == "" or name == "-" then
+        return
+    end
+    w.heldTeleports = w.heldTeleports or {}
+    local list = {}
+    local okF, found = pcall(Entities.FindAllByName, Entities, name)
+    if okF and type(found) == "table" then
+        list = found
+    end
+    local due = Time() + (delay or 0) + S.HELD_EXTRA
+    for _, t in ipairs(list) do
+        if valid(t) and pcall(function() t:SetEntityName(name .. S.HELD_SUFFIX) end) then
+            table.insert(w.heldTeleports, { e = t, name = name, due = due })
+        end
+    end
+    -- Already held (two touches close together): keep it held until the later one.
+    for _, h in ipairs(w.heldTeleports) do
+        if h.name == name and h.due < due then
+            h.due = due
+        end
+    end
+end
+
+-- Host, each tick: gives held teleports their names back once due.
+S.heldThink = function(w, now)
+    local held = w.heldTeleports
+    if held == nil or #held == 0 then
+        return
+    end
+    for i = #held, 1, -1 do
+        local h = held[i]
+        if not valid(h.e) then
+            table.remove(held, i)
+        elseif now >= h.due then
+            pcall(function() h.e:SetEntityName(h.name) end)
+            table.remove(held, i)
+        end
+    end
+end
+
 -- Host: fires output `out` of e for the client's player in `slot`, its
 -- stand-in the activator; a trigger's outputs aimed at !activator go to
--- that client's game too (WACT).
+-- that client's game too (WACT), and a teleport aimed at !player moves only
+-- that client's player (HM-366: S.TELEPORT_ACT).
 S.fireFor = function(w, e, out, slot)
-    e:FireOutput(out, S.standIn(slot), e, nil, 0)
     local row = TOUCH[e:GetClassname()] and S.triggerRow(e)
+    if type(row) == "table" then
+        for _, a in ipairs(row) do
+            if a.out == out and a.input == S.TELEPORT_ACT then
+                S.holdTeleport(w, a.param, a.delay)
+            end
+        end
+    end
+    e:FireOutput(out, S.standIn(slot), e, nil, 0)
     if type(row) ~= "table" then
         return
     end

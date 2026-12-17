@@ -1220,6 +1220,17 @@ network's is wall time):
 refuge's balcony 39 s in, so a player moved before that is moved back. The
 results are in `docs/research/chapter.md` ("Story cues").
 
+`near host|client X Y Z UNITS` (HM-366) checks one player only, and every
+`near` line prints each player's feet. `crates/bot/routes/zombie-clip.route`
+uses it on `a2_pistol`'s first zombie clip (turned on by console in the
+host's game): the client's player walks into it in short moves and must end
+at its teleport's point (-228 1146) while the host's player stays in the
+crafting room; then the host's own teleport, fired by console, must still
+move the host's player. Run with `--bots 0`. Before HM-366 the client's
+touch moved the host's player 439 units and left the client's where it was.
+A move after the client's last one would undo its teleport, so the route
+ends its walk inside the clip.
+
 If a player turns during a dump, the dump is taken again once it stands
 still, up to 5 times. (Watch mode games ignore the tester's mouse and keyboard
 since HM-24, so this should now be rare.)
@@ -1675,3 +1686,6 @@ each route stands in for in [the campaign research](../research/campaign.md).
 - HM-263 (2026-12-14): every chapter run records and compares every
   visible entity's track in every step (`--no-tracks` turns it off), with
   a `tracks` field in `runs`' results files.
+- HM-366 (2026-12-17): `near host|client` checks one player, `near` lines
+  print where each player stands, and `zombie-clip.route` checks a zombie
+  clip moves only the client who walked in.
