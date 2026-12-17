@@ -238,9 +238,12 @@ pub enum Report {
     /// has none left (they broke). From the host's game, or from the game
     /// that simulates the prop (its player pulled it off).
     Loose(u32),
-    /// `WHOLD id=<id> hand=<0|1|-> at=<t|none>` (HM-31): this game's player
-    /// holds the prop in that hand (VR), or let go of it (`-`).
-    Hold(u32, Option<(u8, Transform)>),
+    /// `WHOLD id=<id> hand=<0|1|-> at=<t|none> [hat=<t>]` (HM-31): this
+    /// game's player holds the prop in that hand (VR), or let go of it
+    /// (`-`). HM-358: `hat` is where that hand was at the same moment, so
+    /// the prop's place in the hand is measured against it rather than the
+    /// newest pose; it is sent again as that place changes.
+    Hold(u32, Option<(u8, Transform, Option<Transform>)>),
     /// `WNPC list=<id>:<x,y,z,p,y,r>,<anim>|...` (HM-32, host): where the
     /// host's enemies are and what they are doing, sent while they move or
     /// change and at least once a second.
@@ -427,7 +430,11 @@ impl Report {
                     h => {
                         let hand: u8 = h.parse().map_err(|_| format!("WHOLD hand {h:?}"))?;
                         let at = parse_transform(field(t, "at")?)?.ok_or("WHOLD at is none")?;
-                        Report::Hold(id, Some((hand.min(1), at)))
+                        let hat = match t.get("hat") {
+                            Some(v) => parse_transform(v)?,
+                            None => None,
+                        };
+                        Report::Hold(id, Some((hand.min(1), at, hat)))
                     }
                 }
             }
@@ -1085,7 +1092,15 @@ mod tests {
             Some(Report::Hold(7, None))
         );
         match r("HLAMP 3 WHOLD id=7 hand=1 at=1,2,3,4,5,6").unwrap() {
-            Report::Hold(7, Some((1, t))) => assert_eq!(t.ang, [4.0, 5.0, 6.0]),
+            Report::Hold(7, Some((1, t, None))) => assert_eq!(t.ang, [4.0, 5.0, 6.0]),
+            other => panic!("{other:?}"),
+        }
+        // HM-358: with the hand where it was at the same moment.
+        match r("HLAMP 3 WHOLD id=7 hand=0 at=1,2,3,4,5,6 hat=7,8,9,0,90,0").unwrap() {
+            Report::Hold(7, Some((0, t, Some(h)))) => {
+                assert_eq!(t.pos, [1.0, 2.0, 3.0]);
+                assert_eq!(h.ang, [0.0, 90.0, 0.0]);
+            }
             other => panic!("{other:?}"),
         }
         match r("HLAMP 3 WSPAWN n=990 i=991 class=npc_headcrab name=- model=- at=1,2,3,0,0,0")

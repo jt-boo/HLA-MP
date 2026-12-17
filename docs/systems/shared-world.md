@@ -118,7 +118,8 @@ it writes every state the host has into its game (`hlamp_wset`,
 ### Physics props
 
 `crates/net/src/props.rs` decides who simulates each prop (`is_prop`:
-`prop_physics`, `func_physbox`, `item_*`):
+`prop_physics`, `func_physbox`, `item_*`, and whiteboard markers,
+`prop_dry_erase_marker`, HM-358):
 
 - **Ownership with an epoch.** A prop belongs to the host's game
   (`NO_OWNER`) until a player picks it up, pulls or pushes it. That player's
@@ -129,7 +130,13 @@ it writes every state the host has into its game (`hlamp_wset`,
   (`takes_motion`). A player who leaves loses their props to the host
   (`orphaned`).
 - **Held props** ride the holder's avatar hand in other games (`Hold`:
-  which hand, and where in it) instead of following a stream.
+  which hand, and where in it) instead of following a stream. HM-358: the
+  place in the hand is measured against the hand as the holder's game read
+  it with the prop (`WHOLD hat=`), not the app's newest pose, and the hold
+  is sent again whenever that place changes (it settles into the grip, a
+  new grip), so the prop stays at the right spot and angle. A prop in or on
+  a held one counts as touched by its holder, so it is claimed and streamed
+  like the held one.
 - **Rest is the truth.** The owner keeps a thrown prop until it settles,
   then sends where it came to rest; ownership goes back to the host and
   every game sets exactly that transform.

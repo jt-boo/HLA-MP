@@ -83,6 +83,7 @@ local SHARED = {
     "trigger_", "logic_", "math_", "npc_", "point_template",
     "env_entity_maker", "item_", "info_hlvr_", "func_combine_barrier",
     "point_training_gravity_gloves",
+    "prop_dry_erase_marker", -- HM-358: markers, as props
     -- HM-120: scripted stand-ins (Olga, the van's scanner), shared as a
     -- scene kind (KINDS), as npc_furniture is
     "generic_actor",
@@ -2950,7 +2951,9 @@ end
 
 -- Moving props the host reports with WMOVE, and how far one must move
 -- (units, degrees) to be reported again.
-local MOVING = { "prop_physics", "func_physbox", "item_" }
+-- HM-358: whiteboard markers are physics props too (KCOM moved them as
+-- such), held, drawn with and dropped like any other.
+local MOVING = { "prop_physics", "func_physbox", "item_", "prop_dry_erase_marker" }
 local MOVE_STEP = 0.5
 local TURN_STEP = 1.0
 local POLL = 0.1        -- seconds between looks at the listed entities

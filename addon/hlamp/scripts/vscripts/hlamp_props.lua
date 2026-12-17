@@ -262,6 +262,7 @@ local function letGo(w, id)
         p.moving = true
         p.lastMove = Time()
     end
+    p.holdHand, p.holdOff = nil, nil -- HM-358
     if p.holdSent then
         p.holdSent = false
         emit("WHOLD", { { "id", id }, { "hand", "-" }, { "at", "none" } })
@@ -269,6 +270,62 @@ local function letGo(w, id)
 end
 
 S.letGo = letGo
+
+-- HM-358: where a held prop sits in our player's hand, measured against the
+-- hand as the POSE line reports it (the glove the game draws), both read at
+-- the same moment: WHOLD id hand at=<the prop> hat=<the hand>. Measured at
+-- the pickup, the prop was often still on its way into the hand (a crate
+-- showed above the other game's hand, tilted, a mug beside it), and the
+-- hand taken from the app's last pose was up to a pose old. So it is sent
+-- again whenever the prop's place in the hand changes by HOLD_MOVE units or
+-- HOLD_TURN degrees (it settles into the grip, the player takes a new grip,
+-- a heavy prop sags), at most every HOLD_EVERY seconds.
+S.HOLD_MOVE = 0.5
+S.HOLD_TURN = 2
+S.HOLD_EVERY = 0.1
+
+local function turnDiff(a, b)
+    return math.abs((a - b + 180) % 360 - 180)
+end
+
+S.sendHold = function(w, id, now)
+    local p = w.prop and w.prop[id]
+    local e = w.byId[id]
+    if p == nil or p.holdHand == nil or not valid(e) or S.handAt == nil then
+        return
+    end
+    local h = S.handAt(p.holdHand)
+    local t = transformOf(e)
+    if h == nil or t == nil then
+        return
+    end
+    local off = S.relative(h, t)
+    local o = p.holdOff
+    if o ~= nil then
+        if now - (p.holdAt or 0) < S.HOLD_EVERY then
+            return
+        end
+        local moved = math.sqrt((off[1] - o[1]) ^ 2 + (off[2] - o[2]) ^ 2 + (off[3] - o[3]) ^ 2)
+        if moved < S.HOLD_MOVE and turnDiff(off[4], o[4]) < S.HOLD_TURN
+            and turnDiff(off[5], o[5]) < S.HOLD_TURN and turnDiff(off[6], o[6]) < S.HOLD_TURN then
+            return
+        end
+    end
+    p.holdOff = off
+    p.holdAt = now
+    p.holdSent = true
+    w.holdSends = (w.holdSends or 0) + 1
+    emit("WHOLD", { { "id", id }, { "hand", p.holdHand }, { "at", fmt(t) }, { "hat", fmt(h) } })
+end
+
+-- HM-358: every props look, each prop our player holds in a hand.
+S.holdTick = function(w, now)
+    for id, p in pairs(w.prop) do
+        if p.held and p.holdHand ~= nil and p.mode == "mine" then
+            S.sendHold(w, id, now)
+        end
+    end
+end
 
 local function idOfIndex(index)
     if index == nil then
@@ -289,9 +346,15 @@ local function onPropPickup(data)
     if p ~= nil then
         p.held = true
         p.releasedAt = nil
+        -- HM-358: the event says which hand grabbed (1 left, 2 right);
+        -- else the hand nearest the prop.
+        local tip = data and tonumber(data.vr_tip_attachment)
+        if tip == 1 or tip == 2 then
+            hand = tip - 1
+        end
         if hand ~= nil then
-            p.holdSent = true
-            emit("WHOLD", { { "id", id }, { "hand", hand }, { "at", fmt(transformOf(e)) } })
+            p.holdHand, p.holdOff = hand, nil
+            S.sendHold(w, id, Time())
         end
         S.tieHand(p, true) -- HM-72
     end
@@ -494,6 +557,24 @@ S.touchesUs = function(e)
             if okH and valid(hand) then
                 local h = hand:GetAbsOrigin()
                 table.insert(boxes, { h - hb, h + hb })
+            end
+        end
+    end
+    -- HM-358: what our player holds is part of its hands: a prop carried in
+    -- or on it (a pot in a held crate) moves by our player's doing, so it is
+    -- claimed and sent, and follows the crate in other games.
+    local w = S.world
+    for hid, hp in pairs((w and w.prop) or {}) do
+        local he = w.byId[hid]
+        if hp.held and hp.mode == "mine" and he ~= e and valid(he) then
+            local okHC, hc = pcall(function() return he:GetCenter() end)
+            local okHB, hmins = pcall(function() return he:GetBoundingMins() end)
+            local okHR, hmaxs = pcall(function() return he:GetBoundingMaxs() end)
+            if okHC and okHB and okHR then
+                local hr = math.max(math.abs(hmins.x), math.abs(hmins.y), math.abs(hmins.z), math.abs(hmaxs.x),
+                    math.abs(hmaxs.y), math.abs(hmaxs.z))
+                local hv = Vector(hr, hr, hr)
+                table.insert(boxes, { hc - hv, hc + hv })
             end
         end
     end
@@ -1193,6 +1274,7 @@ end
 -- One look at the props (every PROP_FAST seconds).
 local function propsLook(w, now)
     local moves = {}
+    S.holdTick(w, now) -- HM-358
     if w.role == "host" and w.carried ~= nil then
         S.carriedTick(w, now)
         S.carriedStream(w, now, moves) -- HM-105

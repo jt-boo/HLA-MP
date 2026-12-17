@@ -254,6 +254,16 @@ Convars:RegisterCommand("hlamp_gear", function(_, ...)
     end
 end, "HLA-MP: set other players' fingers and held weapons", 0)
 
+-- hlamp_tips: HM-358: how far the fingertip calibration got: TIPS
+-- state=<none|open|shut|done> left=<5 digits> right=<5 digits>, a digit per
+-- finger (thumb to pinky): 1 read from the glove's tip, 0 from the
+-- controller; - when that side has none. llive / rlive: 1 once that hand's
+-- glove tips were seen to move (only then are they used).
+Convars:RegisterCommand("hlamp_tips", function()
+    local state, l, r, ll, rl = S.tipsState()
+    emit("TIPS", { { "state", state }, { "left", l }, { "right", r }, { "llive", ll }, { "rlive", rl } })
+end, "HLA-MP: how our fingers are read (checks)", 0)
+
 -- hlamp_dump: prints one AVATAR line per slot with where its parts are drawn
 -- now, then DUMP count=<n>.
 Convars:RegisterCommand("hlamp_dump", function()

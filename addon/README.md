@@ -158,7 +158,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 PONG id=<id> map=<map>` | Answer to `hlamp_ping <id>`. |
 | `HLAMP 3 TIME t=<game time> thinks=<n> npc=<x,y,z\|none>` | Answer to `hlamp_time`. For checks: the game time, how many times the script's think has run, and where the test enemy made by `hlamp_testnpc` is. |
 | `HLAMP 3 TESTNPC ok=<0\|1>` | Answer to `hlamp_testnpc`. |
-| `HLAMP 3 POSE seq=<n> vr=<0\|1> head=<t> left=<t> right=<t>` | The local player's head and hands, 30 times a second (see `hlamp_rate`). `seq` counts up from 1. In VR: the headset (`GetHMDAvatar`) and each hand's glove (`GetVRHand(0)` left, `GetVRHand(1)` right). Without VR: `vr=0`, the head is the eyes (`EyePosition`, `EyeAngles`) and both hands are `none`. A VR part that is missing is `none`; the script never stops on one. Then (HM-357) `lfing=<f|none> rfing=<f|none> held=<kind,l\|r,t\|none>`: each hand's fingers as five numbers 0 (open) to 1 (closed), thumb, index, middle, ring, pinky, in tenths, and the weapon in a hand (the hand's attachment, `GetHandAttachment`: 1 `hlvr_weapon_energygun`, 2 `hlvr_weapon_shotgun`, 3 `hlvr_weapon_rapidfire`, 4 `hlvr_multitool`; the right hand's if both hold one), its hand and its place in that hand's axes (0.1 units, 1 degree). VScript can't read the fingers themselves: they come from the controller's Hand Curl (thumb, middle, ring and pinky) and Trigger Pull (index) actions (`GetAnalogActionPositionForHand`). Without VR all three are `none`. |
+| `HLAMP 3 POSE seq=<n> vr=<0\|1> head=<t> left=<t> right=<t>` | The local player's head and hands, 30 times a second (see `hlamp_rate`). `seq` counts up from 1. In VR: the headset (`GetHMDAvatar`) and each hand's glove (`GetVRHand(0)` left, `GetVRHand(1)` right). Without VR: `vr=0`, the head is the eyes (`EyePosition`, `EyeAngles`) and both hands are `none`. A VR part that is missing is `none`; the script never stops on one. Then (HM-357) `lfing=<f|none> rfing=<f|none> held=<kind,l\|r,t\|none>`: each hand's fingers as five numbers 0 (open) to 1 (closed), thumb, index, middle, ring, pinky, in tenths, and the weapon in a hand (the hand's attachment, `GetHandAttachment`: 1 `hlvr_weapon_energygun`, 2 `hlvr_weapon_shotgun`, 3 `hlvr_weapon_rapidfire`, 4 `hlvr_multitool`; the right hand's if both hold one), its hand and its place in that hand's axes (0.1 units, 1 degree). VScript can't read the fingers themselves: they come from the controller's Hand Curl (thumb, middle, ring and pinky) and Trigger Pull (index) actions (`GetAnalogActionPositionForHand`). HM-358: a finger whose tip the glove the game draws shows (its `*_finger_tip` attachment) is read from there instead, between where that tip sits on a fully open and a fully closed avatar hand (a hidden probe of the avatar's hand and glove models, bent open then closed once a level), so a grip the game makes around a held object comes across; a hand's tips are used only once they are seen to move (the game may not bend them where scripts read them). Without VR all three are `none`. |
 | `HLAMP 3 RATE rate=<n>` | Answer to `hlamp_rate`. |
 | `HLAMP 3 TAGTURN deg=<n>` | Answer to `hlamp_tagturn`. |
 | `HLAMP 3 SLOT slot=<n> state=added name=<name>` | Answer to `hlamp_add`. `state=broken` if a prop could not be made. |
@@ -170,6 +170,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 ENTDONE count=<n> map=<map> time=<game time>` | Ends `hlamp_entdump`'s answer. |
 | `HLAMP 3 POSE_BAD at=<i> args=<n>` | A `hlamp_pose` command didn't parse; the rest of it was skipped. |
 | `HLAMP 3 GEAR_BAD args=<n>` | A `hlamp_gear` command didn't parse; nothing was changed. |
+| `HLAMP 3 TIPS state=<none\|open\|shut\|done> left=<5 digits\|-> right=<5 digits\|-> llive=<0\|1> rlive=<0\|1>` | HM-358: the answer to `hlamp_tips`: how far the fingertip calibration got, a digit per finger (thumb to pinky) per hand, 1 when that finger can be read from the glove's tip and 0 when it stays on the controller, and whether each hand's tips were seen to move (only then are they used). |
 | `HLAMP 3 ERROR where=<smooth\|pose\|gear\|world\|wset\|wdo\|whook> what=<message>` | A Lua error inside the think or a world command, caught so the script keeps running. |
 | `HLAMP 3 ERROR where=module name=<module> what=<not found\|message>` | At start, before `HELLO`: a module (see "Modules") didn't load; the addon runs on without it. |
 | `HLAMP 3 WENT n=<walk> id=<id\|-> i=<index> class=<class> name=<name\|-> pos=<x,y,z> [at=<x,y,z,pitch,yaw,roll>]` | One per shared entity from `hlamp_wlist`, in the game's walk order (`n` is the place in it). Clothing a model attaches by itself (a zombie's jacket, a `prop_dynamic` in its wearer's model folder) on an enemy, its puppet or copy, or a corpse of the map (`prop_ragdoll`) is never listed, spawned or reported unknown: each game picks it at random, so it is part of its wearer (`S.worn`, HM-114). On the host `id` is the entity's id (its `n`); on a client `-` until the app gives the host's ids. On the host a `prop_physics` also carries `at`, its exact place and angles: the app makes that its first rest; and `tied=1` when constraints hold it: that first rest is marked tied, as every later rest of a prop that still hangs is. |
@@ -189,7 +190,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `HLAMP 3 WREST id=<id> at=<t> [tied=1]` | A prop this game simulates has settled (still for 0.5 s, or 5 s after our player let go of it): where it rests. `tied=1` (host) for a prop still held by its constraints that swung and settled away from its last rest (a lid opened); anywhere but exactly that rest, and a creep under a step once it has been still for a second more than 0.1 units or degrees off it. |
 | `HLAMP 3 WSWING id=<id> at=<t>` | Client: our player swung a prop still held by its constraints and it settled there; the app asks the host to set its own there (`hlamp_wdo <id> swing`). |
 | `HLAMP 3 WSWUNG id=<id> ok=<0\|1>` | Host: answer to `hlamp_wdo <id> swing`: whether our tied prop was set there (not if it is no longer tied, or held). |
-| `HLAMP 3 WHOLD id=<id> hand=<0\|1\|-> at=<t\|none>` | Our player holds a prop in a VR hand (0 left, 1 right) with the prop at `t`, or let go of it (`-`); other games draw it riding that hand. Never without VR. |
+| `HLAMP 3 WHOLD id=<id> hand=<0\|1\|-> at=<t\|none> [hat=<t>]` | Our player holds a prop in a VR hand (0 left, 1 right) with the prop at `t`, or let go of it (`-`); other games draw it riding that hand. HM-358: `hat` is where that hand's glove was at the same moment, so the prop's place in the hand is measured from it; while held it is sent again whenever that place changes by 0.5 units or 2 degrees (`S.HOLD_MOVE`, `S.HOLD_TURN`; at most every 0.1 s), as the prop settles into the grip or is held anew. The hand is the `item_pickup` event's `vr_tip_attachment` (1 left, 2 right), else the hand nearest the prop. Never without VR. |
 | `HLAMP 3 WPROPS count=<n> events=<n> tied=<n>` | The props are set up when the addon becomes ready: `n` props, the pickup, glove and (host) break events listened to, and how many are held by a constraint and left to this game's physics. |
 | `HLAMP 3 WPROPSINFO props=<n> mine=<n> frozen=<n> pushed=<n> corrected=<n> lost=<n> taken=<n> pupheld=<n> pupsolid=<1\|0\|auto>` | Answer to `hlamp_wprops`. For checks: props by mode, how many moved here by themselves and were frozen, were put back at their rest while asleep, and were taken by our player while another player had them first. How many started moving next to our player and were taken as its push, how many of those had one of the host's enemies' puppets touching them and were frozen instead, and the puppets' collision (`hlamp_wpupsolid`). |
 | `HLAMP 3 WPLACED id=<prop> ok=<0\|1>` | Answer to `hlamp_wplace` (checks). |
@@ -289,6 +290,7 @@ HLAMP <protocol> <TAG> key=value key=value ...
 | `hlamp_pose <slot> <head> <left> <right> [<slot> ...]` | Sets the newest pose of one or more slots; prints nothing when all is well. `<head>` is six numbers (`x y z pitch yaw roll`), each hand six numbers or `-` for no hand (a player without VR; that glove is parked out of sight). A full slot is 19 arguments, so one command takes up to 3 slots (the console keeps only 510 characters and 62 arguments of one command, `docs/research/hla-modding.md`). For more players, send several `hlamp_pose` commands joined with `;` in one console packet (`protocol::pose_commands` in Rust builds them). Slots with no avatar are ignored. |
 | `hlamp_gear <slot> <left> <right> <held>` | HM-357: sets a slot's fingers and the weapon in its hand; prints nothing when all is well, `GEAR_BAD` when it doesn't parse. Each hand is five numbers 0 to 1 (thumb, index, middle, ring, pinky; past 1 counts as 1) or `-` for an open hand; `<held>` is the kind (as in `POSE`), `l` or `r` and six numbers (its place in that hand's axes), or `-` for none. At most 19 arguments. The app sends it only when they change (`protocol::gear_command`). A slot still waiting out the first second keeps it for when it is spawned; a slot with no avatar is ignored. |
 | `hlamp_dump` | Prints an `AVATAR` line per avatar, then `DUMP`. For checks. |
+| `hlamp_tips` | HM-358: prints `TIPS`: how our player's fingers are read (from the glove's tips or the controller). For checks. |
 | `hlamp_wlist host\|client` | Lists the shared entities (`WENT` lines, then `WLIST`) and starts the world over for this map. Asked for in the first second of game time after the script started, it answers when that second is up: a game that was already at its menu runs the script before the map's `logic_auto` entities fire, and what they spawn would be missing from the list. The host's addon gives each its id and is ready (`WREADY`); a client's takes away the authority of shared logic (`WSTRIP`; each enemy is replaced by a sleeping, hidden copy, which is handed what the enemy carried, such as a zombie's clip; HM-120: so is a scripted prop or stand-in, `npc_furniture` or `generic_actor`, whose copy is moved with its puppet rather than bone merged onto it: merging `a1_intro_world`'s slat blinds closed the game) and waits for its ids. A physics prop an enemy holds (`a2_headcrabs_tunnel`'s leaning zombie's bottle) has no `at` on the host: it has no rest until it is let go. A client's copy hands it on to the enemy's puppet where it is, before the copy is bone merged onto the puppet (which turns the copy's own origin: the bottle hung 18 units off the hand, by the floor), and lets it go when the enemy dies. While the enemy holds it, the host's addon sends its pose as it moves with the hand (`WMOVE`, every 0.1 s once it is 0.25 units or degrees from the last pose sent, and every second regardless), and a client's copy in the puppet's hand is set at each (`hlamp_wmove`; a sample more than 16 units from where it was handed over means the host's enemy let go of it). Once the host's enemy lets go of it, the host's addon makes it a shared prop (moving, so its rest goes out when it settles), and a client's copy is let go and made one at the host's first word on it (`hlamp_wmove`, `hlamp_wown`, `hlamp_wpark`). `WINFO` says `carried=1` while an enemy or its puppet holds it. A moving prop the host's game makes after the map loaded riding anything else (not an enemy, not its player's hands or weapons; `a1_intro_world_2`'s van grenades and their handles on the scanner's animation) is sent the same way while it rides, with no sample every second: once it has gone 0.5 s without a sample, that pose goes out as its rest (`WREST`) when it is more than 0.1 off the last one. A client's copy, made standing alone, is a host prop that plays the samples and goes back to that rest; let go, the host's is a shared prop. |
 | `hlamp_wids <n>_<id>,<n>_<id>,...` | A client's ids, from the app's matching. Not `n:id`: the console splits arguments at `:`. At most about 480 characters a command; the app sends several. |
 | `hlamp_wready` | A client's ids are all given: report from now on. Prints `WREADY`. |
@@ -565,7 +567,7 @@ page; this is the addon's part of them.
     reports `OnStartTouch` when the player walks in (and `OnEndTouch` when
     it leaves a `trigger_multiple`), always `by=player`.
 - **Physics props.** The rules are on the
-  [Shared world](../docs/systems/shared-world.md) page ("Physics props"). Each prop (`prop_physics`, `func_physbox`, `item_`;
+  [Shared world](../docs/systems/shared-world.md) page ("Physics props"). Each prop (`prop_physics`, `func_physbox`, `item_`, and HM-358 whiteboard markers, `prop_dry_erase_marker`;
   not one parented to something, such as a roller door's physbox, which
   moves with its parent) has
   a mode in each game (`mode=` in `WINFO`): `mine` (this game simulates it:
@@ -589,7 +591,9 @@ page; this is the addon's part of them.
     while one of the host's enemies' puppets touches it (its box, grown by
     12 units, meets the puppet's): a puppet is moved by setting its place
     and can shove props the host's enemy never touched, so that shove is
-    frozen like any other. Only holding, pulling, catching,
+    frozen like any other. HM-358: a prop our player holds counts as part
+    of its hands, so a prop in or on it (a pot in a held crate) that
+    starts moving is ours too, and follows it in other games. Only holding, pulling, catching,
     hitting or throwing it starts "lately" (5 s); taking it because it moved does
     not, so a prop the host refused and put back that keeps wobbling here
     is frozen once our player is gone, not claimed again. A still prop more than 0.1 units or 0.1
@@ -1006,9 +1010,12 @@ nothing. It only calls an entity's `Get*` methods; it never changes one.
 - **Checks without VR stand in for hands:** grabbing, throwing, storing
   resin and picking up weapons are simulated by checks-only commands,
   since a game without VR has no hands or backpack.
-- **Fingers follow the controller's buttons, not the fingers themselves:**
+- **Fingers follow the controller's buttons, unless the glove shows them:**
   VScript reads only the grip and the trigger, so the thumb, middle, ring
-  and pinky close together and the index on its own (HM-357). A weapon is
+  and pinky close together and the index on its own (HM-357). HM-358 reads
+  each finger from the tip of the glove the game draws when that tip can be
+  found and is seen to move; whether the game bends that glove where
+  scripts read it is still to be seen in VR (`hlamp_tips`). A weapon is
   drawn with its plain model, without upgrades or a left-handed version.
 - **The research probes are for research runs only;** they need cheats and
   are never loaded in play.
@@ -1109,6 +1116,12 @@ nothing. It only calls an entity's `Get*` methods; it never changes one.
 - HM-357 (2026-12-16): the other players' fingers and held weapon are
   drawn: `POSE` carries them, `hlamp_gear` sets them, and avatar hands are
   Alyx's hand models wearing the gloves.
+- HM-358 (2026-12-16): a held prop's place in the hand is measured with
+  the hand read at the same moment and sent again as it changes (`WHOLD
+  hat=`); a prop in or on a held one counts as touched by our player (so it
+  is claimed and follows); whiteboard markers (`prop_dry_erase_marker`) are
+  shared props; fingers come from the glove's tips when they can
+  (`hlamp_tips`).
 
 ## License
 

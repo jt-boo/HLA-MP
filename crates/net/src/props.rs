@@ -52,9 +52,14 @@ pub const PLAYBACK_DONE_MS: f64 = 1500.0;
 
 /// Classes shared as physics props (the addon's `MOVING`).
 pub fn is_prop(class: &str) -> bool {
-    ["prop_physics", "func_physbox", "item_"]
-        .iter()
-        .any(|p| class.starts_with(p))
+    [
+        "prop_physics",
+        "func_physbox",
+        "item_",
+        "prop_dry_erase_marker",
+    ]
+    .iter()
+    .any(|p| class.starts_with(p))
 }
 
 fn prop_state(world: &World, id: u32) -> Result<(String, EntState), String> {
@@ -986,6 +991,14 @@ mod tests {
             pos: [x, 0.0, 0.0],
             ang: [0.0; 3],
         })
+    }
+
+    #[test]
+    fn whiteboard_markers_are_props() {
+        // HM-358: held and drawn with, so shared as any physics prop.
+        assert!(is_prop("prop_dry_erase_marker"));
+        assert!(is_prop("prop_physics_override"));
+        assert!(!is_prop("func_dry_erase_board"));
     }
 
     #[test]

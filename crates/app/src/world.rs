@@ -1580,9 +1580,11 @@ impl WorldLink {
         }
     }
 
-    /// Where a prop sits in our player's hand, from its place and the hand's.
-    fn hold_of(&self, hand: u8, at: &Transform) -> Option<Hold> {
-        let h = self.hands[hand.min(1) as usize]?;
+    /// Where a prop sits in our player's hand, from its place and the hand's:
+    /// HM-358: the hand as our game read it with the prop (`hat`), else our
+    /// player's newest pose.
+    fn hold_of(&self, hand: u8, at: &Transform, hat: Option<Transform>) -> Option<Hold> {
+        let h = hat.or(self.hands[hand.min(1) as usize])?;
         Some(Hold {
             hand: hand.min(1),
             off: QTransform::from_transform(&frame::relative(&h, at)),
@@ -1629,7 +1631,7 @@ impl WorldLink {
             }
             Report::Hold(id, h) => {
                 if let Some(e) = self.our_epoch(c.world(), id) {
-                    let hold = h.and_then(|(hand, at)| self.hold_of(hand, &at));
+                    let hold = h.and_then(|(hand, at, hat)| self.hold_of(hand, &at, hat));
                     if hold.is_some() {
                         self.holding.insert(id);
                         self.budget.forget(id);
@@ -1702,7 +1704,7 @@ impl WorldLink {
             }
             Report::Hold(id, hd) => {
                 let s = h.world().state_of(id);
-                let hold = hd.and_then(|(hand, at)| self.hold_of(hand, &at));
+                let hold = hd.and_then(|(hand, at, hat)| self.hold_of(hand, &at, hat));
                 if let Ok(new) = props::hold(h.world(), id, 0, s.epoch, hold) {
                     if hold.is_some() {
                         self.holding.insert(id);
@@ -2502,6 +2504,26 @@ mod tests {
         assert!(!same_shown(&moving, &at(10.02), [92.0, 0.0, 0.0]));
         // A start from still is written too.
         assert!(!same_shown(&still, &at(10.005), [0.5, 0.0, 0.0]));
+    }
+
+    #[test]
+    fn a_hold_is_measured_against_the_hand_read_with_it() {
+        // HM-358: the hand our game read with the prop wins over the newest
+        // pose (up to a pose old); without either there is no hold.
+        let t = |x: f32, yaw: f32| Transform {
+            pos: [x, 0.0, 0.0],
+            ang: [0.0, yaw, 0.0],
+        };
+        let mut w = WorldLink::new(true);
+        assert!(w.hold_of(1, &t(10.0, 0.0), None).is_none());
+        let h = w.hold_of(1, &t(10.0, 0.0), Some(t(4.0, 0.0))).unwrap();
+        assert_eq!(h.hand, 1);
+        assert_eq!(h.off.to_transform().pos, [6.0, 0.0, 0.0]);
+        w.hands = [None, Some(t(0.0, 0.0))];
+        let newest = w.hold_of(1, &t(10.0, 0.0), None).unwrap();
+        assert_eq!(newest.off.to_transform().pos, [10.0, 0.0, 0.0]);
+        let read = w.hold_of(1, &t(10.0, 0.0), Some(t(4.0, 0.0))).unwrap();
+        assert_eq!(read.off.to_transform().pos, [6.0, 0.0, 0.0]);
     }
 
     #[test]

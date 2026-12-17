@@ -1655,9 +1655,12 @@ the same alone only if nothing but the map's start decides it.
   the drawings Need a decision.
 - **Question:** should one player's drawing show on the other's board
   (send each stroke), or does each game keep its own?
-- **Built:** partly built: the markers and erasers are physics props
-  (`prop_physics`, HM-31); the drawings aren't sent, each game keeps its own
-  player's strokes.
+- **Built:** partly built: the erasers are physics props (`prop_physics`,
+  HM-31) and HM-358 shares the markers (`prop_dry_erase_marker`) the same
+  way, riding the holder's avatar hand at the place measured in it; the
+  drawings aren't sent, each game keeps its own player's strokes (whether a
+  marker riding another player's hand draws in this game is to be seen in
+  VR).
 
 #### `prop_russell_headset`
 

@@ -140,27 +140,143 @@ local function clamp01(v)
     return math.max(0, math.min(1, v))
 end
 
+-- HM-358: the fingers as the game draws them. When our player holds
+-- something, the game bends the glove's fingers around it (each object has
+-- its own grip, and it changes with where it is held), whatever the
+-- controller's buttons say. So each fingertip of the glove the game draws
+-- for our hand is read (its attachment, in the glove's own frame) and
+-- placed between where that tip sits on an open hand and on a closed one.
+-- Those two come from a hidden probe: the same hand and glove models an
+-- avatar is drawn with, bent fully open, then fully closed (calibrate). A
+-- finger whose tip can't be found or measured is read from the controller
+-- (below), as HM-357 did for all of them.
+local TIPS = {
+    -- Attachment names tried for each finger, thumb to pinky; the first one
+    -- the glove has is used (index_finger_tip was probed in HM-357).
+    NAMES = {
+        { "thumb_finger_tip", "thumb_tip", "finger_thumb_tip", "thumb_0_tip" },
+        { "index_finger_tip", "index_tip", "finger_index_tip" },
+        { "middle_finger_tip", "middle_tip", "finger_middle_tip" },
+        { "ring_finger_tip", "ring_tip", "finger_ring_tip" },
+        { "pinky_finger_tip", "pinky_tip", "finger_pinky_tip", "little_finger_tip" },
+    },
+    WAIT = 0.3,      -- seconds a probe pose is given before its tips are read
+    MIN_TRAVEL = 0.5, -- units a tip must move from open to closed to be used
+    state = nil,     -- nil (not started), "open", "shut", "done"
+    at = 0,          -- when the current probe pose is read
+    probes = nil,    -- [1 left, 2 right] = {hand, glove, idx, open}
+    cal = {},        -- [1 left, 2 right] = {idx = {}, open = {}, shut = {}} per finger
+    -- The game may bend our glove's fingers only where it draws them, not
+    -- where scripts read them. So a side's tips are used only once they are
+    -- seen to move (a finger LIVE_STEP from its first reading); until then
+    -- its fingers stay on the controller, as before.
+    LIVE_STEP = 0.2,
+    first = {},      -- [side][finger] = the first reading
+    live = {},       -- [side] = true once a tip moved
+}
+
+-- The attachment index of finger i on model entity e, or nil.
+local function tipIndex(e, i)
+    for _, n in ipairs(TIPS.NAMES[i]) do
+        local ok, idx = pcall(function() return e:ScriptLookupAttachment(n) end)
+        if ok and idx ~= nil and idx > 0 then
+            return idx
+        end
+    end
+    return nil
+end
+
+-- Where attachment idx of e is, in the frame (forward, left, up) of
+-- entity `frame` (e itself when nil), or nil. A probe's glove is measured
+-- from its hand model, which an avatar places where the pose says.
+local function tipLocal(e, idx, frame)
+    local okP, p = pcall(function() return e:GetAttachmentOrigin(idx) end)
+    local base = transformOf(frame or e)
+    if not okP or p == nil or base == nil then
+        return nil
+    end
+    local f, l, u = axes(base[4], base[5], base[6])
+    local d = { p.x - base[1], p.y - base[2], p.z - base[3] }
+    return { dot(f, d), dot(l, d), dot(u, d) }
+end
+
+local function setFingers(hand, v)
+    for _, param in ipairs(FINGERS) do
+        pcall(function() hand:SetPoseParameter(param, v) end)
+    end
+end
+
+-- How far tip t has gone from open o towards closed c (0 to 1), or nil.
+local function curl(t, o, c)
+    local oc = { c[1] - o[1], c[2] - o[2], c[3] - o[3] }
+    local len2 = dot(oc, oc)
+    if len2 <= 0 then
+        return nil
+    end
+    local ot = { t[1] - o[1], t[2] - o[2], t[3] - o[3] }
+    return clamp01(dot(ot, oc) / len2)
+end
+
+-- HM-358: finger i of the glove the game draws (side 1 left, 2 right), from
+-- its tip, or nil when it can't be read that way.
+local function tipFinger(glove, side, i)
+    local cal = TIPS.cal[side]
+    if cal == nil or cal.open[i] == nil or not valid(glove) then
+        return nil
+    end
+    local idx = tipIndex(glove, i)
+    local t = idx and tipLocal(glove, idx)
+    local v = t and curl(t, cal.open[i], cal.shut[i])
+    return v and math.floor(v * 10 + 0.5) / 10
+end
+
 -- HM-357: a hand's fingers (thumb, index, middle, ring, pinky; 0 open to 1
--- closed), or nil. VScript can't read the fingers themselves; it reads the
--- controller's two analog actions: Hand Curl (the grip: middle, ring and
--- pinky, and the thumb with them) and Trigger Pull (the index). Rounded to
--- tenths, so a hand held still reports the same each time.
-local function fingersOf(player, controller)
+-- closed), or nil. From the controller's two analog actions: Hand Curl (the
+-- grip: middle, ring and pinky, and the thumb with them) and Trigger Pull
+-- (the index). Rounded to tenths, so a hand held still reports the same each
+-- time. HM-358: each finger whose tip the glove the game draws shows
+-- (tipFinger) is read from there instead; side is 1 (left) or 2 (right).
+local function fingersOf(player, controller, side)
     if not valid(controller) then
         return nil
     end
+    local f
     local okT, lit = pcall(function() return controller:GetLiteralHandType() end)
-    if not okT or lit == nil then
-        return nil
+    if okT and lit ~= nil then
+        local okG, g = pcall(function() return player:GetAnalogActionPositionForHand(lit, 0) end)
+        local okI, i = pcall(function() return player:GetAnalogActionPositionForHand(lit, 1) end)
+        if okG and okI and g ~= nil and i ~= nil then
+            local grip = math.floor(clamp01(g.x) * 10 + 0.5) / 10
+            local trigger = math.floor(clamp01(i.x) * 10 + 0.5) / 10
+            f = { grip, trigger, grip, grip, grip }
+        end
     end
-    local okG, g = pcall(function() return player:GetAnalogActionPositionForHand(lit, 0) end)
-    local okI, i = pcall(function() return player:GetAnalogActionPositionForHand(lit, 1) end)
-    if not okG or not okI or g == nil or i == nil then
-        return nil
+    local glove = handEntity(controller)
+    if glove ~= controller and side ~= nil then
+        local tips = {}
+        TIPS.first[side] = TIPS.first[side] or {}
+        for i = 1, #FINGERS do
+            local v = tipFinger(glove, side, i)
+            tips[i] = v
+            if v ~= nil then
+                local f0 = TIPS.first[side][i]
+                if f0 == nil then
+                    TIPS.first[side][i] = v
+                elseif math.abs(v - f0) >= TIPS.LIVE_STEP then
+                    TIPS.live[side] = true
+                end
+            end
+        end
+        if TIPS.live[side] then
+            for i = 1, #FINGERS do
+                if tips[i] ~= nil then
+                    f = f or { 0, 0, 0, 0, 0 }
+                    f[i] = tips[i]
+                end
+            end
+        end
     end
-    local grip = math.floor(clamp01(g.x) * 10 + 0.5) / 10
-    local trigger = math.floor(clamp01(i.x) * 10 + 0.5) / 10
-    return { grip, trigger, grip, grip, grip }
+    return f
 end
 
 -- HM-357: the code of what a controller holds and the entity, or nil: the
@@ -206,12 +322,12 @@ local function localPose()
         local okL, l = pcall(function() return avatar:GetVRHand(0) end)
         if okL then
             left = transformOf(handEntity(l))
-            gear.lf = fingersOf(player, l)
+            gear.lf = fingersOf(player, l, 1)
         end
         local okR, r = pcall(function() return avatar:GetVRHand(1) end)
         if okR then
             right = transformOf(handEntity(r))
-            gear.rf = fingersOf(player, r)
+            gear.rf = fingersOf(player, r, 2)
         end
         -- One weapon is reported: the right hand's, else the left's.
         for _, h in ipairs({ { okR and r, right, "r" }, { okL and l, left, "l" } }) do
@@ -224,6 +340,7 @@ local function localPose()
             end
         end
         if head ~= nil then
+            S.vrSeen = true -- HM-358: the fingertips are worth calibrating
             return head, left, right, true, gear
         end
     end
@@ -299,6 +416,69 @@ local function spawnGlove(model, name, hand)
         pcall(function() g:FollowEntity(hand, true) end)
     end
     return g
+end
+
+-- HM-358: calibrates the fingertips once a level, a step a frame: make the
+-- two probes (parked out of sight), read their tips open, then closed, and
+-- remove them. A tip that didn't move (no such attachment, or the model
+-- didn't bend) is left out, so that finger stays on the controller.
+local function calibrate(now)
+    if TIPS.state == "done" or now < TIPS.at then
+        return
+    end
+    if TIPS.state == nil then
+        TIPS.probes = {}
+        for side, models in ipairs({ { MODEL_HAND_LEFT, MODEL_LEFT }, { MODEL_HAND_RIGHT, MODEL_RIGHT } }) do
+            local hand = spawnHand(models[1], "hlamp_tipprobe_hand_" .. side)
+            local glove = spawnGlove(models[2], "hlamp_tipprobe_glove_" .. side, hand)
+            if valid(hand) and valid(glove) then
+                setFingers(hand, 0)
+                TIPS.probes[side] = { hand = hand, glove = glove }
+            end
+        end
+        TIPS.state = "open"
+        TIPS.at = now + TIPS.WAIT
+        return
+    end
+    for side, pr in pairs(TIPS.probes) do
+        if valid(pr.hand) and valid(pr.glove) then
+            if TIPS.state == "open" then
+                pr.idx, pr.open = {}, {}
+                for i = 1, #FINGERS do
+                    pr.idx[i] = tipIndex(pr.glove, i)
+                    pr.open[i] = pr.idx[i] and tipLocal(pr.glove, pr.idx[i], pr.hand)
+                end
+                setFingers(pr.hand, 1)
+            else
+                local cal = { open = {}, shut = {} }
+                for i = 1, #FINGERS do
+                    local o = pr.open and pr.open[i]
+                    local c = pr.idx and pr.idx[i] and tipLocal(pr.glove, pr.idx[i], pr.hand)
+                    if o ~= nil and c ~= nil then
+                        local d = { c[1] - o[1], c[2] - o[2], c[3] - o[3] }
+                        if math.sqrt(dot(d, d)) >= TIPS.MIN_TRAVEL then
+                            cal.open[i], cal.shut[i] = o, c
+                        end
+                    end
+                end
+                TIPS.cal[side] = cal
+            end
+        end
+    end
+    if TIPS.state == "open" then
+        TIPS.state = "shut"
+        TIPS.at = now + TIPS.WAIT
+        return
+    end
+    for _, pr in pairs(TIPS.probes) do
+        for _, e in ipairs({ pr.glove, pr.hand }) do
+            if valid(e) then
+                UTIL_Remove(e)
+            end
+        end
+    end
+    TIPS.probes = nil
+    TIPS.state = "done"
 end
 
 -- An avatar's parts: head, left, right (hand models, each with its glove:
@@ -608,6 +788,13 @@ local function think()
             emit("ERROR", { { "where", "add" }, { "what", errW } })
         end
     end
+    if S.vrSeen then
+        local okC, errC = pcall(calibrate, now) -- HM-358
+        if not okC then
+            TIPS.state = "done"
+            emit("ERROR", { { "where", "fingertips" }, { "what", errC } })
+        end
+    end
     local ok, err = pcall(smooth, dt)
     if not ok then
         emit("ERROR", { { "where", "smooth" }, { "what", err } })
@@ -664,6 +851,34 @@ S.MODEL_RIGHT = MODEL_RIGHT
 S.MODEL_HAND_LEFT = MODEL_HAND_LEFT
 S.MODEL_HAND_RIGHT = MODEL_HAND_RIGHT
 S.relative = relative
+-- HM-358: the fingertip calibration (hlamp_tips) and where a hand of our
+-- player is drawn (a held prop's place is measured from it).
+S.tipsState = function()
+    local function sideText(side)
+        local cal = TIPS.cal[side]
+        if cal == nil then
+            return "-"
+        end
+        local t = {}
+        for i = 1, #FINGERS do
+            t[i] = cal.open[i] ~= nil and "1" or "0"
+        end
+        return table.concat(t)
+    end
+    return TIPS.state or "none", sideText(1), sideText(2), TIPS.live[1] and 1 or 0, TIPS.live[2] and 1 or 0
+end
+S.handAt = function(hand)
+    local player = Entities:GetLocalPlayer()
+    if not valid(player) then
+        return nil
+    end
+    local okA, avatar = pcall(function() return player:GetHMDAvatar() end)
+    if not okA or not valid(avatar) then
+        return nil
+    end
+    local okH, c = pcall(function() return avatar:GetVRHand(hand) end)
+    return okH and transformOf(handEntity(c)) or nil
+end
 S.drawGear = drawGear
 S.fmtFingers = fmtFingers
 S.fmtHeld = fmtHeld
