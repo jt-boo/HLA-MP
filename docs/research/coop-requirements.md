@@ -1644,8 +1644,10 @@ the same alone only if nothing but the map's start decides it.
 
 #### `func_dry_erase_board`, `prop_dry_erase_marker`
 
-- **First in:** `a1_intro_world` (21 boards, 11 markers), one board and two
-  erasers in `a1_intro_world_2`. None is named or wired (map data).
+- **First in:** `a1_intro_world` (21 boards, 11 markers: 9 pens and 2
+  erasers, which are this class with the eraser model
+  `dry_erase_eraser.vmdl`), one board and two pens in `a1_intro_world_2`.
+  None is named or wired (map data, HM-359).
 - **State:** the strokes drawn on a board; a marker's or eraser's place.
 - **Changed by:** a player drawing or erasing with a held marker; the
   marker moves as a physics prop.
@@ -1655,9 +1657,9 @@ the same alone only if nothing but the map's start decides it.
   the drawings Need a decision.
 - **Question:** should one player's drawing show on the other's board
   (send each stroke), or does each game keep its own?
-- **Built:** partly built: the erasers are physics props (`prop_physics`,
-  HM-31) and HM-358 shares the markers (`prop_dry_erase_marker`) the same
-  way, riding the holder's avatar hand at the place measured in it; the
+- **Built:** partly built: HM-358 shares the markers, pens and erasers
+  alike (`prop_dry_erase_marker` in `SHARED`), as physics props, riding
+  the holder's avatar hand at the place measured in it; the
   drawings aren't sent, each game keeps its own player's strokes (whether a
   marker riding another player's hand draws in this game is to be seen in
   VR).

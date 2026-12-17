@@ -567,7 +567,7 @@ page; this is the addon's part of them.
     reports `OnStartTouch` when the player walks in (and `OnEndTouch` when
     it leaves a `trigger_multiple`), always `by=player`.
 - **Physics props.** The rules are on the
-  [Shared world](../docs/systems/shared-world.md) page ("Physics props"). Each prop (`prop_physics`, `func_physbox`, `item_`, and HM-358 whiteboard markers, `prop_dry_erase_marker`;
+  [Shared world](../docs/systems/shared-world.md) page ("Physics props"). Each prop (`prop_physics`, `func_physbox`, `item_`, and HM-358 whiteboard markers and erasers, both `prop_dry_erase_marker`;
   not one parented to something, such as a roller door's physbox, which
   moves with its parent) has
   a mode in each game (`mode=` in `WINFO`): `mine` (this game simulates it:
@@ -1122,6 +1122,9 @@ nothing. It only calls an entity's `Get*` methods; it never changes one.
   is claimed and follows); whiteboard markers (`prop_dry_erase_marker`) are
   shared props; fingers come from the glove's tips when they can
   (`hlamp_tips`).
+- HM-359 (2026-12-16): checked against the map data: the whiteboard
+  erasers in `a1_intro_world` are `prop_dry_erase_marker` with an eraser
+  model, so HM-358's entry in `SHARED` shares them too; no code change.
 
 ## License
 

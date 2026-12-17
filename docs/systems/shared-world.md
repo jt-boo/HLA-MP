@@ -119,7 +119,8 @@ it writes every state the host has into its game (`hlamp_wset`,
 
 `crates/net/src/props.rs` decides who simulates each prop (`is_prop`:
 `prop_physics`, `func_physbox`, `item_*`, and whiteboard markers,
-`prop_dry_erase_marker`, HM-358):
+`prop_dry_erase_marker`, HM-358; the whiteboard erasers are the same class
+with an eraser model, so they're shared too, HM-359):
 
 - **Ownership with an epoch.** A prop belongs to the host's game
   (`NO_OWNER`) until a player picks it up, pulls or pushes it. That player's
